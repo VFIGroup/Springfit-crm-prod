@@ -1,0 +1,89 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Outlet, useLocation } from 'react-router'
+import { MobileMenu, MobileTopBar } from '../components/MobileNav'
+import { Sidebar } from '../components/Sidebar'
+import { cn } from '../lib/cn'
+
+// Remembers whether the desktop sidebar was collapsed (a display preference, nothing sensitive).
+const COLLAPSED_KEY = 'vfi.sidebarCollapsed'
+
+function readCollapsed() {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) === '1'
+  } catch {
+    return false // storage blocked: start expanded
+  }
+}
+
+/**
+ * Shell for every signed-in screen.
+ *
+ * Desktop (1024px and up): the sidebar is fixed and only the content area on the right scrolls.
+ * It can be collapsed to icons only; the choice is remembered in this browser.
+ * Smaller screens: a top bar with a menu button opens the sidebar as a slide-out panel.
+ *
+ * Pages render into <Outlet />. Start each page with <PageHeader> so they all look the same.
+ */
+export function AppLayout() {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const openMenu = useCallback(() => setMenuOpen(true), [])
+  const closeMenu = useCallback(() => setMenuOpen(false), [])
+
+  const [collapsed, setCollapsed] = useState(readCollapsed)
+  const toggleCollapsed = useCallback(() => setCollapsed((current) => !current), [])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(COLLAPSED_KEY, collapsed ? '1' : '0')
+    } catch {
+      // storage blocked: the choice just won't survive a reload
+    }
+  }, [collapsed])
+
+  const contentRef = useRef(null)
+  const { pathname } = useLocation()
+
+  // Each tab opens at the top instead of keeping the previous tab's scroll position.
+  useEffect(() => {
+    contentRef.current?.scrollTo({ top: 0 })
+  }, [pathname])
+
+  function skipToContent(event) {
+    event.preventDefault()
+    contentRef.current?.focus()
+  }
+
+  return (
+    <div className="flex h-dvh overflow-hidden bg-page">
+      <a
+        href="#main-content"
+        onClick={skipToContent}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-control focus:bg-surface focus:px-4 focus:py-3 focus:font-semibold focus:text-accent focus:shadow-card"
+      >
+        Skip to content
+      </a>
+
+      <div
+        className={cn(
+          'hidden flex-none py-4 pl-4 transition-[width] duration-200 ease-out motion-reduce:transition-none lg:flex',
+          collapsed ? 'w-24' : 'w-68',
+        )}
+      >
+        <Sidebar collapsed={collapsed} onToggleCollapse={toggleCollapsed} />
+      </div>
+      <MobileMenu open={menuOpen} onClose={closeMenu} />
+
+      <main
+        id="main-content"
+        ref={contentRef}
+        tabIndex={-1}
+        className="min-w-0 flex-1 overflow-y-auto outline-none [scrollbar-gutter:stable]"
+      >
+        <MobileTopBar menuOpen={menuOpen} onOpenMenu={openMenu} />
+        <div className="flex flex-col gap-5 px-4 pt-4 pb-8 lg:px-7 lg:pt-7 lg:pb-10">
+          <Outlet />
+        </div>
+      </main>
+    </div>
+  )
+}

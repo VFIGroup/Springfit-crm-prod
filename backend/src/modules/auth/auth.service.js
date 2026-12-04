@@ -1,0 +1,203 @@
+/**
+ * Authentication business logic: login, sessions, password reset and change.
+ * Knows nothing about HTTP (no req/res); controllers handle that.
+ *
+ * There is no self-signup: admins create accounts with a temporary password
+ * (see user.service.js), and users must change it at their first sign-in.
+ */
+import { config } from '#config/env.js';
+import { logger } from '#config/logger.js';
+import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
+import { recordAudit } from '#modules/audit/audit.service.js';
+import { getCachedRole } from '#modules/role/role.cache.js';
+import { USER_PUBLIC_POPULATE, User } from '#modules/user/user.model.js';
+import { emailService } from '#services/email/email.service.js';
+import { ApiError } from '#utils/api-error.js';
+import { signAccessToken } from '#utils/jwt.js';
+import { simulatePasswordCheck } from '#utils/password.js';
+import { TOKEN_TYPES } from './one-time-token.model.js';
+import * as oneTimeTokenService from './one-time-token.service.js';
+import * as sessionService from './session.service.js';
+
+/** Run a task without making the user wait for it. Failures are logged, not thrown. */
+function runInBackground(promise, failureMessage) {
+  promise.catch((error) => logger.error({ err: error }, failureMessage));
+}
+
+/** Starts a session for this device and returns a fresh token pair. */
+async function issueAuthTokens(user, requestInfo, { persistent = false } = {}) {
+  const refreshToken = await sessionService.createSession(user._id, requestInfo, { persistent });
+  return { accessToken: signAccessToken(user), refreshToken, persistent };
+}
+
+/** What the frontend needs after login: the user (with role/team/region names) and their permissions. */
+async function toSessionPayload(user) {
+  await user.populate(USER_PUBLIC_POPULATE);
+  const role = await getCachedRole(user.role._id);
+  return { user, permissions: role ? [...role.permissions].sort() : [] };
+}
+
+async function sendPasswordResetEmail(email) {
+  const user = await User.findOne({ email, isActive: true });
+  if (!user) return;
+
+  const token = await oneTimeTokenService.issueToken(
+    user._id,
+    TOKEN_TYPES.PASSWORD_RESET,
+    config.auth.passwordResetTtlMs,
+  );
+  await emailService.sendPasswordReset(user, token);
+}
+
+const selfAsActor = (user) => ({ id: String(user._id) });
+
+// ---------------------------------------------------------------------------
+
+/**
+ * @returns {{ user, permissions, accessToken, refreshToken, persistent }}
+ *   `user.mustChangePassword` tells the frontend to send them to "set your password" first.
+ */
+export async function login({ email, password, remember }, requestInfo) {
+  const user = await User.findOne({ email }).select('+password');
+
+  // Same error and the same amount of work whether or not the email exists,
+  // so login can't be used to find out who has an account.
+  const isPasswordCorrect = user
+    ? await user.isPasswordCorrect(password)
+    : await simulatePasswordCheck(password);
+
+  if (!isPasswordCorrect) {
+    throw ApiError.unauthorized('Invalid email or password', { code: 'INVALID_CREDENTIALS' });
+  }
+  if (!user.isActive) {
+    throw ApiError.forbidden('Your account has been deactivated. Please contact an administrator.', {
+      code: 'ACCOUNT_DISABLED',
+    });
+  }
+
+  user.lastLoginAt = new Date();
+  const [tokens] = await Promise.all([
+    issueAuthTokens(user, requestInfo, { persistent: remember }),
+    User.updateOne({ _id: user._id }, { lastLoginAt: user.lastLoginAt }),
+  ]);
+  return { ...(await toSessionPayload(user)), ...tokens };
+}
+
+export async function refresh(refreshToken, requestInfo) {
+  if (!refreshToken) {
+    throw ApiError.unauthorized('You are not logged in', { code: 'REFRESH_TOKEN_MISSING' });
+  }
+
+  const session = await sessionService.rotateSession(refreshToken, requestInfo);
+  const user = await User.findById(session.userId);
+
+  if (!user || !user.isActive) {
+    await sessionService.revokeSession(session.sessionId);
+    throw ApiError.unauthorized('Your session has expired. Please log in again.', {
+      code: 'INVALID_REFRESH_TOKEN',
+    });
+  }
+
+  return {
+    ...(await toSessionPayload(user)),
+    accessToken: signAccessToken(user),
+    refreshToken: session.refreshToken,
+    persistent: session.persistent,
+  };
+}
+
+export async function logout(refreshToken) {
+  if (refreshToken) await sessionService.revokeSessionByToken(refreshToken);
+}
+
+/** Signs the user out on every device, and kills access tokens that are still valid. */
+export async function logoutAllDevices(actor, requestInfo) {
+  await Promise.all([
+    User.updateOne({ _id: actor.id }, { $inc: { tokenVersion: 1 } }),
+    sessionService.revokeAllSessions(actor.id),
+  ]);
+  await recordAudit({
+    actor,
+    action: AUDIT_ACTIONS.AUTH_LOGOUT_ALL,
+    target: { type: 'user', id: actor.id },
+    requestInfo,
+  });
+}
+
+/**
+ * Email-based reset. Only useful once SMTP is configured; until then admins reset passwords
+ * from the Users screen. Always returns immediately with no result, whether or not the email
+ * is registered, so neither the response nor its timing reveals which emails have accounts.
+ */
+export function requestPasswordReset(email) {
+  runInBackground(sendPasswordResetEmail(email), 'Failed to process password reset request');
+}
+
+export async function resetPassword({ token, password }, requestInfo) {
+  const invalidLink = () =>
+    ApiError.badRequest('This reset link is invalid or has expired. Please request a new one.', {
+      code: 'INVALID_RESET_TOKEN',
+    });
+
+  const userId = await oneTimeTokenService.consumeToken(token, TOKEN_TYPES.PASSWORD_RESET);
+  if (!userId) throw invalidLink();
+
+  const user = await User.findById(userId);
+  if (!user || !user.isActive) throw invalidLink();
+
+  user.password = password;
+  user.mustChangePassword = false; // they chose this one themselves
+  user.tokenVersion += 1; // invalidate access tokens issued before the reset
+  await user.save();
+
+  await Promise.all([
+    sessionService.revokeAllSessions(user._id),
+    recordAudit({
+      actor: selfAsActor(user),
+      action: AUDIT_ACTIONS.AUTH_PASSWORD_RESET,
+      target: { type: 'user', id: user._id },
+      requestInfo,
+    }),
+  ]);
+  runInBackground(emailService.sendPasswordChanged(user), 'Failed to send password-changed email');
+}
+
+/**
+ * Changes the password (including replacing a temporary one), signs out every other device,
+ * and keeps this device signed in the same way it was before.
+ */
+export async function changePassword(
+  actor,
+  { currentPassword, newPassword },
+  requestInfo,
+  currentRefreshToken,
+) {
+  const user = await User.findById(actor.id).select('+password');
+  if (!user) throw ApiError.notFound('User not found');
+
+  if (!(await user.isPasswordCorrect(currentPassword))) {
+    // 400 rather than 401: the session is fine, the input is wrong.
+    throw ApiError.badRequest('Current password is incorrect', { code: 'INVALID_CURRENT_PASSWORD' });
+  }
+
+  const persistent = await sessionService.isPersistentSession(currentRefreshToken);
+
+  user.password = newPassword;
+  user.mustChangePassword = false;
+  user.tokenVersion += 1;
+  await user.save();
+
+  await Promise.all([
+    sessionService.revokeAllSessions(user._id),
+    recordAudit({
+      actor,
+      action: AUDIT_ACTIONS.AUTH_PASSWORD_CHANGE,
+      target: { type: 'user', id: user._id },
+      requestInfo,
+    }),
+  ]);
+  runInBackground(emailService.sendPasswordChanged(user), 'Failed to send password-changed email');
+
+  const tokens = await issueAuthTokens(user, requestInfo, { persistent });
+  return { ...(await toSessionPayload(user)), ...tokens };
+}

@@ -1,0 +1,50 @@
+import mongoose from 'mongoose';
+import { toJSONOptions } from '#utils/mongoose.js';
+
+export const AUDIT_ACTIONS = Object.freeze({
+  USER_CREATE: 'user.create',
+  USER_UPDATE: 'user.update',
+  USER_PASSWORD_RESET: 'user.password_reset',
+
+  ROLE_CREATE: 'role.create',
+  ROLE_UPDATE: 'role.update',
+  ROLE_DELETE: 'role.delete',
+
+  REGION_CREATE: 'region.create',
+  REGION_UPDATE: 'region.update',
+  TEAM_CREATE: 'team.create',
+  TEAM_UPDATE: 'team.update',
+
+  AUTH_PASSWORD_RESET: 'auth.password_reset',
+  AUTH_PASSWORD_CHANGE: 'auth.password_change',
+  AUTH_LOGOUT_ALL: 'auth.logout_all',
+
+  // Used by the Lead module
+  LEAD_EXPORT: 'lead.export',
+  LEAD_PHONE_REVEAL: 'lead.phone_reveal',
+});
+
+/**
+ * Append-only record of security-relevant actions: who did what, to what, and when.
+ * There are deliberately no update or delete endpoints for this collection.
+ */
+const auditLogSchema = new mongoose.Schema(
+  {
+    actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    action: { type: String, enum: Object.values(AUDIT_ACTIONS), required: true },
+    targetType: { type: String },
+    targetId: { type: mongoose.Schema.Types.ObjectId },
+    // e.g. { role: { from: 'sales-exec', to: 'team-lead' } }. Never contains secrets.
+    changes: { type: mongoose.Schema.Types.Mixed },
+    ip: { type: String },
+    userAgent: { type: String },
+  },
+  { timestamps: { createdAt: true, updatedAt: false }, toJSON: toJSONOptions() },
+);
+
+auditLogSchema.index({ createdAt: -1 });
+auditLogSchema.index({ actor: 1, createdAt: -1 });
+auditLogSchema.index({ targetId: 1, createdAt: -1 });
+auditLogSchema.index({ action: 1, createdAt: -1 });
+
+export const AuditLog = mongoose.model('AuditLog', auditLogSchema);

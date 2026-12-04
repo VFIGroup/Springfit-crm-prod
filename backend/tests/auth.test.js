@@ -1,0 +1,367 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import request from 'supertest';
+import {
+  API,
+  PASSWORD,
+  getRefreshCookie,
+  getRefreshCookieHeader,
+  startTestServer,
+  uniqueEmail,
+  waitFor,
+} from './helpers.js';
+
+let server;
+let app;
+
+before(async () => {
+  server = await startTestServer();
+  app = server.app;
+});
+
+after(async () => {
+  await server?.stop();
+});
+
+const getMe = (accessToken) =>
+  request(app).get(`${API}/users/me`).set('Authorization', `Bearer ${accessToken}`);
+const refresh = (cookie) => request(app).post(`${API}/auth/refresh`).set('Cookie', cookie);
+
+describe('Login', () => {
+  it('logs in and returns the user with role, permissions and an httpOnly refresh cookie', async () => {
+    const user = await server.createUser({ role: 'sales-exec' });
+    const { res, accessToken } = await server.login(user.email);
+
+    assert.equal(res.status, 200);
+    const { user: body, permissions } = res.body.data;
+    assert.equal(body.email, user.email);
+    assert.equal(body.role.slug, 'sales-exec');
+    assert.equal(body.role.scope, 'own');
+    assert.equal(body.status, 'active');
+    assert.equal(body.mustChangePassword, false);
+    assert.equal(body.password, undefined);
+    assert.equal(body.tokenVersion, undefined);
+    assert.ok(permissions.includes('lead.view'));
+    assert.ok(!permissions.includes('lead.export'));
+
+    const cookie = getRefreshCookieHeader(res);
+    assert.match(cookie, /HttpOnly/);
+    assert.match(cookie, /Path=\/api\/v1\/auth/);
+    assert.match(cookie, /SameSite=Strict/);
+    assert.equal(res.headers['cache-control'], 'no-store');
+
+    const me = await getMe(accessToken);
+    assert.equal(me.status, 200);
+    assert.deepEqual(me.body.data.permissions, permissions);
+  });
+
+  it('stores a bcrypt hash, never the plain password', async () => {
+    const user = await server.createUser();
+    const stored = await server.models.User.findById(user._id).select('+password').lean();
+    assert.notEqual(stored.password, PASSWORD);
+    assert.match(stored.password, /^\$2[aby]\$/);
+  });
+
+  it('gives the same answer for a wrong password and an unknown email', async () => {
+    const user = await server.createUser();
+    const wrongPassword = await server.login(user.email, 'WrongPassword1');
+    const unknownEmail = await server.login(uniqueEmail());
+
+    assert.equal(wrongPassword.res.status, 401);
+    assert.deepEqual(wrongPassword.res.body, unknownEmail.res.body);
+  });
+
+  it('blocks NoSQL operator injection', async () => {
+    const res = await request(app)
+      .post(`${API}/auth/login`)
+      .send({ email: { $ne: null }, password: { $ne: null } });
+    assert.equal(res.status, 400);
+  });
+
+  it('refuses deactivated accounts', async () => {
+    const user = await server.createUser({ isActive: false });
+    const { res } = await server.login(user.email);
+    assert.equal(res.status, 403);
+    assert.equal(res.body.code, 'ACCOUNT_DISABLED');
+  });
+
+  it('has no public signup', async () => {
+    const res = await request(app)
+      .post(`${API}/auth/signup`)
+      .send({ name: 'X', email: uniqueEmail(), password: PASSWORD });
+    assert.equal(res.status, 404);
+  });
+});
+
+describe('Keep me signed in', () => {
+  it('without it, the refresh cookie is a browser-session cookie and the server session is short', async () => {
+    const user = await server.createUser();
+    const { res } = await server.login(user.email, PASSWORD, { remember: false });
+
+    assert.doesNotMatch(getRefreshCookieHeader(res), /Max-Age|Expires/);
+    const session = await server.models.Session.findOne({ user: user._id }).lean();
+    assert.equal(session.persistent, false);
+    assert.ok(session.expiresAt - Date.now() <= 12 * 60 * 60 * 1000 + 1000);
+  });
+
+  it('with it, the cookie lasts 7 days, and stays persistent after refreshing', async () => {
+    const user = await server.createUser();
+    const { res, refreshCookie } = await server.login(user.email, PASSWORD, { remember: true });
+    assert.match(getRefreshCookieHeader(res), /Max-Age=604800/);
+
+    const refreshed = await refresh(refreshCookie);
+    assert.equal(refreshed.status, 200);
+    assert.match(getRefreshCookieHeader(refreshed), /Max-Age=604800/);
+  });
+});
+
+describe('Temporary passwords', () => {
+  it('a user on a temporary password can only change it (or see who they are)', async () => {
+    const user = await server.createUser({ mustChangePassword: true });
+    const { res, accessToken, refreshCookie } = await server.login(user.email);
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.user.mustChangePassword, true);
+
+    const api = server.authedApi(accessToken, refreshCookie);
+    assert.equal((await api.get('/users/me')).status, 200);
+
+    const blocked = await api.patch('/users/me', { name: 'Someone' });
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.body.code, 'PASSWORD_CHANGE_REQUIRED');
+
+    const changed = await api.patch('/auth/change-password', {
+      currentPassword: PASSWORD,
+      newPassword: 'MyOwnPass99',
+    });
+    assert.equal(changed.status, 200);
+    assert.equal(changed.body.data.user.mustChangePassword, false);
+
+    const newApi = server.authedApi(changed.body.data.accessToken);
+    assert.equal((await newApi.patch('/users/me', { name: 'Someone' })).status, 200);
+  });
+});
+
+describe('Protected routes', () => {
+  it('requires a bearer token', async () => {
+    const res = await request(app).get(`${API}/users/me`);
+    assert.equal(res.status, 401);
+    assert.equal(res.body.code, 'AUTH_REQUIRED');
+  });
+
+  it('rejects a forged token', async () => {
+    const res = await getMe('not.a.real-token');
+    assert.equal(res.status, 401);
+    assert.equal(res.body.code, 'INVALID_TOKEN');
+  });
+
+  it('locks out a user as soon as they are deactivated', async () => {
+    const { user, accessToken } = await server.signedIn();
+    await server.models.User.updateOne({ _id: user._id }, { isActive: false });
+    const res = await getMe(accessToken);
+    assert.equal(res.status, 401);
+    assert.equal(res.body.code, 'SESSION_REVOKED');
+  });
+
+  it('lets users edit only their own name and phone', async () => {
+    const { api, user } = await server.signedIn();
+    const res = await api.patch('/users/me', {
+      name: 'New Name',
+      role: 'admin',
+      email: 'hacker@example.com',
+    });
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.user.name, 'New Name');
+    assert.equal(res.body.data.user.role.slug, 'sales-exec');
+    assert.equal(res.body.data.user.email, user.email);
+  });
+});
+
+describe('Refresh tokens and logout', () => {
+  it('rotates the refresh token on every use and returns the session again', async () => {
+    const { refreshCookie, user } = await server.signedIn();
+    const res = await refresh(refreshCookie);
+
+    assert.equal(res.status, 200);
+    assert.ok(res.body.data.accessToken);
+    assert.equal(res.body.data.user.email, user.email);
+    assert.ok(Array.isArray(res.body.data.permissions));
+    const newCookie = getRefreshCookie(res);
+    assert.ok(newCookie);
+    assert.notEqual(newCookie, refreshCookie);
+  });
+
+  it('revokes the whole session when an old refresh token is replayed', async () => {
+    const { refreshCookie: original } = await server.signedIn();
+    const rotated = getRefreshCookie(await refresh(original));
+
+    const replay = await refresh(original);
+    assert.equal(replay.status, 401);
+    assert.equal(replay.body.code, 'INVALID_REFRESH_TOKEN');
+
+    // The legitimate (newer) token is now dead too: the device must log in again.
+    assert.equal((await refresh(rotated)).status, 401);
+  });
+
+  it('rejects refresh without a cookie', async () => {
+    const res = await request(app).post(`${API}/auth/refresh`);
+    assert.equal(res.status, 401);
+    assert.equal(res.body.code, 'REFRESH_TOKEN_MISSING');
+  });
+
+  it('logout ends the session', async () => {
+    const { refreshCookie } = await server.signedIn();
+    const res = await request(app).post(`${API}/auth/logout`).set('Cookie', refreshCookie);
+    assert.equal(res.status, 200);
+    assert.match(res.headers['set-cookie'][0], /refresh_token=;/);
+    assert.equal((await refresh(refreshCookie)).status, 401);
+  });
+
+  it('logout-all ends every session and invalidates live access tokens', async () => {
+    const laptop = await server.signedIn();
+    const phone = await server.login(laptop.user.email);
+
+    const res = await server.authedApi(phone.accessToken).post('/auth/logout-all');
+    assert.equal(res.status, 200);
+
+    assert.equal((await getMe(laptop.accessToken)).status, 401);
+    assert.equal((await getMe(phone.accessToken)).status, 401);
+    assert.equal((await refresh(laptop.refreshCookie)).status, 401);
+    assert.equal((await refresh(phone.refreshCookie)).status, 401);
+  });
+});
+
+describe('Email password reset (for when SMTP is configured)', () => {
+  const forgot = (email) => request(app).post(`${API}/auth/forgot-password`).send({ email });
+  const reset = (token, password) =>
+    request(app).post(`${API}/auth/reset-password`).send({ token, password });
+  const resetEmailFor = (email, exclude) =>
+    waitFor(() => server.outbox.find((m) => m.type === 'reset' && m.to === email && m !== exclude));
+
+  it('responds identically whether or not the email exists', async () => {
+    const user = await server.createUser();
+    const unknownEmail = uniqueEmail();
+
+    const known = await forgot(user.email);
+    const unknown = await forgot(unknownEmail);
+
+    assert.equal(known.status, 200);
+    assert.deepEqual(known.body, unknown.body);
+
+    await resetEmailFor(user.email);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(
+      server.outbox.find((m) => m.to === unknownEmail),
+      undefined,
+    );
+  });
+
+  it('resets the password with a single-use token and signs out everywhere', async () => {
+    const { user, accessToken, refreshCookie } = await server.signedIn();
+    await forgot(user.email);
+    const { token } = await resetEmailFor(user.email);
+
+    assert.equal((await reset(token, 'BrandNewPass1')).status, 200);
+
+    assert.equal((await server.login(user.email)).res.status, 401);
+    assert.equal((await getMe(accessToken)).status, 401);
+    assert.equal((await refresh(refreshCookie)).status, 401);
+    assert.equal((await server.login(user.email, 'BrandNewPass1')).res.status, 200);
+
+    const reuse = await reset(token, 'AnotherPass1');
+    assert.equal(reuse.status, 400);
+    assert.equal(reuse.body.code, 'INVALID_RESET_TOKEN');
+
+    await waitFor(() => server.outbox.find((m) => m.type === 'password-changed' && m.to === user.email));
+  });
+
+  it('only the most recent reset link works', async () => {
+    const user = await server.createUser();
+    await forgot(user.email);
+    const first = await resetEmailFor(user.email);
+    await forgot(user.email);
+    const second = await resetEmailFor(user.email, first);
+
+    assert.equal((await reset(first.token, 'BrandNewPass1')).status, 400);
+    assert.equal((await reset(second.token, 'BrandNewPass1')).status, 200);
+  });
+
+  it('enforces password strength on reset', async () => {
+    const res = await reset('some-token', 'weak');
+    assert.equal(res.status, 400);
+    assert.equal(res.body.code, 'VALIDATION_ERROR');
+  });
+});
+
+describe('Change password', () => {
+  it('requires the correct current password', async () => {
+    const { api } = await server.signedIn();
+    const res = await api.patch('/auth/change-password', {
+      currentPassword: 'WrongPass1',
+      newPassword: 'BrandNewPass1',
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.code, 'INVALID_CURRENT_PASSWORD');
+  });
+
+  it('changes the password, keeps this device signed in and signs out the others', async () => {
+    const { user, api, accessToken } = await server.signedIn();
+    const otherDevice = await server.login(user.email);
+
+    const res = await api.patch('/auth/change-password', {
+      currentPassword: PASSWORD,
+      newPassword: 'BrandNewPass1',
+    });
+    assert.equal(res.status, 200);
+
+    assert.equal((await getMe(res.body.data.accessToken)).status, 200);
+    assert.equal((await getMe(accessToken)).status, 401);
+    assert.equal((await refresh(otherDevice.refreshCookie)).status, 401);
+    assert.equal((await refresh(getRefreshCookie(res))).status, 200);
+    assert.equal((await server.login(user.email, 'BrandNewPass1')).res.status, 200);
+  });
+
+  it('keeps "Keep me signed in" after changing the password', async () => {
+    const { user } = await server.signedIn({ remember: true });
+    const session = await server.login(user.email, PASSWORD, { remember: true });
+    const api = server.authedApi(session.accessToken, session.refreshCookie);
+
+    const res = await api.patch('/auth/change-password', {
+      currentPassword: PASSWORD,
+      newPassword: 'BrandNewPass1',
+    });
+    assert.equal(res.status, 200);
+    assert.match(getRefreshCookieHeader(res), /Max-Age=604800/);
+  });
+});
+
+describe('General', () => {
+  it('health check reports the database as up', async () => {
+    const res = await request(app).get('/health');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.database, 'up');
+  });
+
+  it('returns JSON 404 for unknown routes', async () => {
+    const res = await request(app).get(`${API}/does-not-exist`);
+    assert.equal(res.status, 404);
+    assert.equal(res.body.code, 'ROUTE_NOT_FOUND');
+  });
+
+  it('returns 400 for malformed JSON', async () => {
+    const res = await request(app)
+      .post(`${API}/auth/login`)
+      .set('Content-Type', 'application/json')
+      .send('{"email": ');
+    assert.equal(res.status, 400);
+    assert.equal(res.body.code, 'INVALID_JSON');
+  });
+
+  it('sets security headers and a request id', async () => {
+    const res = await request(app).get('/health');
+    assert.equal(res.headers['x-powered-by'], undefined);
+    assert.ok(res.headers['x-content-type-options']);
+    assert.ok(res.headers['x-request-id']);
+  });
+});

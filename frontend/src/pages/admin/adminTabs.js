@@ -1,0 +1,10 @@
+import { P } from '../../constants/permissions'
+
+/** Sections of "Users and roles". A tab shows if the user has any of its permissions. */
+export const ADMIN_TABS = [
+  { to: '/admin/users', label: 'Users', permissions: [P.USER_VIEW] },
+  { to: '/admin/roles', label: 'Roles', permissions: [P.ROLE_MANAGE, P.USER_MANAGE, P.USER_VIEW] },
+  { to: '/admin/teams', label: 'Teams & regions', permissions: [P.ORG_MANAGE, P.USER_MANAGE, P.USER_VIEW] },
+]
+
+export const ADMIN_PERMISSIONS = [...new Set(ADMIN_TABS.flatMap((tab) => tab.permissions))]

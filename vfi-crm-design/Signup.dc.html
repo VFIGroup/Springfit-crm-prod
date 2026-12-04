@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VFI CRM · Request access</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F6FB}
+*{box-sizing:border-box}
+a{color:#5856D6}a:hover{color:#4442B8}
+button,input,select{font-family:inherit}
+input:focus,select:focus{border-color:#8C8AF0;outline:3px solid #E6E5FB;background:#FFFFFF}
+@media (max-width:760px){.roles{display:none}.brand{padding:28px 24px}}
+</style>
+</helmet>
+<div style="font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#1D1B2F;min-height:100vh;padding:16px;display:flex;flex-wrap:wrap;gap:16px;background:#F6F6FB">
+
+<div class="brand" style="flex:1 1 520px;background:{{accentTint}};border-radius:28px;padding:44px 52px;display:flex;flex-direction:column;justify-content:space-between;gap:40px;position:relative;overflow:hidden">
+<div aria-hidden="true" style="position:absolute;right:-140px;top:-140px;width:420px;height:420px;border-radius:50%;background:#FFFFFF;opacity:0.5"></div>
+<div aria-hidden="true" style="position:absolute;left:-90px;bottom:-120px;width:300px;height:300px;border-radius:50%;background:#FFFFFF;opacity:0.4"></div>
+
+<div style="display:flex;align-items:center;gap:12px;position:relative">
+<div style="width:44px;height:44px;border-radius:14px;background:{{accent}};color:#FFFFFF;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px">V</div>
+<div style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:700;font-size:17px">VFI CRM</span><span style="font-size:12.5px;color:#5F5E75">Lead desk</span></div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:28px;position:relative;max-width:520px">
+<div style="display:flex;flex-direction:column;gap:14px">
+<p style="margin:0;font-size:40px;line-height:1.12;font-weight:700;letter-spacing:-0.03em">Your role decides what you see.</p>
+<p style="margin:0;font-size:16px;line-height:1.6;color:#5F5E75">After an admin approves you, the CRM shows only the leads your role needs, with customer numbers masked where they should be.</p>
+</div>
+<div class="roles" style="display:flex;flex-direction:column;gap:10px">
+<sc-for list="{{roles}}" as="r" hint-placeholder-count="4">
+<div style="display:flex;align-items:center;gap:14px;background:#FFFFFF;border-radius:18px;padding:13px 16px;box-shadow:0 1px 2px rgba(29,27,47,0.04),0 10px 24px -12px rgba(29,27,47,0.12)">
+<span style="width:38px;height:38px;border-radius:12px;background:{{r.bg}};color:{{r.fg}};font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none">{{r.abbr}}</span>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><span style="font-size:14px;font-weight:600">{{r.name}}</span><span style="font-size:12.5px;color:#6B6A80">{{r.sees}}</span></div>
+</div>
+</sc-for>
+</div>
+</div>
+
+<p style="margin:0;font-size:12.5px;color:#5F5E75;position:relative">© 2026 VFI Group · For internal use only</p>
+</div>
+
+<div style="flex:1 1 480px;display:flex;align-items:center;justify-content:center;padding:40px 24px;background:#FFFFFF;border-radius:28px;border:1px solid #EEEEF4">
+<sc-if value="{{notSent}}" hint-placeholder-val="{{true}}">
+<form style="width:100%;max-width:500px;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;flex-direction:column;gap:8px">
+<h1 style="margin:0;font-size:30px;font-weight:700;letter-spacing:-0.025em">Request access</h1>
+<p style="margin:0;font-size:14.5px;line-height:1.55;color:#6B6A80">Fill this in and your CRM admin will approve your account and assign your role.</p>
+</div>
+
+<div style="display:flex;flex-wrap:wrap;gap:16px">
+<div style="flex:1 1 200px;display:flex;flex-direction:column;gap:8px"><label for="su-name" style="font-size:13px;font-weight:600;color:#3F3E55">Full name</label><input id="su-name" type="text" autocomplete="name" placeholder="As on your employee ID" style="height:50px;border:1px solid #E6E6EF;border-radius:14px;padding:0 16px;font-size:14.5px;color:#1D1B2F;background:#F8F8FB"></div>
+<div style="flex:1 1 200px;display:flex;flex-direction:column;gap:8px"><label for="su-emp" style="font-size:13px;font-weight:600;color:#3F3E55">Employee ID</label><input id="su-emp" type="text" placeholder="[EMPLOYEE ID FORMAT]" style="height:50px;border:1px solid #E6E6EF;border-radius:14px;padding:0 16px;font-size:14.5px;color:#1D1B2F;background:#F8F8FB"></div>
+</div>
+
+<div style="display:flex;flex-wrap:wrap;gap:16px">
+<div style="flex:1 1 200px;display:flex;flex-direction:column;gap:8px"><label for="su-email" style="font-size:13px;font-weight:600;color:#3F3E55">Work email</label><input id="su-email" type="email" autocomplete="email" placeholder="name@company.com" style="height:50px;border:1px solid #E6E6EF;border-radius:14px;padding:0 16px;font-size:14.5px;color:#1D1B2F;background:#F8F8FB"></div>
+<div style="flex:1 1 200px;display:flex;flex-direction:column;gap:8px"><label for="su-phone" style="font-size:13px;font-weight:600;color:#3F3E55">Mobile number</label><input id="su-phone" type="tel" autocomplete="tel" placeholder="+91" style="height:50px;border:1px solid #E6E6EF;border-radius:14px;padding:0 16px;font-size:14.5px;color:#1D1B2F;background:#F8F8FB"></div>
+</div>
+
+<div style="display:flex;flex-wrap:wrap;gap:16px">
+<div style="flex:1 1 200px;display:flex;flex-direction:column;gap:8px"><label for="su-dept" style="font-size:13px;font-weight:600;color:#3F3E55">Department</label><select id="su-dept" style="height:50px;border:1px solid #E6E6EF;border-radius:14px;padding:0 14px;font-size:14.5px;color:#1D1B2F;background:#F8F8FB"><option>Select department</option><option>Sales / telecalling</option><option>Store</option><option>Dealer / distributor</option><option>Marketing</option><option>Management</option></select></div>
+<div style="flex:1 1 200px;display:flex;flex-direction:column;gap:8px"><label for="su-region" style="font-size:13px;font-weight:600;color:#3F3E55">Region or store</label><select id="su-region" style="height:50px;border:1px solid #E6E6EF;border-radius:14px;padding:0 14px;font-size:14.5px;color:#1D1B2F;background:#F8F8FB"><option>Select region or store</option><option>Head office</option><option>Delhi NCR</option><option>North</option><option>West</option><option>South</option><option>East</option></select></div>
+</div>
+
+<div style="display:flex;flex-wrap:wrap;gap:16px">
+<div style="flex:1 1 200px;display:flex;flex-direction:column;gap:8px"><label for="su-pw" style="font-size:13px;font-weight:600;color:#3F3E55">Password</label><input id="su-pw" type="password" autocomplete="new-password" placeholder="At least 8 characters" style="height:50px;border:1px solid #E6E6EF;border-radius:14px;padding:0 16px;font-size:14.5px;color:#1D1B2F;background:#F8F8FB"></div>
+<div style="flex:1 1 200px;display:flex;flex-direction:column;gap:8px"><label for="su-pw2" style="font-size:13px;font-weight:600;color:#3F3E55">Confirm password</label><input id="su-pw2" type="password" autocomplete="new-password" placeholder="Type it again" style="height:50px;border:1px solid #E6E6EF;border-radius:14px;padding:0 16px;font-size:14.5px;color:#1D1B2F;background:#F8F8FB"></div>
+</div>
+
+<label style="display:flex;align-items:flex-start;gap:10px;font-size:13.5px;line-height:1.5;color:#3F3E55;cursor:pointer;padding:4px 0"><input type="checkbox" style="width:18px;height:18px;margin:2px 0 0;flex:none;accent-color:{{accent}}">I will use customer lead data only for VFI work and follow the company’s data policy.</label>
+
+<button type="button" onClick="{{send}}" style="height:52px;border-radius:14px;border:0;background:{{accent}};color:#FFFFFF;font-size:15px;font-weight:700;cursor:pointer;box-shadow:0 8px 20px -8px {{accentShadow}}">Request access</button>
+
+<p style="margin:0;font-size:14px;color:#6B6A80;text-align:center">Already have an account? <a href="Login.dc.html" style="font-weight:600;color:{{accent}};text-decoration:none">Sign in</a></p>
+</form>
+</sc-if>
+
+<sc-if value="{{sent}}" hint-placeholder-val="{{false}}">
+<div style="width:100%;max-width:420px;display:flex;flex-direction:column;align-items:flex-start;gap:18px">
+<span style="width:60px;height:60px;border-radius:18px;background:#E4F5EE;color:#1F7A5C;display:flex;align-items:center;justify-content:center"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span>
+<h1 style="margin:0;font-size:30px;font-weight:700;letter-spacing:-0.025em">Request sent</h1>
+<p style="margin:0;font-size:15px;line-height:1.6;color:#6B6A80">Your CRM admin will review it and assign your role. You will get an email and an SMS when your account is ready.</p>
+<a href="Login.dc.html" style="height:52px;padding:0 24px;border-radius:14px;background:{{accent}};color:#FFFFFF;font-size:15px;font-weight:700;text-decoration:none;display:flex;align-items:center;justify-content:center">Back to sign in</a>
+</div>
+</sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#5856D6","options":["#5856D6","#2F6FD0","#23775E","#C0466A"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { sent: false };
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#5856D6';
+    const isHex = /^#[0-9a-fA-F]{6}$/.test(accent);
+    const sent = this.state.sent;
+    return {
+      accent,
+      accentTint: isHex ? accent + '17' : '#EFEFFC',
+      accentShadow: isHex ? accent + '80' : 'rgba(88,86,214,0.5)',
+      sent,
+      notSent: !sent,
+      send: () => this.setState({ sent: true }),
+      roles: [
+        { abbr: 'TC', name: 'Telecaller', sees: 'Only the leads assigned to them', bg: '#EEEDFC', fg: '#4B49C8' },
+        { abbr: 'SM', name: 'Store manager', sees: 'Leads and visits for their store', bg: '#E4F5EE', fg: '#1F7A5C' },
+        { abbr: 'RM', name: 'Sales manager', sees: 'Their team and region', bg: '#E7F1FC', fg: '#2563A8' },
+        { abbr: 'MK', name: 'Marketing', sees: 'Campaign and source reports, read-only', bg: '#FDEFE6', fg: '#A0501A' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { SCOPE_RANK } from '../constants/permissions'
+import { api, onSessionEvent, refreshSession, setAccessToken } from '../lib/api'
+import { queryClient } from '../lib/queryClient'
+import { AuthContext } from './AuthContext'
+
+const NO_PERMISSIONS = new Set()
+const SIGNED_OUT = { status: 'unauthenticated', user: null, permissions: NO_PERMISSIONS }
+
+/** Holds who is signed in. Wrap the app in it once (see main.jsx). */
+export function AuthProvider({ children }) {
+  const [session, setSession] = useState({ ...SIGNED_OUT, status: 'loading' })
+  const signedInUserId = useRef(null)
+
+  const applySession = useCallback(({ user, permissions, accessToken }) => {
+    // A different person signed in on this browser: drop everything cached for the last one.
+    if (signedInUserId.current && signedInUserId.current !== user.id) queryClient.clear()
+    signedInUserId.current = user.id
+    setAccessToken(accessToken)
+    setSession({ status: 'authenticated', user, permissions: new Set(permissions) })
+  }, [])
+
+  const clearSession = useCallback(() => {
+    signedInUserId.current = null
+    setAccessToken(null)
+    queryClient.clear()
+    setSession(SIGNED_OUT)
+  }, [])
+
+  // On first load, restore the session from the refresh cookie (if there is one).
+  useEffect(() => {
+    let cancelled = false
+    refreshSession()
+      .then((data) => !cancelled && applySession(data))
+      .catch(() => !cancelled && clearSession())
+    return () => {
+      cancelled = true
+    }
+  }, [applySession, clearSession])
+
+  // React to the API saying the session ended or a password change is needed.
+  useEffect(() => {
+    onSessionEvent((event) => {
+      if (event === 'expired') clearSession()
+      if (event === 'password-change-required') {
+        setSession((current) =>
+          current.user ? { ...current, user: { ...current.user, mustChangePassword: true } } : current,
+        )
+      }
+    })
+    return () => onSessionEvent(() => {})
+  }, [clearSession])
+
+  const login = useCallback(
+    async ({ email, password, remember }) => {
+      const { data } = await api.post('/auth/login', { email, password, remember })
+      applySession(data)
+      return data.user
+    },
+    [applySession],
+  )
+
+  const logout = useCallback(async () => {
+    try {
+      await api.post('/auth/logout')
+    } catch {
+      // Sign out locally even if the server can't be reached.
+    }
+    clearSession()
+  }, [clearSession])
+
+  const changePassword = useCallback(
+    async ({ currentPassword, newPassword }) => {
+      const { data } = await api.patch('/auth/change-password', { currentPassword, newPassword })
+      applySession(data)
+    },
+    [applySession],
+  )
+
+  const value = useMemo(
+    () => ({
+      ...session,
+      can: (permission) => session.permissions.has(permission),
+      canAny: (permissions) => permissions.some((permission) => session.permissions.has(permission)),
+      /**
+       * Same rule as the API: you may assign or edit a role only if you already hold all of its
+       * permissions and your scope is at least as wide. Used to lock what can't be granted.
+       */
+      canGrant: (role) =>
+        Boolean(role) &&
+        role.permissions.every((permission) => session.permissions.has(permission)) &&
+        SCOPE_RANK[role.scope] <= SCOPE_RANK[session.user?.role?.scope ?? 'own'],
+      login,
+      logout,
+      changePassword,
+    }),
+    [session, login, logout, changePassword],
+  )
+
+  return <AuthContext value={value}>{children}</AuthContext>
+}

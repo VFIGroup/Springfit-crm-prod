@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VFI CRM · Lead dashboard</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F6FB}
+*{box-sizing:border-box}
+a{color:#5856D6}a:hover{color:#4442B8}
+button,input{font-family:inherit}
+.nav a{color:#5F5E75;text-decoration:none}
+.nav a:hover{background:#F6F6FB;color:#1D1B2F}
+.row:hover{background:#FAFAFD}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+</style>
+</helmet>
+<div style="font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#1D1B2F;background:#F6F6FB;min-height:100vh;padding:16px;display:flex;flex-wrap:wrap;align-items:stretch;gap:16px">
+
+<aside style="flex:1 1 256px;max-width:100%;background:#FFFFFF;border:1px solid #EEEEF4;border-radius:24px;padding:22px 14px;display:flex;flex-direction:column;gap:26px;box-shadow:0 1px 2px rgba(29,27,47,0.04),0 10px 30px -14px rgba(29,27,47,0.10)">
+<div style="display:flex;align-items:center;gap:12px;padding:0 10px">
+<div style="width:40px;height:40px;border-radius:13px;background:{{accent}};display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;color:#FFFFFF">V</div>
+<div style="display:flex;flex-direction:column;gap:2px">
+<span style="font-weight:700;font-size:16px">VFI CRM</span>
+<span style="font-size:12px;color:#6B6A80">Lead desk</span>
+</div>
+</div>
+
+<nav class="nav" aria-label="Main" style="display:flex;flex-direction:column;gap:2px;font-size:14px;font-weight:500">
+<span style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#6B6A80;padding:0 12px 8px">Menu</span>
+<a href="#" aria-current="page" style="display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:12px;background:{{accentTint}};color:{{accent}};font-weight:600"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"></rect><rect x="14" y="3" width="7" height="7" rx="2"></rect><rect x="3" y="14" width="7" height="7" rx="2"></rect><rect x="14" y="14" width="7" height="7" rx="2"></rect></svg>Dashboard</a>
+<a href="#" style="display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:12px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"></path><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c1.9.7 3.1 2.4 3.5 5.2"></path></svg>Leads<span style="margin-left:auto;font-size:11.5px;font-weight:700;background:#FDEFE6;color:#A0501A;border-radius:999px;padding:3px 9px">24 new</span></a>
+<a href="#" style="display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:12px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"></rect><rect x="10" y="4" width="5" height="11" rx="1.5"></rect><rect x="17" y="4" width="4" height="7" rx="1.5"></rect></svg>Pipeline</a>
+<a href="#" style="display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:12px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>Follow-ups<span style="margin-left:auto;font-size:12px;font-weight:600;color:#6B6A80">12</span></a>
+<a href="#" style="display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:12px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9l1.5-5h13L20 9"></path><path d="M4 9h16v2.5a2.7 2.7 0 0 1-5.3 0 2.7 2.7 0 0 1-5.4 0A2.7 2.7 0 0 1 4 11.5z"></path><path d="M5.5 14v6h13v-6"></path></svg>Stores</a>
+<a href="#" style="display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:12px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10v4h4l8 4V6L7 10z"></path><path d="M19 9.5a4 4 0 0 1 0 5"></path></svg>Campaigns</a>
+<a href="#" style="display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:12px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"></path></svg>Reports</a>
+<span style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#6B6A80;padding:20px 12px 8px">Admin</span>
+<a href="#" style="display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:12px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 7.8-8 9-4.6-1.2-8-4.5-8-9V6z"></path></svg>Users and roles</a>
+<a href="#" style="display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:12px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg>Settings</a>
+</nav>
+
+<div style="margin-top:auto;display:flex;flex-direction:column;gap:14px">
+<div style="background:#F6F6FB;border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:12px">
+<span style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#6B6A80">Lead sources</span>
+<sc-for list="{{integrations}}" as="i" hint-placeholder-count="3">
+<div style="display:flex;align-items:center;gap:10px;font-size:13px"><span style="width:8px;height:8px;border-radius:50%;background:#3DBE8B;box-shadow:0 0 0 3px #DDF3E9;flex:none"></span><span style="flex:1;color:#3F3E55;font-weight:500">{{i.name}}</span><span style="font-size:12px;font-weight:600;color:#1F7A5C">Live</span></div>
+</sc-for>
+</div>
+<div style="display:flex;align-items:center;gap:12px;padding:6px 10px">
+<div style="width:40px;height:40px;border-radius:50%;background:#EEEDFC;color:#4B49C8;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:none">VA</div>
+<div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-size:14px;font-weight:600">VFI Admin</span><span style="font-size:12px;color:#6B6A80">Super Admin</span></div>
+</div>
+</div>
+</aside>
+
+<main style="flex:999 1 560px;min-width:0;padding:12px 12px 24px;display:flex;flex-direction:column;gap:20px">
+
+<header style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px">
+<div style="display:flex;flex-direction:column;gap:6px">
+<span style="font-size:13.5px;color:#6B6A80">Good afternoon · Friday, 4 December</span>
+<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h1 style="margin:0;font-size:30px;font-weight:700;letter-spacing:-0.025em">Lead dashboard</h1><span style="font-size:11.5px;font-weight:700;color:#8A5A00;background:#FFF6DB;padding:4px 10px;border-radius:999px">Sample data</span></div>
+</div>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;flex:1 1 360px;justify-content:flex-end">
+<label style="display:flex;align-items:center;gap:10px;background:#FFFFFF;border:1px solid #EEEEF4;border-radius:14px;padding:0 16px;height:46px;flex:1 1 220px;max-width:360px;color:#6B6A80;box-shadow:0 1px 2px rgba(29,27,47,0.04)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg><span class="sr">Search leads</span><input type="search" placeholder="Search name, phone or city" style="border:0;outline:none;flex:1;min-width:0;font-size:14px;background:transparent;color:#1D1B2F"></label>
+<button aria-label="Notifications" style="position:relative;width:46px;height:46px;border-radius:14px;border:1px solid #EEEEF4;background:#FFFFFF;color:#3F3E55;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 1px 2px rgba(29,27,47,0.04)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"></path><path d="M10 20a2 2 0 0 0 4 0"></path></svg><span style="position:absolute;top:11px;right:12px;width:8px;height:8px;border-radius:50%;background:#F0A06A;box-shadow:0 0 0 2px #FFFFFF"></span></button>
+<button style="height:46px;padding:0 20px;border-radius:14px;border:0;background:{{accent}};color:#FFFFFF;font-weight:600;font-size:14px;display:flex;align-items:center;gap:8px;cursor:pointer;box-shadow:0 6px 16px -6px {{accentShadow}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add lead</button>
+</div>
+</header>
+
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
+<div role="group" aria-label="Brand" style="display:flex;flex-wrap:wrap;gap:8px">
+<sc-for list="{{brands}}" as="b" hint-placeholder-count="4"><button onClick="{{b.pick}}" aria-pressed="{{b.on}}" style="height:44px;padding:0 18px;border-radius:999px;border:1px solid {{b.bd}};background:{{b.bg}};color:{{b.fg}};font-weight:600;font-size:13.5px;cursor:pointer">{{b.label}}</button></sc-for>
+</div>
+<div role="group" aria-label="Date range" style="display:flex;background:#FFFFFF;border:1px solid #EEEEF4;border-radius:14px;padding:4px;gap:4px;box-shadow:0 1px 2px rgba(29,27,47,0.04)">
+<sc-for list="{{ranges}}" as="r" hint-placeholder-count="3"><button onClick="{{r.pick}}" aria-pressed="{{r.on}}" style="height:40px;padding:0 16px;border-radius:10px;border:0;background:{{r.bg}};color:{{r.fg}};font-weight:600;font-size:13.5px;cursor:pointer">{{r.label}}</button></sc-for>
+</div>
+</div>
+
+<section style="background:{{accentTint}};border-radius:24px;padding:22px 26px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:20px">
+<div style="display:flex;flex-direction:column;gap:6px;flex:1 1 360px">
+<span style="font-size:11.5px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:{{accent}}">Today’s focus</span>
+<h2 style="margin:0;font-size:21px;font-weight:700;letter-spacing:-0.015em">24 new leads are waiting for their first call</h2>
+<span style="font-size:14px;color:#5F5E75">The oldest one arrived 38 minutes ago.</span>
+</div>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:16px">
+<div style="display:flex;align-items:center;gap:10px">
+<div aria-hidden="true" style="display:flex">
+<span style="width:34px;height:34px;border-radius:50%;background:#E7F1FC;color:#2563A8;border:2px solid #FFFFFF;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center">RK</span>
+<span style="width:34px;height:34px;border-radius:50%;background:#E4F5EE;color:#1F7A5C;border:2px solid #FFFFFF;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-left:-10px">SM</span>
+<span style="width:34px;height:34px;border-radius:50%;background:#FDEFE6;color:#A0501A;border:2px solid #FFFFFF;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-left:-10px">AP</span>
+<span style="width:34px;height:34px;border-radius:50%;background:#FFFFFF;color:#3F3E55;border:2px solid #FFFFFF;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-left:-10px">+3</span>
+</div>
+<span style="font-size:13px;color:#5F5E75">6 telecallers online</span>
+</div>
+<button style="height:44px;padding:0 18px;border-radius:12px;border:0;background:#FFFFFF;color:#1D1B2F;font-weight:600;font-size:14px;cursor:pointer">Auto-assign</button>
+<button style="height:44px;padding:0 18px;border-radius:12px;border:0;background:{{accent}};color:#FFFFFF;font-weight:600;font-size:14px;cursor:pointer">Start calling</button>
+</div>
+</section>
+
+<div style="display:flex;flex-wrap:wrap;gap:16px">
+<div style="flex:1 1 220px;background:#FFFFFF;border:1px solid #EEEEF4;border-radius:22px;padding:20px;display:flex;flex-direction:column;gap:18px;box-shadow:0 1px 2px rgba(29,27,47,0.04),0 10px 30px -14px rgba(29,27,47,0.10)">
+<div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+<div style="display:flex;align-items:center;gap:10px"><span style="width:38px;height:38px;border-radius:12px;background:#EEEDFC;color:#4B49C8;display:flex;align-items:center;justify-content:center"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"></path><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c1.9.7 3.1 2.4 3.5 5.2"></path></svg></span><span style="font-size:13.5px;font-weight:600;color:#5F5E75">New leads</span></div>
+<span style="font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:{{k0.dbg}};color:{{k0.dfg}}">{{k0.delta}}</span>
+</div>
+<div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px">
+<div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:32px;font-weight:700;letter-spacing:-0.03em;line-height:1;font-variant-numeric:tabular-nums">{{k0.value}}</span><span style="font-size:12.5px;color:#6B6A80">{{k0.sub}}</span></div>
+<div aria-hidden="true" style="display:flex;align-items:flex-end;gap:3px;height:32px"><sc-for list="{{k0.spark}}" as="s" hint-placeholder-count="7"><span style="display:block;width:6px;border-radius:3px;height:{{s.h}}px;background:{{s.c}}"></span></sc-for></div>
+</div>
+</div>
+
+<div style="flex:1 1 220px;background:#FFFFFF;border:1px solid #EEEEF4;border-radius:22px;padding:20px;display:flex;flex-direction:column;gap:18px;box-shadow:0 1px 2px rgba(29,27,47,0.04),0 10px 30px -14px rgba(29,27,47,0.10)">
+<div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+<div style="display:flex;align-items:center;gap:10px"><span style="width:38px;height:38px;border-radius:12px;background:#E7F1FC;color:#2563A8;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"></path></svg></span><span style="font-size:13.5px;font-weight:600;color:#5F5E75">Contacted</span></div>
+<span style="font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:{{k1.dbg}};color:{{k1.dfg}}">{{k1.delta}}</span>
+</div>
+<div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px">
+<div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:32px;font-weight:700;letter-spacing:-0.03em;line-height:1;font-variant-numeric:tabular-nums">{{k1.value}}</span><span style="font-size:12.5px;color:#6B6A80">{{k1.sub}}</span></div>
+<div aria-hidden="true" style="display:flex;align-items:flex-end;gap:3px;height:32px"><sc-for list="{{k1.spark}}" as="s" hint-placeholder-count="7"><span style="display:block;width:6px;border-radius:3px;height:{{s.h}}px;background:{{s.c}}"></span></sc-for></div>
+</div>
+</div>
+
+<div style="flex:1 1 220px;background:#FFFFFF;border:1px solid #EEEEF4;border-radius:22px;padding:20px;display:flex;flex-direction:column;gap:18px;box-shadow:0 1px 2px rgba(29,27,47,0.04),0 10px 30px -14px rgba(29,27,47,0.10)">
+<div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+<div style="display:flex;align-items:center;gap:10px"><span style="width:38px;height:38px;border-radius:12px;background:#E4F5EE;color:#1F7A5C;display:flex;align-items:center;justify-content:center"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8 12.5l2.7 2.7L16 9.8"></path></svg></span><span style="font-size:13.5px;font-weight:600;color:#5F5E75">Converted</span></div>
+<span style="font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:{{k2.dbg}};color:{{k2.dfg}}">{{k2.delta}}</span>
+</div>
+<div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px">
+<div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:32px;font-weight:700;letter-spacing:-0.03em;line-height:1;font-variant-numeric:tabular-nums">{{k2.value}}</span><span style="font-size:12.5px;color:#6B6A80">{{k2.sub}}</span></div>
+<div aria-hidden="true" style="display:flex;align-items:flex-end;gap:3px;height:32px"><sc-for list="{{k2.spark}}" as="s" hint-placeholder-count="7"><span style="display:block;width:6px;border-radius:3px;height:{{s.h}}px;background:{{s.c}}"></span></sc-for></div>
+</div>
+</div>
+
+<div style="flex:1 1 220px;background:#FFFFFF;border:1px solid #EEEEF4;border-radius:22px;padding:20px;display:flex;flex-direction:column;gap:18px;box-shadow:0 1px 2px rgba(29,27,47,0.04),0 10px 30px -14px rgba(29,27,47,0.10)">
+<div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+<div style="display:flex;align-items:center;gap:10px"><span style="width:38px;height:38px;border-radius:12px;background:#FDEFE6;color:#A0501A;display:flex;align-items:center;justify-content:center"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span><span style="font-size:13.5px;font-weight:600;color:#5F5E75">First response</span></div>
+<span style="font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:{{k3.dbg}};color:{{k3.dfg}}">{{k3.delta}}</span>
+</div>
+<div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px">
+<div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:32px;font-weight:700;letter-spacing:-0.03em;line-height:1;font-variant-numeric:tabular-nums">{{k3.value}}</span><span style="font-size:12.5px;color:#6B6A80">{{k3.sub}}</span></div>
+<div aria-hidden="true" style="display:flex;align-items:flex-end;gap:3px;height:32px"><sc-for list="{{k3.spark}}" as="s" hint-placeholder-count="7"><span style="display:block;width:6px;border-radius:3px;height:{{s.h}}px;background:{{s.c}}"></span></sc-for></div>
+</div>
+</div>
+</div>
+
+<div style="display:flex;flex-wrap:wrap;gap:16px">
+<section style="flex:2 1 520px;min-width:0;background:#FFFFFF;border:1px solid #EEEEF4;border-radius:24px;padding:24px 26px;display:flex;flex-direction:column;gap:22px;box-shadow:0 1px 2px rgba(29,27,47,0.04),0 10px 30px -14px rgba(29,27,47,0.10)">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px">
+<div style="display:flex;flex-direction:column;gap:4px"><h2 style="margin:0;font-size:17px;font-weight:700">Leads by source</h2><span style="font-size:13px;color:#6B6A80">Last 7 days · 698 leads</span></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px">
+<sc-for list="{{sources}}" as="s" hint-placeholder-count="3"><span style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:#3F3E55;background:#F6F6FB;padding:6px 12px;border-radius:999px"><span style="width:9px;height:9px;border-radius:50%;background:{{s.color}}"></span>{{s.name}}</span></sc-for>
+</div>
+</div>
+<div role="img" aria-label="Stacked bars of daily leads from Meta, Google and website forms over the last 7 days" style="display:flex;gap:12px">
+<div aria-hidden="true" style="display:flex;flex-direction:column;justify-content:space-between;height:214px;margin-top:-7px;font-size:11px;color:#6B6A80;text-align:right;width:26px">
+<span>150</span><span>100</span><span>50</span><span>0</span>
+</div>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:10px">
+<div style="position:relative;height:200px">
+<sc-for list="{{gridLines}}" as="g" hint-placeholder-count="4"><div style="position:absolute;left:0;right:0;top:{{g.top}}px;border-top:1px solid #F1F1F6"></div></sc-for>
+<div style="position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:space-around">
+<sc-for list="{{days}}" as="d" hint-placeholder-count="7">
+<div style="display:flex;flex-direction:column;align-items:center;gap:6px">
+<span style="font-size:11px;font-weight:600;color:#3F3E55">{{d.total}}</span>
+<div style="width:32px;display:flex;flex-direction:column;gap:3px">
+<span style="display:block;height:{{d.wH}}px;border-radius:7px;background:#4FB394"></span>
+<span style="display:block;height:{{d.gH}}px;border-radius:7px;background:#F5B68A"></span>
+<span style="display:block;height:{{d.mH}}px;border-radius:7px;background:#6E6BE8"></span>
+</div>
+</div>
+</sc-for>
+</div>
+</div>
+<div aria-hidden="true" style="display:flex;justify-content:space-around;font-size:12px;color:#6B6A80"><sc-for list="{{days}}" as="d" hint-placeholder-count="7"><span style="width:32px;text-align:center">{{d.day}}</span></sc-for></div>
+</div>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:12px">
+<div style="flex:1 1 140px;background:#F6F6FB;border-radius:16px;padding:12px 16px;display:flex;flex-direction:column;gap:3px"><span style="font-size:12px;color:#6B6A80">Daily average</span><span style="font-size:16px;font-weight:700">100 leads</span></div>
+<div style="flex:1 1 140px;background:#F6F6FB;border-radius:16px;padding:12px 16px;display:flex;flex-direction:column;gap:3px"><span style="font-size:12px;color:#6B6A80">Busiest day</span><span style="font-size:16px;font-weight:700">Sat · 122</span></div>
+<div style="flex:1 1 140px;background:#F6F6FB;border-radius:16px;padding:12px 16px;display:flex;flex-direction:column;gap:3px"><span style="font-size:12px;color:#6B6A80">Weekend share</span><span style="font-size:16px;font-weight:700">34%</span></div>
+</div>
+</section>
+
+<section style="flex:1 1 300px;min-width:0;background:#FFFFFF;border:1px solid #EEEEF4;border-radius:24px;padding:24px 26px;display:flex;flex-direction:column;gap:18px;box-shadow:0 1px 2px rgba(29,27,47,0.04),0 10px 30px -14px rgba(29,27,47,0.10)">
+<div style="display:flex;flex-direction:column;gap:4px"><h2 style="margin:0;font-size:17px;font-weight:700">Source split</h2><span style="font-size:13px;color:#6B6A80">Share of leads, last 7 days</span></div>
+<div aria-hidden="true" style="display:flex;gap:4px;height:14px">
+<sc-for list="{{sources}}" as="s" hint-placeholder-count="3"><span style="display:block;width:{{s.pct}}%;border-radius:999px;background:{{s.color}}"></span></sc-for>
+</div>
+<div style="display:flex;flex-direction:column;gap:14px">
+<sc-for list="{{sources}}" as="s" hint-placeholder-count="3">
+<div style="display:flex;align-items:center;gap:12px">
+<span style="width:10px;height:10px;border-radius:50%;background:{{s.color}};flex:none"></span>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:14px;font-weight:600">{{s.name}}</span><span style="font-size:12px;color:#6B6A80">{{s.via}}</span></div>
+<div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span style="font-size:14px;font-weight:700">{{s.count}}</span><span style="font-size:12px;color:#6B6A80">{{s.pct}}%</span></div>
+</div>
+</sc-for>
+</div>
+<div style="background:#F6F6FB;border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:12px">
+<span style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#6B6A80">By brand</span>
+<sc-for list="{{brandSplit}}" as="b" hint-placeholder-count="3">
+<div style="display:flex;align-items:center;gap:12px;font-size:13px">
+<span style="flex:0 0 128px;font-weight:600">{{b.name}}</span>
+<div style="flex:1;height:6px;border-radius:999px;background:#E9E9F1"><div style="height:6px;border-radius:999px;width:{{b.pct}}%;background:#A9A7F3"></div></div>
+<span style="flex:0 0 34px;text-align:right;color:#3F3E55;font-weight:600">{{b.count}}</span>
+</div>
+</sc-for>
+</div>
+</section>
+</div>
+
+<div style="display:flex;flex-wrap:wrap;gap:16px">
+<section style="flex:1 1 380px;min-width:0;background:#FFFFFF;border:1px solid #EEEEF4;border-radius:24px;padding:24px 26px;display:flex;flex-direction:column;gap:20px;box-shadow:0 1px 2px rgba(29,27,47,0.04),0 10px 30px -14px rgba(29,27,47,0.10)">
+<div style="display:flex;flex-direction:column;gap:4px"><h2 style="margin:0;font-size:17px;font-weight:700">Funnel</h2><span style="font-size:13px;color:#6B6A80">How far this week’s 698 leads got</span></div>
+<div style="display:flex;flex-direction:column;gap:16px">
+<sc-for list="{{stages}}" as="p" hint-placeholder-count="5">
+<div style="display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;justify-content:space-between;font-size:13.5px"><span style="font-weight:600">{{p.name}}</span><span style="color:#6B6A80"><b style="color:#1D1B2F">{{p.count}}</b> · {{p.pct}}%</span></div>
+<div style="height:10px;border-radius:999px;background:#F1F1F6"><div style="height:10px;border-radius:999px;width:{{p.pct}}%;background:{{p.color}}"></div></div>
+</div>
+</sc-for>
+</div>
+</section>
+
+<section style="flex:1 1 380px;min-width:0;background:#FFFFFF;border:1px solid #EEEEF4;border-radius:24px;padding:24px 26px;display:flex;flex-direction:column;gap:12px;box-shadow:0 1px 2px rgba(29,27,47,0.04),0 10px 30px -14px rgba(29,27,47,0.10)">
+<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
+<div style="display:flex;flex-direction:column;gap:4px"><h2 style="margin:0;font-size:17px;font-weight:700">Follow-ups due today</h2><span style="font-size:13px;color:#6B6A80">12 due · 2 overdue</span></div>
+<a href="#" style="font-size:13px;font-weight:600;color:{{accent}};text-decoration:none;padding:4px 0">View all</a>
+</div>
+<div style="display:flex;flex-direction:column">
+<sc-for list="{{followups}}" as="f" hint-placeholder-count="5">
+<div style="display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid #F1F1F6">
+<span style="width:38px;height:38px;border-radius:50%;background:{{f.bg}};color:{{f.fg}};font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none">{{f.initials}}</span>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:14px;font-weight:600">{{f.name}}</span><span style="font-size:12px;color:#6B6A80;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{f.note}}</span></div>
+<span style="font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:{{f.tbg}};color:{{f.tfg}};white-space:nowrap">{{f.time}}</span>
+<button aria-label="Call {{f.name}}" style="width:44px;height:44px;border-radius:14px;border:0;background:{{accentTint}};color:{{accent}};display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"></path></svg></button>
+</div>
+</sc-for>
+</div>
+</section>
+</div>
+
+<section style="background:#FFFFFF;border:1px solid #EEEEF4;border-radius:24px;padding:24px 0 8px;display:flex;flex-direction:column;gap:16px;box-shadow:0 1px 2px rgba(29,27,47,0.04),0 10px 30px -14px rgba(29,27,47,0.10)">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:0 26px">
+<div style="display:flex;flex-direction:column;gap:4px">
+<div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0;font-size:17px;font-weight:700">Recent leads</h2><span style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#1F7A5C;background:#E4F5EE;padding:3px 10px;border-radius:999px"><span style="width:7px;height:7px;border-radius:50%;background:#3DBE8B"></span>Live</span></div>
+<span style="font-size:13px;color:#6B6A80">Arriving from Meta, Google and website forms</span>
+</div>
+<a href="#" style="font-size:13px;font-weight:600;color:{{accent}};text-decoration:none">View all leads</a>
+</div>
+<div style="overflow-x:auto;padding:0 12px">
+<div style="min-width:960px">
+<div style="display:grid;grid-template-columns:1.7fr 0.9fr 1.2fr 0.9fr 1.4fr 1.1fr 0.9fr 0.8fr;gap:12px;padding:11px 14px;font-size:11.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#6B6A80;background:#F6F6FB;border-radius:12px">
+<span>Lead</span><span>Source</span><span>Brand</span><span>City</span><span>Interest</span><span>Status</span><span>Owner</span><span>Received</span>
+</div>
+<sc-for list="{{leads}}" as="l" hint-placeholder-count="6">
+<div class="row" style="display:grid;grid-template-columns:1.7fr 0.9fr 1.2fr 0.9fr 1.4fr 1.1fr 0.9fr 0.8fr;gap:12px;padding:10px 14px;align-items:center;font-size:13.5px;border-bottom:1px solid #F1F1F6;border-radius:12px">
+<div style="display:flex;align-items:center;gap:10px;min-width:0"><span style="width:36px;height:36px;border-radius:50%;background:{{l.abg}};color:{{l.afg}};font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none">{{l.initials}}</span><div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-weight:600">{{l.name}}</span><span style="font-size:12px;color:#6B6A80">{{l.phone}}</span></div></div>
+<span><span style="font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:{{l.sbg}};color:{{l.sfg}}">{{l.source}}</span></span>
+<span>{{l.brand}}</span>
+<span>{{l.city}}</span>
+<span style="color:#3F3E55">{{l.interest}}</span>
+<span><span style="font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:{{l.tbg}};color:{{l.tfg}};white-space:nowrap">{{l.status}}</span></span>
+<span><sc-if value="{{l.unassigned}}" hint-placeholder-val="{{false}}"><button style="height:44px;padding:0 16px;border-radius:12px;border:0;background:{{accentTint}};color:{{accent}};font-weight:600;font-size:13px;cursor:pointer">Assign</button></sc-if><sc-if value="{{l.assigned}}" hint-placeholder-val="{{true}}">{{l.owner}}</sc-if></span>
+<span style="color:#6B6A80">{{l.time}}</span>
+</div>
+</sc-for>
+</div>
+</div>
+</section>
+
+<p style="margin:0;font-size:12px;color:#6B6A80">All names, numbers and phone digits on this screen are sample data.</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#5856D6","options":["#5856D6","#2F6FD0","#23775E","#C0466A"]},"$preview":{"width":1440,"height":1960}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { range: '7d', brand: 'all' };
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#5856D6';
+    const isHex = /^#[0-9a-fA-F]{6}$/.test(accent);
+    const tint = (a, fallback) => (isHex ? accent + a : fallback);
+    const accentTint = tint('17', '#EFEFFC');
+    const accentShadow = tint('80', 'rgba(88,86,214,0.5)');
+    const range = this.state.range;
+    const brand = this.state.brand;
+
+    const ranges = [['today', 'Today'], ['7d', '7 days'], ['30d', '30 days']].map(([id, label]) => ({
+      label, on: range === id,
+      bg: range === id ? accent : 'transparent',
+      fg: range === id ? '#FFFFFF' : '#5F5E75',
+      pick: () => this.setState({ range: id })
+    }));
+    const brands = [['all', 'All brands'], ['springfit', 'Springfit'], ['serta', 'Serta'], ['simmons', 'Simmons Beautyrest']].map(([id, label]) => ({
+      label, on: brand === id,
+      bg: brand === id ? accentTint : '#FFFFFF',
+      fg: brand === id ? accent : '#3F3E55',
+      bd: brand === id ? tint('55', '#C9C8F4') : '#EEEEF4',
+      pick: () => this.setState({ brand: id })
+    }));
+
+    const sets = {
+      today: [['+6%', 'vs yesterday', '102', true], ['81%', 'of new leads', '83', null], ['7.8%', 'conversion rate', '8', null], ['−1 min', 'vs yesterday', '12 min', true]],
+      '7d': [['+12%', 'vs last week', '698', true], ['82%', 'of new leads', '571', null], ['8.7%', 'conversion rate', '61', null], ['+2 min', 'vs last week', '14 min', false]],
+      '30d': [['+6%', 'vs previous 30 days', '2,914', true], ['82%', 'of new leads', '2,402', null], ['8.3%', 'conversion rate', '241', null], ['−4 min', 'vs previous 30 days', '16 min', true]]
+    };
+    const sparkData = [[122, 118, 84, 81, 95, 96, 102], [101, 97, 68, 65, 78, 79, 83], [12, 11, 6, 7, 9, 8, 8], [17, 16, 13, 12, 14, 13, 12]];
+    const sparkColors = [['#8C8AF0', '#DCDBFA'], ['#6FA8E8', '#D6E6F8'], ['#4FB394', '#CDEDE0'], ['#F0A06A', '#FBE0CC']];
+    const k = sets[range].map((row, i) => {
+      const max = Math.max(...sparkData[i]);
+      const tone = row[3];
+      return {
+        delta: row[0], sub: row[1], value: row[2],
+        dbg: tone === true ? '#E4F5EE' : (tone === false ? '#FCEBEF' : '#F1F1F6'),
+        dfg: tone === true ? '#1F7A5C' : (tone === false ? '#B4294F' : '#3F3E55'),
+        spark: sparkData[i].map((v, j) => ({ h: Math.round(v / max * 24) + 6, c: j === 6 ? sparkColors[i][0] : sparkColors[i][1] }))
+      };
+    });
+
+    const meta = [63, 58, 42, 38, 51, 47, 55];
+    const goog = [37, 41, 28, 31, 26, 34, 30];
+    const web = [22, 19, 14, 12, 18, 15, 17];
+    const px = 194 / 150;
+    const days = ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((day, i) => ({
+      day, total: meta[i] + goog[i] + web[i],
+      mH: Math.round(meta[i] * px), gH: Math.round(goog[i] * px), wH: Math.round(web[i] * px)
+    }));
+    const gridLines = [0, 67, 133, 199].map((top) => ({ top }));
+
+    const sources = [
+      { name: 'Meta', via: 'Facebook and Instagram lead ads', count: 354, pct: '50.7', color: '#6E6BE8' },
+      { name: 'Google', via: 'Google Ads lead forms', count: 227, pct: '32.5', color: '#F5B68A' },
+      { name: 'Website', via: 'Brand website enquiry forms', count: 117, pct: '16.8', color: '#4FB394' }
+    ];
+    const brandSplit = [
+      { name: 'Springfit', count: 312, pct: 44.7 },
+      { name: 'Serta', count: 214, pct: 30.7 },
+      { name: 'Simmons Beautyrest', count: 172, pct: 24.6 }
+    ];
+    const stages = [
+      { name: 'Received', count: 698, pct: '100', color: accent },
+      { name: 'Contacted', count: 571, pct: '81.8', color: tint('C8', accent) },
+      { name: 'Store visit booked', count: 164, pct: '23.5', color: tint('94', accent) },
+      { name: 'Negotiation', count: 97, pct: '13.9', color: tint('66', accent) },
+      { name: 'Converted', count: 61, pct: '8.7', color: '#4FB394' }
+    ];
+
+    const tints = [['#EEEDFC', '#4B49C8'], ['#E4F5EE', '#1F7A5C'], ['#FDEFE6', '#A0501A'], ['#E7F1FC', '#2563A8']];
+    const followups = [
+      ['Rohit Verma', 'RV', 'Springfit · Queen, orthopedic', 'Overdue · 11:30', true],
+      ['Sneha Kapoor', 'SK', 'Simmons Beautyrest · King, pocket spring', '2:00 PM', false],
+      ['Imran Ali', 'IA', 'Serta · Wants a store visit', '3:15 PM', false],
+      ['Kavya Nair', 'KN', 'Springfit · Price callback', '4:30 PM', false],
+      ['Manish Tiwari', 'MT', 'Serta · Hybrid, EMI question', '6:00 PM', false]
+    ].map((f, i) => ({
+      name: f[0], initials: f[1], note: f[2], time: f[3],
+      bg: tints[i % 4][0], fg: tints[i % 4][1],
+      tbg: f[4] ? '#FCEBEF' : '#F1F1F6', tfg: f[4] ? '#B4294F' : '#3F3E55'
+    }));
+
+    const src = { Meta: ['#EEEDFC', '#4B49C8'], Google: ['#FDEFE6', '#A0501A'], Website: ['#E4F5EE', '#1F7A5C'] };
+    const status = { New: ['#E7F1FC', '#2563A8'], Contacted: ['#EEEDFC', '#4B49C8'], 'Visit booked': ['#FDEFE6', '#A0501A'], Converted: ['#E4F5EE', '#1F7A5C'], Lost: ['#F1F1F6', '#5F5E75'] };
+    const leads = [
+      ['Priya Sharma', 'PS', '+91 98••• ••521', 'Meta', 'Springfit', 'Noida', 'Queen, orthopedic', 'New', '', '2 min ago'],
+      ['Aman Gupta', 'AG', '+91 99••• ••108', 'Google', 'Simmons Beautyrest', 'Gurugram', 'King, pocket spring', 'Contacted', 'Ravi K.', '18 min ago'],
+      ['Neha Joshi', 'NJ', '+91 87••• ••934', 'Website', 'Serta', 'Delhi', 'Store visit', 'Visit booked', 'Sana M.', '41 min ago'],
+      ['Vikram Rao', 'VR', '+91 70••• ••266', 'Meta', 'Springfit', 'Ghaziabad', 'Single, coir', 'Contacted', 'Ravi K.', '1 hr ago'],
+      ['Farah Khan', 'FK', '+91 96••• ••713', 'Google', 'Serta', 'Faridabad', 'Hybrid mattress', 'Converted', 'Arjun P.', '2 hr ago'],
+      ['Deepak Yadav', 'DY', '+91 81••• ••450', 'Meta', 'Simmons Beautyrest', 'Noida', 'Pillows and protector', 'Lost', 'Sana M.', '3 hr ago']
+    ].map((l, i) => ({
+      name: l[0], initials: l[1], phone: l[2], source: l[3], brand: l[4], city: l[5], interest: l[6], status: l[7], owner: l[8], time: l[9],
+      abg: tints[i % 4][0], afg: tints[i % 4][1],
+      sbg: src[l[3]][0], sfg: src[l[3]][1],
+      tbg: status[l[7]][0], tfg: status[l[7]][1],
+      unassigned: !l[8], assigned: !!l[8]
+    }));
+
+    const integrations = [{ name: 'Meta lead ads' }, { name: 'Google Ads forms' }, { name: 'Website forms' }];
+
+    return { accent, accentTint, accentShadow, ranges, brands, k0: k[0], k1: k[1], k2: k[2], k3: k[3], days, gridLines, sources, brandSplit, stages, followups, leads, integrations };
+  }
+}
+</script>
+</body>
+</html>

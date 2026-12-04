@@ -1,0 +1,62 @@
+import {
+  ChartIcon,
+  ClockIcon,
+  GridIcon,
+  MegaphoneIcon,
+  PipelineIcon,
+  ShieldIcon,
+  SlidersIcon,
+  StoreIcon,
+  UsersIcon,
+} from '../components/icons'
+
+/**
+ * Sidebar menu. A section's `title` is optional; without one its items sit under no heading.
+ *
+ * `permissions`: the item is shown if the user has ANY of these (none = everyone).
+ *   This only hides links; each page and the API check permissions again.
+ * `count` names a number from the nav counts (see mocks/dashboard.js):
+ *   'pill'  -> shown as a highlighted "24 new" badge
+ *   'plain' -> shown as a quiet number
+ */
+export const NAV_SECTIONS = [
+  {
+    id: 'main',
+    items: [
+      { label: 'Dashboard', path: '/dashboard', icon: GridIcon },
+      {
+        label: 'Leads',
+        path: '/leads',
+        icon: UsersIcon,
+        permissions: ['lead.view'],
+        count: { key: 'newLeads', style: 'pill' },
+      },
+      { label: 'Pipeline', path: '/pipeline', icon: PipelineIcon, permissions: ['lead.view'] },
+      {
+        label: 'Follow-ups',
+        path: '/follow-ups',
+        icon: ClockIcon,
+        permissions: ['lead.view'],
+        count: { key: 'followUpsDue', style: 'plain' },
+      },
+      { label: 'Stores', path: '/stores', icon: StoreIcon, permissions: ['lead.view'] },
+      { label: 'Campaigns', path: '/campaigns', icon: MegaphoneIcon, permissions: ['report.view'] },
+      { label: 'Reports', path: '/reports', icon: ChartIcon, permissions: ['report.view'] },
+    ],
+  },
+  {
+    id: 'admin',
+    title: 'Admin',
+    items: [
+      {
+        label: 'Users and roles',
+        path: '/admin',
+        icon: ShieldIcon,
+        permissions: ['user.view', 'role.manage', 'org.manage'],
+      },
+      { label: 'Settings', path: '/settings', icon: SlidersIcon, permissions: ['settings.manage'] },
+    ],
+  },
+]
+
+export const NAV_ITEMS = NAV_SECTIONS.flatMap((section) => section.items)

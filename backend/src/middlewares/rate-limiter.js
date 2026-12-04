@@ -1,0 +1,53 @@
+/**
+ * Rate limits per client IP.
+ *
+ * NOTE: the default store is in-memory, so each server instance counts separately.
+ * When you run more than one instance, plug in a shared store (e.g. `rate-limit-redis`)
+ * via the `store` option below.
+ */
+import { rateLimit } from 'express-rate-limit';
+import { config } from '#config/env.js';
+import { ApiError } from '#utils/api-error.js';
+
+const MINUTE = 60 * 1000;
+
+function createLimiter({ windowMs, limit, message, skipSuccessfulRequests = false }) {
+  return rateLimit({
+    windowMs,
+    limit,
+    skipSuccessfulRequests,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    skip: () => config.isTest,
+    handler: (_req, _res, next) => next(ApiError.tooManyRequests(message, { code: 'RATE_LIMITED' })),
+  });
+}
+
+/** Applied to the whole API. */
+export const apiLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: 1000,
+  message: 'Too many requests. Please slow down and try again shortly.',
+});
+
+/** Only failed logins count, so a shared office IP isn't locked out by normal use. */
+export const loginLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: 10,
+  skipSuccessfulRequests: true,
+  message: 'Too many failed login attempts. Please try again in 15 minutes.',
+});
+
+/** Signup, reset password, verify email, change password. */
+export const authLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: 20,
+  message: 'Too many attempts. Please try again in 15 minutes.',
+});
+
+/** Endpoints that send emails: keep low to prevent spamming someone's inbox. */
+export const emailLimiter = createLimiter({
+  windowMs: 60 * MINUTE,
+  limit: 5,
+  message: 'Too many email requests. Please try again in an hour.',
+});

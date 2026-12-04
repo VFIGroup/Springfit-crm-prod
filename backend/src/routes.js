@@ -1,0 +1,19 @@
+/**
+ * Mounts every module's router. Add new modules (leads, reports…) here.
+ */
+import { Router } from 'express';
+import auditRoutes from '#modules/audit/audit.routes.js';
+import authRoutes from '#modules/auth/auth.routes.js';
+import orgRoutes from '#modules/org/org.routes.js';
+import roleRoutes from '#modules/role/role.routes.js';
+import userRoutes from '#modules/user/user.routes.js';
+
+const router = Router();
+
+router.use('/auth', authRoutes);
+router.use('/users', userRoutes);
+router.use('/roles', roleRoutes);
+router.use('/org', orgRoutes);
+router.use('/audit-logs', auditRoutes);
+
+export default router;

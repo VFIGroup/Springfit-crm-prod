@@ -1,0 +1,154 @@
+import { FormField } from '../../../components/ui/FormField'
+import { Input } from '../../../components/ui/Input'
+import { Select } from '../../../components/ui/Select'
+import { SCOPE_INFO } from '../../../constants/permissions'
+import { fieldA11y } from '../../../lib/forms'
+
+/** Explains what a role's scope means for this person, and what it needs. */
+function scopeHint(role) {
+  if (!role) return null
+  const { sees } = SCOPE_INFO[role.scope]
+  const needs = { team: ' Needs a team.', region: ' Needs a region, or a team in one.' }[role.scope] ?? ''
+  return `${role.name} sees: ${sees.toLowerCase()}.${needs}`
+}
+
+/**
+ * Name, email, phone, role, team and region: shared by "Add user" and "Edit user".
+ * Controlled: `onChange(patch)` receives only the fields that changed.
+ *
+ * Choosing a team also sets the region to that team's region (as the server does), and the
+ * region picker locks while a team is selected.
+ */
+export function UserFormFields({ idPrefix, values, onChange, errors, roles, teams, regions, loading }) {
+  const role = roles.find((candidate) => candidate.id === values.roleId)
+  const selectedTeam = teams.find((team) => team.id === values.teamId)
+
+  // Inactive teams/regions can't be newly chosen, but an existing one stays visible.
+  const teamOptions = teams.filter((team) => team.isActive || team.id === values.teamId)
+  const regionOptions = regions.filter((region) => region.isActive || region.id === values.regionId)
+  const teamsByRegion = teamOptions.reduce((groups, team) => {
+    const regionName = team.region?.name ?? 'Other'
+    ;(groups[regionName] ??= []).push(team)
+    return groups
+  }, {})
+
+  const id = (field) => `${idPrefix}-${field}`
+  const text = (field) => (event) => onChange({ [field]: event.target.value })
+
+  function handleTeamChange(event) {
+    const teamId = event.target.value
+    const team = teams.find((candidate) => candidate.id === teamId)
+    onChange({ teamId, regionId: team ? team.region.id : values.regionId })
+  }
+
+  const teamRequired = role?.scope === 'team'
+  const regionRequired = role?.scope === 'region' && !values.teamId
+
+  return (
+    <div className="grid gap-x-4 gap-y-5 sm:grid-cols-2">
+      <FormField id={id('name')} label="Full name" error={errors.name}>
+        <Input
+          id={id('name')}
+          value={values.name}
+          onChange={text('name')}
+          autoComplete="off"
+          placeholder="e.g. Ravi Kumar"
+          data-autofocus
+          {...fieldA11y(id('name'), errors.name)}
+        />
+      </FormField>
+
+      <FormField id={id('email')} label="Email" error={errors.email}>
+        <Input
+          id={id('email')}
+          type="email"
+          value={values.email}
+          onChange={text('email')}
+          autoComplete="off"
+          placeholder="name@gmail.com"
+          {...fieldA11y(id('email'), errors.email)}
+        />
+      </FormField>
+
+      <FormField id={id('phone')} label="Mobile number (optional)" error={errors.phone}>
+        <Input
+          id={id('phone')}
+          type="tel"
+          value={values.phone}
+          onChange={text('phone')}
+          autoComplete="off"
+          placeholder="+91 98765 43210"
+          {...fieldA11y(id('phone'), errors.phone)}
+        />
+      </FormField>
+
+      <FormField id={id('role')} label="Role" error={errors.roleId}>
+        <Select
+          id={id('role')}
+          value={values.roleId}
+          onChange={text('roleId')}
+          disabled={loading}
+          {...fieldA11y(id('role'), errors.roleId)}
+        >
+          <option value="">{loading ? 'Loading roles…' : 'Choose a role'}</option>
+          {roles.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.name}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+
+      {role && (
+        <p className="-mt-2 rounded-xl bg-page px-3.5 py-2.5 text-[12.5px] leading-snug text-ink-3 sm:col-span-2">
+          {scopeHint(role)}
+        </p>
+      )}
+
+      <FormField id={id('team')} label={teamRequired ? 'Team' : 'Team (optional)'} error={errors.teamId}>
+        <Select
+          id={id('team')}
+          value={values.teamId}
+          onChange={handleTeamChange}
+          disabled={loading}
+          {...fieldA11y(id('team'), errors.teamId)}
+        >
+          <option value="">{teamOptions.length ? 'No team' : 'No teams yet'}</option>
+          {Object.entries(teamsByRegion).map(([regionName, regionTeams]) => (
+            <optgroup key={regionName} label={regionName}>
+              {regionTeams.map((team) => (
+                <option key={team.id} value={team.id}>
+                  {team.name}
+                  {team.isActive ? '' : ' (inactive)'}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </Select>
+      </FormField>
+
+      <FormField
+        id={id('region')}
+        label={regionRequired ? 'Region' : 'Region (optional)'}
+        error={errors.regionId}
+        hint={selectedTeam ? `Set by the team: ${selectedTeam.region?.name}` : undefined}
+      >
+        <Select
+          id={id('region')}
+          value={values.regionId}
+          onChange={text('regionId')}
+          disabled={loading || Boolean(selectedTeam)}
+          {...fieldA11y(id('region'), errors.regionId, { hasHint: Boolean(selectedTeam) })}
+        >
+          <option value="">{regionOptions.length ? 'No region' : 'No regions yet'}</option>
+          {regionOptions.map((region) => (
+            <option key={region.id} value={region.id}>
+              {region.name}
+              {region.isActive ? '' : ' (inactive)'}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+    </div>
+  )
+}

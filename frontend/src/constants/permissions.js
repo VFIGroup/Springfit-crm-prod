@@ -1,0 +1,21 @@
+/** Permission keys used by the UI. They mirror backend/src/constants/permissions.js. */
+export const P = Object.freeze({
+  LEAD_VIEW: 'lead.view',
+  REPORT_VIEW: 'report.view',
+  USER_VIEW: 'user.view',
+  USER_MANAGE: 'user.manage',
+  ROLE_MANAGE: 'role.manage',
+  ORG_MANAGE: 'org.manage',
+  AUDIT_VIEW: 'audit.view',
+  SETTINGS_MANAGE: 'settings.manage',
+})
+
+/** Wider scopes rank higher. Used to stop people granting more than they have (same rule as the API). */
+export const SCOPE_RANK = Object.freeze({ own: 0, team: 1, region: 2, all: 3 })
+
+export const SCOPE_INFO = Object.freeze({
+  own: { label: 'Own', sees: 'Only records assigned to them', tone: 'mint' },
+  team: { label: 'Team', sees: "Their team's records", tone: 'peach' },
+  region: { label: 'Region', sees: "Their region's records", tone: 'sky' },
+  all: { label: 'All', sees: 'All records', tone: 'lavender' },
+})

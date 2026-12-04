@@ -1,0 +1,67 @@
+/**
+ * Entry point: connects to MongoDB, starts the HTTP server, and shuts down cleanly.
+ */
+import { connectDatabase, disconnectDatabase } from '#config/database.js';
+import { config } from '#config/env.js';
+import { logger } from '#config/logger.js';
+import { ensureDefaultRoles } from '#modules/role/role.service.js';
+import { createApp } from './app.js';
+
+const SHUTDOWN_TIMEOUT_MS = 10_000;
+
+async function start() {
+  await connectDatabase();
+  await ensureDefaultRoles();
+
+  const app = createApp();
+  const server = app.listen(config.port, (error) => {
+    if (error) {
+      logger.fatal({ err: error }, `Could not start server on port ${config.port}`);
+      process.exit(1);
+    }
+    logger.info(`SpringFit CRM API running on port ${config.port} (${config.env})`);
+  });
+
+  // Keep idle connections open longer than typical load balancers (AWS ALB: 60s)
+  // to avoid intermittent 502 errors.
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+
+  let isShuttingDown = false;
+
+  // Stop accepting new requests, let in-flight requests finish, then close the DB.
+  function shutdown(reason, exitCode = 0) {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+    logger.info({ reason }, 'Shutting down gracefully…');
+
+    setTimeout(() => {
+      logger.error('Shutdown timed out, forcing exit');
+      process.exit(1);
+    }, SHUTDOWN_TIMEOUT_MS).unref();
+
+    server.close(async () => {
+      try {
+        await disconnectDatabase();
+      } finally {
+        process.exit(exitCode);
+      }
+    });
+  }
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('unhandledRejection', (reason) => {
+    logger.fatal({ err: reason }, 'Unhandled promise rejection');
+    shutdown('unhandledRejection', 1);
+  });
+  process.on('uncaughtException', (error) => {
+    logger.fatal({ err: error }, 'Uncaught exception');
+    shutdown('uncaughtException', 1);
+  });
+}
+
+start().catch((error) => {
+  logger.fatal({ err: error }, 'Failed to start server');
+  process.exit(1);
+});

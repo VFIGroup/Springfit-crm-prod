@@ -1,0 +1,69 @@
+/* VFI CRM theme for Tailwind CSS v4. Use this as your main CSS file. */
+@import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap");
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+
+  /* Base */
+  --color-page: #F6F6FB;        /* bg-page */
+  --color-surface: #FFFFFF;     /* bg-surface */
+  --color-line: #EEEEF4;        /* border-line */
+  --color-line-soft: #F1F1F6;   /* dividers, chart grid, bar tracks */
+  --color-ink: #1D1B2F;         /* text-ink */
+  --color-ink-2: #3F3E55;       /* secondary text */
+  --color-ink-3: #5F5E75;       /* nav links, supporting copy on tinted panels */
+  --color-muted: #6B6A80;       /* labels, meta text */
+
+  /* Accent */
+  --color-accent: #5856D6;
+  --color-accent-hover: #4442B8;
+  --color-accent-tint: #5856D617; /* active nav, Call/Assign buttons, focus banner */
+
+  /* Inputs */
+  --color-field: #F8F8FB;
+  --color-field-line: #E6E6EF;
+  --color-focus: #8C8AF0;
+  --color-focus-ring: #E6E5FB;
+
+  /* Soft palette: bg-<name> with text-<name>-ink */
+  --color-lavender: #EEEDFC;  --color-lavender-ink: #4B49C8; /* Meta, Contacted */
+  --color-sky: #E7F1FC;       --color-sky-ink: #2563A8;      /* New */
+  --color-peach: #FDEFE6;     --color-peach-ink: #A0501A;    /* Google, Visit booked */
+  --color-mint: #E4F5EE;      --color-mint-ink: #1F7A5C;     /* Website, Converted, positive */
+  --color-rose: #FCEBEF;      --color-rose-ink: #B4294F;     /* Overdue, negative */
+  --color-neutral: #F1F1F6;   --color-neutral-ink: #3F3E55;  /* Lost, neutral */
+  --color-sun: #FFF6DB;       --color-sun-ink: #8A5A00;      /* warning badge */
+
+  /* Chart */
+  --color-src-meta: #6E6BE8;
+  --color-src-google: #F5B68A;
+  --color-src-web: #4FB394;
+
+  /* Shape */
+  --radius-control: 14px;  /* rounded-control: buttons, inputs */
+  --radius-card: 22px;     /* rounded-card: KPI cards */
+  --radius-section: 24px;  /* rounded-section: big cards */
+  --radius-panel: 28px;    /* rounded-panel: login side panels */
+
+  --shadow-card: 0 1px 2px rgb(29 27 47 / 0.04), 0 10px 30px -14px rgb(29 27 47 / 0.10);
+  --shadow-accent: 0 8px 20px -8px rgb(88 86 214 / 0.5);
+}
+
+@layer base {
+  body { @apply bg-page text-ink font-sans antialiased; }
+}
+
+/*
+Common patterns
+  Card:      bg-surface border border-line rounded-section shadow-card p-6
+  KPI card:  bg-surface border border-line rounded-card shadow-card p-5
+  Primary:   h-11 px-5 rounded-control bg-accent text-white font-semibold shadow-accent hover:bg-accent-hover
+  Secondary: h-11 px-5 rounded-control bg-surface border border-field-line text-ink font-semibold
+  Soft btn:  size-11 rounded-control bg-accent-tint text-accent
+  Input:     h-12 w-full px-4 rounded-control bg-field border border-field-line outline-none
+             focus:bg-white focus:border-focus focus:ring-3 focus:ring-focus-ring
+  Pill:      rounded-full px-2.5 py-1 text-xs font-semibold bg-mint text-mint-ink
+  Nav item:  flex items-center gap-3 min-h-11 px-3 rounded-xl text-ink-3 hover:bg-page hover:text-ink
+  Nav active: bg-accent-tint text-accent font-semibold
+*/
