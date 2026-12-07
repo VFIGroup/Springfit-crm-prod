@@ -161,7 +161,7 @@ export function AssignLeadsDialog({ leads, onClose, onDone }) {
                   setError('')
                 }}
                 className={cn(
-                  'h-9 flex-1 cursor-pointer rounded-[10px] px-3 text-[13px] font-semibold whitespace-nowrap transition-all',
+                  'h-9 flex-1 cursor-pointer rounded-[10px] px-3 text-[0.8125rem] font-semibold whitespace-nowrap transition-all',
                   focusRing,
                   mode === item.key ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink',
                 )}
@@ -185,7 +185,7 @@ export function AssignLeadsDialog({ leads, onClose, onDone }) {
 
         {error && <Alert>{error}</Alert>}
         {mode === 'share' && (
-          <p className="text-[12.5px] text-muted">
+          <p className="text-[0.78125rem] text-muted">
             Pick two or more people. Leads go to whoever has the fewest open leads first, then round in turn.
           </p>
         )}

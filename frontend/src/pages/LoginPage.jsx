@@ -27,7 +27,7 @@ function LiveLeadCard({ lead, index }) {
       </Pill>
       <div className="flex min-w-0 flex-1 flex-col gap-0.75">
         <span className="text-sm font-semibold">{lead.title}</span>
-        <span className="text-[12.5px] text-muted">{lead.meta}</span>
+        <span className="text-[0.78125rem] text-muted">{lead.meta}</span>
       </div>
       <LiveDot />
     </div>
@@ -76,7 +76,7 @@ export function LoginPage() {
       <form onSubmit={handleSubmit} noValidate className="flex w-full max-w-100 flex-col gap-5.5">
         <div className="flex flex-col gap-2">
           <h1 className="text-3xl font-bold tracking-tight">Sign in</h1>
-          <p className="text-[14.5px] leading-[1.55] text-muted">
+          <p className="text-[0.90625rem] leading-[1.55] text-muted">
             Welcome back. Use the email and password your admin gave you.
           </p>
         </div>
@@ -101,7 +101,7 @@ export function LoginPage() {
           label="Password"
           error={fieldErrors.password}
           labelAside={
-            <TextLink to="/forgot-password" className="text-[13px]">
+            <TextLink to="/forgot-password" className="text-[0.8125rem]">
               Forgot password?
             </TextLink>
           }
@@ -131,13 +131,13 @@ export function LoginPage() {
           {submitting ? 'Signing in…' : 'Sign in'}
         </Button>
 
-        <div className="flex items-center gap-3 text-[12.5px] text-muted">
+        <div className="flex items-center gap-3 text-[0.78125rem] text-muted">
           <span className="h-px flex-1 bg-line" />
           or
           <span className="h-px flex-1 bg-line" />
         </div>
 
-        <Button variant="secondary" size="lg" disabled className="w-full text-[14.5px]">
+        <Button variant="secondary" size="lg" disabled className="w-full text-[0.90625rem]">
           <MobileIcon size={18} />
           Sign in with mobile OTP
           <Pill tone="sun" size="sm">

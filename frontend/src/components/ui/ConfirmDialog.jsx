@@ -40,7 +40,7 @@ export function ConfirmDialog({
       }
     >
       <div className="flex flex-col gap-4">
-        <div className="text-[14.5px] leading-relaxed text-ink-2">{children}</div>
+        <div className="text-[0.90625rem] leading-relaxed text-ink-2">{children}</div>
         {error && <Alert>{error}</Alert>}
       </div>
     </Dialog>

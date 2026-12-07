@@ -6,19 +6,19 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { Pill } from '../../components/ui/Pill'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { cn } from '../../lib/cn'
-import { formatDateTime } from '../../lib/format'
+import { formatDate, formatDateTime, formatTime } from '../../lib/format'
 import { focusRing } from '../../lib/styles'
 import { PhoneReveal } from './PhoneReveal'
 import { formatAgo, formatDuration, minutesSince, toneFor, waitingLevel } from './leadFormat'
 
-const COLUMNS = ['Lead', 'Source', 'Brand · interest', 'City', 'Status', 'Owner', 'Received']
+const COLUMNS = ['Lead', 'Source', 'Brand · interest', 'City', 'Status', 'Owner', 'Received', 'Date & time']
 
-// Written out in full so Tailwind can find them.
+// Written out in full so Tailwind can find them. In rem, so they follow the UI's base size.
 // Sized so the whole table fits a 1366px laptop screen next to the sidebar; narrower screens scroll.
 const GRID_WITH_SELECT =
-  'grid grid-cols-[22px_minmax(190px,1.9fr)_minmax(112px,1.1fr)_minmax(140px,1.4fr)_minmax(84px,0.8fr)_minmax(88px,0.7fr)_minmax(132px,1.2fr)_minmax(100px,0.9fr)] items-center gap-3 px-4'
+  'grid grid-cols-[1.375rem_minmax(11.875rem,1.9fr)_minmax(7rem,1.1fr)_minmax(8.75rem,1.4fr)_minmax(5.25rem,0.8fr)_minmax(5.5rem,0.7fr)_minmax(8.25rem,1.2fr)_minmax(6.25rem,0.9fr)_minmax(6.75rem,0.9fr)] items-center gap-3 px-4'
 const GRID_PLAIN =
-  'grid grid-cols-[minmax(190px,1.9fr)_minmax(112px,1.1fr)_minmax(140px,1.4fr)_minmax(84px,0.8fr)_minmax(88px,0.7fr)_minmax(132px,1.2fr)_minmax(100px,0.9fr)] items-center gap-3 px-4'
+  'grid grid-cols-[minmax(11.875rem,1.9fr)_minmax(7rem,1.1fr)_minmax(8.75rem,1.4fr)_minmax(5.25rem,0.8fr)_minmax(5.5rem,0.7fr)_minmax(8.25rem,1.2fr)_minmax(6.25rem,0.9fr)_minmax(6.75rem,0.9fr)] items-center gap-3 px-4'
 
 const WAITING_STYLES = {
   warn: { dot: 'bg-sun-ink', text: 'text-sun-ink' },
@@ -29,10 +29,10 @@ function OwnerCell({ lead, canAssign, onAssign }) {
   if (lead.assignedTo) {
     return (
       <div className="flex min-w-0 items-center gap-2">
-        <Avatar name={lead.assignedTo.name} tone={toneFor(lead.assignedTo.id)} size="sm" className="size-7 text-[10.5px]" />
+        <Avatar name={lead.assignedTo.name} tone={toneFor(lead.assignedTo.id)} size="sm" className="size-7 text-[0.65625rem]" />
         <div className="flex min-w-0 flex-col">
           <span className="truncate font-medium text-ink-2">{lead.assignedTo.name}</span>
-          {lead.team && <span className="truncate text-[11.5px] text-muted">{lead.team.name}</span>}
+          {lead.team && <span className="truncate text-[0.71875rem] text-muted">{lead.team.name}</span>}
         </div>
       </div>
     )
@@ -47,7 +47,7 @@ function OwnerCell({ lead, canAssign, onAssign }) {
         onAssign(lead)
       }}
       aria-label={`Assign ${lead.name}`}
-      className="h-8 gap-1.5 rounded-lg px-3 text-[12.5px]"
+      className="h-8 gap-1.5 rounded-lg px-3 text-[0.78125rem]"
     >
       <UserPlusIcon size={15} />
       Assign
@@ -70,7 +70,7 @@ function OwnerCell({ lead, canAssign, onAssign }) {
             }}
             aria-label={`Assign ${lead.name}`}
             className={cn(
-              'inline-flex cursor-pointer items-center gap-1 rounded text-[12px] font-semibold text-accent hover:text-accent-hover',
+              'inline-flex cursor-pointer items-center gap-1 rounded text-[0.75rem] font-semibold text-accent hover:text-accent-hover',
               focusRing,
             )}
           >
@@ -78,7 +78,7 @@ function OwnerCell({ lead, canAssign, onAssign }) {
             Assign
           </button>
         ) : (
-          <span className="text-[11.5px] text-muted">Team queue</span>
+          <span className="text-[0.71875rem] text-muted">Team queue</span>
         )}
       </div>
     )
@@ -93,7 +93,7 @@ function ReceivedCell({ lead, thresholds, now }) {
       <span className="whitespace-nowrap text-ink-2">{formatAgo(lead.receivedAt, now)}</span>
       {level && (
         <span
-          className={cn('flex items-center gap-1.5 text-[11.5px] font-semibold whitespace-nowrap', WAITING_STYLES[level].text)}
+          className={cn('flex items-center gap-1.5 text-[0.71875rem] font-semibold whitespace-nowrap', WAITING_STYLES[level].text)}
         >
           <span className="relative flex size-1.5">
             <span
@@ -137,7 +137,7 @@ function LeadRow({
       aria-selected={selectable ? selected : undefined}
       className={cn(
         grid,
-        'group cursor-pointer rounded-xl border-b border-line-soft py-2.5 text-[13.5px] transition-colors duration-150',
+        'group cursor-pointer rounded-xl border-b border-line-soft py-2.5 text-[0.84375rem] transition-colors duration-150',
         selected ? 'bg-accent-tint/70 hover:bg-accent-tint' : 'hover:bg-page/80',
         active && 'bg-lavender/60 ring-1 ring-focus/40',
         fresh && 'motion-safe:animate-flash',
@@ -163,7 +163,7 @@ function LeadRow({
             {lead.enquiryCount > 1 && (
               <span
                 title={`Enquired ${lead.enquiryCount} times`}
-                className="inline-flex flex-none items-center gap-0.5 rounded-full bg-sky px-1.5 py-0.5 text-[10.5px] font-bold text-sky-ink"
+                className="inline-flex flex-none items-center gap-0.5 rounded-full bg-sky px-1.5 py-0.5 text-[0.65625rem] font-bold text-sky-ink"
               >
                 <RefreshIcon size={11} strokeWidth={2.4} />
                 {lead.enquiryCount}
@@ -172,7 +172,7 @@ function LeadRow({
             {markHistory && lead.isHistory && (
               <span
                 title="An older lead from before the CRM went live"
-                className="inline-flex flex-none items-center gap-0.5 rounded-full bg-page px-1.5 py-0.5 text-[10.5px] font-bold text-muted"
+                className="inline-flex flex-none items-center gap-0.5 rounded-full bg-page px-1.5 py-0.5 text-[0.65625rem] font-bold text-muted"
               >
                 <ClockIcon size={11} strokeWidth={2.4} />
                 History
@@ -186,14 +186,14 @@ function LeadRow({
       <div role="cell" className="flex min-w-0 flex-col items-start gap-1">
         <Pill tone={source.tone}>{source.label}</Pill>
         {campaignLine && (
-          <span className="max-w-full truncate text-[11.5px] text-muted" title={campaignLine}>
+          <span className="max-w-full truncate text-[0.71875rem] text-muted" title={campaignLine}>
             {campaignLine}
           </span>
         )}
       </div>
       <div role="cell" className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate font-medium text-ink-2">{lookups.brand(lead.brand)}</span>
-        <span className="truncate text-[12px] text-muted" title={lead.interest || undefined}>
+        <span className="truncate text-[0.75rem] text-muted" title={lead.interest || undefined}>
           {lead.interest || 'No details yet'}
         </span>
       </div>
@@ -206,8 +206,15 @@ function LeadRow({
       <div role="cell" className="min-w-0">
         <OwnerCell lead={lead} canAssign={canAssign} onAssign={onAssign} />
       </div>
-      <div role="cell" className="flex items-center justify-between gap-2">
+      <div role="cell">
         <ReceivedCell lead={lead} thresholds={lookups.config?.waitingThresholdsMinutes} now={now} />
+      </div>
+      <div role="cell" className="flex items-center justify-between gap-2">
+        {/* When the person enquired (for History leads, their original date) */}
+        <div className="flex flex-col gap-0.5 whitespace-nowrap">
+          <span className="text-ink-2">{formatDate(lead.receivedAt)}</span>
+          <span className="text-[0.75rem] text-muted tabular-nums">{formatTime(lead.receivedAt)}</span>
+        </div>
         <ChevronRightIcon
           size={16}
           className="flex-none text-muted opacity-0 transition-all group-hover:translate-x-0.5 group-hover:text-accent group-hover:opacity-100"
@@ -237,6 +244,10 @@ function TableSkeleton({ grid, selectable }) {
       <Skeleton className="h-6 w-14 rounded-full" />
       <Skeleton className="h-3.5 w-24" />
       <Skeleton className="h-3.5 w-16" />
+      <div className="flex flex-col gap-1.5">
+        <Skeleton className="h-3.5 w-20" />
+        <Skeleton className="h-3 w-10" />
+      </div>
     </div>
   ))
 }
@@ -279,13 +290,13 @@ export function LeadsTable({
         role="table"
         aria-label="Leads"
         aria-busy={isPending || updating}
-        className={cn('min-w-248 transition-opacity duration-200', updating && 'opacity-60')}
+        className={cn('min-w-276 transition-opacity duration-200', updating && 'opacity-60')}
       >
         <div
           role="row"
           className={cn(
             grid,
-            'sticky top-0 z-10 rounded-xl bg-page py-2.75 text-[11.5px] font-bold tracking-[0.08em] text-muted uppercase',
+            'sticky top-0 z-10 rounded-xl bg-page py-2.75 text-[0.71875rem] font-bold tracking-[0.08em] text-muted uppercase',
           )}
         >
           {selectable && (

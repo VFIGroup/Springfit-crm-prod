@@ -3,10 +3,10 @@ import { cn } from '../../lib/cn'
 import { getInitials } from '../../lib/format'
 
 const SIZES = {
-  sm: 'size-8.5 text-[11px]', // 34px, stacked "online" avatars
+  sm: 'size-8.5 text-[0.6875rem]', // 34px, stacked "online" avatars
   md: 'size-9 text-xs', // 36px, tables
   lg: 'size-9.5 text-xs', // 38px, lists
-  xl: 'size-10 text-[13px]', // 40px, signed-in user
+  xl: 'size-10 text-[0.8125rem]', // 40px, signed-in user
 }
 
 /** Round initials badge. Pass `name` (initials are worked out) or `label` to show as-is. */

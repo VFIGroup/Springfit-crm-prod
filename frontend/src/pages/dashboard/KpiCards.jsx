@@ -64,7 +64,7 @@ function KpiCard({ card, kpi, trend }) {
           <span className={cn('flex size-9.5 items-center justify-center rounded-xl', TONE_CLASSES[card.tone])}>
             <Icon size={card.iconSize ?? 19} />
           </span>
-          <span className="text-[13.5px] font-semibold text-ink-3">{card.label}</span>
+          <span className="text-[0.84375rem] font-semibold text-ink-3">{card.label}</span>
         </div>
         <Pill tone={CHANGE_TONE[kpi.changeTone]} className="px-2.25 py-0.75 font-bold">
           {kpi.change}
@@ -73,8 +73,8 @@ function KpiCard({ card, kpi, trend }) {
 
       <div className="flex items-end justify-between gap-3">
         <div className="flex flex-col gap-1.5">
-          <span className="text-[32px] leading-none font-bold tracking-[-0.03em] tabular-nums">{kpi.value}</span>
-          <span className="text-[12.5px] text-muted">{kpi.caption}</span>
+          <span className="text-[2rem] leading-none font-bold tracking-[-0.03em] tabular-nums">{kpi.value}</span>
+          <span className="text-[0.78125rem] text-muted">{kpi.caption}</span>
         </div>
         <TrendBars values={trend} bars={card.bars} />
       </div>

@@ -4,8 +4,8 @@ const SIZES = {
   // Login / request-access side panel
   lg: {
     tile: 'size-11 rounded-control text-xl',
-    name: 'text-[17px]',
-    tagline: 'text-[12.5px] text-ink-3',
+    name: 'text-[1.0625rem]',
+    tagline: 'text-[0.78125rem] text-ink-3',
   },
   // Dashboard sidebar
   md: {

@@ -23,7 +23,7 @@ function Toast({ toast, onDismiss }) {
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 pt-1">
         <span className="text-sm font-semibold">{toast.title}</span>
-        {toast.description && <span className="text-[13px] text-muted">{toast.description}</span>}
+        {toast.description && <span className="text-[0.8125rem] text-muted">{toast.description}</span>}
       </div>
       <button
         type="button"

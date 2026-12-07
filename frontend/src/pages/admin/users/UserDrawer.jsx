@@ -26,7 +26,7 @@ import { updateUserPayload, userFormErrors, userFormValues, validateUserForm } f
 function DetailRow({ label, children }) {
   return (
     <div className="flex flex-col gap-1 border-t border-line-soft py-3 first:border-t-0 sm:flex-row sm:gap-4">
-      <dt className="w-32 flex-none text-[13px] text-muted">{label}</dt>
+      <dt className="w-32 flex-none text-[0.8125rem] text-muted">{label}</dt>
       <dd className="min-w-0 text-sm font-medium wrap-break-word text-ink">{children}</dd>
     </div>
   )
@@ -66,8 +66,8 @@ function ActivityList({ userId }) {
       </div>
     )
   }
-  if (trail.isError) return <p className="text-[13px] text-muted">Couldn't load activity.</p>
-  if (trail.data.length === 0) return <p className="text-[13px] text-muted">No activity yet.</p>
+  if (trail.isError) return <p className="text-[0.8125rem] text-muted">Couldn't load activity.</p>
+  if (trail.data.length === 0) return <p className="text-[0.8125rem] text-muted">No activity yet.</p>
 
   return (
     <ol className="flex flex-col">
@@ -77,7 +77,7 @@ function ActivityList({ userId }) {
             <span className="size-2 rounded-full bg-focus ring-3 ring-lavender" />
           </span>
           <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-[13.5px] font-medium text-ink">{describeUserActivity(entry, { roleName })}</span>
+            <span className="text-[0.84375rem] font-medium text-ink">{describeUserActivity(entry, { roleName })}</span>
             <span className="text-xs text-muted" title={formatDateTime(entry.createdAt)}>
               {entry.actor?.id === userId ? 'By themselves' : `By ${entry.actor?.name ?? 'the system'}`} ·{' '}
               {formatRelativeTime(entry.createdAt)}
@@ -235,7 +235,7 @@ export function UserDrawer({ userId, onClose }) {
               <Avatar name={user.name} size="xl" className="size-14 text-base" />
               <div className="flex min-w-0 flex-col gap-1.5">
                 <p className="text-lg leading-tight font-bold wrap-break-word">{user.name}</p>
-                <p className="text-[13.5px] break-all text-muted">{user.email}</p>
+                <p className="text-[0.84375rem] break-all text-muted">{user.email}</p>
                 <UserBadges user={user} isSelf={isSelf} />
               </div>
             </div>
@@ -303,7 +303,7 @@ export function UserDrawer({ userId, onClose }) {
                 </div>
               </section>
             ) : (
-              <p className="rounded-xl bg-page px-4 py-3 text-[13px] leading-relaxed text-ink-3">
+              <p className="rounded-xl bg-page px-4 py-3 text-[0.8125rem] leading-relaxed text-ink-3">
                 {isSelf
                   ? 'This is your account. Change your password from the menu at the bottom of the sidebar; another admin can change your role or team.'
                   : can(P.USER_MANAGE)

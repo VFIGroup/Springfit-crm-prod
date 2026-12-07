@@ -3,7 +3,7 @@ import { cn } from '../../lib/cn'
 
 const SIZES = {
   md: 'px-2.5 py-1 text-xs font-semibold', // table status/source pills
-  sm: 'px-2.5 py-1 text-[11.5px] font-bold', // small badges
+  sm: 'px-2.5 py-1 text-[0.71875rem] font-bold', // small badges
 }
 
 /** Rounded label in one of the soft-palette tones: <Pill tone="mint">Converted</Pill> */

@@ -37,12 +37,12 @@ function RoleCard({ role, isMine, onOpen }) {
 
       <div className="flex flex-1 flex-col gap-1">
         <span className="text-base font-bold transition-colors group-hover:text-accent">{role.name}</span>
-        <span className="line-clamp-2 text-[13px] leading-relaxed text-muted">
+        <span className="line-clamp-2 text-[0.8125rem] leading-relaxed text-muted">
           {role.description || 'No description'}
         </span>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line-soft pt-3.5 text-[12.5px] text-ink-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line-soft pt-3.5 text-[0.78125rem] text-ink-3">
         <Pill tone={scope.tone} size="sm" title={`Sees: ${scope.sees.toLowerCase()}`}>
           {scope.label} scope
         </Pill>
@@ -80,7 +80,7 @@ export function RolesPage() {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-2xl text-[13.5px] leading-relaxed text-muted">
+        <p className="max-w-2xl text-[0.84375rem] leading-relaxed text-muted">
           A role bundles permissions with a <span className="font-semibold text-ink-2">data scope</span>: own, team,
           region or all records. Changes apply to everyone with the role within a minute.
         </p>

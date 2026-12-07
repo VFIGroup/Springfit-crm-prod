@@ -228,7 +228,7 @@ export function RoleEditorDialog({ role, template, catalog, onClose, onDuplicate
           )}
           {errors.formError && <Alert>{errors.formError}</Alert>}
           {!isNew && inUse && !readOnly && (
-            <p className="-mt-2 text-[12.5px] text-muted">
+            <p className="-mt-2 text-[0.78125rem] text-muted">
               Can’t be deleted while people have it. Move them to another role first.
             </p>
           )}
@@ -264,7 +264,7 @@ export function RoleEditorDialog({ role, template, catalog, onClose, onDuplicate
           </div>
 
           <fieldset className="flex flex-col gap-3" disabled={readOnly}>
-            <legend className="mb-3 text-[13px] font-semibold text-ink-2">Data scope: which records they see</legend>
+            <legend className="mb-3 text-[0.8125rem] font-semibold text-ink-2">Data scope: which records they see</legend>
             <div className="grid gap-2.5 sm:grid-cols-2">
               {SCOPES.map((scope) => {
                 const tooWide = SCOPE_RANK[scope] > SCOPE_RANK[myScope]
@@ -291,7 +291,7 @@ export function RoleEditorDialog({ role, template, catalog, onClose, onDuplicate
                     />
                     <span className="flex flex-col gap-0.5">
                       <span className="text-sm font-semibold">{SCOPE_INFO[scope].label}</span>
-                      <span className="text-[12.5px] text-muted">{SCOPE_INFO[scope].sees}</span>
+                      <span className="text-[0.78125rem] text-muted">{SCOPE_INFO[scope].sees}</span>
                     </span>
                   </label>
                 )
@@ -300,7 +300,7 @@ export function RoleEditorDialog({ role, template, catalog, onClose, onDuplicate
           </fieldset>
 
           <fieldset className="flex flex-col gap-3" disabled={readOnly}>
-            <legend className="mb-3 flex w-full items-center justify-between text-[13px] font-semibold text-ink-2">
+            <legend className="mb-3 flex w-full items-center justify-between text-[0.8125rem] font-semibold text-ink-2">
               Permissions
               <span className="font-medium text-muted">{plural(values.permissions.size, 'selected', 'selected')}</span>
             </legend>
@@ -311,7 +311,7 @@ export function RoleEditorDialog({ role, template, catalog, onClose, onDuplicate
               return (
                 <div key={group.group} className="overflow-hidden rounded-2xl border border-line">
                   <div className="flex items-center justify-between gap-3 bg-page px-4 py-2.5">
-                    <span className="text-[11.5px] font-bold tracking-widest text-muted uppercase">{group.group}</span>
+                    <span className="text-[0.71875rem] font-bold tracking-widest text-muted uppercase">{group.group}</span>
                     {!readOnly && grantable.length > 0 && (
                       <GroupCheckbox
                         label={`Select all ${group.group} permissions`}
@@ -342,7 +342,7 @@ export function RoleEditorDialog({ role, template, catalog, onClose, onDuplicate
                         />
                         <span className={cn('flex min-w-0 flex-1 flex-col gap-0.5', disabled && !readOnly && 'opacity-60')}>
                           <span className="text-sm text-ink">{permission.description}</span>
-                          <code className="font-mono text-[11.5px] text-muted">{permission.key}</code>
+                          <code className="font-mono text-[0.71875rem] text-muted">{permission.key}</code>
                         </span>
                         {locked && !readOnly && <LockIcon size={16} className="mt-0.5 flex-none text-muted" />}
                       </label>

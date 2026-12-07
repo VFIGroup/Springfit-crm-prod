@@ -16,7 +16,7 @@ export function BulkActionBar({ count, onAssign, onExport, onClear }) {
         aria-label="Actions for selected leads"
         className="pointer-events-auto flex items-center gap-2 rounded-full border border-line bg-ink py-1.5 pr-1.5 pl-5 text-white shadow-[0_18px_40px_-12px_rgb(29_27_47/0.55)] transition duration-200 ease-out starting:translate-y-4 starting:opacity-0"
       >
-        <span className="pr-2 text-[13.5px] font-semibold whitespace-nowrap tabular-nums" aria-live="polite">
+        <span className="pr-2 text-[0.84375rem] font-semibold whitespace-nowrap tabular-nums" aria-live="polite">
           {count} selected
         </span>
         {onAssign && (

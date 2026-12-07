@@ -9,7 +9,7 @@ export function Pagination({ page, limit, total, totalPages, onPageChange, itemL
 
   return (
     <nav aria-label="Pagination" className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-[13px] text-muted">
+      <p className="text-[0.8125rem] text-muted">
         Showing <span className="font-semibold text-ink-2">{from}–{to}</span> of{' '}
         <span className="font-semibold text-ink-2">{total}</span> {itemLabel}
       </p>
@@ -25,7 +25,7 @@ export function Pagination({ page, limit, total, totalPages, onPageChange, itemL
             <ChevronLeftIcon size={16} />
             Previous
           </Button>
-          <span className="px-1 text-[13px] text-muted tabular-nums">
+          <span className="px-1 text-[0.8125rem] text-muted tabular-nums">
             {page} / {totalPages}
           </span>
           <Button

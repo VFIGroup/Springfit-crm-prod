@@ -41,8 +41,8 @@ function Section({ title, action, children, className }) {
 function DetailRow({ label, children }) {
   return (
     <div className="flex flex-col gap-0.5 border-t border-line-soft py-2.5 first:border-t-0 sm:flex-row sm:gap-4">
-      <dt className="w-28 flex-none text-[13px] text-muted">{label}</dt>
-      <dd className="min-w-0 text-[13.5px] font-medium wrap-break-word text-ink">{children}</dd>
+      <dt className="w-28 flex-none text-[0.8125rem] text-muted">{label}</dt>
+      <dd className="min-w-0 text-[0.84375rem] font-medium wrap-break-word text-ink">{children}</dd>
     </div>
   )
 }
@@ -104,7 +104,7 @@ function Timeline({ leadId, lookups }) {
       </div>
     )
   }
-  if (activity.isError) return <p className="text-[13px] text-muted">Couldn't load the timeline.</p>
+  if (activity.isError) return <p className="text-[0.8125rem] text-muted">Couldn't load the timeline.</p>
 
   return (
     <ol className="flex flex-col">
@@ -124,7 +124,7 @@ function Timeline({ leadId, lookups }) {
             </span>
             <div className="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                <span className="text-[13.5px] font-semibold text-ink">
+                <span className="text-[0.84375rem] font-semibold text-ink">
                   {entry.type === 'note' ? (entry.actor?.name ?? 'Someone') : text.title}
                 </span>
                 <span className="text-xs text-muted" title={formatDateTime(entry.createdAt)}>
@@ -132,11 +132,11 @@ function Timeline({ leadId, lookups }) {
                 </span>
               </div>
               {text.note && (
-                <p className="rounded-xl rounded-tl-sm bg-page px-3.5 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap text-ink-2">
+                <p className="rounded-xl rounded-tl-sm bg-page px-3.5 py-2.5 text-[0.84375rem] leading-relaxed whitespace-pre-wrap text-ink-2">
                   {text.note}
                 </p>
               )}
-              {text.detail && <span className="text-[12.5px] text-muted">{text.detail}</span>}
+              {text.detail && <span className="text-[0.78125rem] text-muted">{text.detail}</span>}
               {entry.type !== 'note' && entry.actor && (
                 <span className="text-xs text-muted">By {entry.actor.name}</span>
               )}
@@ -266,7 +266,7 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign }) {
             )}
           </div>
           {lead.isHistory && (
-            <p className="-mt-4 text-[12.5px] text-muted">
+            <p className="-mt-4 text-[0.78125rem] text-muted">
               An older lead from before the CRM went live. It moves to the active list when the person enquires
               again or it's given to someone.
             </p>
@@ -276,7 +276,7 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign }) {
           <Section title="Contact">
             <div className="flex flex-col gap-3.5 rounded-control border border-line bg-linear-to-br from-surface to-page/60 p-4">
               <PhoneReveal lead={lead} />
-              <div className="flex flex-wrap gap-x-6 gap-y-2 text-[13.5px] text-ink-2">
+              <div className="flex flex-wrap gap-x-6 gap-y-2 text-[0.84375rem] text-ink-2">
                 <span className="inline-flex min-w-0 items-center gap-2">
                   <MailIcon size={16} className="flex-none text-muted" />
                   {lead.email ? (
@@ -354,8 +354,8 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign }) {
               <div className="grid gap-2 sm:grid-cols-2">
                 {lead.formAnswers.map((item, index) => (
                   <div key={index} className="flex flex-col gap-0.5 rounded-xl bg-page px-3.5 py-2.5">
-                    <span className="text-[11.5px] font-semibold text-muted">{item.question}</span>
-                    <span className="text-[13.5px] font-semibold text-ink">{item.answer || '—'}</span>
+                    <span className="text-[0.71875rem] font-semibold text-muted">{item.question}</span>
+                    <span className="text-[0.84375rem] font-semibold text-ink">{item.answer || '—'}</span>
                   </div>
                 ))}
               </div>

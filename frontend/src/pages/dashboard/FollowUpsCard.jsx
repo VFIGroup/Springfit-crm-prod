@@ -16,7 +16,7 @@ export function FollowUpsCard() {
         title="Follow-ups due today"
         subtitle={`${due} due · ${overdue} overdue`}
         action={
-          <TextLink to="/follow-ups" className="py-1 text-[13px]">
+          <TextLink to="/follow-ups" className="py-1 text-[0.8125rem]">
             View all
           </TextLink>
         }

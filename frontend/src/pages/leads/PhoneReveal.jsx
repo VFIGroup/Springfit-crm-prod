@@ -167,7 +167,7 @@ export function PhoneReveal({ lead, variant = 'card' }) {
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <span
         className={cn(
-          'text-[15px] font-semibold tracking-wide tabular-nums',
+          'text-[0.9375rem] font-semibold tracking-wide tabular-nums',
           fullNumber ? 'text-ink' : 'text-ink-2',
           revealed && 'motion-safe:animate-rise',
         )}
@@ -195,7 +195,7 @@ export function PhoneReveal({ lead, variant = 'card' }) {
           onClick={requestReveal}
           disabled={reveal.isPending}
           className={cn(
-            'inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl bg-accent-tint px-3.5 text-[13px] font-semibold text-accent transition-colors hover:bg-lavender disabled:cursor-wait disabled:opacity-60',
+            'inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl bg-accent-tint px-3.5 text-[0.8125rem] font-semibold text-accent transition-colors hover:bg-lavender disabled:cursor-wait disabled:opacity-60',
             focusRing,
           )}
         >

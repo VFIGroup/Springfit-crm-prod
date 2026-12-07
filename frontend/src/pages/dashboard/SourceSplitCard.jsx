@@ -39,7 +39,7 @@ export function SourceSplitCard() {
       <div className="flex flex-col gap-3 rounded-[18px] bg-page p-4">
         <Eyebrow>By brand</Eyebrow>
         {brandSplit.map((brand) => (
-          <div key={brand.name} className="flex items-center gap-3 text-[13px]">
+          <div key={brand.name} className="flex items-center gap-3 text-[0.8125rem]">
             <span className="w-32 flex-none font-semibold">{brand.name}</span>
             <div className="h-1.5 flex-1 rounded-full bg-field-line">
               <div className="h-1.5 rounded-full bg-focus/75" style={{ width: `${brand.percent}%` }} />

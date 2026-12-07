@@ -166,7 +166,8 @@ export function LeadsPage() {
   const apiFilters = apiFiltersFrom(filters)
   const listQuery = useLeads({ ...apiFilters, page: filters.page, limit: filters.size })
   const summary = useLeadSummary()
-  const updates = useLeadUpdates(apiFilters, listQuery.data?.serverTime)
+  // History has no "new leads arrived" banner: imported leads are old, not new arrivals.
+  const updates = useLeadUpdates(apiFilters, filters.view === 'history' ? null : listQuery.data?.serverTime)
   const owners = useAssignees('', { enabled: canAssign })
   const teams = useTeams()
 
@@ -340,7 +341,7 @@ export function LeadsPage() {
               value={String(filters.size)}
               onChange={(event) => update({ size: event.target.value === String(PAGE_SIZES[0]) ? '' : event.target.value, page: '' })}
               wrapperClassName="w-32"
-              className="h-9 text-[13px]"
+              className="h-9 text-[0.8125rem]"
             >
               {PAGE_SIZES.map((size) => (
                 <option key={size} value={size}>

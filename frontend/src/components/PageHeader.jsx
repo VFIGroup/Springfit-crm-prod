@@ -13,7 +13,7 @@ export function PageHeader({ title, eyebrow, badge, actions }) {
     <header className="flex flex-wrap items-center justify-between gap-4">
       <title>{`VFI CRM · ${title}`}</title>
       <div className="flex flex-col gap-1.5">
-        {eyebrow && <span className="text-[13.5px] text-muted">{eyebrow}</span>}
+        {eyebrow && <span className="text-[0.84375rem] text-muted">{eyebrow}</span>}
         <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
           {badge}

@@ -10,9 +10,9 @@ const VARIANTS = {
 }
 
 const SIZES = {
-  sm: 'h-9 px-3.5 text-[13px] rounded-xl',
+  sm: 'h-9 px-3.5 text-[0.8125rem] rounded-xl',
   md: 'h-11 px-5 text-sm',
-  lg: 'h-13 px-6 text-[15px]',
+  lg: 'h-13 px-6 text-[0.9375rem]',
 }
 
 /** Classes for anything that should look like a button (<button>, <Link>…). */

@@ -13,8 +13,8 @@ export function FocusBanner() {
   return (
     <section className="flex flex-wrap items-center justify-between gap-5 rounded-section bg-accent-tint px-6.5 py-5.5">
       <div className="flex grow basis-90 flex-col gap-1.5">
-        <span className="text-[11.5px] font-bold tracking-widest text-accent uppercase">Today’s focus</span>
-        <h2 className="text-[21px] font-bold tracking-[-0.015em]">
+        <span className="text-[0.71875rem] font-bold tracking-widest text-accent uppercase">Today’s focus</span>
+        <h2 className="text-[1.3125rem] font-bold tracking-[-0.015em]">
           {waitingLeads} new leads are waiting for their first call
         </h2>
         <span className="text-sm text-ink-3">The oldest one arrived {oldestWaiting} ago.</span>
@@ -36,7 +36,7 @@ export function FocusBanner() {
               <Avatar label={`+${othersOnline}`} tone="plain" size="sm" className="-ml-2.5 border-2 border-surface" />
             )}
           </div>
-          <span className="text-[13px] text-ink-3">{telecallersOnline} telecallers online</span>
+          <span className="text-[0.8125rem] text-ink-3">{telecallersOnline} telecallers online</span>
         </div>
         <Button variant="secondary" className="rounded-xl border-0 px-4.5">
           Auto-assign

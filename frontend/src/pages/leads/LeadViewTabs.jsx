@@ -51,7 +51,7 @@ export function LeadViewTabs({ views, value, counts, onChange }) {
             title={view.hint}
             onClick={() => onChange(view.key)}
             className={cn(
-              'relative z-10 flex h-10 flex-none cursor-pointer items-center gap-2 rounded-[10px] px-3.5 text-[13.5px] font-semibold whitespace-nowrap transition-colors',
+              'relative z-10 flex h-10 flex-none cursor-pointer items-center gap-2 rounded-[10px] px-3.5 text-[0.84375rem] font-semibold whitespace-nowrap transition-colors',
               focusRing,
               selected ? 'text-ink' : 'text-ink-3 hover:text-ink',
             )}
@@ -60,7 +60,7 @@ export function LeadViewTabs({ views, value, counts, onChange }) {
             {count && (
               <span
                 className={cn(
-                  'rounded-full px-2 py-0.5 text-[11.5px] font-bold tabular-nums transition-colors',
+                  'rounded-full px-2 py-0.5 text-[0.71875rem] font-bold tabular-nums transition-colors',
                   selected ? view.badgeTone ?? 'bg-accent-tint text-accent' : 'bg-line-soft text-muted',
                 )}
               >

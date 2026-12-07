@@ -15,7 +15,7 @@ export function BrandFilter({ value, onChange }) {
             aria-pressed={selected}
             onClick={() => onChange(brand.id)}
             className={cn(
-              'h-11 cursor-pointer rounded-full border px-4.5 text-[13.5px] font-semibold transition-colors',
+              'h-11 cursor-pointer rounded-full border px-4.5 text-[0.84375rem] font-semibold transition-colors',
               focusRing,
               selected
                 ? 'border-accent/33 bg-accent-tint text-accent'
@@ -47,7 +47,7 @@ export function RangeSwitch({ value, onChange }) {
             aria-pressed={selected}
             onClick={() => onChange(range.id)}
             className={cn(
-              'h-10 cursor-pointer rounded-[10px] px-4 text-[13.5px] font-semibold transition-colors',
+              'h-10 cursor-pointer rounded-[10px] px-4 text-[0.84375rem] font-semibold transition-colors',
               focusRing,
               selected ? 'bg-accent text-white' : 'text-ink-3 hover:text-ink',
             )}

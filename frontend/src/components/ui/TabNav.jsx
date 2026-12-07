@@ -15,7 +15,7 @@ export function TabNav({ tabs, label }) {
           to={tab.to}
           className={({ isActive }) =>
             cn(
-              'flex h-10 flex-none items-center rounded-[10px] px-4 text-[13.5px] font-semibold whitespace-nowrap transition-colors',
+              'flex h-10 flex-none items-center rounded-[10px] px-4 text-[0.84375rem] font-semibold whitespace-nowrap transition-colors',
               focusRing,
               isActive ? 'bg-accent text-white' : 'text-ink-3 hover:text-ink',
             )

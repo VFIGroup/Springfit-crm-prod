@@ -1,11 +1,13 @@
 /**
- * Line icons from the VFI CRM design. All take `size` (px) and inherit the text colour.
+ * Line icons from the VFI CRM design. All take `size` (px at the default 16px base) and inherit
+ * the text colour. Drawn in rem, so they scale with the UI's base size (index.css).
  */
 function Icon({ size = 20, strokeWidth = 1.7, children, ...props }) {
+  const length = `${size / 16}rem`
   return (
     <svg
-      width={size}
-      height={size}
+      width={length}
+      height={length}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"

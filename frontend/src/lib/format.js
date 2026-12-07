@@ -58,6 +58,12 @@ export function formatDateTime(value) {
   })
 }
 
+/** "14:05" */
+export function formatTime(value) {
+  if (!value) return null
+  return new Date(value).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+}
+
 /** 1 -> "1 user", 3 -> "3 users" */
 export function plural(count, singular, pluralForm = `${singular}s`) {
   return `${count} ${count === 1 ? singular : pluralForm}`

@@ -109,7 +109,7 @@ export function Dialog({
                 {title}
               </h2>
               {description && (
-                <p id={descriptionId} className="text-[13.5px] leading-snug text-muted">
+                <p id={descriptionId} className="text-[0.84375rem] leading-snug text-muted">
                   {description}
                 </p>
               )}

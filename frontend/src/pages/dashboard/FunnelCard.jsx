@@ -16,7 +16,7 @@ export function FunnelCard() {
       <div className="flex flex-col gap-4">
         {funnel.stages.map((stage, index) => (
           <div key={stage.name} className="flex flex-col gap-2">
-            <div className="flex justify-between text-[13.5px]">
+            <div className="flex justify-between text-[0.84375rem]">
               <span className="font-semibold">{stage.name}</span>
               <span className="text-muted">
                 <b className="font-bold text-ink">{stage.count}</b> · {stage.percent}%

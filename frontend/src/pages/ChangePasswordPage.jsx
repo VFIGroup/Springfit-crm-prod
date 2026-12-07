@@ -66,7 +66,7 @@ export function ChangePasswordPage() {
           <h1 className="text-3xl font-bold tracking-tight">
             {isTemporary ? 'Set your password' : 'Change password'}
           </h1>
-          <p className="text-[14.5px] leading-[1.55] text-muted">
+          <p className="text-[0.90625rem] leading-[1.55] text-muted">
             Signed in as <span className="font-semibold text-ink-2">{user.email}</span>
           </p>
         </div>

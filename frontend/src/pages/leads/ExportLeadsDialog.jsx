@@ -79,10 +79,10 @@ export function ExportLeadsDialog({ filters, leadIds, total, summary, maxRows, o
     >
       <form id={id} onSubmit={submit} noValidate className="flex flex-col gap-5">
         <div className="flex flex-col gap-1 rounded-control border border-line bg-page/60 px-4 py-3.5">
-          <span className="text-[22px] font-bold tracking-tight tabular-nums">
-            {formatCount(rows)} <span className="text-[15px] font-semibold text-muted">{rows === 1 ? 'lead' : 'leads'}</span>
+          <span className="text-[1.375rem] font-bold tracking-tight tabular-nums">
+            {formatCount(rows)} <span className="text-[0.9375rem] font-semibold text-muted">{rows === 1 ? 'lead' : 'leads'}</span>
           </span>
-          <span className="text-[13px] text-muted">{selected ? 'The leads you selected' : summary}</span>
+          <span className="text-[0.8125rem] text-muted">{selected ? 'The leads you selected' : summary}</span>
         </div>
 
         {truncated && (
@@ -91,7 +91,7 @@ export function ExportLeadsDialog({ filters, leadIds, total, summary, maxRows, o
           </Alert>
         )}
 
-        <ul className="flex flex-col gap-2.5 text-[13.5px] text-ink-2">
+        <ul className="flex flex-col gap-2.5 text-[0.84375rem] text-ink-2">
           <li className="flex items-start gap-2.5">
             <LockIcon size={17} className="mt-0.5 flex-none text-muted" />
             {fullContact

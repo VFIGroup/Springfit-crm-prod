@@ -51,6 +51,10 @@
 }
 
 @layer base {
+  /* Base size of the whole UI. Text, spacing, controls and icons are all in rem, so this one
+     value scales everything (100% = 16px). Breakpoints don't change: media queries use the
+     browser's own size. */
+  html { font-size: 93.75%; }
   body { @apply bg-page text-ink font-sans antialiased; }
 }
 

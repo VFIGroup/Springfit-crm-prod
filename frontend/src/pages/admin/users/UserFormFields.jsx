@@ -100,7 +100,7 @@ export function UserFormFields({ idPrefix, values, onChange, errors, roles, team
       </FormField>
 
       {role && (
-        <p className="-mt-2 rounded-xl bg-page px-3.5 py-2.5 text-[12.5px] leading-snug text-ink-3 sm:col-span-2">
+        <p className="-mt-2 rounded-xl bg-page px-3.5 py-2.5 text-[0.78125rem] leading-snug text-ink-3 sm:col-span-2">
           {scopeHint(role)}
         </p>
       )}

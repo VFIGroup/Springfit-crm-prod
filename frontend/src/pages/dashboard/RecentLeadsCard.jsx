@@ -14,7 +14,7 @@ const ROW_GRID =
 function CardTitle() {
   return (
     <div className="flex items-center gap-2.5">
-      <h2 className="text-[17px] font-bold">Recent leads</h2>
+      <h2 className="text-[1.0625rem] font-bold">Recent leads</h2>
       <Pill tone="mint" className="gap-1.5 py-0.75">
         <span className="size-1.75 rounded-full bg-src-web" />
         Live
@@ -32,7 +32,7 @@ export function RecentLeadsCard() {
         title={<CardTitle />}
         subtitle="Arriving from Meta, Google and website forms"
         action={
-          <TextLink to="/leads" className="text-[13px]">
+          <TextLink to="/leads" className="text-[0.8125rem]">
             View all leads
           </TextLink>
         }
@@ -44,7 +44,7 @@ export function RecentLeadsCard() {
             role="row"
             className={cn(
               ROW_GRID,
-              'rounded-xl bg-page py-2.75 text-[11.5px] font-bold tracking-[0.08em] text-muted uppercase',
+              'rounded-xl bg-page py-2.75 text-[0.71875rem] font-bold tracking-[0.08em] text-muted uppercase',
             )}
           >
             {COLUMNS.map((column) => (
@@ -60,7 +60,7 @@ export function RecentLeadsCard() {
               role="row"
               className={cn(
                 ROW_GRID,
-                'rounded-xl border-b border-line-soft py-2.5 text-[13.5px] transition-colors hover:bg-page/60',
+                'rounded-xl border-b border-line-soft py-2.5 text-[0.84375rem] transition-colors hover:bg-page/60',
               )}
             >
               <div role="cell" className="flex min-w-0 items-center gap-2.5">
@@ -83,7 +83,7 @@ export function RecentLeadsCard() {
               </div>
               <div role="cell">
                 {lead.owner ?? (
-                  <Button variant="soft" aria-label={`Assign ${lead.name}`} className="rounded-xl px-4 text-[13px]">
+                  <Button variant="soft" aria-label={`Assign ${lead.name}`} className="rounded-xl px-4 text-[0.8125rem]">
                     Assign
                   </Button>
                 )}

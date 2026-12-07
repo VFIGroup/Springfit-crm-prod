@@ -19,12 +19,12 @@ export function FormField({ id, label, labelAside, error, hint, children }) {
       )}
       {children}
       {error ? (
-        <p id={`${id}-error`} className="text-[12.5px] font-medium text-rose-ink">
+        <p id={`${id}-error`} className="text-[0.78125rem] font-medium text-rose-ink">
           {error}
         </p>
       ) : (
         hint && (
-          <p id={`${id}-hint`} className="text-[12.5px] text-muted">
+          <p id={`${id}-hint`} className="text-[0.78125rem] text-muted">
             {hint}
           </p>
         )

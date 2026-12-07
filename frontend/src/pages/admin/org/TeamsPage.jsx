@@ -65,7 +65,7 @@ function AddForm({ label, placeholder, onSubmit, busy, extra, submitLabel = 'Add
         </Button>
       </div>
       {error && (
-        <p id={`${id}-error`} className="text-[12.5px] font-medium text-rose-ink">
+        <p id={`${id}-error`} className="text-[0.78125rem] font-medium text-rose-ink">
           {error}
         </p>
       )}
@@ -146,7 +146,7 @@ function OrgRow({ item, meta, canManage, onRename, onToggleActive }) {
               Cancel
             </Button>
           </div>
-          {error && <p className="text-[12.5px] font-medium text-rose-ink">{error}</p>}
+          {error && <p className="text-[0.78125rem] font-medium text-rose-ink">{error}</p>}
         </form>
       </li>
     )
@@ -164,7 +164,7 @@ function OrgRow({ item, meta, canManage, onRename, onToggleActive }) {
           {item.name}
           {!item.isActive && <Pill tone="neutral">Inactive</Pill>}
         </span>
-        <span className="text-[12.5px] text-muted">{meta}</span>
+        <span className="text-[0.78125rem] text-muted">{meta}</span>
       </div>
       {canManage && (
         <div className="flex items-center gap-1">
@@ -271,7 +271,7 @@ export function TeamsPage() {
 
   return (
     <>
-      <p className="max-w-3xl text-[13.5px] leading-relaxed text-muted">
+      <p className="max-w-3xl text-[0.84375rem] leading-relaxed text-muted">
         Regions contain teams, and people belong to a team or a region. Team Leads see their team’s records and
         Sales Managers see their region’s. Deactivating hides a team or region from new assignments; people already
         in it keep it.
@@ -349,7 +349,7 @@ export function TeamsPage() {
             />
             {canManage &&
               (activeRegions.length === 0 ? (
-                <p className="rounded-xl bg-page px-4 py-3 text-[13px] text-muted">
+                <p className="rounded-xl bg-page px-4 py-3 text-[0.8125rem] text-muted">
                   Add an active region first; every team belongs to one.
                 </p>
               ) : (

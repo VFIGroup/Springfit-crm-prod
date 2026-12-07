@@ -17,7 +17,7 @@ export function NewLeadsBanner({ count, capped, onShow }) {
         onClick={onShow}
         aria-live="polite"
         className={cn(
-          'group inline-flex h-9 cursor-pointer items-center gap-2.5 rounded-full bg-accent pr-3 pl-3.5 text-[13px] font-semibold text-white shadow-accent transition hover:bg-accent-hover',
+          'group inline-flex h-9 cursor-pointer items-center gap-2.5 rounded-full bg-accent pr-3 pl-3.5 text-[0.8125rem] font-semibold text-white shadow-accent transition hover:bg-accent-hover',
           'motion-safe:animate-rise',
           focusRing,
         )}

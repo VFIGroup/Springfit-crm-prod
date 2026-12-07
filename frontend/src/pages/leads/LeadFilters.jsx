@@ -8,7 +8,7 @@ import { RECEIVED_RANGES } from './leadFormat'
 
 function FilterChip({ label, value, onRemove }) {
   return (
-    <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface pr-1 pl-3 text-[12.5px] shadow-xs motion-safe:animate-rise">
+    <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface pr-1 pl-3 text-[0.78125rem] shadow-xs motion-safe:animate-rise">
       <span className="text-muted">{label}:</span>
       <span className="font-semibold text-ink">{value}</span>
       <button
@@ -76,7 +76,7 @@ export function LeadFilters({
       value={filters[key] ?? ''}
       onChange={(event) => onChange({ [key]: event.target.value })}
       wrapperClassName={cn('grow sm:grow-0 xl:min-w-0 xl:flex-1 xl:basis-0', basis)}
-      className={cn('h-10 truncate pr-9 pl-3.5 text-[13px]', filters[key] && 'border-focus/60 bg-lavender/40')}
+      className={cn('h-10 truncate pr-9 pl-3.5 text-[0.8125rem]', filters[key] && 'border-focus/60 bg-lavender/40')}
     >
       <option value="">{allLabel}</option>
       {options.map((option) => (
@@ -96,9 +96,9 @@ export function LeadFilters({
           placeholder="Name or full phone number"
           value={searchText}
           onChange={(event) => onSearchTextChange(event.target.value)}
-          className="h-10 max-w-80 basis-64 gap-2 px-3.5 text-[13px] xl:max-w-none xl:min-w-0 xl:flex-[1.6] xl:basis-0 [&_input]:text-[13px]"
+          className="h-10 max-w-80 basis-64 gap-2 px-3.5 text-[0.8125rem] xl:max-w-none xl:min-w-0 xl:flex-[1.6] xl:basis-0 [&_input]:text-[0.8125rem]"
           endAdornment={
-            <kbd className="hidden rounded-md border border-line bg-page px-1.5 py-0.5 font-sans text-[11px] font-semibold text-muted sm:inline">
+            <kbd className="hidden rounded-md border border-line bg-page px-1.5 py-0.5 font-sans text-[0.6875rem] font-semibold text-muted sm:inline">
               /
             </kbd>
           }

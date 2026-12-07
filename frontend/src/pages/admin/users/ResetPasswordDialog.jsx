@@ -100,7 +100,7 @@ export function ResetPasswordDialog({ user, onClose }) {
           <div className="flex flex-col gap-3 rounded-control bg-page p-4">
             <div className="flex flex-col gap-0.5">
               <span className="text-sm font-semibold">Confirm it’s you</span>
-              <span className="text-[12.5px] leading-snug text-muted">
+              <span className="text-[0.78125rem] leading-snug text-muted">
                 Enter the password you sign in with ({me.email}).
               </span>
             </div>

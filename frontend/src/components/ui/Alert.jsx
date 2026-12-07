@@ -12,7 +12,7 @@ export function Alert({ tone = 'error', className, ...props }) {
   return (
     <div
       role={tone === 'error' ? 'alert' : 'status'}
-      className={cn('rounded-control px-4 py-3 text-[13.5px] leading-snug font-medium', TONES[tone], className)}
+      className={cn('rounded-control px-4 py-3 text-[0.84375rem] leading-snug font-medium', TONES[tone], className)}
       {...props}
     />
   )

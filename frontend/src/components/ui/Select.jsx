@@ -4,7 +4,7 @@ import { ChevronDownIcon } from '../icons'
 const VARIANTS = {
   // Matches <Input>: for forms
   field:
-    'h-12.5 rounded-control border-field-line bg-field text-[14.5px] focus:bg-surface focus:border-focus focus:ring-3 focus:ring-focus-ring',
+    'h-12.5 rounded-control border-field-line bg-field text-[0.90625rem] focus:bg-surface focus:border-focus focus:ring-3 focus:ring-focus-ring',
   // Matches the search box: for toolbars and filters
   filter:
     'h-11.5 rounded-control border-line bg-surface text-sm shadow-xs focus:border-focus focus:ring-3 focus:ring-focus-ring',

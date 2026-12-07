@@ -12,7 +12,7 @@ export function EmptyState({ icon: Icon, title, description, action, tone = 'lav
       )}
       <div className="flex max-w-sm flex-col gap-1">
         <h3 className="text-base font-bold">{title}</h3>
-        {description && <p className="text-[13.5px] leading-relaxed text-muted">{description}</p>}
+        {description && <p className="text-[0.84375rem] leading-relaxed text-muted">{description}</p>}
       </div>
       {action && <div className="pt-1">{action}</div>}
     </div>

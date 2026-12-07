@@ -9,7 +9,7 @@ export function NotFoundPage() {
         <BrandMark />
         <div className="flex flex-col gap-2">
           <h1 className="text-2xl font-bold tracking-tight">Page not found</h1>
-          <p className="text-[14.5px] leading-[1.55] text-muted">
+          <p className="text-[0.90625rem] leading-[1.55] text-muted">
             The page you're looking for doesn't exist or has moved.
           </p>
         </div>

@@ -16,7 +16,7 @@ function SourceLegend() {
       {SOURCES.map((source) => (
         <span
           key={source}
-          className="flex items-center gap-2 rounded-full bg-page px-3 py-1.5 text-[13px] font-medium text-ink-2"
+          className="flex items-center gap-2 rounded-full bg-page px-3 py-1.5 text-[0.8125rem] font-medium text-ink-2"
         >
           <span className={cn('size-2.25 rounded-full', SOURCE_COLOR[source])} />
           {source}
@@ -43,7 +43,7 @@ export function LeadsBySourceCard() {
       >
         <div
           aria-hidden="true"
-          className="-mt-1.75 flex h-53.5 w-6.5 flex-col justify-between text-right text-[11px] text-muted"
+          className="-mt-1.75 flex h-53.5 w-6.5 flex-col justify-between text-right text-[0.6875rem] text-muted"
         >
           {axisLabels.map((label) => (
             <span key={label}>{label}</span>
@@ -58,7 +58,7 @@ export function LeadsBySourceCard() {
             <div className="absolute inset-0 flex items-end justify-around">
               {days.map((day) => (
                 <div key={day.day} className="flex flex-col items-center gap-1.5">
-                  <span className="text-[11px] font-semibold text-ink-2">
+                  <span className="text-[0.6875rem] font-semibold text-ink-2">
                     {SOURCES.reduce((sum, source) => sum + day[source], 0)}
                   </span>
                   <div className="flex w-8 flex-col gap-0.75">

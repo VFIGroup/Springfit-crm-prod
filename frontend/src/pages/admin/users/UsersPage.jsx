@@ -28,7 +28,7 @@ import { UserDrawer } from './UserDrawer'
 const PAGE_SIZE = 20
 const COLUMNS = ['User', 'Role', 'Team / region', 'Status', 'Last sign-in', '']
 const ROW_GRID =
-  'grid grid-cols-[minmax(230px,2.2fr)_minmax(150px,1.3fr)_minmax(150px,1.3fr)_minmax(150px,1.2fr)_minmax(110px,0.9fr)_28px] items-center gap-4 px-4'
+  'grid grid-cols-[minmax(14.375rem,2.2fr)_minmax(9.375rem,1.3fr)_minmax(9.375rem,1.3fr)_minmax(9.375rem,1.2fr)_minmax(6.875rem,0.9fr)_1.75rem] items-center gap-4 px-4'
 
 /** Stable colour per person, so the same user always gets the same avatar tone. */
 function toneFor(id) {
@@ -79,7 +79,7 @@ function UserRow({ user, isSelf, onOpen }) {
       onClick={onOpen}
       className={cn(
         ROW_GRID,
-        'group cursor-pointer rounded-xl border-b border-line-soft py-3 text-[13.5px] transition-colors hover:bg-page/70',
+        'group cursor-pointer rounded-xl border-b border-line-soft py-3 text-[0.84375rem] transition-colors hover:bg-page/70',
         !user.isActive && 'text-muted',
       )}
     >
@@ -248,7 +248,7 @@ export function UsersPage() {
                 role="row"
                 className={cn(
                   ROW_GRID,
-                  'rounded-xl bg-page py-2.75 text-[11.5px] font-bold tracking-[0.08em] text-muted uppercase',
+                  'rounded-xl bg-page py-2.75 text-[0.71875rem] font-bold tracking-[0.08em] text-muted uppercase',
                 )}
               >
                 {COLUMNS.map((column, index) => (

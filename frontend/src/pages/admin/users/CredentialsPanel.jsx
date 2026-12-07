@@ -5,8 +5,8 @@ function CredentialRow({ label, value, mono = false }) {
   return (
     <div className="flex items-center gap-3 border-t border-line-soft px-4 py-3 first:border-t-0">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-[11.5px] font-bold tracking-widest text-muted uppercase">{label}</span>
-        <span className={mono ? 'font-mono text-[15px] font-semibold tracking-wide break-all' : 'text-sm font-semibold break-all'}>
+        <span className="text-[0.71875rem] font-bold tracking-widest text-muted uppercase">{label}</span>
+        <span className={mono ? 'font-mono text-[0.9375rem] font-semibold tracking-wide break-all' : 'text-sm font-semibold break-all'}>
           {value}
         </span>
       </div>
@@ -40,7 +40,7 @@ export function CredentialsPanel({ heading, name, email, password }) {
         </span>
         <div className="flex flex-col gap-1">
           <p className="text-base font-bold">{heading}</p>
-          <p className="text-[13.5px] leading-relaxed text-muted">
+          <p className="text-[0.84375rem] leading-relaxed text-muted">
             Share these details with {firstName} privately, for example on WhatsApp or in person. The password
             won't be shown again, but you can always reset it.
           </p>

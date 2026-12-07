@@ -21,13 +21,13 @@ export function AuthLayout({ title, headline, description, aside, children }) {
 
         <div className="relative flex max-w-130 flex-col gap-7">
           <div className="flex flex-col gap-3.5">
-            <p className="text-[40px] leading-[1.12] font-bold tracking-[-0.03em]">{headline}</p>
+            <p className="text-[2.5rem] leading-[1.12] font-bold tracking-[-0.03em]">{headline}</p>
             <p className="text-base leading-[1.6] text-ink-3">{description}</p>
           </div>
           {aside && <div className="hidden flex-col gap-2.5 md:flex">{aside}</div>}
         </div>
 
-        <p className="relative text-[12.5px] text-ink-3">© 2026 VFI Group · For internal use only</p>
+        <p className="relative text-[0.78125rem] text-ink-3">© 2026 VFI Group · For internal use only</p>
       </section>
 
       <section className="flex grow basis-110 items-center justify-center rounded-panel border border-line bg-surface px-6 py-10">
