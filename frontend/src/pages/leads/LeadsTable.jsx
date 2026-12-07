@@ -1,4 +1,4 @@
-import { ChevronRightIcon, RefreshIcon, SearchIcon, UserPlusIcon } from '../../components/icons'
+import { ChevronRightIcon, ClockIcon, RefreshIcon, SearchIcon, UserPlusIcon } from '../../components/icons'
 import { Avatar } from '../../components/ui/Avatar'
 import { Button } from '../../components/ui/Button'
 import { Checkbox } from '../../components/ui/Checkbox'
@@ -111,7 +111,21 @@ function ReceivedCell({ lead, thresholds, now }) {
   )
 }
 
-function LeadRow({ lead, grid, lookups, now, selectable, selected, onToggle, onOpen, canAssign, onAssign, fresh, active }) {
+function LeadRow({
+  lead,
+  grid,
+  lookups,
+  now,
+  selectable,
+  selected,
+  onToggle,
+  onOpen,
+  canAssign,
+  onAssign,
+  fresh,
+  active,
+  markHistory,
+}) {
   const source = lookups.source(lead.source)
   const status = lookups.status(lead.status)
   const campaignLine = lead.campaign?.name ?? lead.campaign?.formName
@@ -153,6 +167,15 @@ function LeadRow({ lead, grid, lookups, now, selectable, selected, onToggle, onO
               >
                 <RefreshIcon size={11} strokeWidth={2.4} />
                 {lead.enquiryCount}
+              </span>
+            )}
+            {markHistory && lead.isHistory && (
+              <span
+                title="An older lead from before the CRM went live"
+                className="inline-flex flex-none items-center gap-0.5 rounded-full bg-page px-1.5 py-0.5 text-[10.5px] font-bold text-muted"
+              >
+                <ClockIcon size={11} strokeWidth={2.4} />
+                History
               </span>
             )}
           </span>
@@ -241,6 +264,7 @@ export function LeadsTable({
   hasFilters,
   onClearFilters,
   emptyHint,
+  markHistory,
 }) {
   const grid = selectable ? GRID_WITH_SELECT : GRID_PLAIN
   const pageIds = leads.map((lead) => lead.id)
@@ -313,6 +337,7 @@ export function LeadsTable({
               onAssign={onAssign}
               fresh={freshSince && new Date(lead.createdAt) > freshSince}
               active={lead.id === activeId}
+              markHistory={markHistory}
             />
           ))
         )}

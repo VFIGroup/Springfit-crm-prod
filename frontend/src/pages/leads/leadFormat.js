@@ -41,7 +41,8 @@ export const minutesSince = (date, now = Date.now()) => (now - new Date(date).ge
  * based on the thresholds from the server config.
  */
 export function waitingLevel(lead, thresholds, now) {
-  if (!thresholds || lead.status !== 'new' || lead.assignedTo) return null
+  // History leads are old on purpose: they are not waiting for anyone.
+  if (!thresholds || lead.isHistory || lead.status !== 'new' || lead.assignedTo) return null
   const minutes = minutesSince(lead.receivedAt, now)
   if (minutes >= thresholds.alert) return 'alert'
   if (minutes >= thresholds.warn) return 'warn'

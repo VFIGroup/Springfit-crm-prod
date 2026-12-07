@@ -113,6 +113,7 @@ export function AssignLeadsDialog({ leads, onClose, onDone }) {
       const parts = [`${plural(result.assigned, 'lead')} → ${target}`]
       if (result.unchanged) parts.push(`${result.unchanged} already there`)
       if (result.skipped) parts.push(`${result.skipped} skipped (outside your scope)`)
+      if (result.fromHistory) parts.push(`${result.fromHistory} moved out of History`)
       toast.success(result.assigned ? 'Assigned' : 'Nothing to change', parts.join(' · '))
       onDone?.()
       onClose()

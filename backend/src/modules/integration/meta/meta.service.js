@@ -5,6 +5,8 @@
  * 2. recordLeadgenNotifications() checks and queues them; the webhook answers Meta at once.
  * 3. The inbound lead worker calls processMetaLead(): it reads the answers from the Graph API
  *    and hands them to ingestLead(), like every other source.
+ *
+ * Older leads are imported in bulk as History leads by meta.history.js.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
@@ -15,7 +17,7 @@ import { ingestLead } from '#modules/lead/lead-intake.service.js';
 import { ApiError } from '#utils/api-error.js';
 import { INBOUND_LEAD_STATUSES } from '../inbound-lead.model.js';
 import { enqueueInboundLead, InboundLeadError } from '../inbound-lead.service.js';
-import { graphGet, MetaGraphError } from './meta.graph.js';
+import { graphGet, graphList, MetaGraphError } from './meta.graph.js';
 import { isTestLead, mapMetaLead } from './meta.lead-mapper.js';
 
 // ---- Webhook ----
@@ -119,7 +121,7 @@ export function resetMetaCaches() {
 }
 
 /** Turns a Graph API failure into a message an admin can act on. All are worth retrying. */
-function explainGraphError(error, pageId) {
+export function explainGraphError(error, pageId) {
   if (!(error instanceof MetaGraphError)) return error;
   if (error.isTokenError) {
     pageTokens.delete(pageId);
@@ -192,6 +194,28 @@ async function fetchLead(leadgenId, pageId, token) {
   }
 }
 
+/**
+ * Every lead of a form, with its answers, read 100 at a time (for imports).
+ * @param {string} filtering  Graph API `filtering` JSON, e.g. a time_created range
+ */
+export async function* listFormLeads(formId, { pageId, token, filtering }) {
+  const list = (fields) =>
+    graphList(`${formId}/leads`, { token, params: { fields: fields.join(','), limit: '100', filtering } });
+  try {
+    yield* list([...LEAD_FIELDS, ...AD_NAME_FIELDS]);
+    return;
+  } catch (error) {
+    if (!(error instanceof MetaGraphError) || !error.isPermissionError)
+      throw explainGraphError(error, pageId);
+  }
+  // No access to ad names: read the leads without them.
+  try {
+    yield* list(LEAD_FIELDS);
+  } catch (error) {
+    throw explainGraphError(error, pageId);
+  }
+}
+
 /** Lead form name, for the campaign details. Optional: never fails the lead. */
 async function formNameFor(formId, token) {
   if (!formId) return undefined;
@@ -213,10 +237,36 @@ async function formNameFor(formId, token) {
 // The "Test" button for the leadgen field in the Meta app dashboard sends ids made of 4s.
 const DASHBOARD_SAMPLE_ID = /^4+$/;
 
+/**
+ * Adds a lead read from the Graph API to the CRM (or skips it if it is a test lead).
+ * Returns a result for the inbound lead worker.
+ */
+export async function addMetaLead(metaLead, { brand, formName, history = false }) {
+  if (isTestLead(metaLead)) {
+    return {
+      status: INBOUND_LEAD_STATUSES.IGNORED,
+      note: "Test lead from Meta's Lead Ads Testing Tool: the connection works. Test leads are not added to the CRM.",
+    };
+  }
+  try {
+    const { lead, outcome } = await ingestLead(mapMetaLead(metaLead, { brand, formName }), { history });
+    return { status: INBOUND_LEAD_STATUSES.DONE, lead: lead._id, outcome };
+  } catch (error) {
+    if (error instanceof ApiError && error.statusCode === 400) {
+      const reasons = (error.details ?? []).map((detail) => `${detail.field}: ${detail.message}`).join('; ');
+      throw new InboundLeadError('INVALID_LEAD', `Lead can't be added: ${reasons || error.message}`, {
+        retryable: false,
+      });
+    }
+    throw error;
+  }
+}
+
 /** Reads one queued Meta lead and adds it to the CRM. See inbound-lead.worker.js for the contract. */
 export async function processMetaLead(item) {
   const leadgenId = item.externalId;
-  const { pageId, formId } = item.payload ?? {};
+  // `history`: queued by the history import (see meta.history.js), so it becomes a History lead.
+  const { pageId, formId, history = false } = item.payload ?? {};
 
   if (DASHBOARD_SAMPLE_ID.test(leadgenId)) {
     return {
@@ -242,25 +292,6 @@ export async function processMetaLead(item) {
 
   const token = await pageTokenFor(pageId);
   const metaLead = await fetchLead(leadgenId, pageId, token);
-
-  if (isTestLead(metaLead)) {
-    return {
-      status: INBOUND_LEAD_STATUSES.IGNORED,
-      note: "Test lead from Meta's Lead Ads Testing Tool: the connection works. Test leads are not added to the CRM.",
-    };
-  }
-
-  const formName = await formNameFor(metaLead.form_id ?? formId, token);
-  try {
-    const { lead, outcome } = await ingestLead(mapMetaLead(metaLead, { brand, formName }));
-    return { status: INBOUND_LEAD_STATUSES.DONE, lead: lead._id, outcome };
-  } catch (error) {
-    if (error instanceof ApiError && error.statusCode === 400) {
-      const reasons = (error.details ?? []).map((detail) => `${detail.field}: ${detail.message}`).join('; ');
-      throw new InboundLeadError('INVALID_LEAD', `Lead can't be added: ${reasons || error.message}`, {
-        retryable: false,
-      });
-    }
-    throw error;
-  }
+  const formName = isTestLead(metaLead) ? undefined : await formNameFor(metaLead.form_id ?? formId, token);
+  return addMetaLead(metaLead, { brand, formName, history: history === true });
 }

@@ -42,6 +42,11 @@ const VIEW_INFO = {
   },
   new: { label: 'New', hint: 'Not contacted yet', empty: 'No new leads right now.' },
   reenquired: { label: 'Re-enquired', hint: 'Enquired again in the last 7 days', empty: 'Nobody has enquired again recently.' },
+  history: {
+    label: 'History',
+    hint: 'Older leads from before the CRM went live',
+    empty: 'Older leads imported from Meta appear here. They move to the active list when the person enquires again or the lead is given to someone.',
+  },
 }
 
 /** Which view tabs this person gets, and which one opens by default. */
@@ -54,6 +59,8 @@ function useViews() {
     can(P.LEAD_ASSIGN) && 'unassigned',
     'new',
     'reenquired',
+    // History leads are never someone's own (giving one to a person makes it active).
+    !ownScope && 'history',
   ].filter(Boolean)
   return { views: keys.map((key) => ({ key, ...VIEW_INFO[key] })), defaultView: ownScope ? 'mine' : 'all' }
 }
@@ -313,6 +320,8 @@ export function LeadsPage() {
             hasFilters={hasFilters}
             onClearFilters={clearFilters}
             emptyHint={VIEW_INFO[filters.view]?.empty}
+            // A search in All also finds History leads: tag them there.
+            markHistory={filters.view !== 'history'}
           />
         )}
 

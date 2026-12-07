@@ -20,6 +20,7 @@ let processInboundLeadsSoon;
 let resetMetaCaches;
 let mapMetaLead;
 let isTestLead;
+let importMetaHistory;
 
 // ---- Fake Graph API ----
 
@@ -36,14 +37,37 @@ function fakeGraph(input) {
   graphCalls.push(url);
   if (graphFailure) return graphResponse(400, { error: graphFailure });
 
-  const [, , id] = url.pathname.split('/'); // /v26.0/<id>
+  const [, , id, edge] = url.pathname.split('/'); // /v26.0/<id>[/<edge>]
   const fields = url.searchParams.get('fields') ?? '';
+  if (id === PAGE_ID && edge === 'leadgen_forms') {
+    return graphResponse(200, {
+      data: [
+        { id: FORM_ID, name: 'Diwali form' },
+        { id: SERTA_FORM_ID, name: 'Serta form' },
+      ],
+    });
+  }
+  if (edge === 'leads') return graphResponse(200, { data: formLeads(id, url.searchParams.get('filtering')) });
   if (id === PAGE_ID && fields === 'access_token')
     return graphResponse(200, { access_token: 'page-token', id });
   if ([FORM_ID, SERTA_FORM_ID].includes(id) && fields === 'name')
     return graphResponse(200, { name: 'Diwali form', id });
   if (graphLeads.has(id)) return graphResponse(200, graphLeads.get(id));
   return graphResponse(400, { error: { message: 'Unsupported get request', code: 100, error_subcode: 33 } });
+}
+
+/** A form's leads, filtered by time_created the way Meta does. */
+function formLeads(formId, filtering) {
+  const rules = JSON.parse(filtering ?? '[]');
+  const createdAt = (lead) =>
+    Math.floor(new Date(lead.created_time.replace(/(\d{2})(\d{2})$/, '$1:$2')) / 1000);
+  return [...graphLeads.values()].filter(
+    (lead) =>
+      lead.form_id === formId &&
+      rules.every((rule) =>
+        rule.operator === 'GREATER_THAN' ? createdAt(lead) > rule.value : createdAt(lead) < rule.value,
+      ),
+  );
 }
 
 let leadCounter = 0;
@@ -138,6 +162,7 @@ before(async () => {
   ({ processInboundLeadsSoon } = await import('#modules/integration/inbound-lead.worker.js'));
   ({ resetMetaCaches } = await import('#modules/integration/meta/meta.service.js'));
   ({ mapMetaLead, isTestLead } = await import('#modules/integration/meta/meta.lead-mapper.js'));
+  ({ importMetaHistory } = await import('#modules/integration/meta/meta.history.js'));
   await Promise.all([Lead.init(), InboundLead.init()]);
   mock.method(globalThis, 'fetch', async (input) => fakeGraph(input));
 });
@@ -307,6 +332,76 @@ describe('Meta webhook: problems', () => {
     });
     assert.equal(res.status, 200);
     assert.equal(res.body.data.received, 0);
+  });
+});
+
+describe('Meta history import', () => {
+  const RANGE = { since: new Date('2026-09-08T00:00:00Z'), until: new Date('2026-12-03T00:00:00Z') };
+
+  async function runImport() {
+    const forms = [];
+    for await (const item of importMetaHistory(RANGE)) forms.push(item);
+    return forms;
+  }
+
+  it('imports older leads as History, in bulk, skipping leads already in the CRM', async () => {
+    const october = metaLead({ created_time: '2026-10-12T09:30:00+0000' });
+    const november = metaLead({ created_time: '2026-11-20T09:30:00+0000' });
+    const alreadyIn = metaLead({ created_time: '2026-11-25T09:30:00+0000' });
+    const afterGoLive = metaLead({ created_time: '2026-12-04T09:30:00+0000' });
+    const testLead = metaLead({
+      created_time: '2026-11-01T09:30:00+0000',
+      field_data: [{ name: 'full_name', values: ['<test lead: dummy data for full_name>'] }],
+    });
+    await deliver(alreadyIn);
+    graphCalls = [];
+
+    const forms = await runImport();
+    assert.equal(forms.length, 1, 'only forms with leads in the range are reported');
+    assert.equal(forms[0].form.name, 'Diwali form');
+    assert.deepEqual(forms[0].counts, {
+      found: 4,
+      added: 2,
+      merged: 0,
+      alreadyIn: 1,
+      ignored: 1,
+      failed: 0,
+      retrying: 0,
+    });
+
+    const imported = await Lead.findOne({ sourceRefs: `meta:${october.id}` }).lean();
+    assert.equal(imported.isHistory, true);
+    assert.equal(imported.receivedAt.toISOString(), '2026-10-12T09:30:00.000Z');
+    assert.equal(imported.campaign.formName, 'Diwali form');
+    assert.equal((await Lead.findOne({ sourceRefs: `meta:${november.id}` }).lean()).isHistory, true);
+    assert.notEqual((await Lead.findOne({ sourceRefs: `meta:${alreadyIn.id}` }).lean()).isHistory, true);
+    assert.equal(await Lead.countDocuments({ sourceRefs: `meta:${afterGoLive.id}` }), 0);
+    assert.equal(await Lead.countDocuments({ sourceRefs: `meta:${testLead.id}` }), 0);
+
+    // Leads were read with the form's list, never one call per lead.
+    assert.ok(!graphCalls.some((url) => graphLeads.has(url.pathname.split('/')[2])));
+
+    // Running it again changes nothing: every lead was received before.
+    const again = await runImport();
+    assert.equal(again[0].counts.added, 0);
+    assert.equal(again[0].counts.alreadyIn, 4);
+  });
+
+  it('lets the worker finish an interrupted import, still as History', async () => {
+    const lead = metaLead({ created_time: '2026-10-01T09:30:00+0000' });
+    // Recorded by an import that stopped before finishing it.
+    await InboundLead.create({
+      source: 'meta',
+      externalId: lead.id,
+      payload: { pageId: PAGE_ID, formId: FORM_ID, history: true },
+      status: 'processing',
+      attempts: 1,
+      lockedUntil: new Date(Date.now() - 1000),
+    });
+    await processInboundLeadsSoon();
+
+    const created = await Lead.findOne({ sourceRefs: `meta:${lead.id}` }).lean();
+    assert.equal(created.isHistory, true);
   });
 });
 

@@ -8,6 +8,10 @@
  *   merged             the person already has an open lead for this brand: the enquiry was
  *                      added to that lead's timeline and its owner kept
  *   duplicate_ignored  this exact enquiry (same source + source id) was already received
+ *
+ * History imports (`history: true`, older leads fetched once from a source) create History leads,
+ * which stay out of the working views. A live enquiry from someone with a History lead brings
+ * that lead back as if it had just arrived.
  */
 import { ApiError } from '#utils/api-error.js';
 import { blindIndex, encryptField } from '#utils/field-encryption.js';
@@ -51,10 +55,19 @@ function enquiryData(input) {
   return data;
 }
 
-/** Merge a repeat enquiry into an open lead. Returns null if this exact enquiry was already merged. */
-async function mergeIntoOpenLead(existing, input, refKey, actor) {
+/**
+ * Merge a repeat enquiry into an open lead. Returns null if this exact enquiry was already merged.
+ *
+ * An older enquiry (history import) never makes the lead look more recent. A live enquiry
+ * into a History lead brings it back: out of History, received now, so it is worked like a new lead.
+ */
+async function mergeIntoOpenLead(existing, input, refKey, actor, { history }) {
   const now = new Date();
-  const set = { lastEnquiryAt: input.receivedAt, lastActivityAt: now };
+  const set = { lastActivityAt: now };
+  if (existing.isHistory && !history) {
+    set.isHistory = false;
+    set.receivedAt = input.receivedAt;
+  }
   // Fill in details the first enquiry didn't have; never overwrite what's there.
   if (!existing.interest && input.interest) set.interest = input.interest;
   if (!existing.city && input.city) set.city = input.city;
@@ -65,7 +78,7 @@ async function mergeIntoOpenLead(existing, input, refKey, actor) {
     set.emailMasked = maskEmail(input.email);
   }
 
-  const update = { $inc: { enquiryCount: 1 }, $set: set };
+  const update = { $inc: { enquiryCount: 1 }, $set: set, $max: { lastEnquiryAt: input.receivedAt } };
   if (refKey) update.$push = { sourceRefs: refKey };
 
   // The refKey condition makes a retried webhook a no-op instead of a second merge.
@@ -79,6 +92,8 @@ async function mergeIntoOpenLead(existing, input, refKey, actor) {
       type: LEAD_ACTIVITY_TYPES.RE_ENQUIRED,
       actor: actor?.id ?? null,
       data: enquiryData(input),
+      // The timeline shows when the person enquired, not when we processed it.
+      createdAt: input.receivedAt,
     },
   ];
   if (input.note) {
@@ -98,9 +113,10 @@ async function mergeIntoOpenLead(existing, input, refKey, actor) {
  * @param {object} context
  * @param {object|null} context.actor      req.user for manual leads, null for integrations
  * @param {object} [context.placement]     { assignedTo, team, region } for the new lead (default: central queue)
+ * @param {boolean} [context.history]      an older enquiry being imported: create a History lead
  * @returns {Promise<{ lead: object, outcome: string }>}
  */
-export async function ingestLead(rawInput, { actor = null, placement } = {}) {
+export async function ingestLead(rawInput, { actor = null, placement, history = false } = {}) {
   const parsed = leadIntakeInput.safeParse(rawInput);
   if (!parsed.success) {
     throw ApiError.badRequest('Validation failed', {
@@ -127,7 +143,7 @@ export async function ingestLead(rawInput, { actor = null, placement } = {}) {
     // 2. Same person, same brand, lead still open: merge.
     const open = await Lead.findOne({ phoneHash, brand: input.brand, isOpen: true });
     if (open) {
-      const merged = await mergeIntoOpenLead(open, input, refKey, actor);
+      const merged = await mergeIntoOpenLead(open, input, refKey, actor, { history });
       if (merged) return { lead: merged, outcome: INTAKE_OUTCOMES.MERGED };
       return { lead: open, outcome: INTAKE_OUTCOMES.DUPLICATE_IGNORED };
     }
@@ -160,6 +176,7 @@ export async function ingestLead(rawInput, { actor = null, placement } = {}) {
         receivedAt: input.receivedAt,
         lastEnquiryAt: input.receivedAt,
         previousLead: previous?._id ?? null,
+        isHistory: history,
         ...where,
         assignedAt: where.assignedTo ? now : null,
         assignedBy: where.assignedTo ? (actor?.id ?? null) : null,
@@ -173,6 +190,7 @@ export async function ingestLead(rawInput, { actor = null, placement } = {}) {
           type: LEAD_ACTIVITY_TYPES.RECEIVED,
           actor: actor?.id ?? null,
           data: enquiryData(input),
+          createdAt: input.receivedAt,
         },
       ];
       if (input.note) {

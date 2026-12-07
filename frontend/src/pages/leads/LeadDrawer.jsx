@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { useAddLeadNote, useLead, useLeadActivity } from '../../api/leads'
 import { useAuth } from '../../auth/useAuth'
 import {
+  ClockIcon,
   InboxIcon,
   MailIcon,
   MapPinIcon,
@@ -257,7 +258,19 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign }) {
                 Enquired {lead.enquiryCount} times
               </Pill>
             )}
+            {lead.isHistory && (
+              <Pill tone="neutral" className="gap-1">
+                <ClockIcon size={12} strokeWidth={2.4} />
+                History
+              </Pill>
+            )}
           </div>
+          {lead.isHistory && (
+            <p className="-mt-4 text-[12.5px] text-muted">
+              An older lead from before the CRM went live. It moves to the active list when the person enquires
+              again or it's given to someone.
+            </p>
+          )}
 
           {/* Contact */}
           <Section title="Contact">

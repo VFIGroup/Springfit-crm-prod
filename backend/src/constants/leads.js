@@ -53,13 +53,18 @@ export const LEAD_STATUS_INFO = Object.freeze([
 
 export const isOpenStatus = (status) => LEAD_STATUS_INFO.find((info) => info.key === status)?.isOpen ?? true;
 
-/** Named list filters, shown as tabs on the Leads page. Logic lives in lead.service.js. */
+/**
+ * Named list filters, shown as tabs on the Leads page. Logic lives in lead.service.js.
+ * Every view except HISTORY shows active leads only; HISTORY shows leads imported from before
+ * the CRM went live (see `isHistory` in lead.model.js).
+ */
 export const LEAD_VIEWS = Object.freeze({
   ALL: 'all',
   MINE: 'mine',
   UNASSIGNED: 'unassigned',
   NEW: 'new',
   REENQUIRED: 'reenquired',
+  HISTORY: 'history',
 });
 
 /** A repeat enquiry keeps a lead in the "Re-enquired" view for this long. */

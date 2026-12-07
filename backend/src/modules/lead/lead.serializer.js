@@ -57,6 +57,7 @@ export function toLeadDTO(lead, viewer, { detail = false } = {}) {
     assignedAt: lead.assignedAt ?? null,
     enquiryCount: lead.enquiryCount ?? 1,
     lastEnquiryAt: lead.lastEnquiryAt ?? lead.receivedAt,
+    isHistory: lead.isHistory === true,
     createdAt: lead.createdAt,
   };
 

@@ -308,7 +308,7 @@ describe('Assigning leads', () => {
       leadIds: [mine, theirs],
       assigneeId: String(execA2.user._id),
     });
-    assert.deepEqual(res.body.data, { assigned: 1, unchanged: 0, skipped: 1 });
+    assert.deepEqual(res.body.data, { assigned: 1, unchanged: 0, skipped: 1, fromHistory: 0 });
     assert.equal(String((await Lead.findById(theirs).lean()).assignedTo), String(execC.user._id));
     assert.ok(await server.models.AuditLog.exists({ actor: teamLead.user._id, action: 'lead.bulk_assign' }));
   });
@@ -418,6 +418,117 @@ describe('Live updates', () => {
       `/leads/updates?since=${encodeURIComponent(new Date().toISOString())}`,
     );
     assert.equal(forExec.body.data.count, 0);
+  });
+});
+
+describe('History leads', () => {
+  const OLD = new Date('2026-10-12T10:00:00Z');
+  const OCTOBER = 'from=2026-10-01T00:00:00Z&to=2026-10-31T00:00:00Z';
+
+  /** An older enquiry imported as History (as `npm run meta -- history` does). */
+  async function historyLead(overrides = {}) {
+    const { lead, outcome } = await ingestLead(
+      {
+        name: 'History Person',
+        phone: nextPhone(),
+        brand: 'springfit',
+        source: 'meta',
+        receivedAt: OLD,
+        ...overrides,
+      },
+      { history: true },
+    );
+    return { lead, outcome, id: String(lead._id) };
+  }
+
+  it('stay out of the working views and waiting alerts, and show in the History view', async () => {
+    const { id, lead } = await historyLead();
+    assert.equal(lead.isHistory, true);
+
+    for (const view of ['all', 'unassigned', 'new']) {
+      const res = await admin.api.get(`/leads?view=${view}&${OCTOBER}`);
+      assert.equal(res.status, 200);
+      assert.ok(!idsOf(res).includes(id), `${view} leaves History out`);
+    }
+    const history = await admin.api.get(`/leads?view=history&${OCTOBER}`);
+    assert.ok(idsOf(history).includes(id));
+    assert.equal(history.body.data.leads.find((item) => item.id === id).isHistory, true);
+
+    const summary = (await admin.api.get('/leads/summary')).body.data;
+    assert.ok(summary.views.history.count >= 1);
+    assert.ok(new Date(summary.waiting.oldestReceivedAt) > OLD, 'History leads are not "waiting"');
+  });
+
+  it('are found by a search in All, so a caller can be looked up either way', async () => {
+    const phone = nextPhone();
+    const { id } = await historyLead({ phone });
+    const inAll = await admin.api.get(`/leads?view=all&search=${encodeURIComponent(phone)}`);
+    assert.deepEqual(idsOf(inAll), [id]);
+    const inNew = await admin.api.get(`/leads?view=new&search=${encodeURIComponent(phone)}`);
+    assert.deepEqual(idsOf(inNew), []);
+  });
+
+  it('come back as a fresh lead when the person enquires again, keeping the old timeline', async () => {
+    const phone = nextPhone();
+    const { id } = await historyLead({ phone });
+
+    const { lead, outcome } = await ingestLead({
+      name: 'History Person',
+      phone,
+      brand: 'springfit',
+      source: 'google',
+    });
+    assert.equal(outcome, 'merged');
+    assert.equal(String(lead._id), id);
+    assert.equal(lead.isHistory, false);
+    assert.equal(lead.enquiryCount, 2);
+    assert.ok(Date.now() - lead.receivedAt.getTime() < 60_000, 'treated as just received');
+
+    const unassigned = await admin.api.get(`/leads?view=unassigned&search=${encodeURIComponent(phone)}`);
+    assert.deepEqual(idsOf(unassigned), [id]);
+
+    const timeline = await LeadActivity.find({ lead: id }).sort({ createdAt: 1 }).lean();
+    assert.deepEqual(
+      timeline.map((activity) => activity.type),
+      ['received', 're_enquired'],
+    );
+    assert.equal(timeline[0].createdAt.toISOString(), OLD.toISOString(), 'the old enquiry keeps its date');
+  });
+
+  it("add an older enquiry to a person's active lead without making it look older", async () => {
+    const phone = nextPhone();
+    const active = await ingest({ phone });
+    const { lead, outcome } = await historyLead({ phone });
+
+    assert.equal(outcome, 'merged');
+    assert.equal(String(lead._id), active.id);
+    assert.notEqual(lead.isHistory, true);
+    assert.equal(lead.enquiryCount, 2);
+    assert.equal(lead.lastEnquiryAt.toISOString(), active.lead.lastEnquiryAt.toISOString());
+    assert.equal(lead.receivedAt.toISOString(), active.lead.receivedAt.toISOString());
+  });
+
+  it('leave History when given to a person, but stay when sent to a team queue', async () => {
+    const toPerson = await historyLead();
+    const toTeam = await historyLead();
+
+    const personRes = await admin.api.post('/leads/assign', {
+      leadIds: [toPerson.id],
+      assigneeId: String(execA1.user._id),
+    });
+    assert.equal(personRes.body.data.fromHistory, 1);
+    assert.equal((await Lead.findById(toPerson.id).lean()).isHistory, false);
+
+    const teamRes = await admin.api.post('/leads/assign', {
+      leadIds: [toTeam.id],
+      teamId: String(teamA._id),
+    });
+    assert.equal(teamRes.body.data.fromHistory, 0);
+    assert.equal((await Lead.findById(toTeam.id).lean()).isHistory, true);
+
+    // The team lead finds the queued History lead in their History view.
+    assert.ok(idsOf(await teamLead.api.get(`/leads?view=history&${OCTOBER}`)).includes(toTeam.id));
+    assert.ok(idsOf(await execA1.api.get(`/leads?view=mine&${OCTOBER}`)).includes(toPerson.id));
   });
 });
 

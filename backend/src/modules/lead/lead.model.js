@@ -64,7 +64,8 @@ const leadSchema = new mongoose.Schema(
     // leadgen_id). Unique across leads, so a retried webhook is never stored twice.
     sourceRefs: { type: [String], default: undefined },
     campaign: { type: campaignSchema, default: undefined },
-    // When the person submitted the enquiry (may be earlier than when we received it).
+    // When the person submitted the enquiry (may be earlier than when we received it). For a
+    // History lead that comes back (the person enquired again), the time of that new enquiry.
     receivedAt: { type: Date, required: true },
 
     assignedTo: { type: ObjectId, ref: 'User', default: null },
@@ -83,6 +84,11 @@ const leadSchema = new mongoose.Schema(
     lastEnquiryAt: { type: Date, required: true },
     // Set when this lead was created because an earlier lead for the same person was closed.
     previousLead: { type: ObjectId, ref: 'Lead', default: null },
+
+    // Imported from before the CRM went live (e.g. Meta's last 90 days). History leads are kept
+    // out of the working views, queues and waiting alerts, and only shown in the History view.
+    // A lead leaves History when the person enquires again or it is given to a person.
+    isHistory: { type: Boolean, default: false },
 
     createdBy: { type: ObjectId, ref: 'User', default: null },
     lastActivityAt: { type: Date, default: null },
@@ -114,5 +120,6 @@ leadSchema.index({ region: 1, receivedAt: -1 });
 leadSchema.index({ status: 1, receivedAt: -1 });
 leadSchema.index({ lastEnquiryAt: -1 });
 leadSchema.index({ nameKeys: 1 });
+leadSchema.index({ isHistory: 1, receivedAt: -1 });
 
 export const Lead = mongoose.model('Lead', leadSchema);

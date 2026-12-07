@@ -6,6 +6,8 @@
  *   npm run meta -- status                    What has come in, and what is stuck (and why)
  *   npm run meta -- retry                     Try stuck leads again now
  *   npm run meta -- sync --since 2026-12-01   Fetch leads Meta has that the CRM missed (Meta keeps 90 days)
+ *   npm run meta -- history --until 2026-12-03 [--since 2026-09-08]
+ *                                             Import older leads as History leads (default: all 90 days)
  */
 import { parseArgs } from 'node:util';
 import { config } from '#config/env.js';
@@ -14,10 +16,12 @@ import { INBOUND_LEAD_STATUSES as STATUS, InboundLead } from '#modules/integrati
 import { enqueueInboundLead } from '#modules/integration/inbound-lead.service.js';
 import { drainInboundLeads } from '#modules/integration/inbound-lead.worker.js';
 import { graphGet, graphList, graphPost } from '#modules/integration/meta/meta.graph.js';
+import { importMetaHistory } from '#modules/integration/meta/meta.history.js';
 import { brandFor, pageTokenFor } from '#modules/integration/meta/meta.service.js';
 import { fail, withDatabase } from './cli.js';
 
-const USAGE = 'npm run meta -- <check | subscribe | status | retry | sync --since YYYY-MM-DD>';
+const USAGE =
+  'npm run meta -- <check | subscribe | status | retry | sync --since YYYY-MM-DD | history --until YYYY-MM-DD>';
 const REQUIRED_SCOPES = [
   'leads_retrieval',
   'pages_manage_metadata',
@@ -247,9 +251,67 @@ async function sync(sinceText) {
   await printStatus();
 }
 
+// ---- history ----
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+// Meta keeps leads for 90 days.
+const META_RETENTION_DAYS = 90;
+
+function parseDay(text, name) {
+  const date = new Date(`${text}T00:00:00`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text ?? '') || Number.isNaN(date.getTime()))
+    throw new Error(`--${name} must be a date like 2026-12-03\n\nUsage: ${USAGE}`);
+  return date;
+}
+
+async function history(sinceText, untilText) {
+  requireToken();
+  if (!untilText) {
+    throw new Error(
+      '--until is required: the day the CRM started receiving Meta leads live. Leads before it become History.',
+    );
+  }
+  const until = parseDay(untilText, 'until');
+  const since = sinceText
+    ? parseDay(sinceText, 'since')
+    : new Date(Date.now() - META_RETENTION_DAYS * DAY_MS);
+  if (since >= until) throw new Error('--since must be before --until');
+
+  heading(`Importing Meta leads from ${since.toLocaleString()} to ${until.toLocaleString()} as History`);
+  const total = { found: 0, added: 0, merged: 0, alreadyIn: 0, ignored: 0, failed: 0, retrying: 0 };
+  for await (const { pageId, form, counts } of importMetaHistory({ since, until })) {
+    for (const key of Object.keys(total)) total[key] += counts[key];
+    const extra = [
+      counts.merged && `${counts.merged} merged`,
+      counts.alreadyIn && `${counts.alreadyIn} already received`,
+      counts.ignored && `${counts.ignored} test`,
+      counts.failed && `${counts.failed} failed`,
+      counts.retrying && `${counts.retrying} to retry`,
+    ].filter(Boolean);
+    info(
+      `Page ${pageId}, "${form.name}": ${counts.found} found, ${counts.added} added${extra.length ? `, ${extra.join(', ')}` : ''}`,
+    );
+  }
+
+  heading('Done');
+  ok(`${total.found} lead(s) found in that period`);
+  ok(`${total.added} added to History`);
+  if (total.merged)
+    ok(`${total.merged} were earlier enquiries from people already in the CRM: added to their timeline`);
+  if (total.alreadyIn) ok(`${total.alreadyIn} were already received before: skipped`);
+  if (total.ignored) ok(`${total.ignored} test lead(s) skipped`);
+  if (total.retrying)
+    info(`${total.retrying} hit a temporary problem: the server retries them automatically`);
+  if (total.failed) bad(`${total.failed} couldn't be added (see "Waiting or failed" below)`);
+  await printStatus();
+}
+
 // ---- main ----
 
-const { positionals, values } = parseArgs({ allowPositionals: true, options: { since: { type: 'string' } } });
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: { since: { type: 'string' }, until: { type: 'string' } },
+});
 const [command] = positionals;
 
 const COMMANDS = {
@@ -258,6 +320,7 @@ const COMMANDS = {
   status: () => withDatabase(printStatus),
   retry: () => withDatabase(retry),
   sync: () => withDatabase(() => sync(values.since)),
+  history: () => withDatabase(() => history(values.since, values.until)),
 };
 
 if (!COMMANDS[command]) {

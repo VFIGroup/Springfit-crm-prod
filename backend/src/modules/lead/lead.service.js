@@ -35,22 +35,29 @@ const sameId = (a, b) => String(a ?? '') === String(b ?? '');
 // ---------------------------------------------------------------------------
 // Filters
 
+// Leads being worked on: everything except History (older leads imported once). Leads saved
+// before History existed have no isHistory field, hence $ne rather than false.
+const ACTIVE = { isHistory: { $ne: true } };
+
 /** Conditions for a named view (the tabs on the Leads page). */
 function viewCondition(actor, view) {
   switch (view) {
+    case LEAD_VIEWS.HISTORY:
+      return { isHistory: true };
     case LEAD_VIEWS.MINE:
-      return { assignedTo: actor.id };
+      return { ...ACTIVE, assignedTo: actor.id };
     case LEAD_VIEWS.UNASSIGNED:
-      return { assignedTo: null };
+      return { ...ACTIVE, assignedTo: null };
     case LEAD_VIEWS.NEW:
-      return { status: LEAD_STATUSES.NEW };
+      return { ...ACTIVE, status: LEAD_STATUSES.NEW };
     case LEAD_VIEWS.REENQUIRED:
       return {
+        ...ACTIVE,
         enquiryCount: { $gt: 1 },
         lastEnquiryAt: { $gte: new Date(Date.now() - REENQUIRED_WINDOW_DAYS * DAY_MS) },
       };
     default:
-      return null;
+      return ACTIVE;
   }
 }
 
@@ -71,8 +78,9 @@ function searchCondition(search) {
 /** Full Mongo filter for list/export queries. Always starts with the scope filter. */
 export function buildLeadFilter(actor, filters) {
   const conditions = [leadScopeFilter(actor)];
-  const view = viewCondition(actor, filters.view);
-  if (view) conditions.push(view);
+  // Searching "All" also finds History leads: someone calling back should be found either way.
+  const searchingAll = filters.search && (filters.view ?? LEAD_VIEWS.ALL) === LEAD_VIEWS.ALL;
+  if (!searchingAll) conditions.push(viewCondition(actor, filters.view));
   if (filters.leadIds?.length) conditions.push({ _id: { $in: filters.leadIds } });
   if (filters.search) conditions.push(searchCondition(filters.search));
   if (filters.source) conditions.push({ source: filters.source });
@@ -135,8 +143,8 @@ export async function getSummary(actor) {
 
   // People who assign care about the unassigned queue; everyone else about their own new leads.
   const waitingCondition = canAssign
-    ? { assignedTo: null, status: LEAD_STATUSES.NEW }
-    : { assignedTo: actor.id, status: LEAD_STATUSES.NEW };
+    ? { ...ACTIVE, assignedTo: null, status: LEAD_STATUSES.NEW }
+    : { ...ACTIVE, assignedTo: actor.id, status: LEAD_STATUSES.NEW };
 
   const views = Object.values(LEAD_VIEWS);
   const [counts, waiting, oldestWaiting] = await Promise.all([
@@ -338,7 +346,7 @@ export async function assignLeads(actor, { leadIds, assigneeId, teamId, distribu
   }
 
   const leads = await Lead.find({ $and: [{ _id: { $in: leadIds } }, leadScopeFilter(actor)] })
-    .select('assignedTo team region')
+    .select('assignedTo team region isHistory')
     .populate([
       { path: 'assignedTo', select: 'name' },
       { path: 'team', select: 'name' },
@@ -349,6 +357,7 @@ export async function assignLeads(actor, { leadIds, assigneeId, teamId, distribu
   const writes = [];
   const activities = [];
   let unchanged = 0;
+  let fromHistory = 0;
 
   leads.forEach((lead, index) => {
     const target = targets[index % targets.length];
@@ -363,10 +372,22 @@ export async function assignLeads(actor, { leadIds, assigneeId, teamId, distribu
       return;
     }
 
+    // Given to a person, a History lead becomes active work. A team queue keeps it in History.
+    const leavesHistory = lead.isHistory && target.kind === 'user';
+    if (leavesHistory) fromHistory += 1;
+
     writes.push({
       updateOne: {
         filter: { _id: lead._id },
-        update: { $set: { ...set, assignedAt: now, assignedBy: actor.id, lastActivityAt: now } },
+        update: {
+          $set: {
+            ...set,
+            assignedAt: now,
+            assignedBy: actor.id,
+            lastActivityAt: now,
+            ...(leavesHistory && { isHistory: false }),
+          },
+        },
       },
     });
     activities.push({
@@ -388,7 +409,7 @@ export async function assignLeads(actor, { leadIds, assigneeId, teamId, distribu
     await LeadActivity.insertMany(activities);
   }
 
-  const result = { assigned: writes.length, unchanged, skipped: leadIds.length - leads.length };
+  const result = { assigned: writes.length, unchanged, skipped: leadIds.length - leads.length, fromHistory };
 
   if (leadIds.length > 1) {
     await recordAudit({

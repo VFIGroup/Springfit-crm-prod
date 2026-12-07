@@ -51,6 +51,8 @@ function claimNext() {
   );
 }
 
+const DUPLICATE_KEY = 11000;
+
 async function markFinished(item, result) {
   const now = new Date();
   await InboundLead.updateOne(
@@ -103,20 +105,52 @@ async function markFailed(item, error) {
     logger.error({ ...context, err: error }, 'Inbound lead: unexpected error');
   if (giveUp) logger.error(context, `Inbound lead failed: ${message}`);
   else logger.warn(context, `Inbound lead will be retried: ${message}`);
+  return { status: giveUp ? STATUS.FAILED : STATUS.PENDING, error: { code, message } };
 }
 
-async function processOne(item) {
+/** Runs the handler for a claimed notification and records the result. Never throws. */
+async function processOne(item, handler = HANDLERS[item.source]) {
   try {
-    const handler = HANDLERS[item.source];
     if (!handler) {
       throw new InboundLeadError('NO_HANDLER', `No handler for source "${item.source}"`, {
         retryable: false,
       });
     }
-    await markFinished(item, await handler(item));
+    const result = await handler(item);
+    await markFinished(item, result);
+    return result;
   } catch (error) {
-    await markFailed(item, error);
+    return markFailed(item, error);
   }
+}
+
+/**
+ * Records a lead and processes it at once with `handler`, for imports that already hold the
+ * lead's data (no queueing, no second fetch). Returns null if this lead was received before;
+ * otherwise the result: { status: 'done' | 'ignored' | 'failed' | 'pending', outcome?, error? }.
+ *
+ * It goes through the same records as the queue: if the import stops half-way, or the handler
+ * fails with a temporary error, the worker picks the lead up later with the source's normal
+ * handler (which must then honour whatever `payload` says, e.g. `history`).
+ */
+export async function recordAndProcessInboundLead({ source, externalId, payload = {} }, handler) {
+  let item;
+  try {
+    const now = Date.now();
+    item = await InboundLead.create({
+      source,
+      externalId,
+      payload,
+      status: STATUS.PROCESSING,
+      attempts: 1,
+      nextAttemptAt: new Date(now),
+      lockedUntil: new Date(now + LOCK_MS),
+    });
+  } catch (error) {
+    if (error.code === DUPLICATE_KEY) return null;
+    throw error;
+  }
+  return processOne(item, handler);
 }
 
 /** Processes every due notification, one at a time. Resolves with how many it handled. */
