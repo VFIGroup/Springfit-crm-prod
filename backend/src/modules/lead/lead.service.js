@@ -163,10 +163,13 @@ export async function getSummary(actor) {
 /**
  * How many leads matching the current view/filters arrived since `since` (the `serverTime` of the
  * client's last load). Polled by the Leads page for the "new leads" banner.
+ *
+ * History leads never count: an import adds them now, but they are old leads, not new arrivals.
+ * (So the History view always answers 0.)
  */
 export async function getUpdates(actor, { since, ...filters }) {
   const filter = buildLeadFilter(actor, filters);
-  filter.$and.push({ createdAt: { $gt: since } });
+  filter.$and.push(ACTIVE, { createdAt: { $gt: since } });
   const count = await Lead.countDocuments(filter, { limit: MAX_UPDATES_COUNT + 1 });
   return {
     count: Math.min(count, MAX_UPDATES_COUNT),

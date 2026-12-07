@@ -459,6 +459,18 @@ describe('History leads', () => {
     assert.ok(new Date(summary.waiting.oldestReceivedAt) > OLD, 'History leads are not "waiting"');
   });
 
+  it('never count as new arrivals in the live banner, even while an import adds them', async () => {
+    const since = new Date(Date.now() - 1000).toISOString();
+    await historyLead();
+    for (const view of ['history', 'all']) {
+      const res = await admin.api.get(
+        `/leads/updates?view=${view}&since=${encodeURIComponent(since)}&${OCTOBER}`,
+      );
+      assert.equal(res.status, 200);
+      assert.equal(res.body.data.count, 0, view);
+    }
+  });
+
   it('are found by a search in All, so a caller can be looked up either way', async () => {
     const phone = nextPhone();
     const { id } = await historyLead({ phone });
