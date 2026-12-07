@@ -61,6 +61,19 @@ MongoDB Atlas (allow the server's Elastic IP in Atlas → Network Access)
 
 Login needs HTTPS in production: the session cookie is `Secure`, so browsers won't keep it over plain HTTP.
 
+### Temporary HTTPS without a domain (current setup)
+
+Until the real domain is ready, the server uses **`https://35-154-2-37.sslip.io`**. sslip.io is a free
+public DNS service: that name always resolves to `35.154.2.37`, so Let's Encrypt can issue a normal,
+browser-trusted certificate for it (renewed automatically by certbot's timer).
+
+- `/etc/nginx/sites-available/vfi-crm`: `server_name 35-154-2-37.sslip.io` (+ the HTTPS block certbot added)
+- `/etc/nginx/sites-available/vfi-crm-default`: sends the bare IP and unknown names to the HTTPS address
+- `backend/.env`: `CLIENT_URL` and `CORS_ORIGINS` = `https://35-154-2-37.sslip.io`
+
+Switching to the real domain: follow the steps above with the new name, change the redirect target in
+`vfi-crm-default`, update the Meta webhook URL, and optionally `sudo certbot delete --cert-name 35-154-2-37.sslip.io`.
+
 ## Everyday commands (on the server)
 
 | Task             | Command                                        |

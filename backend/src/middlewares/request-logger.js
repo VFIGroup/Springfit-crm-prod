@@ -4,9 +4,9 @@ import { logger } from '#config/logger.js';
 
 const VALID_REQUEST_ID = /^[\w-]{1,100}$/;
 
-// Search boxes can hold phone numbers, and Meta's webhook check carries our verify token:
-// never write their values to the logs.
-const SENSITIVE_QUERY_PARAMS = /([?&](?:search|q|phone|hub\.verify_token)=)[^&]*/gi;
+// Search boxes can hold phone numbers, and Meta's webhook check carries our verify token
+// (Meta sends it twice: hub.verify_token and hub_verify_token): never write their values to the logs.
+const SENSITIVE_QUERY_PARAMS = /([?&](?:search|q|phone|hub[._]verify_token)=)[^&]*/gi;
 const redactUrl = (url = '') => url.replace(SENSITIVE_QUERY_PARAMS, '$1[redacted]');
 
 /**
