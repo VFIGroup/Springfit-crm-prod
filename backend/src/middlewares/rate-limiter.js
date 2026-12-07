@@ -11,11 +11,12 @@ import { ApiError } from '#utils/api-error.js';
 
 const MINUTE = 60 * 1000;
 
-function createLimiter({ windowMs, limit, message, skipSuccessfulRequests = false }) {
+function createLimiter({ windowMs, limit, message, skipSuccessfulRequests = false, keyGenerator }) {
   return rateLimit({
     windowMs,
     limit,
     skipSuccessfulRequests,
+    ...(keyGenerator && { keyGenerator }),
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     skip: () => config.isTest,
@@ -50,4 +51,12 @@ export const emailLimiter = createLimiter({
   windowMs: 60 * MINUTE,
   limit: 5,
   message: 'Too many email requests. Please try again in an hour.',
+});
+
+/** Lead exports, counted per signed-in user (use after `authenticate`). */
+export const exportLimiter = createLimiter({
+  windowMs: 60 * MINUTE,
+  limit: 5,
+  keyGenerator: (req) => `user:${req.user.id}`,
+  message: 'You can export at most 5 times an hour. Please try again later.',
 });

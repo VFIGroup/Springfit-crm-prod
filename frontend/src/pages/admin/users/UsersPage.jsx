@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router'
 import { useTeams } from '../../../api/org'
 import { useRoles } from '../../../api/roles'
 import { useUsers } from '../../../api/users'
@@ -18,6 +17,7 @@ import { Spinner } from '../../../components/ui/Spinner'
 import { AVATAR_TONES } from '../../../constants/tones'
 import { P, SCOPE_INFO } from '../../../constants/permissions'
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue'
+import { useUrlParams } from '../../../hooks/useUrlParams'
 import { cn } from '../../../lib/cn'
 import { formatDateTime, formatRelativeTime, plural } from '../../../lib/format'
 import { focusRing } from '../../../lib/styles'
@@ -38,7 +38,7 @@ function toneFor(id) {
 
 /** Filters live in the URL (?q=&role=&team=&status=&page=&user=) so refresh and Back keep them. */
 function useUserFilters() {
-  const [params, setParams] = useSearchParams()
+  const [params, update] = useUrlParams({ keepPage: ['user'] })
 
   const filters = {
     page: Math.max(1, Number(params.get('page')) || 1),
@@ -47,22 +47,6 @@ function useUserFilters() {
     roleId: params.get('role') ?? '',
     teamId: params.get('team') ?? '',
     status: params.get('status') ?? '',
-  }
-
-  /** Change some params. Filters reset to page 1 unless `page` itself is being set. */
-  function update(changes) {
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current)
-        for (const [key, value] of Object.entries(changes)) {
-          if (value) next.set(key, value)
-          else next.delete(key)
-        }
-        if (!('page' in changes)) next.delete('page')
-        return next
-      },
-      { replace: true },
-    )
   }
 
   return { filters, openUserId: params.get('user'), update }

@@ -1,0 +1,361 @@
+import { useId, useState } from 'react'
+import { useAddLeadNote, useLead, useLeadActivity } from '../../api/leads'
+import { useAuth } from '../../auth/useAuth'
+import {
+  InboxIcon,
+  MailIcon,
+  MapPinIcon,
+  NoteIcon,
+  RefreshIcon,
+  UserPlusIcon,
+  UsersIcon,
+} from '../../components/icons'
+import { useToast } from '../../components/toast/useToast'
+import { Avatar } from '../../components/ui/Avatar'
+import { Button } from '../../components/ui/Button'
+import { Eyebrow } from '../../components/ui/Card'
+import { Dialog } from '../../components/ui/Dialog'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { Pill } from '../../components/ui/Pill'
+import { Skeleton } from '../../components/ui/Skeleton'
+import { Textarea } from '../../components/ui/Textarea'
+import { P } from '../../constants/permissions'
+import { cn } from '../../lib/cn'
+import { formatDateTime, formatRelativeTime } from '../../lib/format'
+import { PhoneReveal } from './PhoneReveal'
+import { toneFor } from './leadFormat'
+
+function Section({ title, action, children, className }) {
+  return (
+    <section className={cn('flex flex-col gap-3', className)}>
+      <div className="flex items-center justify-between gap-3">
+        <Eyebrow>{title}</Eyebrow>
+        {action}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function DetailRow({ label, children }) {
+  return (
+    <div className="flex flex-col gap-0.5 border-t border-line-soft py-2.5 first:border-t-0 sm:flex-row sm:gap-4">
+      <dt className="w-28 flex-none text-[13px] text-muted">{label}</dt>
+      <dd className="min-w-0 text-[13.5px] font-medium wrap-break-word text-ink">{children}</dd>
+    </div>
+  )
+}
+
+const dash = <span className="font-normal text-muted">—</span>
+
+function DrawerSkeleton() {
+  return (
+    <div className="flex flex-col gap-6" aria-busy="true" aria-label="Loading lead">
+      <div className="flex gap-2">
+        <Skeleton className="h-6 w-14 rounded-full" />
+        <Skeleton className="h-6 w-16 rounded-full" />
+      </div>
+      <Skeleton className="h-28 w-full rounded-control" />
+      <Skeleton className="h-20 w-full rounded-control" />
+      <Skeleton className="h-40 w-full rounded-control" />
+    </div>
+  )
+}
+
+// ---- Timeline ----
+
+const ACTIVITY_STYLE = {
+  received: { icon: InboxIcon, tile: 'bg-sky text-sky-ink' },
+  re_enquired: { icon: RefreshIcon, tile: 'bg-peach text-peach-ink' },
+  assigned: { icon: UserPlusIcon, tile: 'bg-mint text-mint-ink' },
+  note: { icon: NoteIcon, tile: 'bg-lavender text-lavender-ink' },
+}
+
+function describeActivity(activity, lookups) {
+  const { data = {} } = activity
+  const via = data.source ? lookups.source(data.source).label : null
+  const campaign = data.campaignName ?? data.formName
+  switch (activity.type) {
+    case 'received':
+      return { title: `Lead received${via ? ` via ${via}` : ''}`, detail: [campaign, data.interest].filter(Boolean).join(' · ') }
+    case 're_enquired':
+      return { title: `Enquired again${via ? ` via ${via}` : ''}`, detail: [campaign, data.interest].filter(Boolean).join(' · ') }
+    case 'assigned': {
+      const to = data.to?.user ? data.to.user.name : data.to?.team ? `${data.to.team.name} queue` : 'someone'
+      const from = data.from?.user?.name ?? (data.from?.team ? `${data.from.team.name} queue` : null)
+      return { title: `Assigned to ${to}`, detail: from ? `Previously with ${from}` : '' }
+    }
+    case 'note':
+      return { title: 'Note', note: data.text }
+    default:
+      return { title: activity.type }
+  }
+}
+
+function Timeline({ leadId, lookups }) {
+  const activity = useLeadActivity(leadId)
+
+  if (activity.isPending) {
+    return (
+      <div className="flex flex-col gap-3">
+        <Skeleton className="h-12 w-full" />
+        <Skeleton className="h-12 w-full" />
+      </div>
+    )
+  }
+  if (activity.isError) return <p className="text-[13px] text-muted">Couldn't load the timeline.</p>
+
+  return (
+    <ol className="flex flex-col">
+      {activity.data.activities.map((entry, index, list) => {
+        const style = ACTIVITY_STYLE[entry.type] ?? ACTIVITY_STYLE.note
+        const Icon = style.icon
+        const text = describeActivity(entry, lookups)
+        const isLast = index === list.length - 1
+        return (
+          <li
+            key={entry.id}
+            className={cn('relative flex gap-3 pb-5 last:pb-0', entry.pending && 'opacity-60', index === 0 && 'motion-safe:animate-rise')}
+          >
+            {!isLast && <span aria-hidden="true" className="absolute top-9 bottom-1 left-4 w-px bg-line" />}
+            <span className={cn('flex size-8 flex-none items-center justify-center rounded-xl', style.tile)}>
+              <Icon size={16} />
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                <span className="text-[13.5px] font-semibold text-ink">
+                  {entry.type === 'note' ? (entry.actor?.name ?? 'Someone') : text.title}
+                </span>
+                <span className="text-xs text-muted" title={formatDateTime(entry.createdAt)}>
+                  {entry.pending ? 'Saving…' : formatRelativeTime(entry.createdAt)}
+                </span>
+              </div>
+              {text.note && (
+                <p className="rounded-xl rounded-tl-sm bg-page px-3.5 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap text-ink-2">
+                  {text.note}
+                </p>
+              )}
+              {text.detail && <span className="text-[12.5px] text-muted">{text.detail}</span>}
+              {entry.type !== 'note' && entry.actor && (
+                <span className="text-xs text-muted">By {entry.actor.name}</span>
+              )}
+            </div>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+function NoteComposer({ leadId, maxLength }) {
+  const id = useId()
+  const toast = useToast()
+  const { user } = useAuth()
+  const addNote = useAddLeadNote(leadId, { id: user.id, name: user.name })
+  const [text, setText] = useState('')
+
+  async function submit(event) {
+    event?.preventDefault()
+    const note = text.trim()
+    if (!note) return
+    setText('')
+    try {
+      await addNote.mutateAsync(note)
+    } catch (error) {
+      setText(note) // give the text back so nothing typed is lost
+      toast.error("Couldn't save the note", error.message)
+    }
+  }
+
+  const nearLimit = maxLength && text.length > maxLength * 0.8
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-2">
+      <label htmlFor={id} className="sr-only">
+        Add a note
+      </label>
+      <Textarea
+        id={id}
+        rows={2}
+        value={text}
+        maxLength={maxLength}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) submit(event)
+        }}
+        placeholder="Add a note: what they want, when to call back…"
+        className="min-h-18 bg-surface"
+      />
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs text-muted">
+          {nearLimit ? `${maxLength - text.length} characters left` : 'Ctrl / ⌘ + Enter to add'}
+        </span>
+        <Button type="submit" size="sm" disabled={!text.trim()}>
+          Add note
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+/**
+ * Side panel for one lead: contact (with reveal), owner, enquiry details and the timeline.
+ * Opened with ?lead=<id>, so it survives refresh and can be shared as a link.
+ */
+export function LeadDrawer({ leadId, lookups, onClose, onAssign }) {
+  const { can } = useAuth()
+  const leadQuery = useLead(leadId)
+  const lead = leadQuery.data
+
+  const source = lead ? lookups.source(lead.source) : null
+  const status = lead ? lookups.status(lead.status) : null
+  const campaign = lead?.campaign ?? {}
+  const canAssign = can(P.LEAD_ASSIGN)
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      placement="right"
+      size="lg"
+      title={lead?.name ?? 'Lead details'}
+      description={
+        lead ? `Received ${formatRelativeTime(lead.receivedAt)} via ${source.label} · ${formatDateTime(lead.receivedAt)}` : undefined
+      }
+    >
+      {leadQuery.isPending && <DrawerSkeleton />}
+
+      {leadQuery.isError && (
+        <EmptyState
+          icon={UsersIcon}
+          tone="rose"
+          title={leadQuery.error.status === 404 ? 'Lead not found' : "Couldn't load this lead"}
+          description={
+            leadQuery.error.status === 404
+              ? "It may belong to a team or region you can't see."
+              : leadQuery.error.message
+          }
+          action={
+            <Button variant="secondary" onClick={onClose}>
+              Close
+            </Button>
+          }
+        />
+      )}
+
+      {lead && (
+        <div className="flex flex-col gap-7">
+          <div className="flex flex-wrap items-center gap-2">
+            <Pill tone={status.tone}>{status.label}</Pill>
+            <Pill tone={source.tone}>{source.label}</Pill>
+            <Pill tone="plain" className="border border-line">
+              {lookups.brand(lead.brand)}
+            </Pill>
+            {lead.enquiryCount > 1 && (
+              <Pill tone="sky" className="gap-1">
+                <RefreshIcon size={12} strokeWidth={2.4} />
+                Enquired {lead.enquiryCount} times
+              </Pill>
+            )}
+          </div>
+
+          {/* Contact */}
+          <Section title="Contact">
+            <div className="flex flex-col gap-3.5 rounded-control border border-line bg-linear-to-br from-surface to-page/60 p-4">
+              <PhoneReveal lead={lead} />
+              <div className="flex flex-wrap gap-x-6 gap-y-2 text-[13.5px] text-ink-2">
+                <span className="inline-flex min-w-0 items-center gap-2">
+                  <MailIcon size={16} className="flex-none text-muted" />
+                  {lead.email ? (
+                    lead.contactMasked ? (
+                      <span className="truncate">{lead.email}</span>
+                    ) : (
+                      <a href={`mailto:${lead.email}`} className="truncate text-accent hover:underline">
+                        {lead.email}
+                      </a>
+                    )
+                  ) : (
+                    <span className="text-muted">No email</span>
+                  )}
+                </span>
+                <span className="inline-flex items-center gap-2">
+                  <MapPinIcon size={16} className="flex-none text-muted" />
+                  {[lead.city, lead.pincode].filter(Boolean).join(' · ') || <span className="text-muted">No location</span>}
+                </span>
+              </div>
+            </div>
+          </Section>
+
+          {/* Owner */}
+          <Section
+            title="Owner"
+            action={
+              canAssign && (
+                <Button variant="soft" size="sm" className="h-8 gap-1.5 rounded-lg" onClick={() => onAssign(lead)}>
+                  <UserPlusIcon size={15} />
+                  {lead.assignedTo ? 'Reassign' : 'Assign'}
+                </Button>
+              )
+            }
+          >
+            <div className="flex items-center gap-3 rounded-control border border-line px-4 py-3.5">
+              {lead.assignedTo ? (
+                <>
+                  <Avatar name={lead.assignedTo.name} tone={toneFor(lead.assignedTo.id)} />
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className="font-semibold">{lead.assignedTo.name}</span>
+                    <span className="text-xs text-muted">
+                      {[lead.team?.name, lead.region?.name].filter(Boolean).join(' · ') || 'No team'}
+                      {lead.assignedAt && ` · assigned ${formatRelativeTime(lead.assignedAt)}`}
+                      {lead.assignedBy && ` by ${lead.assignedBy.name}`}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="flex size-9 items-center justify-center rounded-full border border-dashed border-field-line text-muted">
+                    <UsersIcon size={17} />
+                  </span>
+                  <div className="flex flex-col gap-0.5">
+                    <span className="font-semibold">{lead.team ? `${lead.team.name} queue` : 'Unassigned'}</span>
+                    <span className="text-xs text-muted">
+                      {lead.team ? 'Waiting for a team member to be assigned' : 'In the central queue, waiting to be assigned'}
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+          </Section>
+
+          {/* Enquiry */}
+          <Section title="Enquiry">
+            <dl className="flex flex-col rounded-control border border-line px-4">
+              <DetailRow label="Interest">{lead.interest || dash}</DetailRow>
+              <DetailRow label="Campaign">{campaign.name || dash}</DetailRow>
+              {campaign.adSetName && <DetailRow label="Ad set">{campaign.adSetName}</DetailRow>}
+              {campaign.adName && <DetailRow label="Ad">{campaign.adName}</DetailRow>}
+              {campaign.formName && <DetailRow label="Form">{campaign.formName}</DetailRow>}
+              {lead.createdBy && <DetailRow label="Added by">{lead.createdBy.name}</DetailRow>}
+            </dl>
+            {lead.formAnswers?.length > 0 && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {lead.formAnswers.map((item, index) => (
+                  <div key={index} className="flex flex-col gap-0.5 rounded-xl bg-page px-3.5 py-2.5">
+                    <span className="text-[11.5px] font-semibold text-muted">{item.question}</span>
+                    <span className="text-[13.5px] font-semibold text-ink">{item.answer || '—'}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Section>
+
+          {/* Timeline */}
+          <Section title="Timeline">
+            {can(P.LEAD_UPDATE) && <NoteComposer leadId={lead.id} maxLength={lookups.config?.limits.note} />}
+            <Timeline leadId={lead.id} lookups={lookups} />
+          </Section>
+        </div>
+      )}
+    </Dialog>
+  )
+}

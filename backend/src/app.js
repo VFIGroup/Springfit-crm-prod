@@ -14,6 +14,7 @@ import { errorHandler, notFoundHandler } from '#middlewares/error-handler.js';
 import { apiLimiter } from '#middlewares/rate-limiter.js';
 import { requestLogger } from '#middlewares/request-logger.js';
 import { sanitizeBody } from '#middlewares/sanitize.js';
+import webhookRoutes from '#modules/integration/webhook.routes.js';
 import apiRoutes from './routes.js';
 
 // Auth payloads are tiny; a small limit stops oversized-body attacks early.
@@ -29,6 +30,11 @@ export function createApp() {
   app.use(helmet());
   app.use(cors({ origin: config.corsOrigins, credentials: true, maxAge: 600 }));
   app.use(compression());
+
+  // Lead source webhooks (Meta…): before the JSON parser, because their signatures are checked
+  // against the raw body, and outside the per-IP rate limit. See webhook.routes.js.
+  app.use(`${API_PREFIX}/webhooks`, webhookRoutes);
+
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
   app.use(cookieParser());
   app.use(sanitizeBody);

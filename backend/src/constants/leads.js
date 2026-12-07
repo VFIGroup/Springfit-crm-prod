@@ -1,0 +1,86 @@
+/**
+ * Lead vocabulary: sources, brands and statuses. The frontend reads all of this from
+ * GET /leads/config, so labels and colours are defined once, here.
+ */
+
+/** Where a lead came from. Each integration (Meta, Google Ads, IVR, website) has one source. */
+export const LEAD_SOURCES = Object.freeze({
+  META: 'meta',
+  GOOGLE: 'google',
+  WEBSITE: 'website',
+  IVR: 'ivr',
+  MANUAL: 'manual',
+});
+
+export const LEAD_SOURCE_INFO = Object.freeze([
+  { key: LEAD_SOURCES.META, label: 'Meta', description: 'Facebook and Instagram lead ads', tone: 'lavender' },
+  { key: LEAD_SOURCES.GOOGLE, label: 'Google', description: 'Google Ads lead forms', tone: 'peach' },
+  { key: LEAD_SOURCES.WEBSITE, label: 'Website', description: 'Brand website enquiry forms', tone: 'mint' },
+  { key: LEAD_SOURCES.IVR, label: 'IVR', description: 'Missed calls and IVR enquiries', tone: 'sky' },
+  { key: LEAD_SOURCES.MANUAL, label: 'Manual', description: 'Added by a team member', tone: 'neutral' },
+]);
+
+/** Brands sold. A lead belongs to exactly one brand; duplicates are detected per phone + brand. */
+export const LEAD_BRANDS = Object.freeze([
+  { key: 'springfit', label: 'Springfit' },
+  { key: 'serta', label: 'Serta' },
+  { key: 'simmons', label: 'Simmons Beautyrest' },
+  { key: 'amore', label: 'Amore' },
+]);
+
+export const LEAD_BRAND_KEYS = Object.freeze(LEAD_BRANDS.map((brand) => brand.key));
+
+/**
+ * PROVISIONAL statuses. The real lead flow (stages, transitions, reasons) is still being
+ * defined. When it is, replace this list; `isOpen` decides which leads count for
+ * duplicate detection (a repeat enquiry merges into an open lead, a closed one starts a new lead).
+ */
+export const LEAD_STATUSES = Object.freeze({
+  NEW: 'new',
+  CONTACTED: 'contacted',
+  VISIT_BOOKED: 'visit_booked',
+  CONVERTED: 'converted',
+  LOST: 'lost',
+});
+
+export const LEAD_STATUS_INFO = Object.freeze([
+  { key: LEAD_STATUSES.NEW, label: 'New', tone: 'sky', isOpen: true },
+  { key: LEAD_STATUSES.CONTACTED, label: 'Contacted', tone: 'lavender', isOpen: true },
+  { key: LEAD_STATUSES.VISIT_BOOKED, label: 'Visit booked', tone: 'peach', isOpen: true },
+  { key: LEAD_STATUSES.CONVERTED, label: 'Converted', tone: 'mint', isOpen: false },
+  { key: LEAD_STATUSES.LOST, label: 'Lost', tone: 'neutral', isOpen: false },
+]);
+
+export const isOpenStatus = (status) => LEAD_STATUS_INFO.find((info) => info.key === status)?.isOpen ?? true;
+
+/** Named list filters, shown as tabs on the Leads page. Logic lives in lead.service.js. */
+export const LEAD_VIEWS = Object.freeze({
+  ALL: 'all',
+  MINE: 'mine',
+  UNASSIGNED: 'unassigned',
+  NEW: 'new',
+  REENQUIRED: 'reenquired',
+});
+
+/** A repeat enquiry keeps a lead in the "Re-enquired" view for this long. */
+export const REENQUIRED_WINDOW_DAYS = 7;
+
+/** New, unassigned leads show a "waiting" warning after these many minutes. */
+export const WAITING_THRESHOLDS_MINUTES = Object.freeze({ warn: 15, alert: 60 });
+
+/** Counts above this are shown as "10,000+" (exact counts on huge collections are slow). */
+export const COUNT_CAP = 10_000;
+
+export const LEAD_LIMITS = Object.freeze({
+  name: 100,
+  interest: 200,
+  city: 60,
+  pincode: 10,
+  note: 2000,
+  formAnswers: 30,
+  formQuestion: 200,
+  formAnswer: 500,
+  campaignField: 200,
+  sourceRef: 128,
+  bulkIds: 100,
+});

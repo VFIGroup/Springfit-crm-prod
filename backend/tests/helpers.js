@@ -33,8 +33,10 @@ export async function waitFor(findFn, { timeoutMs = 3000, intervalMs = 20 } = {}
 /**
  * Starts an in-memory MongoDB and the Express app wired to it, with default roles seeded.
  * Emails are captured in `outbox` instead of being sent.
+ *
+ * @param {object} [options.env]  extra environment variables (e.g. Meta settings)
  */
-export async function startTestServer() {
+export async function startTestServer({ env = {} } = {}) {
   const mongod = await MongoMemoryServer.create();
 
   // Must be set before any app module is imported (config is validated on import).
@@ -43,6 +45,10 @@ export async function startTestServer() {
     MONGODB_URI: mongod.getUri(),
     JWT_ACCESS_SECRET: 'test-only-secret-that-is-long-enough-1234567890',
     BCRYPT_SALT_ROUNDS: '4', // fast hashing for tests only
+    LEAD_DATA_KEY: Buffer.alloc(32, 7).toString('base64'), // test-only key
+    PHONE_REVEAL_DAILY_LIMIT: '3',
+    LEAD_EXPORT_MAX_ROWS: '5',
+    ...env,
   });
 
   const { connectDatabase, disconnectDatabase } = await import('#config/database.js');

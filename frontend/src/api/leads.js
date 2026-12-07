@@ -1,0 +1,141 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useAuth } from '../auth/useAuth'
+import { P } from '../constants/permissions'
+import { api } from '../lib/api'
+import { queryKeys } from './keys'
+
+const LIVE_POLL_MS = 20_000
+const NAV_POLL_MS = 60_000
+
+/** Sources, brands, statuses (labels + tones) and limits. Changes only with a deploy. */
+export function useLeadConfig() {
+  return useQuery({
+    queryKey: queryKeys.leadConfig,
+    queryFn: ({ signal }) => api.get('/leads/config', { signal }).then((res) => res.data),
+    staleTime: Infinity,
+  })
+}
+
+/** Paginated, filtered list. Keeps showing the previous page while the next one loads. */
+export function useLeads(filters) {
+  return useQuery({
+    queryKey: queryKeys.leadList(filters),
+    queryFn: ({ signal }) => api.get('/leads', { query: filters, signal }).then((res) => res.data),
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** View counts and the "waiting" headline. Also feeds the sidebar badge. */
+export function useLeadSummary({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.leadSummary,
+    queryFn: ({ signal }) => api.get('/leads/summary', { signal }).then((res) => res.data),
+    refetchInterval: NAV_POLL_MS,
+    enabled,
+  })
+}
+
+/**
+ * Polls "how many leads matching these filters arrived since `since`?" every 20s while the tab
+ * is visible (React Query pauses polling in background tabs).
+ */
+export function useLeadUpdates(filters, since) {
+  return useQuery({
+    queryKey: queryKeys.leadUpdates(filters, since),
+    queryFn: ({ signal }) =>
+      api.get('/leads/updates', { query: { ...filters, since }, signal }).then((res) => res.data),
+    enabled: Boolean(since),
+    refetchInterval: LIVE_POLL_MS,
+    staleTime: LIVE_POLL_MS / 2,
+  })
+}
+
+export function useLead(id) {
+  return useQuery({
+    queryKey: queryKeys.lead(id),
+    queryFn: ({ signal }) => api.get(`/leads/${id}`, { signal }).then((res) => res.data.lead),
+    enabled: Boolean(id),
+  })
+}
+
+export function useLeadActivity(id) {
+  return useQuery({
+    queryKey: queryKeys.leadActivity(id),
+    queryFn: ({ signal }) =>
+      api.get(`/leads/${id}/activity`, { query: { limit: 100 }, signal }).then((res) => res.data),
+    enabled: Boolean(id),
+  })
+}
+
+/** People and teams the signed-in user may assign leads to. */
+export function useAssignees(search, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.leadAssignees(search),
+    queryFn: ({ signal }) =>
+      api.get('/leads/assignees', { query: { search }, signal }).then((res) => res.data),
+    placeholderData: keepPreviousData,
+    enabled,
+  })
+}
+
+function useLeadMutation(mutationFn, options = {}) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn,
+    ...options,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.leads }),
+  })
+}
+
+/** Resolves to { outcome: 'created' | 'merged' | 'duplicate_ignored', lead, message }. */
+export function useCreateLead() {
+  return useLeadMutation((body) =>
+    api.post('/leads', body).then((res) => ({ ...res.data, message: res.message })),
+  )
+}
+
+/** body: { leadIds, assigneeId } | { leadIds, teamId } | { leadIds, distributeTo } */
+export function useAssignLeads() {
+  return useLeadMutation((body) => api.post('/leads/assign', body).then((res) => res.data))
+}
+
+/** Adds the note to the timeline straight away; rolls back if the server refuses it. */
+export function useAddLeadNote(leadId, author) {
+  const queryClient = useQueryClient()
+  const key = queryKeys.leadActivity(leadId)
+  return useMutation({
+    mutationFn: (text) => api.post(`/leads/${leadId}/notes`, { text }).then((res) => res.data.activity),
+    onMutate: async (text) => {
+      await queryClient.cancelQueries({ queryKey: key })
+      const previous = queryClient.getQueryData(key)
+      const optimistic = {
+        id: `pending-${Date.now()}`,
+        type: 'note',
+        actor: author,
+        data: { text },
+        createdAt: new Date().toISOString(),
+        pending: true,
+      }
+      queryClient.setQueryData(key, (current) =>
+        current ? { ...current, activities: [optimistic, ...current.activities] } : current,
+      )
+      return { previous }
+    },
+    onError: (_error, _text, context) => queryClient.setQueryData(key, context?.previous),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+  })
+}
+
+/** Never cached: the full number lives only in the component that asked for it. */
+export function useRevealPhone() {
+  return useMutation({
+    mutationFn: (leadId) => api.post(`/leads/${leadId}/reveal-phone`).then((res) => res.data),
+  })
+}
+
+/** Badge numbers for the sidebar. Undefined numbers aren't shown. */
+export function useNavCounts() {
+  const { can } = useAuth()
+  const summary = useLeadSummary({ enabled: can(P.LEAD_VIEW) })
+  return { newLeads: summary.data?.waiting.count }
+}

@@ -4,10 +4,30 @@
 import { connectDatabase, disconnectDatabase } from '#config/database.js';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
+import { startInboundLeadWorker, stopInboundLeadWorker } from '#modules/integration/inbound-lead.worker.js';
 import { ensureDefaultRoles } from '#modules/role/role.service.js';
 import { createApp } from './app.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
+
+/** One line at startup saying whether Meta leads will flow, and what is missing if not. */
+function logMetaSetup() {
+  const { webhookEnabled, accessToken, pageBrands, formBrands } = config.meta;
+  if (!webhookEnabled) {
+    logger.info('Meta lead ads: off (set META_APP_SECRET and META_VERIFY_TOKEN to turn on)');
+    return;
+  }
+  const missing = [];
+  if (!accessToken) missing.push('META_ACCESS_TOKEN');
+  if (pageBrands.size === 0 && formBrands.size === 0) missing.push('META_PAGE_BRANDS');
+  if (missing.length > 0) {
+    logger.warn(
+      `Meta lead ads: webhook on, but leads are held until ${missing.join(' and ')} ${missing.length > 1 ? 'are' : 'is'} set`,
+    );
+  } else {
+    logger.info(`Meta lead ads: on (${pageBrands.size} page(s) mapped to brands)`);
+  }
+}
 
 async function start() {
   await connectDatabase();
@@ -20,7 +40,11 @@ async function start() {
       process.exit(1);
     }
     logger.info(`SpringFit CRM API running on port ${config.port} (${config.env})`);
+    logMetaSetup();
   });
+
+  // Turns queued lead notifications (Meta webhooks) into leads, in the background.
+  startInboundLeadWorker();
 
   // Keep idle connections open longer than typical load balancers (AWS ALB: 60s)
   // to avoid intermittent 502 errors.
@@ -42,6 +66,7 @@ async function start() {
 
     server.close(async () => {
       try {
+        await stopInboundLeadWorker();
         await disconnectDatabase();
       } finally {
         process.exit(exitCode);

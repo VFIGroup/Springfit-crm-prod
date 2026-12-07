@@ -57,7 +57,7 @@ function buildUrl(path, query) {
   return `${API_BASE_URL}${path}${queryString ? `?${queryString}` : ''}`
 }
 
-async function send(path, { method = 'GET', body, query, signal } = {}) {
+async function send(path, { method = 'GET', body, query, signal, raw = false } = {}) {
   const headers = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`
@@ -79,6 +79,7 @@ async function send(path, { method = 'GET', body, query, signal } = {}) {
     })
   }
 
+  if (raw && response.ok) return response
   const payload = await response.json().catch(() => null)
   if (!response.ok) throw new ApiError(response.status, payload)
   return payload
@@ -118,10 +119,37 @@ async function request(path, options) {
   }
 }
 
+/** "leads-2026-12-05.csv" from `Content-Disposition: attachment; filename="…"`. */
+function filenameFrom(response, fallback) {
+  const match = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')
+  return match?.[1] ?? fallback
+}
+
 /** Each call resolves to the server's JSON body: { success, message, data }. */
 export const api = {
   get: (path, options) => request(path, { ...options, method: 'GET' }),
   post: (path, body, options) => request(path, { ...options, method: 'POST', body }),
   patch: (path, body, options) => request(path, { ...options, method: 'PATCH', body }),
   delete: (path, options) => request(path, { ...options, method: 'DELETE' }),
+  /**
+   * POSTs and returns a file instead of JSON (e.g. a CSV export), with the same sign-in handling:
+   *   const { blob, filename, headers } = await api.download('/leads/export', body)
+   */
+  download: async (path, body, options) => {
+    const response = await request(path, { ...options, method: 'POST', body, raw: true })
+    return { blob: await response.blob(), filename: filenameFrom(response, 'download'), headers: response.headers }
+  },
+}
+
+/** Hands a downloaded file to the browser's "save" flow. */
+export function saveFile(blob, filename) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  // Give the browser a moment to start the download before releasing the memory.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }

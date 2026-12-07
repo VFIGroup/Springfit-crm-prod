@@ -8,3 +8,11 @@ export function maskPhone(phone) {
   if (digits.length <= 4) return 'X'.repeat(digits.length);
   return `${digits.slice(0, 2)}${'X'.repeat(digits.length - 4)}${digits.slice(-2)}`;
 }
+
+/** "priya.sharma@gmail.com" -> "pr•••@gmail.com". The domain stays visible; it identifies nobody. */
+export function maskEmail(email) {
+  if (!email) return email;
+  const [local, domain] = String(email).split('@');
+  if (!domain) return '•••';
+  return `${local.slice(0, Math.min(2, Math.max(local.length - 1, 1)))}•••@${domain}`;
+}

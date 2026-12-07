@@ -1,0 +1,118 @@
+import mongoose from 'mongoose';
+import { LEAD_BRAND_KEYS, LEAD_LIMITS, LEAD_SOURCES, LEAD_STATUSES } from '#constants/leads.js';
+import { toJSONOptions } from '#utils/mongoose.js';
+
+const { ObjectId } = mongoose.Schema.Types;
+
+const campaignSchema = new mongoose.Schema(
+  {
+    id: { type: String, trim: true, maxlength: LEAD_LIMITS.campaignField },
+    name: { type: String, trim: true, maxlength: LEAD_LIMITS.campaignField },
+    adSetId: { type: String, trim: true, maxlength: LEAD_LIMITS.campaignField },
+    adSetName: { type: String, trim: true, maxlength: LEAD_LIMITS.campaignField },
+    adId: { type: String, trim: true, maxlength: LEAD_LIMITS.campaignField },
+    adName: { type: String, trim: true, maxlength: LEAD_LIMITS.campaignField },
+    formId: { type: String, trim: true, maxlength: LEAD_LIMITS.campaignField },
+    formName: { type: String, trim: true, maxlength: LEAD_LIMITS.campaignField },
+  },
+  { _id: false },
+);
+
+const formAnswerSchema = new mongoose.Schema(
+  {
+    question: { type: String, trim: true, maxlength: LEAD_LIMITS.formQuestion },
+    answer: { type: String, trim: true, maxlength: LEAD_LIMITS.formAnswer },
+  },
+  { _id: false },
+);
+
+/**
+ * A person who enquired about a brand.
+ *
+ * Contact details are never stored in plain text:
+ *   phoneEnc   AES-256-GCM ciphertext of the E.164 number (see utils/field-encryption.js)
+ *   phoneHash  keyed HMAC of the E.164 number, for exact search and duplicate detection
+ *   phoneMasked "+91 98XXXXXX10", what most roles see
+ * The same three exist for email. Never send a lead to a client directly: always use
+ * toLeadDTO() in lead.serializer.js, which applies the viewer's phone permissions.
+ *
+ * Scope: `assignedTo`, `team` and `region` are what scopeFilter() filters on. A lead with none
+ * of them is in the central (unassigned) queue, visible only to all-scope roles.
+ */
+const leadSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true, maxlength: LEAD_LIMITS.name },
+    // Lowercased full name and each word of it, for indexed "starts with" search
+    // ("sha" finds "Priya Sharma").
+    nameKeys: { type: [String], required: true },
+
+    phoneEnc: { type: String, required: true },
+    phoneHash: { type: String, required: true },
+    phoneMasked: { type: String, required: true },
+    emailEnc: { type: String, default: null },
+    emailHash: { type: String, default: null },
+    emailMasked: { type: String, default: null },
+
+    brand: { type: String, enum: LEAD_BRAND_KEYS, required: true },
+    interest: { type: String, trim: true, maxlength: LEAD_LIMITS.interest, default: '' },
+    city: { type: String, trim: true, maxlength: LEAD_LIMITS.city, default: '' },
+    pincode: { type: String, trim: true, maxlength: LEAD_LIMITS.pincode, default: '' },
+    formAnswers: { type: [formAnswerSchema], default: [] },
+
+    source: { type: String, enum: Object.values(LEAD_SOURCES), required: true },
+    // "<source>:<id>" for every enquiry merged into this lead (e.g. "meta:1234" from a Meta
+    // leadgen_id). Unique across leads, so a retried webhook is never stored twice.
+    sourceRefs: { type: [String], default: undefined },
+    campaign: { type: campaignSchema, default: undefined },
+    // When the person submitted the enquiry (may be earlier than when we received it).
+    receivedAt: { type: Date, required: true },
+
+    assignedTo: { type: ObjectId, ref: 'User', default: null },
+    team: { type: ObjectId, ref: 'Team', default: null },
+    region: { type: ObjectId, ref: 'Region', default: null },
+    assignedAt: { type: Date, default: null },
+    assignedBy: { type: ObjectId, ref: 'User', default: null },
+
+    // PROVISIONAL until the lead flow is defined (see constants/leads.js).
+    status: { type: String, enum: Object.values(LEAD_STATUSES), default: LEAD_STATUSES.NEW },
+    // Derived from status. Only one open lead may exist per phone + brand.
+    isOpen: { type: Boolean, default: true },
+
+    // How many times this person enquired (1 = just the first time).
+    enquiryCount: { type: Number, default: 1, min: 1 },
+    lastEnquiryAt: { type: Date, required: true },
+    // Set when this lead was created because an earlier lead for the same person was closed.
+    previousLead: { type: ObjectId, ref: 'Lead', default: null },
+
+    createdBy: { type: ObjectId, ref: 'User', default: null },
+    lastActivityAt: { type: Date, default: null },
+  },
+  {
+    timestamps: true,
+    toJSON: toJSONOptions({
+      hide: ['phoneEnc', 'phoneHash', 'emailEnc', 'emailHash', 'nameKeys', 'sourceRefs'],
+    }),
+  },
+);
+
+// Idempotency: the same enquiry from the same source is stored once.
+leadSchema.index(
+  { sourceRefs: 1 },
+  { unique: true, partialFilterExpression: { sourceRefs: { $type: 'string' } } },
+);
+// One open lead per person per brand. Also stops two simultaneous webhooks creating twins.
+leadSchema.index({ phoneHash: 1, brand: 1 }, { unique: true, partialFilterExpression: { isOpen: true } });
+leadSchema.index({ emailHash: 1 });
+
+// List queries: each scope filter + newest first.
+leadSchema.index({ receivedAt: -1, _id: -1 });
+// "New leads since…" for the live banner.
+leadSchema.index({ createdAt: -1 });
+leadSchema.index({ assignedTo: 1, receivedAt: -1 });
+leadSchema.index({ team: 1, receivedAt: -1 });
+leadSchema.index({ region: 1, receivedAt: -1 });
+leadSchema.index({ status: 1, receivedAt: -1 });
+leadSchema.index({ lastEnquiryAt: -1 });
+leadSchema.index({ nameKeys: 1 });
+
+export const Lead = mongoose.model('Lead', leadSchema);

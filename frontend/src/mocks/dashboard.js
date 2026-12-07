@@ -8,6 +8,7 @@ export const BRANDS = [
   { id: 'springfit', label: 'Springfit' },
   { id: 'serta', label: 'Serta' },
   { id: 'simmons', label: 'Simmons Beautyrest' },
+  { id: 'amore', label: 'Amore' },
 ]
 
 export const RANGES = [

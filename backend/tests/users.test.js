@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import request from 'supertest';
-import { API, startTestServer, uniqueEmail } from './helpers.js';
+import { API, PASSWORD, startTestServer, uniqueEmail } from './helpers.js';
 
 const TEMP_PASSWORD = 'TempPass123';
 
@@ -133,10 +133,37 @@ describe('Onboarding users', () => {
 });
 
 describe('Admin password reset', () => {
+  it("asks for the admin's own password first, and changes nothing if it's wrong", async () => {
+    const caller = await server.signedIn({ team: teamA });
+
+    const missing = await admin.api.post(`/users/${caller.user._id}/reset-password`, {
+      password: 'FreshTemp456',
+    });
+    assert.equal(missing.status, 400);
+    assert.ok(missing.body.details.some((d) => d.field === 'adminPassword'));
+
+    const wrong = await admin.api.post(`/users/${caller.user._id}/reset-password`, {
+      adminPassword: 'NotMyPassword1',
+      password: 'FreshTemp456',
+    });
+    assert.equal(wrong.status, 400);
+    assert.equal(wrong.body.code, 'INVALID_ADMIN_PASSWORD');
+
+    // The user's password and sessions are untouched, and nothing was logged as a reset.
+    assert.equal((await caller.api.get('/users/me')).status, 200);
+    assert.equal((await server.login(caller.user.email, PASSWORD)).res.status, 200);
+    const log = await server.models.AuditLog.findOne({
+      targetId: caller.user._id,
+      action: 'user.password_reset',
+    });
+    assert.equal(log, null);
+  });
+
   it('sets a new temporary password and signs the user out everywhere', async () => {
     const caller = await server.signedIn({ team: teamA });
 
     const res = await admin.api.post(`/users/${caller.user._id}/reset-password`, {
+      adminPassword: PASSWORD,
       password: 'FreshTemp456',
     });
     assert.equal(res.status, 200);
@@ -157,12 +184,14 @@ describe('Admin password reset', () => {
 
   it("can't be used on yourself or on someone with more access", async () => {
     const self = await admin.api.post(`/users/${admin.user._id}/reset-password`, {
+      adminPassword: PASSWORD,
       password: 'FreshTemp456',
     });
     assert.equal(self.status, 403);
     assert.equal(self.body.code, 'CANNOT_MODIFY_SELF');
 
     const higher = await admin.api.post(`/users/${superAdmin.user._id}/reset-password`, {
+      adminPassword: PASSWORD,
       password: 'FreshTemp456',
     });
     assert.equal(higher.status, 403);

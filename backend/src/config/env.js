@@ -9,6 +9,7 @@
 import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { LEAD_BRAND_KEYS } from '#constants/leads.js';
 
 // Load backend/.env if it exists. Real environment variables always win,
 // so production platforms (Docker, Render, AWS…) can inject their own values.
@@ -24,6 +25,35 @@ const booleanString = z
   .enum(['true', 'false'])
   .default('false')
   .transform((value) => value === 'true');
+
+/** An optional setting where an empty value (`KEY=` in .env) means "not set". */
+const optional = (schema) => z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
+
+/**
+ * "123456789=springfit, 987654321=serta" -> Map { '123456789' => 'springfit', … }.
+ * Used to file Meta pages and forms under a brand.
+ */
+const idBrandMap = z
+  .string()
+  .optional()
+  .transform((value, ctx) => {
+    const map = new Map();
+    for (const pair of (value ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)) {
+      const [id, brand] = pair.split('=').map((part) => part.trim());
+      if (!/^\d{1,32}$/.test(id ?? '') || !LEAD_BRAND_KEYS.includes(brand)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `"${pair}" should look like 123456789=springfit (brands: ${LEAD_BRAND_KEYS.join(', ')})`,
+        });
+        return z.NEVER;
+      }
+      map.set(id, brand);
+    }
+    return map;
+  });
 
 const envSchema = z
   .object({
@@ -51,6 +81,24 @@ const envSchema = z
     BCRYPT_SALT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
     PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().positive().default(15),
 
+    // Encrypts lead phone numbers and emails at rest. 32+ random bytes, base64-encoded.
+    // Losing it makes stored contact details unreadable: keep it in your secrets manager.
+    LEAD_DATA_KEY: z
+      .string({ error: 'LEAD_DATA_KEY is required' })
+      .refine(
+        (value) => Buffer.from(value, 'base64').length >= 32,
+        'LEAD_DATA_KEY must be at least 32 random bytes, base64-encoded',
+      ),
+    // Phone numbers without a country code are read as this country (ISO 3166 code).
+    DEFAULT_PHONE_COUNTRY: z
+      .string()
+      .regex(/^[A-Z]{2}$/, 'DEFAULT_PHONE_COUNTRY must be a 2-letter country code like IN')
+      .default('IN'),
+    // How many phone numbers one person may reveal per day (roles with lead.phone.reveal).
+    PHONE_REVEAL_DAILY_LIMIT: z.coerce.number().int().positive().default(200),
+    // Most rows a single lead export may contain.
+    LEAD_EXPORT_MAX_ROWS: z.coerce.number().int().positive().max(100_000).default(10_000),
+
     // Frontend base URL, used to build links in emails (reset password).
     CLIENT_URL: z.url().default('http://localhost:5180'),
     // Comma-separated list of origins allowed to call the API. Defaults to CLIENT_URL.
@@ -65,12 +113,36 @@ const envSchema = z
     SMTP_SECURE: booleanString,
     SMTP_USER: z.string().optional(),
     SMTP_PASS: z.string().optional(),
+
+    // ---- Meta lead ads (Facebook / Instagram). See README "Lead sources: Meta lead ads". ----
+    // App secret: checks that webhook calls really come from Meta.
+    META_APP_SECRET: optional(z.string()),
+    // Any long random string; typed into the Meta app dashboard when adding the webhook.
+    META_VERIFY_TOKEN: optional(z.string().min(16, 'META_VERIFY_TOKEN must be at least 16 characters long')),
+    // System User (or long-lived) token with leads_retrieval: reads each lead's answers.
+    META_ACCESS_TOKEN: optional(z.string()),
+    META_GRAPH_VERSION: z
+      .string()
+      .regex(/^v\d+\.\d+$/, 'META_GRAPH_VERSION must look like v26.0')
+      .default('v26.0'),
+    // Which brand each Facebook page's leads belong to, and per-form exceptions.
+    META_PAGE_BRANDS: idBrandMap,
+    META_FORM_BRANDS: idBrandMap,
   })
   .superRefine((env, ctx) => {
-    if (env.NODE_ENV !== 'production') return;
-    if (!env.SMTP_HOST) {
-      ctx.addIssue({ code: 'custom', path: ['SMTP_HOST'], message: 'SMTP_HOST is required in production' });
+    // The webhook needs both: one without the other is a half-finished setup.
+    if (Boolean(env.META_APP_SECRET) !== Boolean(env.META_VERIFY_TOKEN)) {
+      const missing = env.META_APP_SECRET ? 'META_VERIFY_TOKEN' : 'META_APP_SECRET';
+      ctx.addIssue({
+        code: 'custom',
+        path: [missing],
+        message: `${missing} is required when the other Meta webhook setting is set`,
+      });
     }
+
+    // SMTP is optional, even in production: accounts are managed by admins, so email is only
+    // used for the optional "forgot password" link. Without it those emails are skipped.
+    if (env.NODE_ENV !== 'production') return;
     if (env.BCRYPT_SALT_ROUNDS < 10) {
       ctx.addIssue({
         code: 'custom',
@@ -126,10 +198,29 @@ export const config = Object.freeze({
     passwordResetTtlMs: env.PASSWORD_RESET_TTL_MINUTES * 60 * 1000,
   },
 
+  leads: {
+    dataKey: Buffer.from(env.LEAD_DATA_KEY, 'base64'),
+    defaultPhoneCountry: env.DEFAULT_PHONE_COUNTRY,
+    phoneRevealDailyLimit: env.PHONE_REVEAL_DAILY_LIMIT,
+    exportMaxRows: env.LEAD_EXPORT_MAX_ROWS,
+  },
+
   cookie: {
     sameSite: env.COOKIE_SAME_SITE,
     domain: env.COOKIE_DOMAIN,
     secure: env.NODE_ENV === 'production' || env.COOKIE_SAME_SITE === 'none',
+  },
+
+  meta: {
+    // Webhook calls are accepted (and queued) once these two are set...
+    webhookEnabled: Boolean(env.META_APP_SECRET && env.META_VERIFY_TOKEN),
+    appSecret: env.META_APP_SECRET,
+    verifyToken: env.META_VERIFY_TOKEN,
+    // ...and turned into CRM leads once there is a token to read them with.
+    accessToken: env.META_ACCESS_TOKEN,
+    graphVersion: env.META_GRAPH_VERSION,
+    pageBrands: env.META_PAGE_BRANDS,
+    formBrands: env.META_FORM_BRANDS,
   },
 
   email: {

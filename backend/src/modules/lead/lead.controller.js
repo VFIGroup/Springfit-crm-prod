@@ -1,0 +1,121 @@
+/**
+ * Controllers only translate HTTP <-> service calls. No business logic here.
+ */
+import { config } from '#config/env.js';
+import {
+  COUNT_CAP,
+  LEAD_BRANDS,
+  LEAD_LIMITS,
+  LEAD_SOURCE_INFO,
+  LEAD_STATUS_INFO,
+  LEAD_VIEWS,
+  REENQUIRED_WINDOW_DAYS,
+  WAITING_THRESHOLDS_MINUTES,
+} from '#constants/leads.js';
+import { sendSuccess } from '#utils/api-response.js';
+import { getRequestInfo } from '#utils/request.js';
+import { isInScope } from '#utils/access-control.js';
+import { INTAKE_OUTCOMES, ingestLead } from './lead-intake.service.js';
+import { LEAD_DETAIL_POPULATE, LEAD_SCOPE_FIELDS, manualPlacementFor } from './lead.access.js';
+import { prepareExport, streamExport } from './lead.export.js';
+import { toLeadDTO } from './lead.serializer.js';
+import * as leadService from './lead.service.js';
+
+export function getConfig(_req, res) {
+  sendSuccess(res, {
+    data: {
+      sources: LEAD_SOURCE_INFO,
+      brands: LEAD_BRANDS,
+      statuses: LEAD_STATUS_INFO,
+      views: Object.values(LEAD_VIEWS),
+      waitingThresholdsMinutes: WAITING_THRESHOLDS_MINUTES,
+      reenquiredWindowDays: REENQUIRED_WINDOW_DAYS,
+      limits: {
+        countCap: COUNT_CAP,
+        bulk: LEAD_LIMITS.bulkIds,
+        note: LEAD_LIMITS.note,
+        phoneRevealsPerDay: config.leads.phoneRevealDailyLimit,
+        exportRows: config.leads.exportMaxRows,
+      },
+    },
+  });
+}
+
+export async function listLeads(req, res) {
+  sendSuccess(res, { data: await leadService.listLeads(req.user, req.query) });
+}
+
+export async function getSummary(req, res) {
+  sendSuccess(res, { data: await leadService.getSummary(req.user) });
+}
+
+export async function getUpdates(req, res) {
+  sendSuccess(res, { data: await leadService.getUpdates(req.user, req.query) });
+}
+
+export async function getLead(req, res) {
+  sendSuccess(res, { data: { lead: await leadService.getLead(req.user, req.params.id) } });
+}
+
+export async function listActivity(req, res) {
+  sendSuccess(res, { data: await leadService.listActivity(req.user, req.params.id, req.query) });
+}
+
+const CREATE_MESSAGES = {
+  [INTAKE_OUTCOMES.CREATED]: 'Lead added',
+  [INTAKE_OUTCOMES.MERGED]:
+    'This person already has an open lead for this brand. Your enquiry was added to it.',
+  [INTAKE_OUTCOMES.DUPLICATE_IGNORED]: 'This enquiry was already recorded.',
+};
+
+export async function createLead(req, res) {
+  const { lead, outcome } = await ingestLead(
+    { ...req.body, source: 'manual' },
+    { actor: req.user, placement: manualPlacementFor(req.user) },
+  );
+
+  // A merged lead may belong to another team: only describe it if the caller can see it.
+  const visible = isInScope(req.user, lead, LEAD_SCOPE_FIELDS);
+  if (visible) await lead.populate(LEAD_DETAIL_POPULATE);
+
+  sendSuccess(res, {
+    statusCode: outcome === INTAKE_OUTCOMES.CREATED ? 201 : 200,
+    message: visible ? CREATE_MESSAGES[outcome] : `${CREATE_MESSAGES[outcome]} It's handled by another team.`,
+    data: { outcome, lead: visible ? toLeadDTO(lead, req.user, { detail: true }) : null },
+  });
+}
+
+export async function addNote(req, res) {
+  const activity = await leadService.addNote(req.user, req.params.id, req.body);
+  sendSuccess(res, { statusCode: 201, message: 'Note added', data: { activity } });
+}
+
+export async function listAssignees(req, res) {
+  sendSuccess(res, { data: await leadService.listAssignees(req.user, req.query) });
+}
+
+export async function assignLeads(req, res) {
+  const result = await leadService.assignLeads(req.user, req.body, getRequestInfo(req));
+  sendSuccess(res, { message: 'Leads assigned', data: result });
+}
+
+export async function revealPhone(req, res) {
+  const data = await leadService.revealPhone(req.user, req.params.id, getRequestInfo(req));
+  sendSuccess(res, { data });
+}
+
+export async function exportLeads(req, res) {
+  const plan = await prepareExport(req.user, req.body, getRequestInfo(req));
+  const date = new Date().toISOString().slice(0, 10);
+
+  res.status(200);
+  res.set({
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="leads-${date}.csv"`,
+    'X-Export-Rows': String(plan.rowCount),
+    'X-Export-Truncated': String(plan.truncated),
+    'Access-Control-Expose-Headers': 'Content-Disposition, X-Export-Rows, X-Export-Truncated',
+  });
+  await streamExport(res, req.user, plan);
+  res.end();
+}

@@ -4,6 +4,11 @@ import { logger } from '#config/logger.js';
 
 const VALID_REQUEST_ID = /^[\w-]{1,100}$/;
 
+// Search boxes can hold phone numbers, and Meta's webhook check carries our verify token:
+// never write their values to the logs.
+const SENSITIVE_QUERY_PARAMS = /([?&](?:search|q|phone|hub\.verify_token)=)[^&]*/gi;
+const redactUrl = (url = '') => url.replace(SENSITIVE_QUERY_PARAMS, '$1[redacted]');
+
 /**
  * Logs one line per request and attaches `req.log` (a logger tagged with the request id).
  * The id is returned in the `X-Request-Id` header, so a user-reported problem can be
@@ -24,7 +29,7 @@ export const requestLogger = pinoHttp({
   },
   autoLogging: { ignore: (req) => req.url === '/health' },
   serializers: {
-    req: (req) => ({ id: req.id, method: req.method, url: req.url }),
+    req: (req) => ({ id: req.id, method: req.method, url: redactUrl(req.url) }),
     res: (res) => ({ statusCode: res.statusCode }),
   },
 });

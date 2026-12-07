@@ -23,6 +23,9 @@ function readCollapsed() {
  * Smaller screens: a top bar with a menu button opens the sidebar as a slide-out panel.
  *
  * Pages render into <Outlet />. Start each page with <PageHeader> so they all look the same.
+ *
+ * A page whose root element has `data-layout="fill"` gets exactly the screen height on desktop
+ * instead of scrolling as a whole; it then scrolls its own content (e.g. the Leads table).
  */
 export function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
@@ -65,8 +68,8 @@ export function AppLayout() {
 
       <div
         className={cn(
-          'hidden flex-none py-4 pl-4 transition-[width] duration-200 ease-out motion-reduce:transition-none lg:flex',
-          collapsed ? 'w-24' : 'w-68',
+          'hidden flex-none transition-[width] duration-200 ease-out motion-reduce:transition-none lg:flex',
+          collapsed ? 'w-20' : 'w-64',
         )}
       >
         <Sidebar collapsed={collapsed} onToggleCollapse={toggleCollapsed} />
@@ -80,7 +83,7 @@ export function AppLayout() {
         className="min-w-0 flex-1 overflow-y-auto outline-none [scrollbar-gutter:stable]"
       >
         <MobileTopBar menuOpen={menuOpen} onOpenMenu={openMenu} />
-        <div className="flex flex-col gap-5 px-4 pt-4 pb-8 lg:px-7 lg:pt-7 lg:pb-10">
+        <div className="flex flex-col gap-5 px-4 pt-4 pb-8 lg:p-6 lg:has-[>[data-layout=fill]]:h-full">
           <Outlet />
         </div>
       </main>

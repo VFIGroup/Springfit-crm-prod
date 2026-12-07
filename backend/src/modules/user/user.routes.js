@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { PERMISSIONS } from '#constants/permissions.js';
 import { authenticate } from '#middlewares/authenticate.js';
 import { requirePermission } from '#middlewares/authorize.js';
+import { authLimiter } from '#middlewares/rate-limiter.js';
 import { validate } from '#middlewares/validate.js';
 import * as userController from './user.controller.js';
 import {
@@ -32,6 +33,8 @@ router.patch('/:id', canManageUsers, validate(updateUserSchema), userController.
 router.post(
   '/:id/reset-password',
   canManageUsers,
+  // Limits guessing the admin's password through this endpoint.
+  authLimiter,
   validate(resetUserPasswordSchema),
   userController.resetUserPassword,
 );

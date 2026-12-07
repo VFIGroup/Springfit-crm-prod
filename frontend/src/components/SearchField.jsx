@@ -1,8 +1,11 @@
 import { cn } from '../lib/cn'
 import { SearchIcon } from './icons'
 
-/** Search box used in page headers. Extra props go to the <input>. */
-export function SearchField({ label, className, ...props }) {
+/**
+ * Search box used in page headers and toolbars. Extra props (including `ref`) go to the <input>.
+ * `endAdornment` is shown at the right end, e.g. a keyboard-shortcut hint.
+ */
+export function SearchField({ label, className, endAdornment, ...props }) {
   return (
     <label
       className={cn(
@@ -18,6 +21,7 @@ export function SearchField({ label, className, ...props }) {
         className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted"
         {...props}
       />
+      {endAdornment}
     </label>
   )
 }

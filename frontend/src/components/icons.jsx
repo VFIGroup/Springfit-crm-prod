@@ -330,3 +330,56 @@ export function MapPinIcon(props) {
     </Icon>
   )
 }
+
+export function DownloadIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14" />
+    </Icon>
+  )
+}
+
+export function MailIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <rect x="3.5" y="5.5" width="17" height="13" rx="2.5" />
+      <path d="m4.5 7.5 7.5 5.5 7.5-5.5" />
+    </Icon>
+  )
+}
+
+export function NoteIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <path d="M5 5.5A1.5 1.5 0 0 1 6.5 4h11A1.5 1.5 0 0 1 19 5.5v9.8a1.5 1.5 0 0 1-.44 1.06l-3.26 3.2a1.5 1.5 0 0 1-1.05.44H6.5A1.5 1.5 0 0 1 5 18.5z" />
+      <path d="M9 9h6M9 12.5h4" />
+    </Icon>
+  )
+}
+
+export function InboxIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <path d="M4 13.5 6.2 6.3A2 2 0 0 1 8.1 5h7.8a2 2 0 0 1 1.9 1.3L20 13.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />
+      <path d="M4 13.5h4.5l1.2 2h4.6l1.2-2H20" />
+    </Icon>
+  )
+}
+
+export function UserPlusIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <circle cx="10" cy="8" r="3.5" />
+      <path d="M3.5 19.5a6.5 6.5 0 0 1 11.6-4M18 14v6M15 17h6" />
+    </Icon>
+  )
+}
+
+export function TagIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <path d="M3.5 12.1V5a1.5 1.5 0 0 1 1.5-1.5h7.1a1.5 1.5 0 0 1 1.06.44l7.4 7.4a1.5 1.5 0 0 1 0 2.12l-7.1 7.1a1.5 1.5 0 0 1-2.12 0l-7.4-7.4a1.5 1.5 0 0 1-.44-1.06z" />
+      <circle cx="8.5" cy="8.5" r="1.4" />
+    </Icon>
+  )
+}

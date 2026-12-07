@@ -12,10 +12,11 @@ import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { ComingSoonPage } from './pages/ComingSoonPage'
 import { DashboardPage } from './pages/dashboard/DashboardPage'
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
+import { LeadsPage } from './pages/leads/LeadsPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 
-const BUILT_PATHS = new Set(['/dashboard', '/admin'])
+const BUILT_PATHS = new Set(['/dashboard', '/leads', '/admin'])
 
 function App() {
   return (
@@ -30,6 +31,7 @@ function App() {
       <Route path="/change-password" element={<RequireAuth><ChangePasswordPage /></RequireAuth>} />
       <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
         <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/leads" element={<RequirePermission anyOf={[P.LEAD_VIEW]}><LeadsPage /></RequirePermission>} />
 
         <Route
           path="/admin"

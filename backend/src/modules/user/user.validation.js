@@ -71,7 +71,14 @@ export const updateUserSchema = {
 
 export const resetUserPasswordSchema = {
   params: idParams('User id'),
-  body: z.object({ password: passwordField }),
+  body: z.object({
+    // The admin's own current password: confirms it's really them before resetting someone else.
+    adminPassword: requiredString('Your password')
+      .min(1, 'Enter your password to confirm')
+      .max(128, 'Your password is too long'),
+    // The new temporary password for the user.
+    password: passwordField,
+  }),
 };
 
 export const listUsersSchema = {

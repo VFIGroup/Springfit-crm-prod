@@ -1,0 +1,79 @@
+import { Router } from 'express';
+import { PERMISSIONS } from '#constants/permissions.js';
+import { authenticate } from '#middlewares/authenticate.js';
+import { requireAnyPermission, requirePermission } from '#middlewares/authorize.js';
+import { exportLimiter } from '#middlewares/rate-limiter.js';
+import { validate } from '#middlewares/validate.js';
+import * as leadController from './lead.controller.js';
+import {
+  addNoteSchema,
+  assignLeadsSchema,
+  assigneesSchema,
+  createLeadSchema,
+  exportLeadsSchema,
+  leadActivitySchema,
+  leadIdSchema,
+  leadUpdatesSchema,
+  listLeadsSchema,
+} from './lead.validation.js';
+
+const router = Router();
+
+// Lead responses contain personal data: browsers and proxies must never store them.
+router.use((_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+// Every /leads route needs a signed-in user who can view leads. What they see is then
+// limited to their role's scope inside the service.
+router.use(authenticate, requirePermission(PERMISSIONS.LEAD_VIEW));
+
+// Fixed paths first, so they aren't read as an :id
+router.get('/config', leadController.getConfig);
+router.get('/summary', leadController.getSummary);
+router.get('/updates', validate(leadUpdatesSchema), leadController.getUpdates);
+router.get(
+  '/assignees',
+  requirePermission(PERMISSIONS.LEAD_ASSIGN),
+  validate(assigneesSchema),
+  leadController.listAssignees,
+);
+router.post(
+  '/assign',
+  requirePermission(PERMISSIONS.LEAD_ASSIGN),
+  validate(assignLeadsSchema),
+  leadController.assignLeads,
+);
+router.post(
+  '/export',
+  requirePermission(PERMISSIONS.LEAD_EXPORT),
+  exportLimiter,
+  validate(exportLeadsSchema),
+  leadController.exportLeads,
+);
+
+router.get('/', validate(listLeadsSchema), leadController.listLeads);
+router.post(
+  '/',
+  requirePermission(PERMISSIONS.LEAD_CREATE),
+  validate(createLeadSchema),
+  leadController.createLead,
+);
+
+router.get('/:id', validate(leadIdSchema), leadController.getLead);
+router.get('/:id/activity', validate(leadActivitySchema), leadController.listActivity);
+router.post(
+  '/:id/notes',
+  requirePermission(PERMISSIONS.LEAD_UPDATE),
+  validate(addNoteSchema),
+  leadController.addNote,
+);
+router.post(
+  '/:id/reveal-phone',
+  requireAnyPermission(PERMISSIONS.LEAD_PHONE_REVEAL, PERMISSIONS.LEAD_PHONE_VIEW),
+  validate(leadIdSchema),
+  leadController.revealPhone,
+);
+
+export default router;

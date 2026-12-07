@@ -38,7 +38,9 @@ export function useUpdateUser() {
 export function useResetUserPassword() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, password }) => api.post(`/users/${id}/reset-password`, { password }),
+    // adminPassword: the admin's own password, re-checked by the server before anything changes.
+    mutationFn: ({ id, adminPassword, password }) =>
+      api.post(`/users/${id}/reset-password`, { adminPassword, password }),
     onSuccess: () => invalidatePeopleData(queryClient),
   })
 }

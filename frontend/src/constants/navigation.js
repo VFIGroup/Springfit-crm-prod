@@ -15,7 +15,7 @@ import {
  *
  * `permissions`: the item is shown if the user has ANY of these (none = everyone).
  *   This only hides links; each page and the API check permissions again.
- * `count` names a number from the nav counts (see mocks/dashboard.js):
+ * `count` names a number from useNavCounts() (api/leads.js); numbers that don't exist yet aren't shown:
  *   'pill'  -> shown as a highlighted "24 new" badge
  *   'plain' -> shown as a quiet number
  */

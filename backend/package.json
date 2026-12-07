@@ -25,7 +25,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "create-super-admin": "node scripts/create-super-admin.js",
-    "reset-password": "node scripts/reset-password.js"
+    "reset-password": "node scripts/reset-password.js",
+    "seed-leads": "node scripts/seed-leads.js",
+    "meta": "node scripts/meta.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
@@ -36,6 +38,7 @@
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
+    "libphonenumber-js": "^1.13.18",
     "mongoose": "^9.13.2",
     "nodemailer": "^10.6.3",
     "pino": "^10.4.0",

@@ -253,12 +253,19 @@ export async function updateUser(actor, userId, updates, requestInfo) {
 }
 
 /**
- * Sets a new temporary password (e.g. the user forgot theirs). Signs them out everywhere;
- * they must choose their own password at their next sign-in.
+ * Sets a new temporary password (e.g. the user forgot theirs) after the admin confirms their own
+ * password. Signs the user out everywhere; they must choose their own password at next sign-in.
  */
-export async function resetUserPassword(actor, userId, { password }, requestInfo) {
+export async function resetUserPassword(actor, userId, { adminPassword, password }, requestInfo) {
   const user = await findUserInScope(actor, userId);
   await assertCanManage(actor, user);
+
+  // Re-confirm the admin's identity first, so an unlocked, unattended session can't be used to
+  // take over other people's accounts. 400 (not 401): the session itself is fine.
+  const admin = await User.findById(actor.id).select('+password');
+  if (!admin || !(await admin.isPasswordCorrect(adminPassword))) {
+    throw ApiError.badRequest('Your password is incorrect', { code: 'INVALID_ADMIN_PASSWORD' });
+  }
 
   user.password = password;
   user.mustChangePassword = true;

@@ -1,0 +1,201 @@
+/**
+ * The single way leads enter the system. "Add lead" uses it today; every integration
+ * (Meta, Google Ads, IVR, website) will map its payload and call ingestLead() too, so
+ * normalization, encryption, duplicate handling and routing are identical for all sources.
+ *
+ * Outcomes:
+ *   created            a new lead
+ *   merged             the person already has an open lead for this brand: the enquiry was
+ *                      added to that lead's timeline and its owner kept
+ *   duplicate_ignored  this exact enquiry (same source + source id) was already received
+ */
+import { ApiError } from '#utils/api-error.js';
+import { blindIndex, encryptField } from '#utils/field-encryption.js';
+import { maskEmail } from '#utils/mask.js';
+import { maskE164, normalizePhone } from '#utils/phone.js';
+import { LEAD_ACTIVITY_TYPES, LeadActivity } from './lead-activity.model.js';
+import { Lead } from './lead.model.js';
+import { leadIntakeInput } from './lead.validation.js';
+
+export const INTAKE_OUTCOMES = Object.freeze({
+  CREATED: 'created',
+  MERGED: 'merged',
+  DUPLICATE_IGNORED: 'duplicate_ignored',
+});
+
+const DUPLICATE_KEY = 11000;
+
+/** "  Priya   Sharma " -> ["priya sharma", "priya", "sharma"] */
+export function nameKeysFor(name) {
+  const full = name.trim().replace(/\s+/g, ' ').toLowerCase();
+  return [...new Set([full, ...full.split(' ')])].filter(Boolean);
+}
+
+/** Lookup key for the phone blind index. Also used by search. */
+export const phoneHashFor = (e164) => blindIndex(`phone:${e164}`);
+const emailHashFor = (email) => blindIndex(`email:${email}`);
+
+function invalid(field, message) {
+  return ApiError.badRequest('Validation failed', {
+    code: 'VALIDATION_ERROR',
+    details: [{ field, message }],
+  });
+}
+
+/** Timeline summary of an enquiry. No contact details. */
+function enquiryData(input) {
+  const data = { source: input.source };
+  if (input.campaign?.name) data.campaignName = input.campaign.name;
+  if (input.campaign?.formName) data.formName = input.campaign.formName;
+  if (input.interest) data.interest = input.interest;
+  return data;
+}
+
+/** Merge a repeat enquiry into an open lead. Returns null if this exact enquiry was already merged. */
+async function mergeIntoOpenLead(existing, input, refKey, actor) {
+  const now = new Date();
+  const set = { lastEnquiryAt: input.receivedAt, lastActivityAt: now };
+  // Fill in details the first enquiry didn't have; never overwrite what's there.
+  if (!existing.interest && input.interest) set.interest = input.interest;
+  if (!existing.city && input.city) set.city = input.city;
+  if (!existing.pincode && input.pincode) set.pincode = input.pincode;
+  if (!existing.emailEnc && input.email) {
+    set.emailEnc = encryptField(input.email);
+    set.emailHash = emailHashFor(input.email);
+    set.emailMasked = maskEmail(input.email);
+  }
+
+  const update = { $inc: { enquiryCount: 1 }, $set: set };
+  if (refKey) update.$push = { sourceRefs: refKey };
+
+  // The refKey condition makes a retried webhook a no-op instead of a second merge.
+  const filter = refKey ? { _id: existing._id, sourceRefs: { $ne: refKey } } : { _id: existing._id };
+  const lead = await Lead.findOneAndUpdate(filter, update, { returnDocument: 'after' });
+  if (!lead) return null;
+
+  const activities = [
+    {
+      lead: lead._id,
+      type: LEAD_ACTIVITY_TYPES.RE_ENQUIRED,
+      actor: actor?.id ?? null,
+      data: enquiryData(input),
+    },
+  ];
+  if (input.note) {
+    activities.push({
+      lead: lead._id,
+      type: LEAD_ACTIVITY_TYPES.NOTE,
+      actor: actor?.id ?? null,
+      data: { text: input.note },
+    });
+  }
+  await LeadActivity.insertMany(activities);
+  return lead;
+}
+
+/**
+ * @param {object} rawInput  See leadIntakeInput in lead.validation.js
+ * @param {object} context
+ * @param {object|null} context.actor      req.user for manual leads, null for integrations
+ * @param {object} [context.placement]     { assignedTo, team, region } for the new lead (default: central queue)
+ * @returns {Promise<{ lead: object, outcome: string }>}
+ */
+export async function ingestLead(rawInput, { actor = null, placement } = {}) {
+  const parsed = leadIntakeInput.safeParse(rawInput);
+  if (!parsed.success) {
+    throw ApiError.badRequest('Validation failed', {
+      code: 'VALIDATION_ERROR',
+      details: parsed.error.issues.map((issue) => ({ field: issue.path.join('.'), message: issue.message })),
+    });
+  }
+  const input = { ...parsed.data, receivedAt: parsed.data.receivedAt ?? new Date() };
+
+  const phone = normalizePhone(input.phone);
+  if (!phone) throw invalid('phone', 'Please provide a valid phone number');
+  const phoneHash = phoneHashFor(phone);
+  const refKey = input.sourceRef ? `${input.source}:${input.sourceRef}` : null;
+
+  // 1. Exact same enquiry seen before (e.g. a webhook delivered twice).
+  if (refKey) {
+    const seen = await Lead.findOne({ sourceRefs: refKey });
+    if (seen) return { lead: seen, outcome: INTAKE_OUTCOMES.DUPLICATE_IGNORED };
+  }
+
+  // Two attempts: if a parallel request creates the same open lead between our lookup and
+  // insert, the unique index rejects ours and the second pass merges into theirs.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    // 2. Same person, same brand, lead still open: merge.
+    const open = await Lead.findOne({ phoneHash, brand: input.brand, isOpen: true });
+    if (open) {
+      const merged = await mergeIntoOpenLead(open, input, refKey, actor);
+      if (merged) return { lead: merged, outcome: INTAKE_OUTCOMES.MERGED };
+      return { lead: open, outcome: INTAKE_OUTCOMES.DUPLICATE_IGNORED };
+    }
+
+    // 3. New lead (linked to the most recent closed one for this person, if any).
+    const previous = await Lead.findOne({ phoneHash, brand: input.brand, isOpen: false })
+      .sort({ receivedAt: -1 })
+      .select('_id');
+    const now = new Date();
+    const where = placement ?? { assignedTo: null, team: null, region: null };
+
+    try {
+      const lead = await Lead.create({
+        name: input.name.replace(/\s+/g, ' '),
+        nameKeys: nameKeysFor(input.name),
+        phoneEnc: encryptField(phone),
+        phoneHash,
+        phoneMasked: maskE164(phone),
+        emailEnc: input.email ? encryptField(input.email) : null,
+        emailHash: input.email ? emailHashFor(input.email) : null,
+        emailMasked: input.email ? maskEmail(input.email) : null,
+        brand: input.brand,
+        interest: input.interest ?? '',
+        city: input.city ?? '',
+        pincode: input.pincode ?? '',
+        formAnswers: input.formAnswers ?? [],
+        source: input.source,
+        sourceRefs: refKey ? [refKey] : undefined,
+        campaign: input.campaign,
+        receivedAt: input.receivedAt,
+        lastEnquiryAt: input.receivedAt,
+        previousLead: previous?._id ?? null,
+        ...where,
+        assignedAt: where.assignedTo ? now : null,
+        assignedBy: where.assignedTo ? (actor?.id ?? null) : null,
+        createdBy: actor?.id ?? null,
+        lastActivityAt: now,
+      });
+
+      const activities = [
+        {
+          lead: lead._id,
+          type: LEAD_ACTIVITY_TYPES.RECEIVED,
+          actor: actor?.id ?? null,
+          data: enquiryData(input),
+        },
+      ];
+      if (input.note) {
+        activities.push({
+          lead: lead._id,
+          type: LEAD_ACTIVITY_TYPES.NOTE,
+          actor: actor?.id ?? null,
+          data: { text: input.note },
+        });
+      }
+      await LeadActivity.insertMany(activities);
+
+      return { lead, outcome: INTAKE_OUTCOMES.CREATED };
+    } catch (error) {
+      if (error.code !== DUPLICATE_KEY) throw error;
+      if (refKey && error.keyPattern?.sourceRefs) {
+        const seen = await Lead.findOne({ sourceRefs: refKey });
+        if (seen) return { lead: seen, outcome: INTAKE_OUTCOMES.DUPLICATE_IGNORED };
+      }
+      // Lost the race on phone + brand: loop and merge into the winner.
+    }
+  }
+  throw ApiError.conflict('This lead is being updated by another request. Please try again.', {
+    code: 'LEAD_INTAKE_CONFLICT',
+  });
+}

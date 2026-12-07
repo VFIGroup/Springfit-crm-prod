@@ -3,7 +3,7 @@ import { useAuth } from '../auth/useAuth'
 import { NAV_SECTIONS } from '../constants/navigation'
 import { cn } from '../lib/cn'
 import { focusRing } from '../lib/styles'
-import { navCounts } from '../mocks/dashboard'
+import { useNavCounts } from '../api/leads'
 import { BrandMark } from './BrandMark'
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from './icons'
 import { Eyebrow } from './ui/Card'
@@ -11,8 +11,7 @@ import { Pill } from './ui/Pill'
 import { UserMenu } from './UserMenu'
 import { useSideTooltip } from './useSideTooltip'
 
-function NavCount({ count }) {
-  const value = navCounts[count.key]
+function NavCount({ count, value }) {
   if (!value) return null
   if (count.style === 'pill') {
     return (
@@ -24,10 +23,10 @@ function NavCount({ count }) {
   return <span className="ml-auto text-xs font-semibold text-muted">{value}</span>
 }
 
-function NavItem({ item, collapsed, onNavigate }) {
+function NavItem({ item, collapsed, onNavigate, counts }) {
   const Icon = item.icon
   const { triggerProps, tooltip } = useSideTooltip(collapsed)
-  const countValue = item.count ? navCounts[item.count.key] : 0
+  const countValue = item.count ? (counts[item.count.key] ?? 0) : 0
   const isPillCount = item.count?.style === 'pill'
   const tooltipLabel = countValue
     ? `${item.label} · ${countValue}${isPillCount ? ' new' : ''}`
@@ -59,7 +58,7 @@ function NavItem({ item, collapsed, onNavigate }) {
         )}
       </span>
       <span className={collapsed ? 'sr-only' : 'min-w-0 truncate'}>{item.label}</span>
-      {!collapsed && item.count && <NavCount count={item.count} />}
+      {!collapsed && item.count && <NavCount count={item.count} value={countValue} />}
       {tooltip(tooltipLabel)}
     </NavLink>
   )
@@ -77,6 +76,7 @@ function NavItem({ item, collapsed, onNavigate }) {
  */
 export function Sidebar({ collapsed = false, onToggleCollapse, onNavigate, onClose, className }) {
   const { canAny } = useAuth()
+  const counts = useNavCounts()
 
   const sections = NAV_SECTIONS.map((section) => ({
     ...section,
@@ -86,7 +86,7 @@ export function Sidebar({ collapsed = false, onToggleCollapse, onNavigate, onClo
   return (
     <aside
       className={cn(
-        'relative flex h-full w-full flex-col rounded-section border border-line bg-surface py-5.5 shadow-card',
+        'relative flex h-full w-full flex-col border-r border-line bg-surface py-5.5',
         className,
       )}
     >
@@ -139,7 +139,7 @@ export function Sidebar({ collapsed = false, onToggleCollapse, onNavigate, onClo
                   )}
               {collapsed && section.title && <span className="sr-only">{section.title}</span>}
               {section.items.map((item) => (
-                <NavItem key={item.path} item={item} collapsed={collapsed} onNavigate={onNavigate} />
+                <NavItem key={item.path} item={item} collapsed={collapsed} onNavigate={onNavigate} counts={counts} />
               ))}
             </div>
           ))}

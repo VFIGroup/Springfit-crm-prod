@@ -63,7 +63,7 @@ export function MobileMenu({ open, onClose }) {
         aria-label="Main menu"
         tabIndex={-1}
         className={cn(
-          'absolute inset-y-0 left-0 flex w-72 max-w-[85vw] p-3 outline-none transition-transform duration-200',
+          'absolute inset-y-0 left-0 flex w-72 max-w-[85vw] outline-none transition-transform duration-200',
           open ? 'translate-x-0' : '-translate-x-full',
         )}
       >

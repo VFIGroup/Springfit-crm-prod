@@ -1,7 +1,9 @@
 /**
  * Sends transactional emails over SMTP (works with Gmail, SendGrid, AWS SES, Mailgun…).
- * If SMTP isn't configured (local development), emails are logged instead of sent,
- * so you can copy reset links straight from the console.
+ * If SMTP isn't configured:
+ *  - development: emails are logged instead of sent, so you can copy links from the console;
+ *  - production: emails are skipped and only the fact is logged. Their content (which can hold
+ *    a password-reset link) never goes to the logs.
  */
 import nodemailer from 'nodemailer';
 import { config } from '#config/env.js';
@@ -23,6 +25,11 @@ const transporter = isSmtpConfigured
   : nodemailer.createTransport({ jsonTransport: true });
 
 async function sendMail({ to, subject, text, html }) {
+  if (!isSmtpConfigured && config.isProduction) {
+    logger.warn({ subject }, 'SMTP not configured: email not sent');
+    return;
+  }
+
   await transporter.sendMail({ from: config.email.from, to, subject, text, html });
 
   if (!isSmtpConfigured) {

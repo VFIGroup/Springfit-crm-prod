@@ -7,7 +7,7 @@ Node.js 22 · Express 5 · MongoDB (Mongoose 9) · Zod · JWT
 ```bash
 cd backend
 npm install
-cp .env.example .env      # then set MONGODB_URI and JWT_ACCESS_SECRET
+cp .env.example .env      # then set MONGODB_URI, JWT_ACCESS_SECRET and LEAD_DATA_KEY
 npm run create-super-admin -- --name "Your Name" --email you@company.com
 npm run dev               # http://localhost:5050, restarts on file changes
 ```
@@ -30,6 +30,8 @@ node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
 | `npm start`                  | Start for production                                               |
 | `npm run create-super-admin` | Create a Super Admin and print a temporary password                |
 | `npm run reset-password`     | Emergency reset for any account (e.g. a locked-out Super Admin)    |
+| `npm run seed-leads`         | Development only: add sample leads (`-- --count 500`)              |
+| `npm run meta -- <command>`  | Meta lead ads: `check`, `subscribe`, `status`, `retry`, `sync`     |
 | `npm test`                   | Integration tests (in-memory MongoDB, never touches your database) |
 | `npm run lint`               | ESLint                                                             |
 | `npm run format`             | Prettier                                                           |
@@ -57,13 +59,15 @@ src/
 │   ├── user/        user model, profile, user management
 │   ├── role/        roles (DB-stored permission bundles), default roles, role cache
 │   ├── org/         regions and teams
+│   ├── lead/        leads: intake pipeline, list/views, assignment, reveal, export
+│   ├── integration/ lead sources: webhooks, inbound lead queue + worker, meta/
 │   └── audit/       append-only audit log
 ├── services/email/  SMTP sending + email templates
 ├── utils/           access-control (scope + masking), ApiError, jwt, crypto, password, pagination…
 ├── routes.js        mounts every module under /api/v1
 ├── app.js           Express app setup
 └── server.js        startup + graceful shutdown
-scripts/             command-line tools (create-super-admin, reset-password)
+scripts/             command-line tools (create-super-admin, reset-password, seed-leads, meta)
 tests/               integration tests + access-control unit tests
 ```
 
@@ -131,18 +135,85 @@ every permission (including permissions added in future versions).
 - **Audit log:** user, role, team and region changes, admin password resets, password changes and
   "log out everywhere" are recorded with who, when and what changed.
 
-### Protecting lead data (for the Lead module)
+### Leads: how lead data is protected
 
-The building blocks are in [src/utils/access-control.js](src/utils/access-control.js):
+- **Encrypted at rest.** Lead phone numbers and emails are stored AES-256-GCM encrypted
+  (`src/utils/field-encryption.js`, key `LEAD_DATA_KEY`). A keyed hash (blind index) next to each
+  allows exact search and duplicate detection without decrypting. Searching by part of a phone
+  number is therefore not possible; search by name or the full number.
+- **Scope on every query.** All lead queries go through `leadScopeFilter()` in
+  `src/modules/lead/lead.access.js`. Out-of-scope leads return 404, exactly like missing ones.
+- **One way out.** Leads are only sent through `toLeadDTO()` (`lead.serializer.js`): a whitelist of
+  fields, full phone/email only with `lead.phone.view`, masked (`+91 98XXXXXX10`) otherwise.
+- **Reveal** (`lead.phone.reveal`): one number at a time, audited (`lead.phone_reveal`), at most
+  `PHONE_REVEAL_DAILY_LIMIT` different leads per person per 24 hours.
+- **Export** (`lead.export`): needs a reason, uses the same scope and masking, is capped at
+  `LEAD_EXPORT_MAX_ROWS`, limited to 5 per hour per person, escaped against spreadsheet formulas,
+  and audited (`lead.export`, with filters and row count) before any data is sent.
+- **Never logged.** `/leads` responses are `Cache-Control: no-store`, and `search` values are redacted
+  from request logs. If a reverse proxy writes access logs, drop query strings for `/api/v1/leads`.
 
-- `scopeFilter(req.user, { ownerField: 'assignedTo' })`: add to **every** lead query with `$and`.
-  Leads must store `assignedTo`, `team` and `region` so each scope is one indexed filter.
-- `phoneForViewer(req.user, phone)`: full number only with `lead.phone.view`, otherwise masked
-  (`98XXXXXX10`). Masking happens on the server; the full number never reaches the browser.
-- `lead.phone.reveal`: reveal one number at a time. Must write a `lead.phone_reveal` audit entry and
-  have a daily limit.
-- `lead.export`: Super Admin and Admin only by default. Exports must use the scope filter, cap rows,
-  and write a `lead.export` audit entry.
+### Leads: how leads come in
+
+Every lead, whatever its source, is created by `ingestLead()` in `src/modules/lead/lead-intake.service.js`.
+Integrations (Meta, Google Ads, IVR, website) only map their payload to its input and call it.
+
+1. The phone number is normalized to E.164 (`098765 43210` and `+91-98765-43210` are the same person).
+2. **Already received** (same source + source id, e.g. a webhook delivered twice): ignored.
+3. **Same person, same brand, lead still open:** merged. The enquiry is added to the timeline,
+   `enquiryCount` goes up, the owner is kept. A unique index guarantees one open lead per phone + brand,
+   even when two enquiries arrive at the same moment.
+4. **Otherwise** a new lead is created (linked to the person's previous closed lead, if any) in the
+   central **Unassigned** queue. Admins assign it to a team or person; Team Leads assign within their team.
+   Leads added by hand land where their creator can see them (own scope → assigned to themselves).
+
+Lead statuses in `src/constants/leads.js` are **provisional** until the lead flow is defined; there is
+no status-change endpoint yet.
+
+### Lead sources: Meta lead ads
+
+Facebook and Instagram lead forms arrive through a webhook:
+
+1. Someone submits a lead form. Meta calls `POST /api/v1/webhooks/meta` with only ids
+   (`leadgen_id`, page, form, ad). The body is checked against `X-Hub-Signature-256` (HMAC with
+   `META_APP_SECRET`), each lead is stored in the **inbound lead queue** (`InboundLead`), and Meta gets
+   its answer straight away.
+2. The **inbound lead worker** (runs inside the API, every 30 s and right after each webhook) reads the
+   answers from the Graph API with a Page token and calls `ingestLead()`. Contact details are encrypted;
+   other answers become form answers (anything that looks like a phone, email or government id is dropped,
+   because form answers are stored in plain text). Campaign, ad set, ad and form names are kept.
+3. If it can't finish (Meta down, token expired, page without a brand), it retries with back-off
+   (1 min … daily, 10 attempts) and the lead waits in the queue. Nothing is lost; `npm run meta -- status`
+   says what is stuck and why, `npm run meta -- retry` tries again once it's fixed.
+
+Leads from Meta's **Lead Ads Testing Tool** (placeholder data) and the dashboard's **Test** button are
+recognised and not added to the CRM; they show as "ignored: the connection works".
+
+**Setup** (once):
+
+1. **Meta app**: at developers.facebook.com create an app (type Business) in your Business portfolio.
+   App settings → Basic → copy the **App secret** into `META_APP_SECRET`. Put a long random string in
+   `META_VERIFY_TOKEN`.
+2. **Token**: Business Settings → Users → **System users** → add one (Admin) → **Assign assets**: your
+   Facebook page(s) (full control) and the app → **Generate token** for the app, expiry **Never**, with
+   `leads_retrieval`, `pages_manage_metadata`, `pages_show_list`, `pages_read_engagement` (and `ads_read` to
+   get campaign/ad names) → `META_ACCESS_TOKEN`.
+3. **Leads access**: Business Settings → Integrations → **Leads Access** → for each page, make sure the
+   system user / app is allowed (only matters if access is restricted).
+4. **Brands**: `META_PAGE_BRANDS=<page id>=springfit,<page id>=serta`. A form that belongs to another
+   brand than its page goes in `META_FORM_BRANDS`. Restart the API, then run `npm run meta -- check`.
+5. **Webhook**: the API needs a public HTTPS address (in development: `ngrok http 5050` or
+   `cloudflared tunnel --url http://localhost:5050`). Meta app dashboard → **Webhooks** → object **Page** →
+   Callback URL `https://<address>/api/v1/webhooks/meta`, Verify token = `META_VERIFY_TOKEN` → Verify and
+   save → subscribe to the **leadgen** field.
+6. **Connect the pages**: `npm run meta -- subscribe`. Then `npm run meta -- check` should be all ✔.
+7. **Test**: developers.facebook.com/tools/lead-ads-testing → pick the page and form → Create lead →
+   `npm run meta -- status` shows it as ignored ("the connection works"). Real leads appear under
+   Leads → Unassigned within seconds.
+8. **Earlier leads** (Meta keeps 90 days): `npm run meta -- sync --since 2026-11-01`.
+
+If Meta only delivers leads from people who have a role on the app, switch the app to **Live**; Meta may
+ask for business verification and Advanced Access for `leads_retrieval`.
 
 ## API
 
@@ -177,6 +248,28 @@ hide UI; the server enforces them regardless.
 | POST   | `/users/:id/reset-password` | `user.manage` | `password` (new temporary password)                                     |
 
 A user's `status` is `active` or `deactivated`. Choosing a team sets the region automatically.
+
+### Leads
+
+Every `/leads` route needs `lead.view`; results are limited to the caller's scope.
+
+| Method | Endpoint                  | Extra permission                         | Body / query                                                                          |
+| ------ | ------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------- |
+| GET    | `/leads/config`           | –                                        | Sources, brands, statuses, views, limits                                              |
+| GET    | `/leads`                  | –                                        | `page, limit, view, search, source, brand, status, ownerId, teamId, from, to, sort`   |
+| GET    | `/leads/summary`          | –                                        | Count per view, waiting count and oldest waiting                                      |
+| GET    | `/leads/updates`          | –                                        | `since` (the `serverTime` from the last list): leads that arrived since then          |
+| GET    | `/leads/:id`              | –                                        | Details (form answers, campaign)                                                      |
+| GET    | `/leads/:id/activity`     | –                                        | Timeline: `page, limit`                                                               |
+| POST   | `/leads`                  | `lead.create`                            | `name, phone, brand, email?, interest?, city?, pincode?, note?` → `{ outcome, lead }` |
+| POST   | `/leads/:id/notes`        | `lead.update`                            | `text`                                                                                |
+| GET    | `/leads/assignees`        | `lead.assign`                            | `search?, teamId?`: people (with open-lead counts) and teams you can assign to        |
+| POST   | `/leads/assign`           | `lead.assign`                            | `leadIds[≤100]` and one of `assigneeId`, `teamId`, `distributeTo[]`                   |
+| POST   | `/leads/:id/reveal-phone` | `lead.phone.reveal` or `lead.phone.view` | Returns `{ phone, dial, remaining }`; 429 `REVEAL_LIMIT_REACHED` past the daily limit |
+| POST   | `/leads/export`           | `lead.export`                            | `reason, filters` (same as the list, plus `leadIds`) → CSV download                   |
+
+`view` is one of `all`, `mine`, `unassigned`, `new`, `reenquired`. Counts above 10,000 come back as
+10,000 with `totalIsCapped: true`.
 
 ### Roles, org, audit
 
@@ -222,7 +315,10 @@ Passwords: at least 8 characters, with at least one letter and one number.
 
 ## Production checklist
 
-- `NODE_ENV=production`, a strong `JWT_ACCESS_SECRET`, and SMTP settings (the app refuses to start without them).
+- `NODE_ENV=production`, a strong `JWT_ACCESS_SECRET` and `LEAD_DATA_KEY` (the app refuses to start without
+  them). Keep `LEAD_DATA_KEY` in a secrets manager with a backup: without it, stored lead phone
+  numbers and emails can't be read. SMTP is optional; without it the "forgot password" email is
+  skipped. See `deploy/README.md`.
 - Serve over HTTPS. Set `TRUST_PROXY` to the number of proxies in front of the app (usually `1`).
 - Frontend and API on different domains? Set `COOKIE_SAME_SITE=none`.
 - Running more than one instance? Move rate limiting to a shared store (Redis); see

@@ -12,6 +12,15 @@ export const queryKeys = {
   teams: ['teams'],
   audit: ['audit'],
   auditFor: (targetId) => ['audit', targetId],
+  // Everything under ['leads'] is refreshed together after a lead changes.
+  leads: ['leads'],
+  leadList: (filters) => ['leads', 'list', filters],
+  leadSummary: ['leads', 'summary'],
+  leadUpdates: (filters, since) => ['leads', 'updates', filters, since],
+  lead: (id) => ['leads', 'detail', id],
+  leadActivity: (id) => ['leads', 'activity', id],
+  leadAssignees: (search) => ['leads', 'assignees', search],
+  leadConfig: ['lead-config'],
 }
 
 /** After changing people or structure, counts and names shown elsewhere can change too. */
