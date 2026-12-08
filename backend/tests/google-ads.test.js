@@ -39,7 +39,8 @@ function submission({
   return {
     leadFormSubmissionData: {
       resourceName: `customers/${CUSTOMER}/leadFormSubmissionData/lead-${rowCounter}`,
-      id: `api-lead-${Date.now()}-${rowCounter}`,
+      // Real ids are 224 hex characters.
+      id: `${Date.now().toString(16)}${String(rowCounter).padStart(8, '0')}`.padEnd(224, 'ab'),
       campaign: `customers/${CUSTOMER}/campaigns/700${rowCounter}`,
       adGroup: `customers/${CUSTOMER}/adGroups/800${rowCounter}`,
       adGroupAd: `customers/${CUSTOMER}/adGroupAds/800${rowCounter}~900${rowCounter}`,

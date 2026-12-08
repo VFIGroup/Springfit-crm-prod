@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { LEAD_SOURCES } from '#constants/leads.js';
+import { LEAD_LIMITS, LEAD_SOURCES } from '#constants/leads.js';
 
 const { ObjectId, Mixed } = mongoose.Schema.Types;
 
@@ -39,7 +39,7 @@ const inboundLeadSchema = new mongoose.Schema(
   {
     source: { type: String, enum: Object.values(LEAD_SOURCES), required: true },
     // The source's own id for this lead (Meta: leadgen_id).
-    externalId: { type: String, required: true, maxlength: 128 },
+    externalId: { type: String, required: true, maxlength: LEAD_LIMITS.sourceRef },
     payload: { type: Mixed, default: {} },
     // Encrypted (utils/field-encryption.js) JSON of the lead's answers, for sources that send them
     // with the webhook. Cleared once the lead is processed.

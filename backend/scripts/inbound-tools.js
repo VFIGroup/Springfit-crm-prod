@@ -9,6 +9,9 @@ export const ok = (text) => console.log(`  ✔ ${text}`);
 export const bad = (text) => console.log(`  ✖ ${text}`);
 export const info = (text) => console.log(`    ${text}`);
 export const heading = (text) => console.log(`\n${text}`);
+/** Long ids (Google's are 224 characters) shortened for display. */
+const shortId = (id) => (id.length > 24 ? `${id.slice(0, 10)}…${id.slice(-10)}` : id);
+
 export const formatDate = (date) => (date ? new Date(date).toLocaleString() : '-');
 
 /** What has come in from a source, what is stuck (and why), and the latest processed. */
@@ -33,7 +36,7 @@ export async function printInboundStatus(source, label) {
     heading('Waiting or failed');
     for (const item of stuck) {
       const when = item.status === STATUS.PENDING ? `next try ${formatDate(item.nextAttemptAt)}` : 'gave up';
-      bad(`Lead ${item.externalId}: ${item.status}, ${item.attempts} attempt(s), ${when}`);
+      bad(`Lead ${shortId(item.externalId)}: ${item.status}, ${item.attempts} attempt(s), ${when}`);
       info(`${item.error.code}: ${item.error.message}`);
     }
   }
@@ -45,7 +48,9 @@ export async function printInboundStatus(source, label) {
   if (recent.length > 0) {
     heading('Latest processed');
     for (const item of recent) {
-      ok(`Lead ${item.externalId}: ${item.outcome ?? item.status} (${formatDate(item.processedAt)})`);
+      ok(
+        `Lead ${shortId(item.externalId)}: ${item.outcome ?? item.status} (${formatDate(item.processedAt)})`,
+      );
       if (item.note) info(item.note);
     }
   }

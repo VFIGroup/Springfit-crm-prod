@@ -87,6 +87,7 @@ export const LEAD_LIMITS = Object.freeze({
   formQuestion: 200,
   formAnswer: 500,
   campaignField: 200,
-  sourceRef: 128,
+  // Google Ads API lead ids are 224 characters.
+  sourceRef: 512,
   bulkIds: 100,
 });
