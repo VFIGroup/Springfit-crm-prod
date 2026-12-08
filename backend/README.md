@@ -24,17 +24,18 @@ Generate a JWT secret with:
 node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
 ```
 
-| Script                       | What it does                                                       |
-| ---------------------------- | ------------------------------------------------------------------ |
-| `npm run dev`                | Start with auto-restart                                            |
-| `npm start`                  | Start for production                                               |
-| `npm run create-super-admin` | Create a Super Admin and print a temporary password                |
-| `npm run reset-password`     | Emergency reset for any account (e.g. a locked-out Super Admin)    |
-| `npm run seed-leads`         | Development only: add sample leads (`-- --count 500`)              |
-| `npm run meta -- <command>`  | Meta lead ads: `check`, `subscribe`, `status`, `retry`, `sync`     |
-| `npm test`                   | Integration tests (in-memory MongoDB, never touches your database) |
-| `npm run lint`               | ESLint                                                             |
-| `npm run format`             | Prettier                                                           |
+| Script                        | What it does                                                              |
+| ----------------------------- | ------------------------------------------------------------------------- |
+| `npm run dev`                 | Start with auto-restart                                                   |
+| `npm start`                   | Start for production                                                      |
+| `npm run create-super-admin`  | Create a Super Admin and print a temporary password                       |
+| `npm run reset-password`      | Emergency reset for any account (e.g. a locked-out Super Admin)           |
+| `npm run seed-leads`          | Development only: add sample leads (`-- --count 500`)                     |
+| `npm run meta -- <command>`   | Meta lead ads: `check`, `subscribe`, `status`, `retry`, `sync`, `history` |
+| `npm run google -- <command>` | Google Ads lead forms: `connect`, `check`, `sync`, `status`, `retry`      |
+| `npm test`                    | Integration tests (in-memory MongoDB, never touches your database)        |
+| `npm run lint`                | ESLint                                                                    |
+| `npm run format`              | Prettier                                                                  |
 
 ## How accounts work
 
@@ -60,14 +61,14 @@ src/
 │   ├── role/        roles (DB-stored permission bundles), default roles, role cache
 │   ├── org/         regions and teams
 │   ├── lead/        leads: intake pipeline, list/views, assignment, reveal, export
-│   ├── integration/ lead sources: webhooks, inbound lead queue + worker, meta/
+│   ├── integration/ lead sources: webhooks, inbound lead queue + worker, meta/, google/
 │   └── audit/       append-only audit log
 ├── services/email/  SMTP sending + email templates
 ├── utils/           access-control (scope + masking), ApiError, jwt, crypto, password, pagination…
 ├── routes.js        mounts every module under /api/v1
 ├── app.js           Express app setup
 └── server.js        startup + graceful shutdown
-scripts/             command-line tools (create-super-admin, reset-password, seed-leads, meta)
+scripts/             command-line tools (create-super-admin, reset-password, seed-leads, meta, google)
 tests/               integration tests + access-control unit tests
 ```
 
@@ -215,6 +216,60 @@ recognised and not added to the CRM; they show as "ignored: the connection works
 If Meta only delivers leads from people who have a role on the app, switch the app to **Live**; Meta may
 ask for business verification and Advanced Access for `leads_retrieval`.
 
+**Older leads as History**: `npm run meta -- history --until <day the CRM went live>` imports every lead
+Meta still has (90 days) from before that day as **History** leads: shown only in the Leads page's History
+tab, kept out of the queues, counts and waiting alerts. A History lead becomes active when the person
+enquires again (treated as just received) or it is given to a person. Safe to run twice.
+
+### Lead sources: Google Ads lead forms
+
+The CRM reads lead form submissions itself, through the **Google Ads API**: every form in the accounts
+listed in `GOOGLE_ADS_CUSTOMER_IDS` is covered, including forms and campaigns created later, with no setup
+in the forms. A form's own lead delivery (e.g. its webhook to Salesforce) keeps working alongside.
+
+1. Every `GOOGLE_ADS_POLL_MINUTES` (default 10) the API asks each account for submissions since its last
+   read, with a day of overlap so nothing falls in between (one read lock, so several API instances never
+   read twice). Each submission is queued with source `google` and its submission id, so a lead read twice
+   is stored once.
+2. Ids and names (campaign, ad group, ad, form) go in the queue payload. The answers contain contact
+   details, so they are kept **encrypted** (`dataEnc`) and deleted as soon as the lead is in the CRM.
+3. The worker decrypts the answers and calls `ingestLead()`, like every other source: duplicates merge
+   (a person who filled a Meta form and a Google form for the same brand is one lead), retries with
+   back-off on problems. `npm run google -- status` says what came in and what is stuck.
+
+**Brand**, first match wins: the form in `GOOGLE_FORM_BRANDS`, the campaign in `GOOGLE_CAMPAIGN_BRANDS`,
+a brand named in the campaign name, then the form name, then the ad group name (whole words:
+`SF_Springfit_Search` → springfit), then the account's default in `GOOGLE_ACCOUNT_BRANDS`. A lead with no
+brand waits (`BRAND_NOT_MAPPED`, with the campaign and form named); add a rule, restart, then
+`npm run google -- retry`.
+
+**Access**: Google Ads API access belongs to a Google Cloud project (developer tokens were retired in
+September 2026). The project has the Google Ads API enabled, an OAuth consent screen (Internal) with only
+the Google Ads scope, and a "Desktop app" OAuth client; its access level (Explorer: 2,880 operations a day
+on real accounts, plenty for one read per account every few minutes) is requested on the project's Google
+Ads API page. The CRM signs in once as someone with access to the accounts; the refresh token is stored
+**encrypted** in the database (`GoogleAdsConnection`), never in files or logs. Google's only Ads scope
+allows changes too; the CRM only ever runs read queries.
+
+**Setup** (once):
+
+1. Set `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET` and `GOOGLE_ADS_CUSTOMER_IDS`, restart the API.
+2. `npm run google -- connect`: open the printed link, sign in, click **Allow**. On the server (over
+   SSH), the browser then shows a `127.0.0.1` page that "can't be reached": copy its full address and
+   paste it into the terminal (or run `npm run google -- connect --code "<address>"`).
+3. `npm run google -- check`: shows the accounts, and **reads the last 30 days of leads without saving
+   anything**: how many per campaign and form, which questions they answer, and the brand each would get.
+4. Optional: `npm run google -- sync --since 2026-11-01 --history` brings in older leads as History.
+
+`npm run google -- disconnect` revokes the sign-in. If the sign-in stops working (revoked, password
+changed), reads stop and `check` shows why: run `connect` again; nothing is lost (the next read goes back
+to where it stopped).
+
+**Webhook (optional)**: a form can also deliver to `POST /api/v1/webhooks/google/<brand>` with the
+`GOOGLE_WEBHOOK_KEY` as its **Key** (Google Ads → lead form → Lead delivery options → Webhook integration).
+Leads that arrive both ways are stored once only if Google uses the same lead id for both, so pick one way
+per form. Test data ("Send test data") is recognised and not added to the CRM.
+
 ## API
 
 Base URL: `/api/v1`. "Bearer" means `Authorization: Bearer <accessToken>`.
@@ -268,8 +323,11 @@ Every `/leads` route needs `lead.view`; results are limited to the caller's scop
 | POST   | `/leads/:id/reveal-phone` | `lead.phone.reveal` or `lead.phone.view` | Returns `{ phone, dial, remaining }`; 429 `REVEAL_LIMIT_REACHED` past the daily limit |
 | POST   | `/leads/export`           | `lead.export`                            | `reason, filters` (same as the list, plus `leadIds`) → CSV download                   |
 
-`view` is one of `all`, `mine`, `unassigned`, `new`, `reenquired`. Counts above 10,000 come back as
-10,000 with `totalIsCapped: true`.
+`view` is one of `all`, `mine`, `unassigned`, `new`, `reenquired` (active leads only) or `history`; a
+search in `all` also finds History leads. Counts above 10,000 come back as 10,000 with `totalIsCapped: true`.
+
+Lead source webhooks (no login; each checks its own signature or key): `GET|POST /webhooks/meta`,
+`POST /webhooks/google/<brand>`.
 
 ### Roles, org, audit
 

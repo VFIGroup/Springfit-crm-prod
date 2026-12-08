@@ -13,10 +13,8 @@ import { z } from 'zod';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { LEAD_SOURCES } from '#constants/leads.js';
-import { ingestLead } from '#modules/lead/lead-intake.service.js';
-import { ApiError } from '#utils/api-error.js';
 import { INBOUND_LEAD_STATUSES } from '../inbound-lead.model.js';
-import { enqueueInboundLead, InboundLeadError } from '../inbound-lead.service.js';
+import { enqueueInboundLead, ingestInboundLead, InboundLeadError } from '../inbound-lead.service.js';
 import { graphGet, graphList, MetaGraphError } from './meta.graph.js';
 import { isTestLead, mapMetaLead } from './meta.lead-mapper.js';
 
@@ -248,18 +246,7 @@ export async function addMetaLead(metaLead, { brand, formName, history = false }
       note: "Test lead from Meta's Lead Ads Testing Tool: the connection works. Test leads are not added to the CRM.",
     };
   }
-  try {
-    const { lead, outcome } = await ingestLead(mapMetaLead(metaLead, { brand, formName }), { history });
-    return { status: INBOUND_LEAD_STATUSES.DONE, lead: lead._id, outcome };
-  } catch (error) {
-    if (error instanceof ApiError && error.statusCode === 400) {
-      const reasons = (error.details ?? []).map((detail) => `${detail.field}: ${detail.message}`).join('; ');
-      throw new InboundLeadError('INVALID_LEAD', `Lead can't be added: ${reasons || error.message}`, {
-        retryable: false,
-      });
-    }
-    throw error;
-  }
+  return ingestInboundLead(mapMetaLead(metaLead, { brand, formName }), { history });
 }
 
 /** Reads one queued Meta lead and adds it to the CRM. See inbound-lead.worker.js for the contract. */

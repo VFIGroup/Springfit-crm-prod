@@ -1,16 +1,18 @@
 /**
  * Webhooks from lead sources, mounted at /api/v1/webhooks.
  *
- * They are called by Meta's (later Google's…) servers, not by signed-in users, so each source
- * checks its own signature or secret instead of a login. app.js mounts them before the JSON
+ * They are called by Meta's and Google's servers, not by signed-in users, so each source
+ * checks its own signature or key instead of a login. app.js mounts them before the JSON
  * body parser (signatures need the raw body) and outside the per-IP API rate limit (every
  * delivery comes from the same few Meta addresses).
  */
 import { Router } from 'express';
+import googleWebhookRoutes from './google/google.routes.js';
 import metaWebhookRoutes from './meta/meta.routes.js';
 
 const router = Router();
 
 router.use('/meta', metaWebhookRoutes);
+router.use('/google', googleWebhookRoutes);
 
 export default router;

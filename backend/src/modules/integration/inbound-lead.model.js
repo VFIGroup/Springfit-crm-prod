@@ -12,7 +12,7 @@ export const INBOUND_LEAD_STATUSES = Object.freeze({
   DONE: 'done',
   /** Deliberately not turned into a lead (test leads, dashboard samples); see `note`. */
   IGNORED: 'ignored',
-  /** Gave up: bad data, or retries ran out. `npm run meta -- retry` tries again. */
+  /** Gave up: bad data, or retries ran out. `npm run meta -- retry` (or google) tries again. */
   FAILED: 'failed',
 });
 
@@ -31,8 +31,9 @@ const errorSchema = new mongoose.Schema(
  * fetches the details and calls ingestLead(). So a slow or failing source API never loses a
  * lead: the notification stays here and is retried with back-off.
  *
- * `payload` holds the source's ids needed to fetch the lead (Meta: page, form, ad). It must
- * never hold contact details: those are only stored encrypted, on the Lead.
+ * `payload` holds the source's ids (Meta: page, form, ad; Google: brand, form, campaign). It must
+ * never hold contact details. Sources whose webhook carries the person's answers (Google) keep
+ * them in `dataEnc`, encrypted like lead contact details, and only until the lead is in the CRM.
  */
 const inboundLeadSchema = new mongoose.Schema(
   {
@@ -40,6 +41,9 @@ const inboundLeadSchema = new mongoose.Schema(
     // The source's own id for this lead (Meta: leadgen_id).
     externalId: { type: String, required: true, maxlength: 128 },
     payload: { type: Mixed, default: {} },
+    // Encrypted (utils/field-encryption.js) JSON of the lead's answers, for sources that send them
+    // with the webhook. Cleared once the lead is processed.
+    dataEnc: { type: String, default: null },
 
     status: {
       type: String,

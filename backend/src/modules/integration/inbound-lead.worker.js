@@ -10,6 +10,7 @@ import { logger } from '#config/logger.js';
 import { LEAD_SOURCES } from '#constants/leads.js';
 import { InboundLead, INBOUND_LEAD_STATUSES as STATUS } from './inbound-lead.model.js';
 import { InboundLeadError } from './inbound-lead.service.js';
+import { processGoogleLead } from './google/google.service.js';
 import { processMetaLead } from './meta/meta.service.js';
 
 /**
@@ -18,6 +19,7 @@ import { processMetaLead } from './meta/meta.service.js';
  */
 const HANDLERS = {
   [LEAD_SOURCES.META]: processMetaLead,
+  [LEAD_SOURCES.GOOGLE]: processGoogleLead,
 };
 
 const MINUTE = 60 * 1000;
@@ -63,6 +65,8 @@ async function markFinished(item, result) {
         lead: result.lead ?? null,
         outcome: result.outcome ?? null,
         note: result.note ?? null,
+        // The lead is in the CRM (or deliberately skipped): don't keep a second copy of its answers.
+        dataEnc: null,
         error: null,
         lockedUntil: null,
         processedAt: now,

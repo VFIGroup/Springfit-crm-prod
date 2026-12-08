@@ -26,6 +26,7 @@ export const LEAD_BRANDS = Object.freeze([
   { key: 'serta', label: 'Serta' },
   { key: 'simmons', label: 'Simmons Beautyrest' },
   { key: 'amore', label: 'Amore' },
+  { key: 'durfi', label: 'Durfi' },
 ]);
 
 export const LEAD_BRAND_KEYS = Object.freeze(LEAD_BRANDS.map((brand) => brand.key));

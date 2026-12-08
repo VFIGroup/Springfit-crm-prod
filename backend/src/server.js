@@ -4,6 +4,7 @@
 import { connectDatabase, disconnectDatabase } from '#config/database.js';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
+import { startGoogleAdsReader, stopGoogleAdsReader } from '#modules/integration/google/google-ads.reader.js';
 import { startInboundLeadWorker, stopInboundLeadWorker } from '#modules/integration/inbound-lead.worker.js';
 import { ensureDefaultRoles } from '#modules/role/role.service.js';
 import { createApp } from './app.js';
@@ -43,8 +44,16 @@ async function start() {
     logMetaSetup();
   });
 
-  // Turns queued lead notifications (Meta webhooks) into leads, in the background.
+  // Turns queued lead notifications (Meta webhooks, Google Ads) into leads, in the background.
   startInboundLeadWorker();
+  // Reads Google Ads lead form submissions every few minutes (once connected).
+  if (startGoogleAdsReader()) {
+    const { customerIds, pollIntervalMs } = config.google.ads;
+    logger.info(
+      `Google Ads leads: reading ${customerIds.length} account(s) every ${pollIntervalMs / 60000} min ` +
+        '(once connected: npm run google -- connect)',
+    );
+  }
 
   // Keep idle connections open longer than typical load balancers (AWS ALB: 60s)
   // to avoid intermittent 502 errors.
@@ -66,6 +75,7 @@ async function start() {
 
     server.close(async () => {
       try {
+        await stopGoogleAdsReader();
         await stopInboundLeadWorker();
         await disconnectDatabase();
       } finally {

@@ -12,13 +12,13 @@
 import { parseArgs } from 'node:util';
 import { config } from '#config/env.js';
 import { LEAD_SOURCES } from '#constants/leads.js';
-import { INBOUND_LEAD_STATUSES as STATUS, InboundLead } from '#modules/integration/inbound-lead.model.js';
 import { enqueueInboundLead } from '#modules/integration/inbound-lead.service.js';
 import { drainInboundLeads } from '#modules/integration/inbound-lead.worker.js';
 import { graphGet, graphList, graphPost } from '#modules/integration/meta/meta.graph.js';
 import { importMetaHistory } from '#modules/integration/meta/meta.history.js';
 import { brandFor, pageTokenFor } from '#modules/integration/meta/meta.service.js';
 import { fail, withDatabase } from './cli.js';
+import { bad, formatDate, heading, info, ok, printInboundStatus, retryInbound } from './inbound-tools.js';
 
 const USAGE =
   'npm run meta -- <check | subscribe | status | retry | sync --since YYYY-MM-DD | history --until YYYY-MM-DD>';
@@ -29,11 +29,7 @@ const REQUIRED_SCOPES = [
   'pages_read_engagement',
 ];
 
-const ok = (text) => console.log(`  ✔ ${text}`);
-const bad = (text) => console.log(`  ✖ ${text}`);
-const info = (text) => console.log(`    ${text}`);
-const heading = (text) => console.log(`\n${text}`);
-const formatDate = (date) => (date ? new Date(date).toLocaleString() : '-');
+const printStatus = () => printInboundStatus(LEAD_SOURCES.META, 'Meta');
 
 function requireToken() {
   if (!config.meta.webhookEnabled || !config.meta.accessToken) {
@@ -150,63 +146,6 @@ async function subscribe() {
   console.log();
 }
 
-// ---- status ----
-
-async function printStatus() {
-  const counts = await InboundLead.aggregate([
-    { $match: { source: LEAD_SOURCES.META } },
-    { $group: { _id: '$status', count: { $sum: 1 } } },
-  ]);
-  const byStatus = Object.fromEntries(counts.map(({ _id, count }) => [_id, count]));
-  heading('Meta leads received (last 90 days, plus anything still stuck)');
-  for (const status of Object.values(STATUS)) info(`${status.padEnd(11)} ${byStatus[status] ?? 0}`);
-
-  const stuck = await InboundLead.find({
-    source: LEAD_SOURCES.META,
-    status: { $in: [STATUS.PENDING, STATUS.FAILED] },
-    error: { $ne: null },
-  })
-    .sort({ updatedAt: -1 })
-    .limit(15)
-    .lean();
-  if (stuck.length > 0) {
-    heading('Waiting or failed');
-    for (const item of stuck) {
-      const when = item.status === STATUS.PENDING ? `next try ${formatDate(item.nextAttemptAt)}` : 'gave up';
-      bad(`Lead ${item.externalId}: ${item.status}, ${item.attempts} attempt(s), ${when}`);
-      info(`${item.error.code}: ${item.error.message}`);
-    }
-  }
-
-  const recent = await InboundLead.find({
-    source: LEAD_SOURCES.META,
-    status: { $in: [STATUS.DONE, STATUS.IGNORED] },
-  })
-    .sort({ processedAt: -1 })
-    .limit(5)
-    .lean();
-  if (recent.length > 0) {
-    heading('Latest processed');
-    for (const item of recent) {
-      ok(`Lead ${item.externalId}: ${item.outcome ?? item.status} (${formatDate(item.processedAt)})`);
-      if (item.note) info(item.note);
-    }
-  }
-  console.log();
-}
-
-// ---- retry ----
-
-async function retry() {
-  const { modifiedCount } = await InboundLead.updateMany(
-    { source: LEAD_SOURCES.META, status: { $in: [STATUS.PENDING, STATUS.FAILED] } },
-    { $set: { status: STATUS.PENDING, nextAttemptAt: new Date(), attempts: 0 } },
-  );
-  heading(`${modifiedCount} lead(s) queued again. Processing…`);
-  await drainInboundLeads();
-  await printStatus();
-}
-
 // ---- sync ----
 
 async function sync(sinceText) {
@@ -318,7 +257,7 @@ const COMMANDS = {
   check: () => check(),
   subscribe: () => subscribe(),
   status: () => withDatabase(printStatus),
-  retry: () => withDatabase(retry),
+  retry: () => withDatabase(() => retryInbound(LEAD_SOURCES.META, 'Meta')),
   sync: () => withDatabase(() => sync(values.since)),
   history: () => withDatabase(() => history(values.since, values.until)),
 };

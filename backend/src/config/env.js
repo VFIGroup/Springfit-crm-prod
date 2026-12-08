@@ -31,7 +31,7 @@ const optional = (schema) => z.preprocess((value) => (value === '' ? undefined :
 
 /**
  * "123456789=springfit, 987654321=serta" -> Map { '123456789' => 'springfit', … }.
- * Used to file Meta pages and forms under a brand.
+ * Used to file Meta pages and forms (and Google Ads lead forms) under a brand.
  */
 const idBrandMap = z
   .string()
@@ -42,7 +42,9 @@ const idBrandMap = z
       .split(',')
       .map((item) => item.trim())
       .filter(Boolean)) {
-      const [id, brand] = pair.split('=').map((part) => part.trim());
+      // Dashes allowed, as Google Ads shows account ids: 458-972-3823=springfit.
+      const [rawId, brand] = pair.split('=').map((part) => part.trim());
+      const id = rawId?.replaceAll('-', '');
       if (!/^\d{1,32}$/.test(id ?? '') || !LEAD_BRAND_KEYS.includes(brand)) {
         ctx.addIssue({
           code: 'custom',
@@ -128,6 +130,53 @@ const envSchema = z
     // Which brand each Facebook page's leads belong to, and per-form exceptions.
     META_PAGE_BRANDS: idBrandMap,
     META_FORM_BRANDS: idBrandMap,
+
+    // ---- Google Ads lead forms. See README "Lead sources: Google Ads lead forms". ----
+    // The "Key" pasted into each lead form's webhook settings; Google sends it with every lead.
+    GOOGLE_WEBHOOK_KEY: optional(
+      z.string().min(32, 'GOOGLE_WEBHOOK_KEY must be at least 32 characters long (use a random value)'),
+    ),
+    // Optional: lead forms whose leads always belong to a brand (webhook and API).
+    GOOGLE_FORM_BRANDS: idBrandMap,
+
+    // ---- Google Ads API: reads lead form submissions itself, no per-form setup. ----
+    // OAuth client ("Desktop app") of the Google Cloud project that has Google Ads API access.
+    GOOGLE_ADS_CLIENT_ID: optional(z.string()),
+    GOOGLE_ADS_CLIENT_SECRET: optional(z.string()),
+    // The Google Ads accounts to read leads from (10-digit ids, dashes allowed), comma-separated.
+    GOOGLE_ADS_CUSTOMER_IDS: z
+      .string()
+      .optional()
+      .transform((value, ctx) => {
+        const ids = (value ?? '')
+          .split(',')
+          .map((id) => id.trim().replaceAll('-', ''))
+          .filter(Boolean);
+        const wrong = ids.find((id) => !/^\d{10}$/.test(id));
+        if (wrong) {
+          ctx.addIssue({ code: 'custom', message: `"${wrong}" is not a 10-digit Google Ads account id` });
+          return z.NEVER;
+        }
+        return [...new Set(ids)];
+      }),
+    // Only if access to the accounts comes through a manager account: that manager's id.
+    GOOGLE_ADS_LOGIN_CUSTOMER_ID: optional(
+      z
+        .string()
+        .transform((value) => value.replaceAll('-', '').trim())
+        .pipe(z.string().regex(/^\d{10}$/, 'GOOGLE_ADS_LOGIN_CUSTOMER_ID must be a 10-digit account id')),
+    ),
+    // No longer required by Google (access comes from the Cloud project); sent only if set.
+    GOOGLE_ADS_DEVELOPER_TOKEN: optional(z.string()),
+    GOOGLE_ADS_API_VERSION: z
+      .string()
+      .regex(/^v\d+$/, 'GOOGLE_ADS_API_VERSION must look like v26')
+      .default('v26'),
+    GOOGLE_ADS_POLL_MINUTES: z.coerce.number().int().min(2).max(120).default(10),
+    // Brand rules when a campaign or form name doesn't say the brand: campaign id=brand,
+    // and a default brand per account (account id=brand).
+    GOOGLE_CAMPAIGN_BRANDS: idBrandMap,
+    GOOGLE_ACCOUNT_BRANDS: idBrandMap,
   })
   .superRefine((env, ctx) => {
     // The webhook needs both: one without the other is a half-finished setup.
@@ -137,6 +186,15 @@ const envSchema = z
         code: 'custom',
         path: [missing],
         message: `${missing} is required when the other Meta webhook setting is set`,
+      });
+    }
+
+    if (Boolean(env.GOOGLE_ADS_CLIENT_ID) !== Boolean(env.GOOGLE_ADS_CLIENT_SECRET)) {
+      const missing = env.GOOGLE_ADS_CLIENT_ID ? 'GOOGLE_ADS_CLIENT_SECRET' : 'GOOGLE_ADS_CLIENT_ID';
+      ctx.addIssue({
+        code: 'custom',
+        path: [missing],
+        message: `${missing} is required when the other Google Ads OAuth setting is set`,
       });
     }
 
@@ -209,6 +267,27 @@ export const config = Object.freeze({
     sameSite: env.COOKIE_SAME_SITE,
     domain: env.COOKIE_DOMAIN,
     secure: env.NODE_ENV === 'production' || env.COOKIE_SAME_SITE === 'none',
+  },
+
+  google: {
+    // Webhook calls are accepted once the key is set.
+    webhookEnabled: Boolean(env.GOOGLE_WEBHOOK_KEY),
+    webhookKey: env.GOOGLE_WEBHOOK_KEY,
+    formBrands: env.GOOGLE_FORM_BRANDS,
+    campaignBrands: env.GOOGLE_CAMPAIGN_BRANDS,
+    accountBrands: env.GOOGLE_ACCOUNT_BRANDS,
+    ads: {
+      // The reader runs once the OAuth client and accounts are set and someone has connected
+      // (npm run google -- connect).
+      configured: Boolean(env.GOOGLE_ADS_CLIENT_ID && env.GOOGLE_ADS_CUSTOMER_IDS.length > 0),
+      clientId: env.GOOGLE_ADS_CLIENT_ID,
+      clientSecret: env.GOOGLE_ADS_CLIENT_SECRET,
+      customerIds: env.GOOGLE_ADS_CUSTOMER_IDS,
+      loginCustomerId: env.GOOGLE_ADS_LOGIN_CUSTOMER_ID,
+      developerToken: env.GOOGLE_ADS_DEVELOPER_TOKEN,
+      apiVersion: env.GOOGLE_ADS_API_VERSION,
+      pollIntervalMs: env.GOOGLE_ADS_POLL_MINUTES * 60 * 1000,
+    },
   },
 
   meta: {

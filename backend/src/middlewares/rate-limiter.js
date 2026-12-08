@@ -53,6 +53,17 @@ export const emailLimiter = createLimiter({
   message: 'Too many email requests. Please try again in an hour.',
 });
 
+/**
+ * Lead source webhooks that are checked with a shared key (Google Ads). Only refused calls
+ * count, so real deliveries are never limited; guessing the key gets nowhere.
+ */
+export const webhookKeyLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: 30,
+  skipSuccessfulRequests: true,
+  message: 'Too many refused webhook calls. Try again later.',
+});
+
 /** Lead exports, counted per signed-in user (use after `authenticate`). */
 export const exportLimiter = createLimiter({
   windowMs: 60 * MINUTE,
