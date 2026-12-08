@@ -17,6 +17,13 @@ import { INBOUND_LEAD_STATUSES } from '../inbound-lead.model.js';
 import { enqueueInboundLead, ingestInboundLead, InboundLeadError } from '../inbound-lead.service.js';
 import { graphGet, graphList, MetaGraphError } from './meta.graph.js';
 import { isTestLead, mapMetaLead } from './meta.lead-mapper.js';
+import { META_PAGE_STATUSES } from './meta-page-connection.model.js';
+import {
+  clearConnectionCache,
+  connectionFor,
+  markPageLeadRead,
+  reportPageProblem,
+} from './meta-page-tokens.js';
 
 // ---- Webhook ----
 
@@ -101,9 +108,17 @@ export async function recordLeadgenNotifications(payload, log = logger) {
 
 // ---- Brands ----
 
-/** The brand a page's (or a specific form's) leads belong to, or null if not set up. */
+/** The brand a page's (or a specific form's) leads belong to, from .env, or null if not set up. */
 export function brandFor(pageId, formId) {
   return (formId && config.meta.formBrands.get(formId)) || config.meta.pageBrands.get(pageId) || null;
+}
+
+/**
+ * brandFor(), plus pages connected through Facebook Login (their brand is chosen when connecting).
+ * META_FORM_BRANDS still wins for a single form.
+ */
+export async function resolveBrand(pageId, formId) {
+  return brandFor(pageId, formId) || (await connectionFor(pageId))?.brand || null;
 }
 
 // ---- Graph API helpers ----
@@ -116,16 +131,25 @@ const formNames = new Map(); // formId -> { name, expiresAt }
 export function resetMetaCaches() {
   pageTokens.clear();
   formNames.clear();
+  clearConnectionCache();
 }
 
 /** Turns a Graph API failure into a message an admin can act on. All are worth retrying. */
 export function explainGraphError(error, pageId) {
   if (!(error instanceof MetaGraphError)) return error;
+  const graph = { code: error.code, subcode: error.subcode, message: error.message };
+  if (error.isRateLimit) {
+    return new InboundLeadError('META_RATE_LIMITED', `Meta is limiting our calls: ${error.message}`, {
+      retryAfterMs: error.retryAfterMs,
+      graph,
+    });
+  }
   if (error.isTokenError) {
     pageTokens.delete(pageId);
     return new InboundLeadError(
       'META_TOKEN_INVALID',
       `Meta rejected the access token: ${error.message}. Put a new token in META_ACCESS_TOKEN and restart.`,
+      { graph },
     );
   }
   if (error.isPermissionError || (error.code === 100 && error.subcode === 33)) {
@@ -133,16 +157,35 @@ export function explainGraphError(error, pageId) {
       'META_NO_ACCESS',
       `The access token can't read this lead: ${error.message}. Check the leads_retrieval permission ` +
         'and that the token has Leads Access to the page (Business Settings → Integrations → Leads Access).',
+      { graph },
     );
   }
-  return new InboundLeadError('META_API_ERROR', `Meta API error: ${error.message}`);
+  return new InboundLeadError('META_API_ERROR', `Meta API error: ${error.message}`, { graph });
 }
 
 /**
- * Leads are read with a Page token. A System User or user token can hand one out for each
- * page it manages; a token that already is a Page token is used as it is.
+ * The token to read a page's leads with.
+ *
+ * - Pages connected through Facebook Login (Admin → Integrations): that page's own token.
+ * - Every other page (META_PAGE_BRANDS): a Page token handed out by the System User token,
+ *   or the System User token as it is if it already is a Page token.
  */
 export async function pageTokenFor(pageId) {
+  const connection = await connectionFor(pageId);
+  if (connection) {
+    if (connection.status === META_PAGE_STATUSES.NEEDS_RECONNECT) {
+      throw new InboundLeadError(
+        'META_PAGE_NEEDS_RECONNECT',
+        `The Facebook sign-in for page "${connection.pageName ?? pageId}" is no longer valid. ` +
+          'Reconnect it in Admin → Integrations; waiting leads are fetched again automatically.',
+      );
+    }
+    return connection.token;
+  }
+  return systemUserPageToken(pageId);
+}
+
+async function systemUserPageToken(pageId) {
   const cached = pageTokens.get(pageId);
   if (cached && cached.expiresAt > Date.now()) return cached.token;
 
@@ -261,24 +304,60 @@ export async function processMetaLead(item) {
       note: 'Sample notification from the Meta app dashboard: the webhook works.',
     };
   }
-  if (!config.meta.accessToken) {
+  const connection = await connectionFor(pageId);
+  if (!connection && !config.meta.accessToken) {
     throw new InboundLeadError(
       'NO_ACCESS_TOKEN',
       'META_ACCESS_TOKEN is not set, so the lead details cannot be read from Meta yet.',
     );
   }
 
-  const brand = brandFor(pageId, formId);
+  const brand = await resolveBrand(pageId, formId);
   if (!brand) {
     throw new InboundLeadError(
       'BRAND_NOT_MAPPED',
       `No brand set for Facebook page ${pageId}${formId ? ` (form ${formId})` : ''}. ` +
-        'Add it to META_PAGE_BRANDS (or the form to META_FORM_BRANDS) and restart.',
+        'Add it to META_PAGE_BRANDS (or the form to META_FORM_BRANDS) and restart, ' +
+        'or connect the page in Admin → Integrations.',
     );
   }
 
   const token = await pageTokenFor(pageId);
-  const metaLead = await fetchLead(leadgenId, pageId, token);
+  let metaLead;
+  try {
+    metaLead = await fetchLead(leadgenId, pageId, token);
+  } catch (error) {
+    throw connection ? await explainConnectedPageError(pageId, error) : error;
+  }
+  if (connection) await markPageLeadRead(pageId);
   const formName = isTestLead(metaLead) ? undefined : await formNameFor(metaLead.form_id ?? formId, token);
   return addMetaLead(metaLead, { brand, formName, history: history === true });
+}
+
+/**
+ * A connected page's lead couldn't be read: flag the page for the admin banner, and say what to
+ * do in terms of the Integrations screen (not .env). The lead stays queued and is retried.
+ */
+export async function explainConnectedPageError(pageId, error) {
+  const graph = error.graph;
+  if (!graph) return error;
+  const graphError = new MetaGraphError(graph.message, { code: graph.code, subcode: graph.subcode });
+  const status = await reportPageProblem(pageId, graphError);
+  const detail = `(Meta error ${graph.code ?? '?'}${graph.subcode ? `/${graph.subcode}` : ''}: ${graph.message})`;
+  if (status === META_PAGE_STATUSES.NEEDS_RECONNECT) {
+    return new InboundLeadError(
+      'META_PAGE_NEEDS_RECONNECT',
+      `The Facebook sign-in for page ${pageId} is no longer valid ${detail}. Reconnect it in Admin → Integrations.`,
+      { graph },
+    );
+  }
+  if (status === META_PAGE_STATUSES.LEADS_ACCESS_BLOCKED) {
+    return new InboundLeadError(
+      'META_LEADS_ACCESS_BLOCKED',
+      `Meta won't hand out this page's leads ${detail}. The page owner's Leads Access settings ` +
+        '(Business Settings → Integrations → Leads access) must allow the VFI CRM app.',
+      { graph },
+    );
+  }
+  return error;
 }

@@ -131,6 +131,24 @@ const envSchema = z
     META_PAGE_BRANDS: idBrandMap,
     META_FORM_BRANDS: idBrandMap,
 
+    // ---- Meta: pages connected through Facebook Login (Admin → Integrations). ----
+    // For pages the System User can't be given (owned by a portfolio we can't access): someone
+    // with access to the page signs in with Facebook, and the CRM keeps that page's token.
+    // The VFI CRM app's id (developers.facebook.com → App settings → Basic). Turns the feature on.
+    META_APP_ID: optional(z.string().regex(/^\d{1,32}$/, 'META_APP_ID must be the numeric app id')),
+    // "Facebook Login for Business" apps: the configuration id. When set it is used instead of
+    // META_LOGIN_SCOPES (the permissions are chosen in that configuration).
+    META_LOGIN_CONFIG_ID: optional(z.string().regex(/^\d{1,32}$/, 'META_LOGIN_CONFIG_ID must be numeric')),
+    // Classic Facebook Login: the permissions asked for, comma-separated.
+    META_LOGIN_SCOPES: z
+      .string()
+      .default(
+        'pages_show_list,pages_read_engagement,pages_manage_metadata,pages_manage_ads,leads_retrieval',
+      ),
+    // Where Facebook sends the admin back to. Must be listed in the app's "Valid OAuth Redirect
+    // URIs". Default: <CLIENT_URL>/admin/integrations/meta/callback
+    META_LOGIN_REDIRECT_URL: optional(z.url()),
+
     // ---- Google Ads lead forms. See README "Lead sources: Google Ads lead forms". ----
     // The "Key" pasted into each lead form's webhook settings; Google sends it with every lead.
     GOOGLE_WEBHOOK_KEY: optional(
@@ -300,6 +318,16 @@ export const config = Object.freeze({
     graphVersion: env.META_GRAPH_VERSION,
     pageBrands: env.META_PAGE_BRANDS,
     formBrands: env.META_FORM_BRANDS,
+    login: {
+      // Facebook Login needs the app id and secret (the secret swaps the sign-in code for a token).
+      enabled: Boolean(env.META_APP_ID && env.META_APP_SECRET),
+      appId: env.META_APP_ID,
+      configId: env.META_LOGIN_CONFIG_ID,
+      scopes: splitList(env.META_LOGIN_SCOPES),
+      redirectUrl:
+        env.META_LOGIN_REDIRECT_URL ??
+        `${env.CLIENT_URL.replace(/\/$/, '')}/admin/integrations/meta/callback`,
+    },
   },
 
   email: {

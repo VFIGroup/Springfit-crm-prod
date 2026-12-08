@@ -52,7 +52,7 @@ export const NAV_SECTIONS = [
         label: 'Users and roles',
         path: '/admin',
         icon: ShieldIcon,
-        permissions: ['user.view', 'role.manage', 'org.manage'],
+        permissions: ['user.view', 'role.manage', 'org.manage', 'integration.manage'],
       },
       { label: 'Settings', path: '/settings', icon: SlidersIcon, permissions: ['settings.manage'] },
     ],

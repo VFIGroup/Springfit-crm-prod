@@ -16,11 +16,18 @@ const DUPLICATE_KEY = 11000;
  * retryable: false  the data itself is unusable (no valid phone number): marked failed at once
  */
 export class InboundLeadError extends Error {
-  constructor(code, message, { retryable = true } = {}) {
+  /**
+   * @param {object} [options]
+   * @param {number} [options.retryAfterMs]  don't retry before this (e.g. the source is throttling us)
+   * @param {object} [options.graph]         Meta's error { code, subcode, message }, when it came from Meta
+   */
+  constructor(code, message, { retryable = true, retryAfterMs = null, graph = null } = {}) {
     super(message);
     this.name = 'InboundLeadError';
     this.code = code;
     this.retryable = retryable;
+    this.retryAfterMs = retryAfterMs;
+    this.graph = graph;
   }
 }
 

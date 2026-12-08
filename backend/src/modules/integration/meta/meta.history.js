@@ -13,8 +13,16 @@ import { INTAKE_OUTCOMES } from '#modules/lead/lead-intake.service.js';
 import { INBOUND_LEAD_STATUSES as STATUS } from '../inbound-lead.model.js';
 import { InboundLeadError } from '../inbound-lead.service.js';
 import { recordAndProcessInboundLead } from '../inbound-lead.worker.js';
-import { graphList } from './meta.graph.js';
-import { addMetaLead, brandFor, listFormLeads, pageTokenFor } from './meta.service.js';
+import { graphList, graphUsage, MetaGraphError } from './meta.graph.js';
+import {
+  addMetaLead,
+  explainConnectedPageError,
+  explainGraphError,
+  listFormLeads,
+  pageTokenFor,
+  resolveBrand,
+} from './meta.service.js';
+import { connectionFor } from './meta-page-tokens.js';
 
 const emptyCounts = () => ({
   found: 0,
@@ -39,45 +47,91 @@ function tally(counts, result) {
   else counts.retrying += 1;
 }
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Above this share of a Meta rate limit, the import slows down so live leads keep flowing.
+const SLOW_DOWN_AT_PERCENT = 75;
+const MAX_PAUSE_MS = 60 * 1000;
+// A form whose read is throttled is retried (from the start: leads already in are skipped).
+const MAX_RATE_LIMIT_RETRIES = 5;
+
+/** Waits a little when Meta reports we're close to a rate limit. */
+async function easeOff() {
+  const percent = graphUsage();
+  if (percent >= SLOW_DOWN_AT_PERCENT) {
+    await sleep(Math.min(MAX_PAUSE_MS, (percent - SLOW_DOWN_AT_PERCENT + 1) * 2000));
+  }
+}
+
+const isRateLimited = (error) =>
+  error?.code === 'META_RATE_LIMITED' || (error instanceof MetaGraphError && error.isRateLimit);
+
 /**
- * Imports every lead submitted in [since, until) on the pages in META_PAGE_BRANDS.
+ * Imports every lead submitted in [since, until) on the given pages (default: the pages in
+ * META_PAGE_BRANDS). Pages connected through Facebook Login are read with their own token.
  * Yields { pageId, form, counts } after each form that had leads in the range.
  *
  * @param {object} range
  * @param {Date} range.since
- * @param {Date} range.until  when the CRM started receiving this source's leads live
+ * @param {Date} range.until  when the CRM started receiving this page's leads live
+ * @param {string[]} [range.pageIds]
+ * @param {(ms: number) => Promise<void>} [range.wait]  how to wait when throttled (tests)
  */
-export async function* importMetaHistory({ since, until }) {
+export async function* importMetaHistory({ since, until, pageIds, wait = sleep }) {
   const filtering = JSON.stringify([
     { field: 'time_created', operator: 'GREATER_THAN', value: Math.floor(since.getTime() / 1000) - 1 },
     { field: 'time_created', operator: 'LESS_THAN', value: Math.floor(until.getTime() / 1000) },
   ]);
 
-  for (const pageId of config.meta.pageBrands.keys()) {
+  for (const pageId of pageIds ?? config.meta.pageBrands.keys()) {
+    const connection = await connectionFor(pageId);
     const token = await pageTokenFor(pageId);
-    for await (const form of graphList(`${pageId}/leadgen_forms`, {
-      token,
-      params: { fields: 'id,name', limit: '100' },
-    })) {
-      const formId = String(form.id);
-      const brand = brandFor(pageId, formId);
-      const counts = emptyCounts();
+    const forms = [];
+    try {
+      for await (const form of graphList(`${pageId}/leadgen_forms`, {
+        token,
+        params: { fields: 'id,name', limit: '100' },
+      })) {
+        forms.push(form);
+      }
+    } catch (error) {
+      if (connection) throw await explainConnectedPageError(pageId, explainGraphError(error, pageId));
+      throw explainGraphError(error, pageId);
+    }
 
-      for await (const metaLead of listFormLeads(formId, { pageId, token, filtering })) {
-        const result = await recordAndProcessInboundLead(
-          {
-            source: LEAD_SOURCES.META,
-            externalId: String(metaLead.id),
-            payload: { pageId, formId, history: true },
-          },
-          () => {
-            if (!brand) {
-              throw new InboundLeadError('BRAND_NOT_MAPPED', `No brand set for Facebook page ${pageId}.`);
-            }
-            return addMetaLead(metaLead, { brand, formName: form.name, history: true });
-          },
-        );
-        tally(counts, result);
+    for (const form of forms) {
+      const formId = String(form.id);
+      const brand = await resolveBrand(pageId, formId);
+      let counts;
+
+      for (let attempt = 0; ; attempt += 1) {
+        counts = emptyCounts();
+        try {
+          for await (const metaLead of listFormLeads(formId, { pageId, token, filtering })) {
+            const result = await recordAndProcessInboundLead(
+              {
+                source: LEAD_SOURCES.META,
+                externalId: String(metaLead.id),
+                payload: { pageId, formId, history: true },
+              },
+              () => {
+                if (!brand) {
+                  throw new InboundLeadError('BRAND_NOT_MAPPED', `No brand set for Facebook page ${pageId}.`);
+                }
+                return addMetaLead(metaLead, { brand, formName: form.name, history: true });
+              },
+            );
+            tally(counts, result);
+            if (counts.found % 100 === 0) await easeOff();
+          }
+          break;
+        } catch (error) {
+          if (isRateLimited(error) && attempt < MAX_RATE_LIMIT_RETRIES) {
+            await wait(error.retryAfterMs ?? MAX_PAUSE_MS);
+            continue;
+          }
+          if (connection) throw await explainConnectedPageError(pageId, error);
+          throw error;
+        }
       }
       if (counts.found > 0) yield { pageId, form, counts };
     }

@@ -1,0 +1,33 @@
+/**
+ * Integration settings for admins, mounted at /api/v1/integrations (Super Admin: integration.manage).
+ * The webhooks Meta and Google call are separate: see webhook.routes.js.
+ */
+import { Router } from 'express';
+import { PERMISSIONS } from '#constants/permissions.js';
+import { authenticate } from '#middlewares/authenticate.js';
+import { requirePermission } from '#middlewares/authorize.js';
+import { authLimiter } from '#middlewares/rate-limiter.js';
+import { validate } from '#middlewares/validate.js';
+import * as metaPages from './meta/meta-pages.controller.js';
+import {
+  connectPagesSchema,
+  importSchema,
+  loginCallbackSchema,
+  loginSessionSchema,
+  pageParamsSchema,
+} from './meta/meta-pages.validation.js';
+
+const router = Router();
+
+router.use(authenticate, requirePermission(PERMISSIONS.INTEGRATION_MANAGE));
+
+router.get('/meta', metaPages.getIntegration);
+router.post('/meta/login', authLimiter, metaPages.startLogin);
+router.post('/meta/login/callback', authLimiter, validate(loginCallbackSchema), metaPages.finishLogin);
+router.get('/meta/login/:id', validate(loginSessionSchema), metaPages.getLoginSession);
+router.post('/meta/pages', validate(connectPagesSchema), metaPages.connectPages);
+router.post('/meta/pages/:pageId/check', validate(pageParamsSchema), metaPages.checkPage);
+router.post('/meta/pages/:pageId/import', validate(importSchema), metaPages.startImport);
+router.delete('/meta/pages/:pageId', validate(pageParamsSchema), metaPages.disconnectPage);
+
+export default router;

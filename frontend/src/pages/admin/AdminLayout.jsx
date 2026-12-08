@@ -1,19 +1,26 @@
-import { Navigate, Outlet } from 'react-router'
+import { Navigate, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../../auth/useAuth'
 import { NoAccess } from '../../components/NoAccess'
 import { PageHeader } from '../../components/PageHeader'
 import { TabNav } from '../../components/ui/TabNav'
 import { ADMIN_TABS } from './adminTabs'
 
-/** "Users and roles": page header + section tabs; the selected section renders below. */
+const HEADERS = {
+  people: { title: 'Users and roles', eyebrow: 'Who can sign in, and what each role can see and do' },
+  integrations: { title: 'Integrations', eyebrow: 'Lead sources connected to the CRM' },
+}
+
+/** Admin: page header + section tabs; the selected section renders below. */
 export function AdminLayout() {
   const { canAny } = useAuth()
+  const { pathname } = useLocation()
   const tabs = ADMIN_TABS.filter((tab) => canAny(tab.permissions))
+  const header = pathname.startsWith('/admin/integrations') ? HEADERS.integrations : HEADERS.people
 
   return (
     <>
-      <PageHeader title="Users and roles" eyebrow="Who can sign in, and what each role can see and do" />
-      {tabs.length > 1 && <TabNav tabs={tabs} label="Users and roles sections" />}
+      <PageHeader title={header.title} eyebrow={header.eyebrow} />
+      {tabs.length > 1 && <TabNav tabs={tabs} label="Admin sections" />}
       <Outlet />
     </>
   )

@@ -221,6 +221,44 @@ Meta still has (90 days) from before that day as **History** leads: shown only i
 tab, kept out of the queues, counts and waiting alerts. A History lead becomes active when the person
 enquires again (treated as just received) or it is given to a person. Safe to run twice.
 
+#### Pages connected with Facebook Login (Admin → Integrations)
+
+For a page that can't be given to the System User, because it belongs to a business portfolio we
+can't access (e.g. Serta India). Someone with a role on the page signs in with Facebook once. The CRM
+keeps that page's access token, encrypted with `LEAD_DATA_KEY`. It is never logged or sent to the
+browser.
+
+Setup:
+
+1. `.env`: set `META_APP_ID` (Meta app → App settings → Basic). `META_APP_SECRET` is already set.
+   - A **Facebook Login for Business** app: also set `META_LOGIN_CONFIG_ID`.
+   - Otherwise the CRM asks for `META_LOGIN_SCOPES`.
+2. Meta app:
+   - Add the **Facebook Login** (or Facebook Login for Business) product.
+   - Add `<CLIENT_URL>/admin/integrations/meta/callback` to **Valid OAuth Redirect URIs**.
+   - Give the person who'll sign in a **Tester**/**Developer** role. Otherwise Meta needs App Review
+     for `leads_retrieval`.
+3. A Super Admin opens **Admin → Integrations → Connect a page**, signs in, ticks the page and picks its
+   brand. The CRM then subscribes the page to `leadgen`, checks it can read the forms and a lead, and
+   starts receiving its leads through the same webhook and queue as the other pages.
+4. **Import older leads** on that screen adds Meta's 90 days, before the connect date, as History. The
+   same import from the terminal: `npm run meta -- history --until <connect day> --page <id>`.
+
+Pages in `META_PAGE_BRANDS` always use the System User and can't be connected this way.
+
+When Meta refuses a connected page, the page is flagged, admins see a banner, and its leads wait in the
+queue with their `leadgen_id`:
+
+| Status | What Meta said | Fix |
+|---|---|---|
+| `needs_reconnect` | Token rejected (190): password changed, role removed, app removed | **Reconnect** (sign in again) |
+| `leads_access_blocked` | Token fine, leads refused (10, 200–299, 100/33) | The page owner allows the VFI CRM app in their **Leads access** settings, then **Check now** |
+
+Either way the waiting leads are fetched automatically once it's fixed.
+
+Throttling (codes 4, 17, 32, 613, 80001–80014) pauses calls for as long as Meta asks. Imports also
+slow down when the usage headers pass 75%.
+
 ### Lead sources: Google Ads lead forms
 
 The CRM reads lead form submissions itself, through the **Google Ads API**: every form in the accounts

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router'
+import { IntegrationAlerts } from '../components/IntegrationAlerts'
 import { MobileMenu, MobileTopBar } from '../components/MobileNav'
 import { Sidebar } from '../components/Sidebar'
 import { cn } from '../lib/cn'
@@ -84,6 +85,7 @@ export function AppLayout() {
       >
         <MobileTopBar menuOpen={menuOpen} onOpenMenu={openMenu} />
         <div className="flex flex-col gap-5 px-4 pt-4 pb-8 lg:p-6 lg:has-[>[data-layout=fill]]:h-full">
+          <IntegrationAlerts />
           <Outlet />
         </div>
       </main>

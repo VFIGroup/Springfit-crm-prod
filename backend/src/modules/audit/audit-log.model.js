@@ -23,6 +23,11 @@ export const AUDIT_ACTIONS = Object.freeze({
   LEAD_EXPORT: 'lead.export',
   LEAD_PHONE_REVEAL: 'lead.phone_reveal',
   LEAD_BULK_ASSIGN: 'lead.bulk_assign',
+
+  // Integrations
+  META_PAGE_CONNECT: 'integration.meta_page_connect',
+  META_PAGE_DISCONNECT: 'integration.meta_page_disconnect',
+  META_PAGE_IMPORT: 'integration.meta_page_import',
 });
 
 /**

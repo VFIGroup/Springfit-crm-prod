@@ -13,6 +13,7 @@ export const P = Object.freeze({
   ROLE_MANAGE: 'role.manage',
   ORG_MANAGE: 'org.manage',
   AUDIT_VIEW: 'audit.view',
+  INTEGRATION_MANAGE: 'integration.manage',
   SETTINGS_MANAGE: 'settings.manage',
 })
 

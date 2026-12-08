@@ -5,9 +5,12 @@
  *   npm run meta -- subscribe                 Turn on lead notifications for every page in META_PAGE_BRANDS
  *   npm run meta -- status                    What has come in, and what is stuck (and why)
  *   npm run meta -- retry                     Try stuck leads again now
- *   npm run meta -- sync --since 2026-12-01   Fetch leads Meta has that the CRM missed (Meta keeps 90 days)
- *   npm run meta -- history --until 2026-12-03 [--since 2026-09-08]
- *                                             Import older leads as History leads (default: all 90 days)
+ *   npm run meta -- sync --since 2026-12-01 [--page ID]
+ *                                             Fetch leads Meta has that the CRM missed (Meta keeps 90 days)
+ *   npm run meta -- history --until 2026-12-03 [--since 2026-09-08] [--page 489768107700845]
+ *                                             Import older leads as History leads (default: all 90 days,
+ *                                             every page in META_PAGE_BRANDS; --page: one page, also a
+ *                                             page connected in Admin → Integrations)
  */
 import { parseArgs } from 'node:util';
 import { config } from '#config/env.js';
@@ -21,7 +24,7 @@ import { fail, withDatabase } from './cli.js';
 import { bad, formatDate, heading, info, ok, printInboundStatus, retryInbound } from './inbound-tools.js';
 
 const USAGE =
-  'npm run meta -- <check | subscribe | status | retry | sync --since YYYY-MM-DD | history --until YYYY-MM-DD>';
+  'npm run meta -- <check | subscribe | status | retry | sync --since YYYY-MM-DD | history --until YYYY-MM-DD [--page ID]>';
 const REQUIRED_SCOPES = [
   'leads_retrieval',
   'pages_manage_metadata',
@@ -148,8 +151,9 @@ async function subscribe() {
 
 // ---- sync ----
 
-async function sync(sinceText) {
-  requireToken();
+async function sync(sinceText, page) {
+  if (page && !/^\d{1,32}$/.test(page)) throw new Error('--page must be a numeric Facebook page id');
+  if (!page) requireToken();
   const since = sinceText
     ? new Date(`${sinceText}T00:00:00`)
     : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
@@ -162,7 +166,7 @@ async function sync(sinceText) {
   heading(`Looking for leads since ${since.toLocaleDateString()}`);
   let found = 0;
   let queued = 0;
-  for (const pageId of mappedPages()) {
+  for (const pageId of page ? [page] : mappedPages()) {
     const token = await pageTokenFor(pageId);
     for await (const form of graphList(`${pageId}/leadgen_forms`, {
       token,
@@ -203,8 +207,9 @@ function parseDay(text, name) {
   return date;
 }
 
-async function history(sinceText, untilText) {
-  requireToken();
+async function history(sinceText, untilText, pageId) {
+  if (pageId && !/^\d{1,32}$/.test(pageId)) throw new Error('--page must be a numeric Facebook page id');
+  if (!pageId) requireToken();
   if (!untilText) {
     throw new Error(
       '--until is required: the day the CRM started receiving Meta leads live. Leads before it become History.',
@@ -218,7 +223,8 @@ async function history(sinceText, untilText) {
 
   heading(`Importing Meta leads from ${since.toLocaleString()} to ${until.toLocaleString()} as History`);
   const total = { found: 0, added: 0, merged: 0, alreadyIn: 0, ignored: 0, failed: 0, retrying: 0 };
-  for await (const { pageId, form, counts } of importMetaHistory({ since, until })) {
+  const pageIds = pageId ? [pageId] : undefined;
+  for await (const { pageId: page, form, counts } of importMetaHistory({ since, until, pageIds })) {
     for (const key of Object.keys(total)) total[key] += counts[key];
     const extra = [
       counts.merged && `${counts.merged} merged`,
@@ -228,7 +234,7 @@ async function history(sinceText, untilText) {
       counts.retrying && `${counts.retrying} to retry`,
     ].filter(Boolean);
     info(
-      `Page ${pageId}, "${form.name}": ${counts.found} found, ${counts.added} added${extra.length ? `, ${extra.join(', ')}` : ''}`,
+      `Page ${page}, "${form.name}": ${counts.found} found, ${counts.added} added${extra.length ? `, ${extra.join(', ')}` : ''}`,
     );
   }
 
@@ -249,7 +255,7 @@ async function history(sinceText, untilText) {
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { since: { type: 'string' }, until: { type: 'string' } },
+  options: { since: { type: 'string' }, until: { type: 'string' }, page: { type: 'string' } },
 });
 const [command] = positionals;
 
@@ -258,8 +264,8 @@ const COMMANDS = {
   subscribe: () => subscribe(),
   status: () => withDatabase(printStatus),
   retry: () => withDatabase(() => retryInbound(LEAD_SOURCES.META, 'Meta')),
-  sync: () => withDatabase(() => sync(values.since)),
-  history: () => withDatabase(() => history(values.since, values.until)),
+  sync: () => withDatabase(() => sync(values.since, values.page)),
+  history: () => withDatabase(() => history(values.since, values.until, values.page)),
 };
 
 if (!COMMANDS[command]) {

@@ -97,7 +97,9 @@ async function markFailed(item, error) {
     {
       $set: {
         status: giveUp ? STATUS.FAILED : STATUS.PENDING,
-        nextAttemptAt: giveUp ? null : new Date(Date.now() + RETRY_DELAYS_MS[item.attempts - 1]),
+        nextAttemptAt: giveUp
+          ? null
+          : new Date(Date.now() + Math.max(RETRY_DELAYS_MS[item.attempts - 1], error.retryAfterMs ?? 0)),
         error: { code, message },
         lockedUntil: null,
       },

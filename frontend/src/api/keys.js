@@ -21,6 +21,8 @@ export const queryKeys = {
   leadActivity: (id) => ['leads', 'activity', id],
   leadAssignees: (search) => ['leads', 'assignees', search],
   leadConfig: ['lead-config'],
+  metaIntegration: ['integrations', 'meta'],
+  metaLoginSession: (id) => ['integrations', 'meta', 'login', id],
 }
 
 /** After changing people or structure, counts and names shown elsewhere can change too. */

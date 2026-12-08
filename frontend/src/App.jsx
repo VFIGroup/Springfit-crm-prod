@@ -4,6 +4,8 @@ import { NAV_ITEMS } from './constants/navigation'
 import { P } from './constants/permissions'
 import { AppLayout } from './layouts/AppLayout'
 import { AdminIndexRedirect, AdminLayout } from './pages/admin/AdminLayout'
+import { IntegrationsPage } from './pages/admin/integrations/IntegrationsPage'
+import { MetaCallbackPage } from './pages/admin/integrations/MetaCallbackPage'
 import { ADMIN_PERMISSIONS } from './pages/admin/adminTabs'
 import { TeamsPage } from './pages/admin/org/TeamsPage'
 import { RolesPage } from './pages/admin/roles/RolesPage'
@@ -54,6 +56,14 @@ function App() {
                 <TeamsPage />
               </RequirePermission>
             }
+          />
+          <Route
+            path="integrations"
+            element={<RequirePermission anyOf={[P.INTEGRATION_MANAGE]}><IntegrationsPage /></RequirePermission>}
+          />
+          <Route
+            path="integrations/meta/callback"
+            element={<RequirePermission anyOf={[P.INTEGRATION_MANAGE]}><MetaCallbackPage /></RequirePermission>}
           />
         </Route>
 

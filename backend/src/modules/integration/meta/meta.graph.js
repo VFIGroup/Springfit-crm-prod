@@ -3,20 +3,39 @@
  *
  * Every call carries `appsecret_proof`, so the calls keep working if "Require App Secret" is
  * switched on in the Meta app (recommended: a leaked token alone is then useless).
+ *
+ * Rate limits: Meta reports how much of each limit is used in the X-App-Usage,
+ * X-Page-Usage and X-Business-Use-Case-Usage headers. The highest share seen recently is kept
+ * (`graphUsage()`), so bulk imports can slow down before Meta starts refusing. A refused call
+ * (codes 4, 17, 32, 613, 80001–80014) throws a MetaGraphError with `isRateLimit` and
+ * `retryAfterMs`, and further calls wait until then instead of making it worse.
  */
 import { createHmac } from 'node:crypto';
 import { config } from '#config/env.js';
 
 const GRAPH_ORIGIN = 'https://graph.facebook.com';
 const TIMEOUT_MS = 15_000;
+const MINUTE = 60 * 1000;
+// Meta's throttling error codes (app, user, page, custom, and business use case limits).
+const RATE_LIMIT_CODES = new Set([4, 17, 32, 613]);
+const isRateLimitCode = (code) => RATE_LIMIT_CODES.has(code) || (code >= 80001 && code <= 80014);
+// How long to back off when Meta doesn't say.
+const DEFAULT_RATE_LIMIT_WAIT_MS = 5 * MINUTE;
 
 export class MetaGraphError extends Error {
-  constructor(message, { status = null, code = null, subcode = null, cause } = {}) {
+  constructor(message, { status = null, code = null, subcode = null, retryAfterMs = null, cause } = {}) {
     super(message, { cause });
     this.name = 'MetaGraphError';
     this.status = status;
     this.code = code;
     this.subcode = subcode;
+    // Rate limited: how long Meta asks us to wait.
+    this.retryAfterMs = retryAfterMs;
+  }
+
+  /** Meta is throttling us: wait `retryAfterMs`, then try again. */
+  get isRateLimit() {
+    return isRateLimitCode(this.code);
   }
 
   /** Meta couldn't be reached at all (network error, timeout). */
@@ -41,7 +60,71 @@ function authParams(token, proof) {
   return params;
 }
 
+// ---- Usage and throttling ----
+
+const usage = { percent: 0, at: 0 };
+let pausedUntil = 0;
+
+/** Highest usage share (0–100) Meta reported in the last few minutes. */
+export function graphUsage() {
+  return Date.now() - usage.at > 5 * MINUTE ? 0 : usage.percent;
+}
+
+/** Until when calls are held back after Meta throttled us (ms timestamp, 0 if not). */
+export function graphPausedUntil() {
+  return pausedUntil > Date.now() ? pausedUntil : 0;
+}
+
+/** For tests. */
+export function resetGraphThrottle() {
+  usage.percent = 0;
+  usage.at = 0;
+  pausedUntil = 0;
+}
+
+function parseHeader(value) {
+  if (!value) return null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reads the usage headers. Returns the minutes Meta says it will take to regain access (BUC),
+ * if any.
+ */
+function readUsage(headers) {
+  const percents = [];
+  let regainMinutes = 0;
+  for (const name of ['x-app-usage', 'x-page-usage', 'x-ad-account-usage']) {
+    const value = parseHeader(headers.get(name));
+    if (value) percents.push(value.call_count ?? 0, value.total_cputime ?? 0, value.total_time ?? 0);
+  }
+  const buc = parseHeader(headers.get('x-business-use-case-usage'));
+  for (const entries of Object.values(buc ?? {})) {
+    for (const entry of Array.isArray(entries) ? entries : []) {
+      percents.push(entry.call_count ?? 0, entry.total_cputime ?? 0, entry.total_time ?? 0);
+      regainMinutes = Math.max(regainMinutes, Number(entry.estimated_time_to_regain_access) || 0);
+    }
+  }
+  if (percents.length > 0) {
+    usage.percent = Math.max(...percents.map(Number).filter(Number.isFinite));
+    usage.at = Date.now();
+  }
+  return regainMinutes;
+}
+
 async function send(url, init) {
+  if (pausedUntil > Date.now()) {
+    throw new MetaGraphError('Meta asked us to slow down; waiting before calling again', {
+      status: 429,
+      code: 4,
+      retryAfterMs: pausedUntil - Date.now(),
+    });
+  }
+
   let response;
   try {
     response = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -50,13 +133,21 @@ async function send(url, init) {
     throw new MetaGraphError(`Could not reach Meta (${reason})`, { cause: error });
   }
 
+  const regainMinutes = response.headers ? readUsage(response.headers) : 0;
   const body = await response.json().catch(() => null);
   if (!response.ok || body?.error) {
     const details = body?.error ?? {};
+    const code = details.code ?? null;
+    let retryAfterMs = null;
+    if (isRateLimitCode(code)) {
+      retryAfterMs = regainMinutes > 0 ? regainMinutes * MINUTE : DEFAULT_RATE_LIMIT_WAIT_MS;
+      pausedUntil = Math.max(pausedUntil, Date.now() + retryAfterMs);
+    }
     throw new MetaGraphError(details.message ?? `Meta answered HTTP ${response.status}`, {
       status: response.status,
-      code: details.code ?? null,
+      code,
       subcode: details.error_subcode ?? null,
+      retryAfterMs,
     });
   }
   return body ?? {};
@@ -97,4 +188,32 @@ export async function* graphList(path, options = {}) {
     for (const [key, value] of Object.entries(authParams(token, proof))) next.searchParams.set(key, value);
     page = await send(next, { method: 'GET' });
   }
+}
+
+/**
+ * Facebook Login: swaps a sign-in code (or a short-lived token) for a user token.
+ * Uses the app secret, so it never runs in the browser.
+ *
+ * @param {object} params  { code, redirect_uri } or { grant_type: 'fb_exchange_token', fb_exchange_token }
+ * @returns {Promise<{ access_token: string, expires_in?: number }>}
+ */
+export function exchangeForUserToken(params) {
+  const url = urlFor('oauth/access_token');
+  url.search = new URLSearchParams({
+    client_id: config.meta.login.appId,
+    client_secret: config.meta.appSecret,
+    ...params,
+  }).toString();
+  return send(url, { method: 'GET' });
+}
+
+/** The Facebook Login dialog link an admin opens to connect pages. */
+export function loginDialogUrl(state) {
+  const { appId, configId, scopes, redirectUrl } = config.meta.login;
+  const url = new URL(`https://www.facebook.com/${config.meta.graphVersion}/dialog/oauth`);
+  const params = { client_id: appId, redirect_uri: redirectUrl, state, response_type: 'code' };
+  if (configId) params.config_id = configId;
+  else params.scope = scopes.join(',');
+  url.search = new URLSearchParams(params).toString();
+  return url.toString();
 }
