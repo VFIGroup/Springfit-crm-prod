@@ -57,6 +57,37 @@ const idBrandMap = z
     return map;
   });
 
+/**
+ * "springfit.com=springfit, sertaindia.com=serta" -> Map { 'springfit.com' => 'springfit', … }.
+ * Website domains whose enquiry forms may send leads, and the brand each one belongs to.
+ * "www." is matched automatically.
+ */
+const hostBrandMap = z
+  .string()
+  .optional()
+  .transform((value, ctx) => {
+    const map = new Map();
+    for (const pair of (value ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)) {
+      const [rawHost, brand] = pair.split('=').map((part) => part.trim().toLowerCase());
+      const host = rawHost
+        ?.replace(/^https?:\/\//, '')
+        .replace(/^www\./, '')
+        .replace(/\/.*$/, '');
+      if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host ?? '') || !LEAD_BRAND_KEYS.includes(brand)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `"${pair}" should look like springfit.com=springfit (brands: ${LEAD_BRAND_KEYS.join(', ')})`,
+        });
+        return z.NEVER;
+      }
+      map.set(host, brand);
+    }
+    return map;
+  });
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -130,6 +161,10 @@ const envSchema = z
     // Which brand each Facebook page's leads belong to, and per-form exceptions.
     META_PAGE_BRANDS: idBrandMap,
     META_FORM_BRANDS: idBrandMap,
+
+    // ---- Website enquiry forms (lead capture script on the brand websites). ----
+    // Which website sends leads for which brand. Empty: website leads are off.
+    WEBSITE_ORIGIN_BRANDS: hostBrandMap,
 
     // ---- Meta: pages connected through Facebook Login (Admin → Integrations). ----
     // For pages the System User can't be given (owned by a portfolio we can't access): someone
@@ -328,6 +363,11 @@ export const config = Object.freeze({
         env.META_LOGIN_REDIRECT_URL ??
         `${env.CLIENT_URL.replace(/\/$/, '')}/admin/integrations/meta/callback`,
     },
+  },
+
+  website: {
+    enabled: env.WEBSITE_ORIGIN_BRANDS.size > 0,
+    originBrands: env.WEBSITE_ORIGIN_BRANDS,
   },
 
   email: {

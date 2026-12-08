@@ -12,6 +12,7 @@ import { InboundLead, INBOUND_LEAD_STATUSES as STATUS } from './inbound-lead.mod
 import { InboundLeadError } from './inbound-lead.service.js';
 import { processGoogleLead } from './google/google.service.js';
 import { processMetaLead } from './meta/meta.service.js';
+import { processWebsiteLead } from './website/website.service.js';
 
 /**
  * One handler per source: (inboundLead) => { status: 'done', lead, outcome } | { status: 'ignored', note }.
@@ -20,6 +21,7 @@ import { processMetaLead } from './meta/meta.service.js';
 const HANDLERS = {
   [LEAD_SOURCES.META]: processMetaLead,
   [LEAD_SOURCES.GOOGLE]: processGoogleLead,
+  [LEAD_SOURCES.WEBSITE]: processWebsiteLead,
 };
 
 const MINUTE = 60 * 1000;

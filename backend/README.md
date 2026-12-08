@@ -308,6 +308,28 @@ to where it stopped).
 Leads that arrive both ways are stored once only if Google uses the same lead id for both, so pick one way
 per form. Test data ("Send test data") is recognised and not added to the CRM.
 
+### Lead sources: website forms (Shopify)
+
+Each brand website loads one script that sends a copy of every enquiry form (any form with a
+phone number) to `POST /api/v1/webhooks/website`. The form itself keeps working as before.
+
+1. Set `WEBSITE_ORIGIN_BRANDS` (website address → brand), e.g.
+   `springfit.com=springfit,sertaindia.com=serta,springfit-2.myshopify.com=springfit`.
+   `www.` is ignored. Calls from any other website are refused (403).
+2. In each Shopify store: **Online Store → Themes → … → Edit code → layout/theme.liquid**, add
+   just before `</body>`:
+
+   ```html
+   <script src="https://crm.vfigroup.org/website/lead-capture.js" defer></script>
+   ```
+
+The script lives in `frontend/public/website/lead-capture.js`. It skips search, cart, account,
+review, dealer/partner and spin-the-wheel forms, keeps the first ad tags (utm_*, gclid, fbclid)
+for 30 days, and sends with `navigator.sendBeacon`. The API checks the website (Origin/Referer),
+rate-limits per address, requires a phone number, and queues the answers encrypted; the worker
+adds the lead (source **Website**), merging duplicates as usual. Nothing in the call is secret,
+since it comes from visitors' browsers.
+
 ## API
 
 Base URL: `/api/v1`. "Bearer" means `Authorization: Bearer <accessToken>`.

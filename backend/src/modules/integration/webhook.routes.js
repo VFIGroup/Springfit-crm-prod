@@ -9,10 +9,12 @@
 import { Router } from 'express';
 import googleWebhookRoutes from './google/google.routes.js';
 import metaWebhookRoutes from './meta/meta.routes.js';
+import websiteRoutes from './website/website.routes.js';
 
 const router = Router();
 
 router.use('/meta', metaWebhookRoutes);
 router.use('/google', googleWebhookRoutes);
+router.use('/website', websiteRoutes);
 
 export default router;

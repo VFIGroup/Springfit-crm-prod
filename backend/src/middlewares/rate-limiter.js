@@ -64,6 +64,16 @@ export const webhookKeyLimiter = createLimiter({
   message: 'Too many refused webhook calls. Try again later.',
 });
 
+/**
+ * Website enquiry forms (called from visitors' browsers). Generous for a real visitor, but stops
+ * one address flooding the CRM with fake enquiries.
+ */
+export const websiteLeadLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: 15,
+  message: 'Too many enquiries from this device. Please try again later.',
+});
+
 /** Lead exports, counted per signed-in user (use after `authenticate`). */
 export const exportLimiter = createLimiter({
   windowMs: 60 * MINUTE,
