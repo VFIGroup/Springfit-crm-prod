@@ -20,6 +20,16 @@ export const LEAD_SOURCE_INFO = Object.freeze([
   { key: LEAD_SOURCES.MANUAL, label: 'Manual', description: 'Added by a team member', tone: 'neutral' },
 ]);
 
+/**
+ * Phone call results for IVR leads (stored as the lead's campaign.formName, the department as
+ * campaign.name). Used by the IVR filters on the leads page.
+ */
+export const IVR_CALL_RESULTS = Object.freeze([
+  { key: 'missed', label: 'Missed call', formName: 'Missed call' },
+  { key: 'answered', label: 'Answered', formName: 'Phone call' },
+  { key: 'voicemail', label: 'Voicemail', formName: 'Voicemail' },
+]);
+
 /** Brands sold. A lead belongs to exactly one brand; duplicates are detected per phone + brand. */
 export const LEAD_BRANDS = Object.freeze([
   { key: 'springfit', label: 'Springfit' },

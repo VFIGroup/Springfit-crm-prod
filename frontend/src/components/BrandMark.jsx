@@ -1,41 +1,30 @@
-import { cn } from '../lib/cn'
+import { cn } from "../lib/cn";
+import { VfiLogo, VfiMark, VFI_NAVY } from "./VfiLogo";
 
 const SIZES = {
-  // Login / request-access side panel
-  lg: {
-    tile: 'size-11 rounded-control text-xl',
-    name: 'text-[1.0625rem]',
-    tagline: 'text-[0.78125rem] text-ink-3',
-  },
+  // Login / request-access side panel, loading screen
+  lg: { logo: "h-12 text-[1.1rem]", mark: "size-11" },
   // Dashboard sidebar
-  md: {
-    tile: 'size-10 rounded-[13px] text-lg',
-    name: 'text-base',
-    tagline: 'text-xs text-muted',
-  },
-}
+  md: { logo: "h-10 text-[0.95rem]", mark: "size-9" },
+};
 
 /**
- * The "V" logo tile with the product name.
+ * The VFI Group logo.
  *
- * @param {boolean} compact  Show only the tile (collapsed sidebar); the name stays for screen readers
+ * @param {boolean} compact  Show only the starburst (collapsed sidebar); the name stays for screen readers
  */
-export function BrandMark({ size = 'md', compact = false, className }) {
-  const styles = SIZES[size]
-  return (
-    <div className={cn('flex items-center gap-3', className)}>
+export function BrandMark({ size = "md", compact = false, className }) {
+  const styles = SIZES[size];
+  if (compact) {
+    return (
       <div
-        className={cn(
-          'flex flex-none items-center justify-center bg-accent font-extrabold text-white',
-          styles.tile,
-        )}
+        className={cn("flex items-center", className)}
+        style={{ color: VFI_NAVY }}
       >
-        V
+        <VfiMark className={cn("flex-none", styles.mark)} />
+        <span className="sr-only">VFI Group CRM</span>
       </div>
-      <div className={compact ? 'sr-only' : 'flex min-w-0 flex-col gap-0.5 whitespace-nowrap'}>
-        <span className={cn('font-bold', styles.name)}>VFI CRM</span>
-        <span className={styles.tagline}>Lead desk</span>
-      </div>
-    </div>
-  )
+    );
+  }
+  return <VfiLogo className={cn(styles.logo, className)} />;
 }

@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { LEAD_BRAND_KEYS, LEAD_LIMITS, LEAD_SOURCES, LEAD_STATUSES, LEAD_VIEWS } from '#constants/leads.js';
+import {
+  IVR_CALL_RESULTS,
+  LEAD_BRAND_KEYS,
+  LEAD_LIMITS,
+  LEAD_SOURCES,
+  LEAD_STATUSES,
+  LEAD_VIEWS,
+} from '#constants/leads.js';
 import { idParams, objectId, paginationQuery, requiredString } from '#utils/validation.js';
 
 const optionalText = (max, label) =>
@@ -94,6 +101,9 @@ const leadFilterFields = {
   source: z.enum(Object.values(LEAD_SOURCES)).optional(),
   brand: z.enum(LEAD_BRAND_KEYS).optional(),
   status: z.enum(Object.values(LEAD_STATUSES)).optional(),
+  // IVR leads only: call result and MyOperator department.
+  call: z.enum(IVR_CALL_RESULTS.map((result) => result.key)).optional(),
+  department: z.string().trim().min(1).max(100).optional(),
   ownerId: objectId('Owner').optional(),
   teamId: objectId('Team').optional(),
   from: dateParam('From'),

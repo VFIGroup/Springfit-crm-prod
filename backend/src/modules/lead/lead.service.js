@@ -5,7 +5,14 @@
  * and every lead is serialized with toLeadDTO, which applies phone/email masking.
  */
 import { config } from '#config/env.js';
-import { COUNT_CAP, LEAD_STATUSES, LEAD_VIEWS, REENQUIRED_WINDOW_DAYS } from '#constants/leads.js';
+import {
+  COUNT_CAP,
+  IVR_CALL_RESULTS,
+  LEAD_SOURCES,
+  LEAD_STATUSES,
+  LEAD_VIEWS,
+  REENQUIRED_WINDOW_DAYS,
+} from '#constants/leads.js';
 import { PERMISSIONS } from '#constants/permissions.js';
 import { SCOPES } from '#constants/scopes.js';
 import { AUDIT_ACTIONS, AuditLog } from '#modules/audit/audit-log.model.js';
@@ -75,6 +82,12 @@ function searchCondition(search) {
   return { nameKeys: new RegExp(`^${escapeRegex(search.toLowerCase().replace(/\s+/g, ' '))}`) };
 }
 
+/** MyOperator departments seen on IVR leads, for the Department filter. */
+export async function ivrDepartments() {
+  const names = await Lead.distinct('campaign.name', { source: LEAD_SOURCES.IVR });
+  return names.filter(Boolean).sort((a, b) => a.localeCompare(b));
+}
+
 /** Full Mongo filter for list/export queries. Always starts with the scope filter. */
 export function buildLeadFilter(actor, filters) {
   const conditions = [leadScopeFilter(actor)];
@@ -86,6 +99,11 @@ export function buildLeadFilter(actor, filters) {
   if (filters.source) conditions.push({ source: filters.source });
   if (filters.brand) conditions.push({ brand: filters.brand });
   if (filters.status) conditions.push({ status: filters.status });
+  if (filters.call) {
+    const result = IVR_CALL_RESULTS.find((item) => item.key === filters.call);
+    conditions.push({ source: LEAD_SOURCES.IVR, 'campaign.formName': result.formName });
+  }
+  if (filters.department) conditions.push({ source: LEAD_SOURCES.IVR, 'campaign.name': filters.department });
   if (filters.ownerId) conditions.push({ assignedTo: filters.ownerId });
   if (filters.teamId) conditions.push({ team: filters.teamId });
   if (filters.from || filters.to) {

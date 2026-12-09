@@ -1,88 +1,135 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { useAssignees, useLeadSummary, useLeadUpdates, useLeads } from '../../api/leads'
-import { queryKeys } from '../../api/keys'
-import { useTeams } from '../../api/org'
-import { useAuth } from '../../auth/useAuth'
-import { AlertIcon, DownloadIcon, PlusIcon } from '../../components/icons'
-import { LiveDot } from '../../components/LiveDot'
-import { PageHeader } from '../../components/PageHeader'
-import { Button } from '../../components/ui/Button'
-import { Card } from '../../components/ui/Card'
-import { EmptyState } from '../../components/ui/EmptyState'
-import { Pagination } from '../../components/ui/Pagination'
-import { Select } from '../../components/ui/Select'
-import { Spinner } from '../../components/ui/Spinner'
-import { P } from '../../constants/permissions'
-import { useDebouncedValue } from '../../hooks/useDebouncedValue'
-import { useUrlParams } from '../../hooks/useUrlParams'
-import { AddLeadDialog } from './AddLeadDialog'
-import { AssignLeadsDialog } from './AssignLeadsDialog'
-import { BulkActionBar } from './BulkActionBar'
-import { ExportLeadsDialog } from './ExportLeadsDialog'
-import { LeadDrawer } from './LeadDrawer'
-import { LeadFilters } from './LeadFilters'
-import { LeadViewTabs } from './LeadViewTabs'
-import { LeadsTable } from './LeadsTable'
-import { NewLeadsBanner } from './NewLeadsBanner'
-import { formatCount, formatDuration, minutesSince, rangeStart, useLeadLookups, useNow } from './leadFormat'
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  useAssignees,
+  useLeadSummary,
+  useLeadUpdates,
+  useLeads,
+} from "../../api/leads";
+import { queryKeys } from "../../api/keys";
+import { useTeams } from "../../api/org";
+import { useAuth } from "../../auth/useAuth";
+import { AlertIcon, DownloadIcon, PlusIcon } from "../../components/icons";
+import { LiveDot } from "../../components/LiveDot";
+import { PageHeader } from "../../components/PageHeader";
+import { Button } from "../../components/ui/Button";
+import { Card } from "../../components/ui/Card";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { Pagination } from "../../components/ui/Pagination";
+import { Select } from "../../components/ui/Select";
+import { Spinner } from "../../components/ui/Spinner";
+import { P } from "../../constants/permissions";
+import { useDebouncedValue } from "../../hooks/useDebouncedValue";
+import { useUrlParams } from "../../hooks/useUrlParams";
+import { AddLeadDialog } from "./AddLeadDialog";
+import { AssignLeadsDialog } from "./AssignLeadsDialog";
+import { BulkActionBar } from "./BulkActionBar";
+import { ExportLeadsDialog } from "./ExportLeadsDialog";
+import { LeadDrawer } from "./LeadDrawer";
+import { LeadFilters } from "./LeadFilters";
+import { LeadViewTabs } from "./LeadViewTabs";
+import { LeadsTable } from "./LeadsTable";
+import { NewLeadsBanner } from "./NewLeadsBanner";
+import {
+  formatCount,
+  formatDuration,
+  minutesSince,
+  rangeStart,
+  useLeadLookups,
+  useNow,
+} from "./leadFormat";
 
-const PAGE_SIZES = [25, 50, 100]
-const FILTER_KEYS = ['q', 'source', 'brand', 'status', 'owner', 'team', 'range']
-const FLASH_MS = 3000
-const NO_SELECTION = new Set()
+const PAGE_SIZES = [25, 50, 100];
+const FILTER_KEYS = [
+  "q",
+  "source",
+  "brand",
+  "status",
+  "call",
+  "department",
+  "owner",
+  "team",
+  "range",
+];
+const FLASH_MS = 3000;
+const NO_SELECTION = new Set();
 
 const VIEW_INFO = {
-  all: { label: 'All leads', hint: 'Every lead you can see', empty: 'Leads from Meta, Google, the website and IVR appear here as they arrive.' },
-  mine: { label: 'Mine', hint: 'Leads assigned to you', empty: 'Leads assigned to you will appear here.' },
+  all: {
+    label: "All leads",
+    hint: "Every lead you can see",
+    empty:
+      "Leads from Meta, Google, the website and IVR appear here as they arrive.",
+  },
+  mine: {
+    label: "Mine",
+    hint: "Leads assigned to you",
+    empty: "Leads assigned to you will appear here.",
+  },
   unassigned: {
-    label: 'Unassigned',
-    hint: 'Waiting for an owner, oldest first',
-    empty: 'Everything is assigned. New leads will land here first.',
+    label: "Unassigned",
+    hint: "Waiting for an owner, oldest first",
+    empty: "Everything is assigned. New leads will land here first.",
   },
-  new: { label: 'New', hint: 'Not contacted yet', empty: 'No new leads right now.' },
-  reenquired: { label: 'Re-enquired', hint: 'Enquired again in the last 7 days', empty: 'Nobody has enquired again recently.' },
+  new: {
+    label: "New",
+    hint: "Not contacted yet",
+    empty: "No new leads right now.",
+  },
+  reenquired: {
+    label: "Re-enquired",
+    hint: "Enquired again in the last 7 days",
+    empty: "Nobody has enquired again recently.",
+  },
   history: {
-    label: 'History',
-    hint: 'Older leads from before the CRM went live',
-    empty: 'Older leads imported from Meta appear here. They move to the active list when the person enquires again or the lead is given to someone.',
+    label: "History",
+    hint: "Older leads from before the CRM went live",
+    empty:
+      "Older leads imported from Meta appear here. They move to the active list when the person enquires again or the lead is given to someone.",
   },
-}
+};
 
 /** Which view tabs this person gets, and which one opens by default. */
 function useViews() {
-  const { can, user } = useAuth()
-  const ownScope = (user.role?.scope ?? 'own') === 'own'
+  const { can, user } = useAuth();
+  const ownScope = (user.role?.scope ?? "own") === "own";
   const keys = [
-    !ownScope && 'all',
-    can(P.LEAD_UPDATE) && 'mine',
-    can(P.LEAD_ASSIGN) && 'unassigned',
-    'new',
-    'reenquired',
+    !ownScope && "all",
+    can(P.LEAD_UPDATE) && "mine",
+    can(P.LEAD_ASSIGN) && "unassigned",
+    "new",
+    "reenquired",
     // History leads are never someone's own (giving one to a person makes it active).
-    !ownScope && 'history',
-  ].filter(Boolean)
-  return { views: keys.map((key) => ({ key, ...VIEW_INFO[key] })), defaultView: ownScope ? 'mine' : 'all' }
+    !ownScope && "history",
+  ].filter(Boolean);
+  return {
+    views: keys.map((key) => ({ key, ...VIEW_INFO[key] })),
+    defaultView: ownScope ? "mine" : "all",
+  };
 }
 
 /** Filters live in the URL so refresh, Back and shared links keep them. */
 function useLeadFilters(defaultView) {
-  const [params, update] = useUrlParams({ keepPage: ['lead', 'size'] })
-  const view = params.get('view') || defaultView
+  const [params, update] = useUrlParams({ keepPage: ["lead", "size"] });
+  const view = params.get("view") || defaultView;
   const filters = {
     view,
-    q: params.get('q') ?? '',
-    source: params.get('source') ?? '',
-    brand: params.get('brand') ?? '',
-    status: params.get('status') ?? '',
-    owner: params.get('owner') ?? '',
-    team: params.get('team') ?? '',
-    range: params.get('range') ?? '',
-    sort: params.get('sort') || (view === 'unassigned' ? 'oldest' : 'newest'),
-    page: Math.max(1, Number(params.get('page')) || 1),
-    size: PAGE_SIZES.includes(Number(params.get('size'))) ? Number(params.get('size')) : PAGE_SIZES[0],
-  }
-  return { filters, openLeadId: params.get('lead'), update }
+    q: params.get("q") ?? "",
+    source: params.get("source") ?? "",
+    brand: params.get("brand") ?? "",
+    status: params.get("status") ?? "",
+    call: params.get("call") ?? "",
+    department: params.get("department") ?? "",
+    owner: params.get("owner") ?? "",
+    team: params.get("team") ?? "",
+    range: params.get("range") ?? "",
+    sort: params.get("sort") || (view === "unassigned" ? "oldest" : "newest"),
+    page: Math.max(1, Number(params.get("page")) || 1),
+    size: PAGE_SIZES.includes(Number(params.get("size")))
+      ? Number(params.get("size"))
+      : PAGE_SIZES[0],
+  };
+  return { filters, openLeadId: params.get("lead"), update };
 }
 
 /** URL filters -> API query (also used for live updates and export). */
@@ -93,25 +140,29 @@ function apiFiltersFrom(filters) {
     source: filters.source || undefined,
     brand: filters.brand || undefined,
     status: filters.status || undefined,
+    call: filters.call || undefined,
+    department: filters.department || undefined,
     ownerId: filters.owner || undefined,
     teamId: filters.team || undefined,
     from: rangeStart(filters.range),
     sort: filters.sort,
-  }
+  };
 }
 
 function WaitingLine({ summary, canAssign, now }) {
-  const waiting = summary?.waiting
-  if (!waiting) return <span>&nbsp;</span>
+  const waiting = summary?.waiting;
+  if (!waiting) return <span>&nbsp;</span>;
   if (waiting.count === 0) {
     return (
       <span className="inline-flex items-center gap-2">
         <LiveDot />
-        {canAssign ? 'Every new lead has an owner' : 'You’re all caught up'}
+        {canAssign ? "Every new lead has an owner" : "You’re all caught up"}
       </span>
-    )
+    );
   }
-  const oldest = waiting.oldestReceivedAt ? formatDuration(minutesSince(waiting.oldestReceivedAt, now)) : null
+  const oldest = waiting.oldestReceivedAt
+    ? formatDuration(minutesSince(waiting.oldestReceivedAt, now))
+    : null;
   return (
     <span className="inline-flex items-center gap-2">
       <span className="relative flex size-2">
@@ -119,131 +170,169 @@ function WaitingLine({ summary, canAssign, now }) {
         <span className="relative size-2 rounded-full bg-peach-ink" />
       </span>
       <span>
-        <strong className="font-semibold text-ink">{formatCount(waiting.count, waiting.capped)}</strong>{' '}
-        {canAssign ? 'waiting for an owner' : 'new leads to call'}
+        <strong className="font-semibold text-ink">
+          {formatCount(waiting.count, waiting.capped)}
+        </strong>{" "}
+        {canAssign ? "waiting for an owner" : "new leads to call"}
         {oldest && ` · oldest ${oldest}`}
       </span>
     </span>
-  )
+  );
 }
 
 export function LeadsPage() {
-  const { can, user } = useAuth()
-  const queryClient = useQueryClient()
-  const lookups = useLeadLookups()
-  const now = useNow()
-  const { views, defaultView } = useViews()
-  const { filters, openLeadId, update } = useLeadFilters(defaultView)
+  const { can, user } = useAuth();
+  const queryClient = useQueryClient();
+  const lookups = useLeadLookups();
+  const now = useNow();
+  const { views, defaultView } = useViews();
+  const { filters, openLeadId, update } = useLeadFilters(defaultView);
 
-  const canAssign = can(P.LEAD_ASSIGN)
-  const canExport = can(P.LEAD_EXPORT)
-  const scope = user.role?.scope ?? 'own'
+  const canAssign = can(P.LEAD_ASSIGN);
+  const canExport = can(P.LEAD_EXPORT);
+  const scope = user.role?.scope ?? "own";
 
   // ---- Search box: types freely, updates the URL once the user pauses ----
-  const searchRef = useRef(null)
-  const [searchText, setSearchText] = useState(filters.q)
-  const debouncedSearch = useDebouncedValue(searchText.trim(), 350)
+  const searchRef = useRef(null);
+  const [searchText, setSearchText] = useState(filters.q);
+  const debouncedSearch = useDebouncedValue(searchText.trim(), 350);
   useEffect(() => {
-    if (debouncedSearch !== filters.q) update({ q: debouncedSearch })
-  }, [debouncedSearch]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (debouncedSearch !== filters.q) update({ q: debouncedSearch });
+  }, [debouncedSearch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // "/" jumps to search, unless typing somewhere or a dialog is open.
   useEffect(() => {
     function onKeyDown(event) {
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
-      const target = event.target
-      if (target.closest?.('input, textarea, select, [contenteditable="true"]')) return
-      if (document.querySelector('dialog[open]')) return
-      event.preventDefault()
-      searchRef.current?.focus()
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey)
+        return;
+      const target = event.target;
+      if (target.closest?.('input, textarea, select, [contenteditable="true"]'))
+        return;
+      if (document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      searchRef.current?.focus();
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   // ---- Data ----
   // A new object each render is fine: React Query compares query keys by value.
-  const apiFilters = apiFiltersFrom(filters)
-  const listQuery = useLeads({ ...apiFilters, page: filters.page, limit: filters.size })
-  const summary = useLeadSummary()
+  const apiFilters = apiFiltersFrom(filters);
+  const listQuery = useLeads({
+    ...apiFilters,
+    page: filters.page,
+    limit: filters.size,
+  });
+  const summary = useLeadSummary();
   // History has no "new leads arrived" banner: imported leads are old, not new arrivals.
-  const updates = useLeadUpdates(apiFilters, filters.view === 'history' ? null : listQuery.data?.serverTime)
-  const owners = useAssignees('', { enabled: canAssign })
-  const teams = useTeams()
+  const updates = useLeadUpdates(
+    apiFilters,
+    filters.view === "history" ? null : listQuery.data?.serverTime,
+  );
+  const owners = useAssignees("", { enabled: canAssign });
+  const teams = useTeams();
 
-  const { leads = [], pagination } = listQuery.data ?? {}
-  const updating = listQuery.isFetching && !listQuery.isPending && listQuery.isPlaceholderData
-  const hasFilters = FILTER_KEYS.some((key) => filters[key])
+  const { leads = [], pagination } = listQuery.data ?? {};
+  const updating =
+    listQuery.isFetching && !listQuery.isPending && listQuery.isPlaceholderData;
+  const hasFilters = FILTER_KEYS.some((key) => filters[key]);
 
   const teamOptions = useMemo(() => {
-    if (scope === 'all') return teams.data ?? []
-    if (scope === 'region') return (teams.data ?? []).filter((team) => team.region?.id === user.region?.id)
-    return null
-  }, [scope, teams.data, user.region?.id])
+    if (scope === "all") return teams.data ?? [];
+    if (scope === "region")
+      return (teams.data ?? []).filter(
+        (team) => team.region?.id === user.region?.id,
+      );
+    return null;
+  }, [scope, teams.data, user.region?.id]);
 
   // ---- Selection: belongs to the list it was made on, so another page or filter starts empty ----
-  const listKey = JSON.stringify([apiFilters, filters.page, filters.size])
-  const [selection, setSelection] = useState({ key: listKey, ids: NO_SELECTION })
-  const selectedIds = selection.key === listKey ? selection.ids : NO_SELECTION
+  const listKey = JSON.stringify([apiFilters, filters.page, filters.size]);
+  const [selection, setSelection] = useState({
+    key: listKey,
+    ids: NO_SELECTION,
+  });
+  const selectedIds = selection.key === listKey ? selection.ids : NO_SELECTION;
 
   const toggle = useCallback(
     (id) =>
       setSelection((current) => {
-        const next = new Set(current.key === listKey ? current.ids : NO_SELECTION)
-        if (next.has(id)) next.delete(id)
-        else next.add(id)
-        return { key: listKey, ids: next }
+        const next = new Set(
+          current.key === listKey ? current.ids : NO_SELECTION,
+        );
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return { key: listKey, ids: next };
       }),
     [listKey],
-  )
+  );
   const toggleAll = useCallback(
-    (ids, select) => setSelection({ key: listKey, ids: select ? new Set(ids) : NO_SELECTION }),
+    (ids, select) =>
+      setSelection({ key: listKey, ids: select ? new Set(ids) : NO_SELECTION }),
     [listKey],
-  )
-  const clearSelection = useCallback(() => setSelection({ key: listKey, ids: NO_SELECTION }), [listKey])
-  const selectedLeads = leads.filter((lead) => selectedIds.has(lead.id))
+  );
+  const clearSelection = useCallback(
+    () => setSelection({ key: listKey, ids: NO_SELECTION }),
+    [listKey],
+  );
+  const selectedLeads = leads.filter((lead) => selectedIds.has(lead.id));
 
   // ---- Live updates: "3 new leads arrived · Show" ----
-  const [freshSince, setFreshSince] = useState(null)
+  const [freshSince, setFreshSince] = useState(null);
   useEffect(() => {
-    if (!freshSince) return undefined
-    const timer = setTimeout(() => setFreshSince(null), FLASH_MS)
-    return () => clearTimeout(timer)
-  }, [freshSince])
+    if (!freshSince) return undefined;
+    const timer = setTimeout(() => setFreshSince(null), FLASH_MS);
+    return () => clearTimeout(timer);
+  }, [freshSince]);
 
   function showNewLeads() {
-    setFreshSince(new Date(listQuery.data.serverTime))
+    setFreshSince(new Date(listQuery.data.serverTime));
     // New leads are at the top only when sorted newest first.
-    update(filters.sort === 'oldest' ? { page: '', sort: 'newest' } : { page: '' })
-    queryClient.invalidateQueries({ queryKey: queryKeys.leads })
+    update(
+      filters.sort === "oldest" ? { page: "", sort: "newest" } : { page: "" },
+    );
+    queryClient.invalidateQueries({ queryKey: queryKeys.leads });
   }
 
   // ---- Dialogs ----
-  const [dialog, setDialog] = useState(null) // { type: 'add' } | { type: 'assign', leads } | { type: 'export', leadIds? }
+  const [dialog, setDialog] = useState(null); // { type: 'add' } | { type: 'assign', leads } | { type: 'export', leadIds? }
 
   function clearFilters() {
-    setSearchText('')
-    update(Object.fromEntries(FILTER_KEYS.map((key) => [key, ''])))
+    setSearchText("");
+    update(Object.fromEntries(FILTER_KEYS.map((key) => [key, ""])));
   }
 
-  const viewLabel = VIEW_INFO[filters.view]?.label ?? 'All leads'
+  const viewLabel = VIEW_INFO[filters.view]?.label ?? "All leads";
 
   return (
     // On desktop the page is exactly the screen height and only the table scrolls (see AppLayout).
-    <div data-layout="fill" className="flex flex-col gap-5 lg:min-h-0 lg:flex-1">
+    <div
+      data-layout="fill"
+      className="flex flex-col gap-5 lg:min-h-0 lg:flex-1"
+    >
       <PageHeader
         title="Leads"
-        eyebrow={<WaitingLine summary={summary.data} canAssign={canAssign} now={now} />}
+        eyebrow={
+          <WaitingLine summary={summary.data} canAssign={canAssign} now={now} />
+        }
         actions={
           <>
             {canExport && (
-              <Button variant="secondary" className="gap-2" onClick={() => setDialog({ type: 'export' })}>
+              <Button
+                variant="secondary"
+                className="gap-2"
+                onClick={() => setDialog({ type: "export" })}
+              >
                 <DownloadIcon size={18} />
                 Export
               </Button>
             )}
             {can(P.LEAD_CREATE) && (
-              <Button className="gap-2" onClick={() => setDialog({ type: 'add' })}>
+              <Button
+                className="gap-2"
+                onClick={() => setDialog({ type: "add" })}
+              >
                 <PlusIcon size={18} />
                 Add lead
               </Button>
@@ -259,7 +348,9 @@ export function LeadsPage() {
               views={views}
               value={filters.view}
               counts={summary.data?.views}
-              onChange={(view) => update({ view: view === defaultView ? '' : view, sort: '' })}
+              onChange={(view) =>
+                update({ view: view === defaultView ? "" : view, sort: "" })
+              }
             />
             <div className="flex items-center gap-3">
               {updating && <Spinner size={18} className="text-accent" />}
@@ -288,7 +379,11 @@ export function LeadsPage() {
           />
         </div>
 
-        <NewLeadsBanner count={updates.data?.count} capped={updates.data?.capped} onShow={showNewLeads} />
+        <NewLeadsBanner
+          count={updates.data?.count}
+          capped={updates.data?.capped}
+          onShow={showNewLeads}
+        />
 
         {listQuery.isError ? (
           <EmptyState
@@ -315,14 +410,14 @@ export function LeadsPage() {
             onToggleAll={toggleAll}
             onOpen={(lead) => update({ lead: lead.id })}
             canAssign={canAssign}
-            onAssign={(lead) => setDialog({ type: 'assign', leads: [lead] })}
+            onAssign={(lead) => setDialog({ type: "assign", leads: [lead] })}
             freshSince={freshSince}
             activeId={openLeadId}
             hasFilters={hasFilters}
             onClearFilters={clearFilters}
             emptyHint={VIEW_INFO[filters.view]?.empty}
             // A search in All also finds History leads: tag them there.
-            markHistory={filters.view !== 'history'}
+            markHistory={filters.view !== "history"}
           />
         )}
 
@@ -331,15 +426,31 @@ export function LeadsPage() {
             <div className="min-w-0 flex-1">
               <Pagination
                 {...pagination}
-                itemLabel={pagination.totalIsCapped ? 'leads (10,000+ match, narrow the filters)' : pagination.total === 1 ? 'lead' : 'leads'}
-                onPageChange={(page) => update({ page: page > 1 ? String(page) : '' })}
+                itemLabel={
+                  pagination.totalIsCapped
+                    ? "leads (10,000+ match, narrow the filters)"
+                    : pagination.total === 1
+                      ? "lead"
+                      : "leads"
+                }
+                onPageChange={(page) =>
+                  update({ page: page > 1 ? String(page) : "" })
+                }
               />
             </div>
             <Select
               variant="filter"
               aria-label="Rows per page"
               value={String(filters.size)}
-              onChange={(event) => update({ size: event.target.value === String(PAGE_SIZES[0]) ? '' : event.target.value, page: '' })}
+              onChange={(event) =>
+                update({
+                  size:
+                    event.target.value === String(PAGE_SIZES[0])
+                      ? ""
+                      : event.target.value,
+                  page: "",
+                })
+              }
               wrapperClassName="w-32"
               className="h-9 text-[0.8125rem]"
             >
@@ -355,8 +466,16 @@ export function LeadsPage() {
 
       <BulkActionBar
         count={selectedIds.size}
-        onAssign={canAssign ? () => setDialog({ type: 'assign', leads: selectedLeads }) : null}
-        onExport={canExport ? () => setDialog({ type: 'export', leadIds: [...selectedIds] }) : null}
+        onAssign={
+          canAssign
+            ? () => setDialog({ type: "assign", leads: selectedLeads })
+            : null
+        }
+        onExport={
+          canExport
+            ? () => setDialog({ type: "export", leadIds: [...selectedIds] })
+            : null
+        }
         onClear={clearSelection}
       />
 
@@ -365,31 +484,43 @@ export function LeadsPage() {
           key={openLeadId}
           leadId={openLeadId}
           lookups={lookups}
-          onClose={() => update({ lead: '' })}
-          onAssign={(lead) => setDialog({ type: 'assign', leads: [lead] })}
+          onClose={() => update({ lead: "" })}
+          onAssign={(lead) => setDialog({ type: "assign", leads: [lead] })}
         />
       )}
 
-      {dialog?.type === 'add' && (
-        <AddLeadDialog lookups={lookups} onClose={() => setDialog(null)} onOpenLead={(id) => update({ lead: id })} />
+      {dialog?.type === "add" && (
+        <AddLeadDialog
+          lookups={lookups}
+          onClose={() => setDialog(null)}
+          onOpenLead={(id) => update({ lead: id })}
+        />
       )}
-      {dialog?.type === 'assign' && (
+      {dialog?.type === "assign" && (
         <AssignLeadsDialog
           leads={dialog.leads}
           onClose={() => setDialog(null)}
           onDone={clearSelection}
         />
       )}
-      {dialog?.type === 'export' && (
+      {dialog?.type === "export" && (
         <ExportLeadsDialog
           filters={apiFilters}
           leadIds={dialog.leadIds}
-          total={pagination ? { count: pagination.total, capped: pagination.totalIsCapped } : undefined}
-          summary={hasFilters ? `Everything in “${viewLabel}” matching your filters` : `Everything in “${viewLabel}”`}
+          total={
+            pagination
+              ? { count: pagination.total, capped: pagination.totalIsCapped }
+              : undefined
+          }
+          summary={
+            hasFilters
+              ? `Everything in “${viewLabel}” matching your filters`
+              : `Everything in “${viewLabel}”`
+          }
           maxRows={lookups.config?.limits.exportRows}
           onClose={() => setDialog(null)}
         />
       )}
     </div>
-  )
+  );
 }

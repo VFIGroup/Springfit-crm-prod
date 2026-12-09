@@ -166,6 +166,23 @@ describe('MyOperator calls', () => {
     assert.equal(await InboundLead.countDocuments({}), 0);
   });
 
+  it('filters IVR leads by call result and department, and lists departments', async () => {
+    await send(summary({ number: '9876500001' })).expect(200);
+    await send(summary({ number: '9876500002', status: 'missed' })).expect(200);
+    await waitForLeads(2);
+    const { api } = await server.signedIn({ role: 'admin' });
+    const list = async (query) => (await api.get(`/leads?${query}`)).body.data;
+    const ids = (data) => (data.items ?? data.leads ?? data.data ?? []).length;
+    assert.equal(ids(await list('call=missed')), 1);
+    assert.equal(ids(await list('call=answered')), 1);
+    assert.equal(ids(await list('department=Sales')), 2);
+    assert.equal(ids(await list('department=Nope')), 0);
+    assert.equal((await api.get('/leads?call=bogus')).status, 400);
+    const config = (await api.get('/leads/config')).body.data;
+    assert.deepEqual(config.ivr.departments, ['Sales']);
+    assert.equal(config.ivr.callResults[0].key, 'missed');
+  });
+
   it('refuses a missing or wrong key', async () => {
     assert.equal((await request(server.app).post(URL_).send(summary())).status, 401);
     assert.equal((await send(summary(), 'c'.repeat(40))).status, 401);

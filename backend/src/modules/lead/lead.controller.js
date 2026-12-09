@@ -4,6 +4,7 @@
 import { config } from '#config/env.js';
 import {
   COUNT_CAP,
+  IVR_CALL_RESULTS,
   LEAD_BRANDS,
   LEAD_LIMITS,
   LEAD_SOURCE_INFO,
@@ -21,10 +22,14 @@ import { prepareExport, streamExport } from './lead.export.js';
 import { toLeadDTO } from './lead.serializer.js';
 import * as leadService from './lead.service.js';
 
-export function getConfig(_req, res) {
+export async function getConfig(_req, res) {
   sendSuccess(res, {
     data: {
       sources: LEAD_SOURCE_INFO,
+      ivr: {
+        callResults: IVR_CALL_RESULTS.map(({ key, label }) => ({ key, label })),
+        departments: await leadService.ivrDepartments(),
+      },
       brands: LEAD_BRANDS,
       statuses: LEAD_STATUS_INFO,
       views: Object.values(LEAD_VIEWS),
