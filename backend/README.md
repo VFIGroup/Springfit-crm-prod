@@ -330,6 +330,24 @@ rate-limits per address, requires a phone number, and queues the answers encrypt
 adds the lead (source **Website**), merging duplicates as usual. Nothing in the call is secret,
 since it comes from visitors' browsers.
 
+### Lead sources: phone calls (MyOperator)
+
+Every **incoming** call to a brand's MyOperator number becomes a lead (source **IVR**): answered,
+missed or voicemail. A repeat call from the same number is merged into that caller's open lead.
+Outgoing calls, automated campaigns (OBD) and OTP calls are ignored.
+
+1. For each MyOperator account, make a random key and add it to `MYOPERATOR_WEBHOOK_KEYS`
+   (`brand=key`, comma-separated; two accounts may share a brand):
+   `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`
+2. In that account: **APIs & Webhook → Webhooks v2 → Create webhook**
+   - URL: `https://crm.vfigroup.org/api/v1/webhooks/myoperator`
+   - Event: **Call Summary** only (it has the agent and department)
+   - Authentication: **API Key**, in **Header**, name `x-crm-key`, value: the account's key
+
+The lead shows the call status, time, talk time, who answered, the department, the number
+called, the caller's location and any call notes. MyOperator retries failed deliveries for 24
+hours; a redelivered call is stored once (by call id).
+
 ## API
 
 Base URL: `/api/v1`. "Bearer" means `Authorization: Bearer <accessToken>`.

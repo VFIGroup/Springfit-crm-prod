@@ -88,6 +88,32 @@ const hostBrandMap = z
     return map;
   });
 
+/**
+ * "amore=<key>, springfit=<key>" -> Map { '<key>' => 'amore', … }.
+ * MyOperator accounts: each account's webhook sends its own key, which says the brand.
+ */
+const keyBrandMap = z
+  .string()
+  .optional()
+  .transform((value, ctx) => {
+    const map = new Map();
+    for (const pair of (value ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)) {
+      const [brand, key] = pair.split('=').map((part) => part.trim());
+      if (!LEAD_BRAND_KEYS.includes(brand) || !/^[A-Za-z0-9_-]{32,128}$/.test(key ?? '')) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `Each entry should look like amore=<random key of 32+ letters/digits> (brands: ${LEAD_BRAND_KEYS.join(', ')})`,
+        });
+        return z.NEVER;
+      }
+      map.set(key, brand);
+    }
+    return map;
+  });
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -165,6 +191,10 @@ const envSchema = z
     // ---- Website enquiry forms (lead capture script on the brand websites). ----
     // Which website sends leads for which brand. Empty: website leads are off.
     WEBSITE_ORIGIN_BRANDS: hostBrandMap,
+
+    // ---- MyOperator calls (IVR). See README "Lead sources: phone calls (MyOperator)". ----
+    // brand=key for each MyOperator account; the key is sent in the webhook's x-crm-key header.
+    MYOPERATOR_WEBHOOK_KEYS: keyBrandMap,
 
     // ---- Meta: pages connected through Facebook Login (Admin → Integrations). ----
     // For pages the System User can't be given (owned by a portfolio we can't access): someone
@@ -368,6 +398,11 @@ export const config = Object.freeze({
   website: {
     enabled: env.WEBSITE_ORIGIN_BRANDS.size > 0,
     originBrands: env.WEBSITE_ORIGIN_BRANDS,
+  },
+
+  myOperator: {
+    enabled: env.MYOPERATOR_WEBHOOK_KEYS.size > 0,
+    keyBrands: env.MYOPERATOR_WEBHOOK_KEYS,
   },
 
   email: {

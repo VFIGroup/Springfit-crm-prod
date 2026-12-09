@@ -12,6 +12,7 @@ import { InboundLead, INBOUND_LEAD_STATUSES as STATUS } from './inbound-lead.mod
 import { InboundLeadError } from './inbound-lead.service.js';
 import { processGoogleLead } from './google/google.service.js';
 import { processMetaLead } from './meta/meta.service.js';
+import { processMyOperatorCall } from './myoperator/myoperator.service.js';
 import { processWebsiteLead } from './website/website.service.js';
 
 /**
@@ -22,6 +23,7 @@ const HANDLERS = {
   [LEAD_SOURCES.META]: processMetaLead,
   [LEAD_SOURCES.GOOGLE]: processGoogleLead,
   [LEAD_SOURCES.WEBSITE]: processWebsiteLead,
+  [LEAD_SOURCES.IVR]: processMyOperatorCall,
 };
 
 const MINUTE = 60 * 1000;
