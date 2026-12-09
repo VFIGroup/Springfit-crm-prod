@@ -203,7 +203,7 @@ export function AssignLeadsDialog({ leads, onClose, onDone }) {
                 <Option key={team.id} selected={teamId === team.id} onSelect={() => setTeamId(team.id)}>
                   <span className="flex min-w-0 flex-col">
                     <span className="truncate text-sm font-semibold">{team.name}</span>
-                    <span className="text-xs text-muted">{team.region?.name ?? 'No region'}</span>
+                    {team.region && <span className="text-xs text-muted">{team.region.name}</span>}
                   </span>
                 </Option>
               ))
