@@ -189,42 +189,180 @@
     );
   }
 
+  /** The phone number's digits: the same enquiry seen twice (form + network) is sent once. */
+  function phoneKey(fields) {
+    for (var i = 0; i < fields.length; i++) {
+      var digits = fields[i].value.replace(/\D/g, "");
+      if (digits.length >= 10 && digits.length <= 15) return digits.slice(-10);
+    }
+    return JSON.stringify(fields);
+  }
+
+  function deliver(fields, formInfo) {
+    var key = phoneKey(fields);
+    if (recent[key] && Date.now() - recent[key] < 15000) return;
+    recent[key] = Date.now();
+
+    var body = JSON.stringify({
+      id: uuid(),
+      form: formInfo,
+      page: {
+        url: location.href.slice(0, 2000),
+        title: document.title.slice(0, 300),
+        referrer: document.referrer.slice(0, 500),
+      },
+      utm: readUtm(),
+      fields: fields.slice(0, 40),
+    });
+    var blob = new Blob([body], { type: "text/plain" });
+    if (!(navigator.sendBeacon && navigator.sendBeacon(ENDPOINT, blob))) {
+      realFetch(ENDPOINT, {
+        method: "POST",
+        body: blob,
+        mode: "no-cors",
+        keepalive: true,
+        credentials: "omit",
+      }).catch(function () {});
+    }
+  }
+
   function send(form) {
     try {
       var fields = collect(form);
       if (!fields.length || !isEnquiry(form, fields)) return;
-
-      // Some form apps fire submit twice (or the visitor double-clicks): send once.
-      var fingerprint = JSON.stringify(fields);
-      if (recent[fingerprint] && Date.now() - recent[fingerprint] < 3000)
-        return;
-      recent[fingerprint] = Date.now();
-
-      var body = JSON.stringify({
-        id: uuid(),
-        form: { name: formName(form), id: (form.id || "").slice(0, 200) },
-        page: {
-          url: location.href.slice(0, 2000),
-          title: document.title.slice(0, 300),
-          referrer: document.referrer.slice(0, 500),
-        },
-        utm: readUtm(),
-        fields: fields,
+      deliver(fields, {
+        name: formName(form),
+        id: (form.id || "").slice(0, 200),
       });
-      var blob = new Blob([body], { type: "text/plain" });
-      if (!(navigator.sendBeacon && navigator.sendBeacon(ENDPOINT, blob))) {
-        fetch(ENDPOINT, {
-          method: "POST",
-          body: blob,
-          mode: "no-cors",
-          keepalive: true,
-          credentials: "omit",
-        }).catch(function () {});
-      }
     } catch (e) {
       // Never break the website's own form.
     }
   }
+
+  // ---- Form apps that send in the background (SK Form Builder, Nerdy Form Builder) ----
+  // Their forms don't always fire "submit", so the request they send is read instead.
+
+  var FORM_APP_SUBMIT =
+    /formbuilder\.magento2extensions\.com\/api\/(?!verify|get|upload)|nerdy-apps\.com\/contact-form\/submit/i;
+  var realFetch = window.fetch ? window.fetch.bind(window) : null;
+
+  function entriesOf(body) {
+    var list = [];
+    try {
+      if (!body) return list;
+      if (typeof FormData !== "undefined" && body instanceof FormData) {
+        body.forEach(function (value, key) {
+          if (typeof value === "string") list.push([key, value]);
+        });
+      } else if (
+        typeof URLSearchParams !== "undefined" &&
+        body instanceof URLSearchParams
+      ) {
+        body.forEach(function (value, key) {
+          list.push([key, value]);
+        });
+      } else if (typeof body === "string") {
+        var text = body.trim();
+        if (text.charAt(0) === "{") {
+          var data = JSON.parse(text);
+          flatten(data, "", list);
+        } else {
+          new URLSearchParams(text).forEach(function (value, key) {
+            list.push([key, value]);
+          });
+        }
+      }
+    } catch (e) {}
+    return list;
+  }
+
+  function flatten(value, prefix, list) {
+    if (value === null || value === undefined || list.length > 60) return;
+    if (typeof value === "object") {
+      for (var key in value) {
+        if (Object.prototype.hasOwnProperty.call(value, key)) {
+          flatten(value[key], prefix ? prefix + "[" + key + "]" : key, list);
+        }
+      }
+    } else {
+      list.push([prefix, String(value)]);
+    }
+  }
+
+  function fromRequest(url, body) {
+    try {
+      if (!FORM_APP_SUBMIT.test(String(url))) return;
+      if (SKIP_PATH.test(location.pathname)) return;
+      var fields = [];
+      var container = null;
+      entriesOf(body).forEach(function (entry) {
+        var name = entry[0];
+        var value = String(entry[1] || "").trim();
+        if (
+          !value ||
+          value.length > 2000 ||
+          SKIP_FIELD.test(name) ||
+          /^(shop|form_?id|field_?id|lang|locale|page|url|customer_?id)$/i.test(
+            name,
+          )
+        )
+          return;
+        var el = null;
+        try {
+          el = document.querySelector('[name="' + cssEscape(name) + '"]');
+        } catch (e) {}
+        if (el && /^(hidden|password|file)$/i.test(el.type || "")) return;
+        if (el && !container)
+          container = el.closest("form, [sk-form-block], .sk-form, [data-id]");
+        fields.push({
+          name: name.slice(0, 200),
+          label: el ? labelFor(el) : name.slice(0, 200),
+          value: value,
+        });
+      });
+      if (!fields.length || !hasPhone(fields)) return;
+      var labels = fields
+        .map(function (field) {
+          return field.name + " " + field.label;
+        })
+        .join(" ");
+      var name = container ? formName(container) : document.title;
+      if (SKIP_TEXT.test(labels) || SKIP_TEXT.test(name)) return;
+      deliver(fields, {
+        name: name.slice(0, 200),
+        id: ((container && container.id) || "").slice(0, 200),
+      });
+    } catch (e) {}
+  }
+
+  if (realFetch) {
+    window.fetch = function (input, init) {
+      try {
+        var url = typeof input === "string" ? input : input && input.url;
+        if (init && init.body) fromRequest(url, init.body);
+      } catch (e) {}
+      return realFetch.apply(this, arguments);
+    };
+  }
+
+  if (window.XMLHttpRequest) {
+    var open = XMLHttpRequest.prototype.open;
+    var sendXhr = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function (method, url) {
+      try {
+        this.__vfiUrl = url;
+      } catch (e) {}
+      return open.apply(this, arguments);
+    };
+    XMLHttpRequest.prototype.send = function (body) {
+      try {
+        if (this.__vfiUrl) fromRequest(this.__vfiUrl, body);
+      } catch (e) {}
+      return sendXhr.apply(this, arguments);
+    };
+  }
+
+  // ---- Ordinary forms (Shopify contact form and the like) ----
 
   // Capture phase: runs even if the form app stops the event later on.
   document.addEventListener(
@@ -235,7 +373,7 @@
     true,
   );
 
-  // Form apps that send with JavaScript and never fire "submit": catch the click on their button.
+  // Forms sent with JavaScript that never fire "submit": catch the click on their button.
   document.addEventListener(
     "click",
     function (event) {
