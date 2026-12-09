@@ -9,6 +9,7 @@ import {
   createTeamSchema,
   listTeamsSchema,
   updateRegionSchema,
+  updateTeamMemberSchema,
   updateTeamSchema,
 } from './org.validation.js';
 
@@ -25,5 +26,11 @@ router.patch('/regions/:id', canManageOrg, validate(updateRegionSchema), orgCont
 router.get('/teams', validate(listTeamsSchema), orgController.listTeams);
 router.post('/teams', canManageOrg, validate(createTeamSchema), orgController.createTeam);
 router.patch('/teams/:id', canManageOrg, validate(updateTeamSchema), orgController.updateTeam);
+router.patch(
+  '/teams/:id/members/:userId',
+  canManageOrg,
+  validate(updateTeamMemberSchema),
+  orgController.updateTeamMember,
+);
 
 export default router;

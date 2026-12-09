@@ -23,6 +23,7 @@ import { INTAKE_OUTCOMES, ingestLead } from './lead-intake.service.js';
 import { LEAD_DETAIL_POPULATE, LEAD_SCOPE_FIELDS, manualPlacementFor } from './lead.access.js';
 import { prepareExport, streamExport } from './lead.export.js';
 import { toLeadDTO } from './lead.serializer.js';
+import * as transferService from './lead-transfer.service.js';
 import * as leadService from './lead.service.js';
 
 export async function getConfig(_req, res) {
@@ -113,6 +114,15 @@ export async function logCall(req, res) {
 export async function changeStatus(req, res) {
   const lead = await leadService.changeStatus(req.user, req.params.id, req.body);
   sendSuccess(res, { message: 'Status updated', data: { lead } });
+}
+
+export async function transferTargets(req, res) {
+  sendSuccess(res, { data: { users: await transferService.transferTargets(req.user) } });
+}
+
+export async function requestTransfer(req, res) {
+  const transfer = await transferService.requestTransfer(req.user, req.params.id, req.body);
+  sendSuccess(res, { statusCode: 201, message: 'Transfer request sent', data: { transfer } });
 }
 
 export async function listAssignees(req, res) {

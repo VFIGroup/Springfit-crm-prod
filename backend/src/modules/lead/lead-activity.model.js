@@ -11,6 +11,12 @@ export const LEAD_ACTIVITY_TYPES = Object.freeze({
   // A call was logged (and usually the status updated in the same step).
   CALL_LOGGED: 'call_logged',
   STATUS_CHANGED: 'status_changed',
+  // Transfer requests between teammates (see lead-transfer.service.js).
+  TRANSFER_REQUESTED: 'transfer_requested',
+  TRANSFERRED: 'transferred',
+  TRANSFER_DECLINED: 'transfer_declined',
+  TRANSFER_CANCELLED: 'transfer_cancelled',
+  TRANSFER_EXPIRED: 'transfer_expired',
 });
 
 /**
@@ -23,6 +29,8 @@ export const LEAD_ACTIVITY_TYPES = Object.freeze({
  *   note                    { text }
  *   call_logged             { attempt, outcome, note? }
  *   status_changed          { from, to, followUpAt?, junkReason?, junkNote? }
+ *   assigned                also { via: 'round_robin' } when the rotation picked the person
+ *   transfer_*              { from: {id, name}, to: {id, name}, note?, reason? }
  */
 const leadActivitySchema = new mongoose.Schema(
   {

@@ -6,6 +6,7 @@ import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { startGoogleAdsReader, stopGoogleAdsReader } from '#modules/integration/google/google-ads.reader.js';
 import { startInboundLeadWorker, stopInboundLeadWorker } from '#modules/integration/inbound-lead.worker.js';
+import { expireStaleTransfers } from '#modules/lead/lead-transfer.service.js';
 import { ensureDefaultRoles } from '#modules/role/role.service.js';
 import { createApp } from './app.js';
 
@@ -54,6 +55,15 @@ async function start() {
         '(once connected: npm run google -- connect)',
     );
   }
+
+  // Expire unanswered transfer requests (and tell the senders) even when nobody is looking.
+  const transferExpiry = setInterval(
+    () => {
+      expireStaleTransfers().catch((error) => logger.error({ err: error }, 'Transfer expiry failed'));
+    },
+    5 * 60 * 1000,
+  );
+  transferExpiry.unref();
 
   // Keep idle connections open longer than typical load balancers (AWS ALB: 60s)
   // to avoid intermittent 502 errors.

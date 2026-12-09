@@ -10,6 +10,8 @@ const teamSchema = new mongoose.Schema(
     region: { type: mongoose.Schema.Types.ObjectId, ref: 'Region', default: null },
     // The brand this team sells (e.g. the Springfit sales team). Optional.
     brand: { type: String, enum: [...LEAD_BRAND_KEYS, null], default: null },
+    // New leads for the team's brand go to its members in turn (round robin).
+    autoAssign: { type: Boolean, default: false },
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true, toJSON: toJSONOptions() },

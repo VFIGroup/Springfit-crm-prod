@@ -203,6 +203,21 @@ export const logCallSchema = {
     .strict(),
 };
 
+export const requestTransferSchema = {
+  params: idParams('Lead id'),
+  body: z
+    .object({
+      toUserId: objectId('Teammate'),
+      note: z
+        .string({ error: 'Note must be text' })
+        .trim()
+        .max(300, 'Keep the note under 300 characters')
+        .optional()
+        .transform((value) => value || undefined),
+    })
+    .strict(),
+};
+
 export const assigneesSchema = {
   query: z.object({
     search: z.string().trim().max(100).optional(),

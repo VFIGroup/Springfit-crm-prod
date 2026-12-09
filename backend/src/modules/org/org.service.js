@@ -6,13 +6,18 @@ import { PERMISSIONS } from '#constants/permissions.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { diffChanges, recordAudit } from '#modules/audit/audit.service.js';
 import { User } from '#modules/user/user.model.js';
+import { leadWorkerRoleIds } from '#modules/lead/round-robin.service.js';
 import { hasPermission } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
 import { Region } from './region.model.js';
 import { Team } from './team.model.js';
 
 const snapshot = (doc) => ({ name: doc.name, isActive: doc.isActive });
-const teamSnapshot = (team) => ({ ...snapshot(team), brand: team.brand ?? null });
+const teamSnapshot = (team) => ({
+  ...snapshot(team),
+  brand: team.brand ?? null,
+  autoAssign: Boolean(team.autoAssign),
+});
 
 /** { "<id>": count } from an aggregation grouped by `field`. */
 async function countBy(Model, field, match = {}) {
@@ -78,17 +83,19 @@ export async function updateRegion(actor, regionId, updates, requestInfo) {
 export async function listTeams(actor, { regionId } = {}) {
   const filter = regionId ? { region: regionId } : {};
   const withMembers = hasPermission(actor, PERMISSIONS.USER_VIEW);
-  const [teams, userCounts, members] = await Promise.all([
+  const [teams, userCounts, members, workerRoles] = await Promise.all([
     Team.find(filter).sort({ name: 1 }).populate('region', 'name'),
     countBy(User, 'team', { isActive: true }),
     withMembers
       ? User.find({ team: { $ne: null }, isActive: true })
           .sort({ name: 1 })
-          .select('name title team role')
+          .select('name title team role inRotation lastAutoAssignedAt')
           .populate('role', 'name')
           .lean()
       : [],
+    withMembers ? leadWorkerRoleIds() : [],
   ]);
+  const workerRoleSet = new Set(workerRoles.map(String));
 
   const membersByTeam = new Map();
   for (const user of members) {
@@ -99,6 +106,10 @@ export async function listTeams(actor, { regionId } = {}) {
       name: user.name,
       title: user.title ?? null,
       role: user.role ? { id: String(user.role._id), name: user.role.name } : null,
+      // Round robin: can this person be given leads, are they in the rotation, when did they last get one.
+      canTakeLeads: Boolean(user.role && workerRoleSet.has(String(user.role._id))),
+      inRotation: user.inRotation !== false,
+      lastAutoAssignedAt: user.lastAutoAssignedAt ?? null,
     });
   }
 
@@ -109,7 +120,7 @@ export async function listTeams(actor, { regionId } = {}) {
   }));
 }
 
-export async function createTeam(actor, { name, brand, regionId }, requestInfo) {
+export async function createTeam(actor, { name, brand, autoAssign = false, regionId }, requestInfo) {
   let region = null;
   if (regionId) {
     region = await Region.findById(regionId);
@@ -120,7 +131,7 @@ export async function createTeam(actor, { name, brand, regionId }, requestInfo) 
     }
   }
 
-  const team = await Team.create({ name, brand: brand ?? null, region: region?._id ?? null });
+  const team = await Team.create({ name, brand: brand ?? null, autoAssign, region: region?._id ?? null });
   await recordAudit({
     actor,
     action: AUDIT_ACTIONS.TEAM_CREATE,
@@ -147,4 +158,23 @@ export async function updateTeam(actor, teamId, updates, requestInfo) {
     requestInfo,
   });
   return team.populate('region', 'name');
+}
+
+/** Pauses or resumes one team member in the round robin (e.g. while they're on leave). */
+export async function updateTeamMember(actor, teamId, userId, { inRotation }, requestInfo) {
+  const user = await User.findOneAndUpdate(
+    { _id: userId, team: teamId },
+    { $set: { inRotation } },
+    { returnDocument: 'after' },
+  ).select('name inRotation');
+  if (!user) throw ApiError.notFound('That person is not in this team');
+
+  await recordAudit({
+    actor,
+    action: AUDIT_ACTIONS.TEAM_UPDATE,
+    target: { type: 'team', id: teamId },
+    changes: { member: user.name, inRotation },
+    requestInfo,
+  });
+  return { id: String(user._id), name: user.name, inRotation: user.inRotation };
 }

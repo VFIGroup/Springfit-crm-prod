@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router'
+import { useNotificationStream } from '../api/useNotificationStream'
 import { IntegrationAlerts } from '../components/IntegrationAlerts'
 import { MobileMenu, MobileTopBar } from '../components/MobileNav'
 import { Sidebar } from '../components/Sidebar'
@@ -29,6 +30,8 @@ function readCollapsed() {
  * instead of scrolling as a whole; it then scrolls its own content (e.g. the Leads table).
  */
 export function AppLayout() {
+  useNotificationStream() // live notifications, unread badge and toasts
+
   const [menuOpen, setMenuOpen] = useState(false)
   const openMenu = useCallback(() => setMenuOpen(true), [])
   const closeMenu = useCallback(() => setMenuOpen(false), [])

@@ -308,17 +308,34 @@ describe('Assigning leads', () => {
       leadIds: [mine, theirs],
       assigneeId: String(execA2.user._id),
     });
-    assert.deepEqual(res.body.data, { assigned: 1, unchanged: 0, skipped: 1, fromHistory: 0 });
+    assert.deepEqual(res.body.data, {
+      assigned: 1,
+      unchanged: 0,
+      skipped: 1,
+      fromHistory: 0,
+      toTeamQueue: 0,
+      people: 1,
+    });
     assert.equal(String((await Lead.findById(theirs).lean()).assignedTo), String(execC.user._id));
     assert.ok(await server.models.AuditLog.exists({ actor: teamLead.user._id, action: 'lead.bulk_assign' }));
   });
 
-  it('can send leads to a team queue or share them evenly between people', async () => {
+  it('sends leads to a team by round robin (queue when nobody is available), or shares them evenly', async () => {
+    // Team C's only member is Arjun: the team's lead goes to him.
     const toTeam = (await ingest({})).id;
     await admin.api.post('/leads/assign', { leadIds: [toTeam], teamId: String(teamC._id) });
-    const queued = await Lead.findById(toTeam).lean();
+    const routed = await Lead.findById(toTeam).lean();
+    assert.equal(String(routed.assignedTo), String(execC.user._id));
+    assert.equal(String(routed.team), String(teamC._id));
+
+    // A team with nobody in it keeps the lead in its queue.
+    const empty = await server.createTeam('Empty Team', south);
+    const queuedId = (await ingest({})).id;
+    const queuedRes = await admin.api.post('/leads/assign', { leadIds: [queuedId], teamId: String(empty._id) });
+    assert.equal(queuedRes.body.data.toTeamQueue, 1);
+    const queued = await Lead.findById(queuedId).lean();
     assert.equal(queued.assignedTo, null);
-    assert.equal(String(queued.team), String(teamC._id));
+    assert.equal(String(queued.team), String(empty._id));
 
     const pairA = await server.signedIn({ role: 'sales-exec', team: teamA, name: 'Even One' });
     const pairB = await server.signedIn({ role: 'sales-exec', team: teamA, name: 'Even Two' });
@@ -520,7 +537,7 @@ describe('History leads', () => {
     assert.equal(lead.receivedAt.toISOString(), active.lead.receivedAt.toISOString());
   });
 
-  it('leave History when given to a person, but stay when sent to a team queue', async () => {
+  it("leave History when given to a person, but stay when waiting in a team's queue", async () => {
     const toPerson = await historyLead();
     const toTeam = await historyLead();
 
@@ -531,11 +548,15 @@ describe('History leads', () => {
     assert.equal(personRes.body.data.fromHistory, 1);
     assert.equal((await Lead.findById(toPerson.id).lean()).isHistory, false);
 
+    // Nobody in the rotation: the lead waits in the team's queue and stays in History.
+    await server.models.User.updateMany({ team: teamA._id }, { inRotation: false });
     const teamRes = await admin.api.post('/leads/assign', {
       leadIds: [toTeam.id],
       teamId: String(teamA._id),
     });
+    await server.models.User.updateMany({ team: teamA._id }, { inRotation: true });
     assert.equal(teamRes.body.data.fromHistory, 0);
+    assert.equal(teamRes.body.data.toTeamQueue, 1);
     assert.equal((await Lead.findById(toTeam.id).lean()).isHistory, true);
 
     // The team lead finds the queued History lead in their History view.

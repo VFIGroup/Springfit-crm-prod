@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { useAddLeadNote, useLead, useLeadActivity } from '../../api/leads'
+import { useCancelTransfer } from '../../api/notifications'
 import { useAuth } from '../../auth/useAuth'
 import {
   ClockIcon,
@@ -10,8 +11,10 @@ import {
   PhoneIcon,
   RefreshIcon,
   TagIcon,
+  TransferIcon,
   UserPlusIcon,
   UsersIcon,
+  XCircleIcon,
 } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
 import { Avatar } from '../../components/ui/Avatar'
@@ -27,6 +30,7 @@ import { cn } from '../../lib/cn'
 import { formatDateTime, formatRelativeTime } from '../../lib/format'
 import { LeadProgress } from './LeadProgress'
 import { PhoneReveal } from './PhoneReveal'
+import { TransferLeadDialog } from './TransferLeadDialog'
 import { toneFor } from './leadFormat'
 
 function Section({ title, action, children, className }) {
@@ -75,6 +79,18 @@ const ACTIVITY_STYLE = {
   note: { icon: NoteIcon, tile: 'bg-lavender text-lavender-ink' },
   call_logged: { icon: PhoneIcon, tile: 'bg-sky text-sky-ink' },
   status_changed: { icon: TagIcon, tile: 'bg-sun text-sun-ink' },
+  transfer_requested: { icon: TransferIcon, tile: 'bg-lavender text-lavender-ink' },
+  transferred: { icon: TransferIcon, tile: 'bg-mint text-mint-ink' },
+  transfer_declined: { icon: XCircleIcon, tile: 'bg-rose text-rose-ink' },
+  transfer_cancelled: { icon: XCircleIcon, tile: 'bg-neutral text-neutral-ink' },
+  transfer_expired: { icon: ClockIcon, tile: 'bg-neutral text-neutral-ink' },
+}
+
+const TRANSFER_CANCEL_TEXT = {
+  sender: 'Withdrawn by the sender',
+  reassigned: 'Cancelled because the lead was reassigned',
+  closed: 'Cancelled because the lead was closed',
+  lead_changed: 'Cancelled because the lead changed hands',
 }
 
 const labelIn = (list, key) => list?.find((item) => item.key === key)?.label ?? key
@@ -91,8 +107,22 @@ function describeActivity(activity, lookups) {
     case 'assigned': {
       const to = data.to?.user ? data.to.user.name : data.to?.team ? `${data.to.team.name} queue` : 'someone'
       const from = data.from?.user?.name ?? (data.from?.team ? `${data.from.team.name} queue` : null)
-      return { title: `Assigned to ${to}`, detail: from ? `Previously with ${from}` : '' }
+      const detail = [data.via === 'round_robin' && data.to?.user ? 'Team rotation (round robin)' : '', from ? `Previously with ${from}` : '']
+      return { title: `Assigned to ${to}`, detail: detail.filter(Boolean).join(' · ') }
     }
+    case 'transfer_requested':
+      return { title: `${data.from?.name ?? 'Someone'} asked ${data.to?.name ?? 'a teammate'} to take this lead`, note: data.note }
+    case 'transferred':
+      return { title: `Transferred to ${data.to?.name}`, detail: `${data.to?.name} accepted the request from ${data.from?.name}` }
+    case 'transfer_declined':
+      return { title: `${data.to?.name} declined the transfer`, detail: `Stays with ${data.from?.name}` }
+    case 'transfer_cancelled':
+      return {
+        title: `Transfer to ${data.to?.name} cancelled`,
+        detail: TRANSFER_CANCEL_TEXT[data.reason] ?? '',
+      }
+    case 'transfer_expired':
+      return { title: `Transfer to ${data.to?.name} expired`, detail: 'No answer within 48 hours' }
     case 'note':
       return { title: 'Note', note: data.text }
     case 'call_logged':
@@ -225,15 +255,56 @@ function NoteComposer({ leadId, maxLength }) {
  * Side panel for one lead: contact (with reveal), owner, enquiry details and the timeline.
  * Opened with ?lead=<id>, so it survives refresh and can be shared as a link.
  */
+/** "Waiting for X to accept" while a transfer request for this lead is open. */
+function PendingTransferBanner({ transfer, isSender }) {
+  const cancel = useCancelTransfer()
+  const toast = useToast()
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-control border border-lavender bg-lavender/40 px-4 py-3">
+      <span className="flex size-8 flex-none items-center justify-center rounded-lg bg-lavender text-lavender-ink">
+        <TransferIcon size={16} />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-[0.84375rem] font-semibold">
+          Waiting for {transfer.to?.name} to accept the transfer
+        </span>
+        <span className="text-xs text-muted">
+          Requested by {transfer.from?.name} {formatRelativeTime(transfer.createdAt)}
+          {transfer.note && ` · “${transfer.note}”`}
+        </span>
+      </div>
+      {isSender && (
+        <Button
+          size="sm"
+          variant="ghost"
+          loading={cancel.isPending}
+          onClick={() =>
+            cancel.mutate(transfer.id, {
+              onSuccess: () => toast.success('Request withdrawn', 'The lead stays with you.'),
+              onError: (error) => toast.error('Could not withdraw', error.message),
+            })
+          }
+        >
+          Withdraw
+        </Button>
+      )}
+    </div>
+  )
+}
+
 export function LeadDrawer({ leadId, lookups, onClose, onAssign }) {
-  const { can } = useAuth()
+  const { can, user } = useAuth()
   const leadQuery = useLead(leadId)
   const lead = leadQuery.data
+  const [transferOpen, setTransferOpen] = useState(false)
 
   const source = lead ? lookups.source(lead.source) : null
   const status = lead ? lookups.status(lead.status) : null
   const campaign = lead?.campaign ?? {}
   const canAssign = can(P.LEAD_ASSIGN)
+  const ownsLead = Boolean(lead?.assignedTo && lead.assignedTo.id === user?.id)
+  const pendingTransfer = lead?.pendingTransfer ?? null
+  const canTransfer = can(P.LEAD_TRANSFER) && ownsLead && lead?.isOpen && !pendingTransfer
 
   return (
     <Dialog
@@ -329,14 +400,32 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign }) {
           <Section
             title="Owner"
             action={
-              canAssign && (
-                <Button variant="soft" size="sm" className="h-8 gap-1.5 rounded-lg" onClick={() => onAssign(lead)}>
-                  <UserPlusIcon size={15} />
-                  {lead.assignedTo ? 'Reassign' : 'Assign'}
-                </Button>
+              (canAssign || canTransfer) && (
+                <div className="flex gap-2">
+                  {canTransfer && (
+                    <Button
+                      variant={canAssign ? 'ghost' : 'soft'}
+                      size="sm"
+                      className="h-8 gap-1.5 rounded-lg"
+                      onClick={() => setTransferOpen(true)}
+                    >
+                      <TransferIcon size={15} />
+                      Transfer
+                    </Button>
+                  )}
+                  {canAssign && (
+                    <Button variant="soft" size="sm" className="h-8 gap-1.5 rounded-lg" onClick={() => onAssign(lead)}>
+                      <UserPlusIcon size={15} />
+                      {lead.assignedTo ? 'Reassign' : 'Assign'}
+                    </Button>
+                  )}
+                </div>
               )
             }
           >
+            {pendingTransfer && (
+              <PendingTransferBanner transfer={pendingTransfer} isSender={pendingTransfer.from?.id === user?.id} />
+            )}
             <div className="flex items-center gap-3 rounded-control border border-line px-4 py-3.5">
               {lead.assignedTo ? (
                 <>
@@ -395,6 +484,7 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign }) {
           </Section>
         </div>
       )}
+      {lead && transferOpen && <TransferLeadDialog lead={lead} onClose={() => setTransferOpen(false)} />}
     </Dialog>
   )
 }

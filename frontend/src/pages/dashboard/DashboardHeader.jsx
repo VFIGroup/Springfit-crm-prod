@@ -19,7 +19,7 @@ export function DashboardHeader() {
       actions={
         <>
           <SearchField label="Search leads" placeholder="Search name, phone or city" />
-          <NotificationsButton hasUnread />
+          <NotificationsButton />
           <Button className="h-11.5 gap-2">
             <PlusIcon size={18} />
             Add lead

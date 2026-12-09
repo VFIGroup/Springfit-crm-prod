@@ -9,7 +9,7 @@ import { formatCount } from './leadFormat'
  *
  * views: [{ key, label, hint }]   counts: { [key]: { count, capped } }
  */
-export function LeadViewTabs({ views, value, counts, onChange }) {
+export function LeadViewTabs({ views, value, counts, onChange, label = 'Lead views' }) {
   const containerRef = useRef(null)
   const [indicator, setIndicator] = useState(null)
 
@@ -30,7 +30,7 @@ export function LeadViewTabs({ views, value, counts, onChange }) {
     <div
       ref={containerRef}
       role="group"
-      aria-label="Lead views"
+      aria-label={label}
       className="relative flex w-fit max-w-full gap-1 overflow-x-auto rounded-control border border-line bg-page/70 p-1 scrollbar-thin"
     >
       {indicator && (

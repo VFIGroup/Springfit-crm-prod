@@ -1,0 +1,25 @@
+/**
+ * In-process publish/subscribe for live notifications (the SSE stream subscribes, notify()
+ * publishes). Fine for one server process. With several processes or servers, replace the
+ * emitter with Redis pub/sub here; nothing else changes.
+ */
+import { EventEmitter } from 'node:events';
+
+const emitter = new EventEmitter();
+emitter.setMaxListeners(0); // one listener per open browser tab
+
+const channel = (userId) => `user:${userId}`;
+
+export function publish(userId, event) {
+  emitter.emit(channel(userId), event);
+}
+
+/** @returns {() => void} unsubscribe */
+export function subscribe(userId, listener) {
+  emitter.on(channel(userId), listener);
+  return () => emitter.off(channel(userId), listener);
+}
+
+export function listenerCount(userId) {
+  return emitter.listenerCount(channel(userId));
+}

@@ -36,6 +36,10 @@ const userSchema = new mongoose.Schema(
     // Copied from the team when the user has one, so region-scoped queries need a single filter.
     region: { type: ObjectId, ref: 'Region', default: null, index: true },
     isActive: { type: Boolean, default: true },
+    // Round robin: whether this person gets their team's automatic leads (off = paused, e.g. on
+    // leave), and when they last got one (the person who waited longest goes next).
+    inRotation: { type: Boolean, default: true },
+    lastAutoAssignedAt: { type: Date, default: null },
     createdBy: { type: ObjectId, ref: 'User', default: null },
     // Bumped to invalidate every access token issued so far (see utils/jwt.js).
     tokenVersion: { type: Number, default: 0 },
@@ -49,6 +53,7 @@ const userSchema = new mongoose.Schema(
 );
 
 userSchema.index({ createdAt: -1 });
+userSchema.index({ team: 1, isActive: 1, inRotation: 1, lastAutoAssignedAt: 1 });
 
 userSchema.virtual('status').get(function status() {
   return this.isActive ? USER_STATUSES.ACTIVE : USER_STATUSES.DEACTIVATED;

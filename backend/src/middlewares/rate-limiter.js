@@ -5,9 +5,10 @@
  * When you run more than one instance, plug in a shared store (e.g. `rate-limit-redis`)
  * via the `store` option below.
  */
-import { rateLimit } from 'express-rate-limit';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { config } from '#config/env.js';
 import { ApiError } from '#utils/api-error.js';
+import { verifyAccessToken } from '#utils/jwt.js';
 
 const MINUTE = 60 * 1000;
 
@@ -24,10 +25,27 @@ function createLimiter({ windowMs, limit, message, skipSuccessfulRequests = fals
   });
 }
 
+/**
+ * Signed-in requests count per person, everything else per IP. The whole office shares one
+ * public IP, so counting signed-in staff per IP would lock everyone out at once.
+ */
+function userOrIpKey(req) {
+  const [scheme, token] = (req.get('authorization') ?? '').split(' ');
+  if (scheme === 'Bearer' && token) {
+    try {
+      return `user:${verifyAccessToken(token).sub}`;
+    } catch {
+      // Expired or invalid: fall through to the IP.
+    }
+  }
+  return `ip:${ipKeyGenerator(req.ip)}`;
+}
+
 /** Applied to the whole API. */
 export const apiLimiter = createLimiter({
   windowMs: 15 * MINUTE,
   limit: 1000,
+  keyGenerator: userOrIpKey,
   message: 'Too many requests. Please slow down and try again shortly.',
 });
 

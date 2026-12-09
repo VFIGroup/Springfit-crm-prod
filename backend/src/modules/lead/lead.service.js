@@ -21,7 +21,6 @@ import { AUDIT_ACTIONS, AuditLog } from '#modules/audit/audit-log.model.js';
 import { recordAudit } from '#modules/audit/audit.service.js';
 import { Team } from '#modules/org/team.model.js';
 import { getCachedRole } from '#modules/role/role.cache.js';
-import { Role } from '#modules/role/role.model.js';
 import { User } from '#modules/user/user.model.js';
 import { hasPermission, isInScope, scopeFilter } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
@@ -30,10 +29,15 @@ import { paginationMeta, skipFor } from '#utils/pagination.js';
 import { formatPhone, normalizePhone } from '#utils/phone.js';
 import { escapeRegex } from '#utils/string.js';
 import { phoneHashFor } from './lead-intake.service.js';
+import { NOTIFICATION_TYPES } from '#modules/notification/notification.model.js';
+import { notify } from '#modules/notification/notification.service.js';
 import { LEAD_ACTIVITY_TYPES, LeadActivity } from './lead-activity.model.js';
+import { TRANSFER_CANCEL_REASONS } from './lead-transfer.model.js';
+import { cancelPendingTransfers, pendingTransferFor } from './lead-transfer.service.js';
 import { LEAD_DETAIL_POPULATE, LEAD_LIST_POPULATE, findLeadInScope, leadScopeFilter } from './lead.access.js';
 import { Lead } from './lead.model.js';
 import { toActivityDTO, toLeadDTO } from './lead.serializer.js';
+import { LEAD_WORKER_PERMISSIONS, leadWorkerRoleIds, nextMember } from './round-robin.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const USER_SCOPE_FIELDS = { ownerField: '_id' };
@@ -275,7 +279,7 @@ export async function getFutureSummary(actor, filters) {
 
 export async function getLead(actor, leadId) {
   const lead = await findLeadInScope(actor, leadId, { populate: LEAD_DETAIL_POPULATE });
-  return toLeadDTO(lead, actor, { detail: true });
+  return { ...toLeadDTO(lead, actor, { detail: true }), pendingTransfer: await pendingTransferFor(lead._id) };
 }
 
 export async function listActivity(actor, leadId, { page, limit }) {
@@ -416,6 +420,7 @@ export async function changeStatus(actor, leadId, input) {
   if (!change) return getLead(actor, lead._id);
 
   await saveFlowUpdate(lead, { $set: change.set });
+  if (!change.set.isOpen) await cancelPendingTransfers([lead._id], TRANSFER_CANCEL_REASONS.CLOSED, actor.id);
   await LeadActivity.create({
     lead: lead._id,
     type: LEAD_ACTIVITY_TYPES.STATUS_CHANGED,
@@ -467,21 +472,14 @@ export async function logCall(actor, leadId, { outcome, note, ...statusInput }) 
     });
   }
   await LeadActivity.insertMany(activities);
+  if (change && !change.set.isOpen) {
+    await cancelPendingTransfers([lead._id], TRANSFER_CANCEL_REASONS.CLOSED, actor.id);
+  }
   return getLead(actor, lead._id);
 }
 
 // ---------------------------------------------------------------------------
 // Assignment
-
-/** Only people who can work leads (see and update them) can be given leads. */
-const LEAD_WORKER_PERMISSIONS = [PERMISSIONS.LEAD_VIEW, PERMISSIONS.LEAD_UPDATE];
-
-async function leadWorkerRoleIds() {
-  const roles = await Role.find({ permissions: { $all: LEAD_WORKER_PERMISSIONS } })
-    .select('_id')
-    .lean();
-  return roles.map((role) => role._id);
-}
 
 /** Teams this actor may hand leads to. */
 function assignableTeamFilter(actor) {
@@ -580,32 +578,51 @@ const describeOwner = (lead) => ({
   team: lead.team ? { id: String(lead.team._id), name: lead.team.name } : null,
 });
 
+/** Tells each person who received leads (one notification per person, not one per lead). */
+async function notifyAssignees(actor, received, { roundRobin }) {
+  for (const [userId, leads] of received) {
+    if (sameId(userId, actor.id)) continue;
+    const single = leads.length === 1;
+    await notify([userId], {
+      type: NOTIFICATION_TYPES.LEAD_ASSIGNED,
+      title: single ? `New lead assigned: ${leads[0].name}` : `${leads.length} new leads assigned to you`,
+      body: roundRobin ? `Your turn in the team rotation · by ${actor.name}` : `Assigned by ${actor.name}`,
+      lead: single ? leads[0].id : null,
+      actor: actor.id,
+      data: { count: leads.length, leadIds: leads.slice(0, 20).map((lead) => String(lead.id)) },
+    });
+  }
+}
+
 /**
- * Assign leads to one person, one team (its queue, no owner), or share them evenly between
- * several people (fewest open leads first). Leads outside the actor's scope are skipped.
+ * Assign leads to one person, a team, or share them evenly between several people (fewest open
+ * leads first). Leads outside the actor's scope are skipped.
+ *
+ * A team means round robin: each lead goes to the next member in the team's rotation. A lead
+ * already with someone in that team stays with them. If nobody in the team is available, leads
+ * wait in the team's queue.
  */
 export async function assignLeads(actor, { leadIds, assigneeId, teamId, distributeTo }, requestInfo) {
   // Work out the target(s) first, so a bad target fails before anything changes.
-  let targets;
+  let team = null;
+  let people = [];
   if (teamId) {
-    const team = await resolveTeam(actor, teamId);
-    targets = [{ kind: 'team', team }];
+    team = await resolveTeam(actor, teamId);
   } else {
     const ids = assigneeId ? [assigneeId] : distributeTo;
-    const people = await Promise.all(ids.map((id) => resolveAssignee(actor, id)));
+    people = await Promise.all(ids.map((id) => resolveAssignee(actor, id)));
     if (distributeTo) {
       const loads = await Lead.aggregate([
-        { $match: { assignedTo: { $in: people.map((person) => person.id) }, isOpen: true } },
+        { $match: { assignedTo: { $in: people.map((member) => member.id) }, isOpen: true } },
         { $group: { _id: '$assignedTo', count: { $sum: 1 } } },
       ]);
       const loadById = new Map(loads.map((row) => [String(row._id), row.count]));
       people.sort((a, b) => (loadById.get(String(a.id)) ?? 0) - (loadById.get(String(b.id)) ?? 0));
     }
-    targets = people.map((person) => ({ kind: 'user', person }));
   }
 
   const leads = await Lead.find({ $and: [{ _id: { $in: leadIds } }, leadScopeFilter(actor)] })
-    .select('assignedTo team region isHistory')
+    .select('name assignedTo team region isHistory')
     .populate([
       { path: 'assignedTo', select: 'name' },
       { path: 'team', select: 'name' },
@@ -615,24 +632,50 @@ export async function assignLeads(actor, { leadIds, assigneeId, teamId, distribu
   const now = new Date();
   const writes = [];
   const activities = [];
+  const received = new Map(); // userId -> [{ id, name }]
   let unchanged = 0;
   let fromHistory = 0;
+  let toTeamQueue = 0;
+  let rotationEmpty = false;
 
-  leads.forEach((lead, index) => {
-    const target = targets[index % targets.length];
-    const set =
-      target.kind === 'team'
-        ? { assignedTo: null, team: target.team._id, region: target.team.region }
-        : { assignedTo: target.person.id, team: target.person.team, region: target.person.region };
+  for (const [index, lead] of leads.entries()) {
+    let set;
+    let toDescription;
+    let viaRoundRobin = false;
 
-    const sameOwner = sameId(lead.assignedTo?._id, set.assignedTo) && sameId(lead.team?._id, set.team);
-    if (sameOwner) {
-      unchanged += 1;
-      return;
+    if (team) {
+      // Already with someone in this team: leave it there.
+      if (lead.assignedTo && sameId(lead.team?._id, team._id)) {
+        unchanged += 1;
+        continue;
+      }
+      const member = rotationEmpty ? null : await nextMember(team._id);
+      if (member) {
+        viaRoundRobin = true;
+        set = { assignedTo: member._id, team: team._id, region: member.region ?? team.region ?? null };
+        toDescription = { user: { id: String(member._id), name: member.name }, team: null };
+      } else {
+        rotationEmpty = true; // don't ask again for every remaining lead
+        if (!lead.assignedTo && sameId(lead.team?._id, team._id)) {
+          unchanged += 1;
+          continue;
+        }
+        toTeamQueue += 1;
+        set = { assignedTo: null, team: team._id, region: team.region ?? null };
+        toDescription = { user: null, team: { id: String(team._id), name: team.name } };
+      }
+    } else {
+      const target = people[index % people.length];
+      set = { assignedTo: target.id, team: target.team, region: target.region };
+      if (sameId(lead.assignedTo?._id, set.assignedTo) && sameId(lead.team?._id, set.team)) {
+        unchanged += 1;
+        continue;
+      }
+      toDescription = { user: { id: String(target.id), name: target.name }, team: null };
     }
 
     // Given to a person, a History lead becomes active work. A team queue keeps it in History.
-    const leavesHistory = lead.isHistory && target.kind === 'user';
+    const leavesHistory = lead.isHistory && Boolean(set.assignedTo);
     if (leavesHistory) fromHistory += 1;
 
     writes.push({
@@ -653,22 +696,34 @@ export async function assignLeads(actor, { leadIds, assigneeId, teamId, distribu
       lead: lead._id,
       type: LEAD_ACTIVITY_TYPES.ASSIGNED,
       actor: actor.id,
-      data: {
-        from: describeOwner(lead),
-        to:
-          target.kind === 'team'
-            ? { user: null, team: { id: String(target.team._id), name: target.team.name } }
-            : { user: { id: String(target.person.id), name: target.person.name }, team: null },
-      },
+      data: { from: describeOwner(lead), to: toDescription, ...(viaRoundRobin && { via: 'round_robin' }) },
     });
-  });
+    if (set.assignedTo) {
+      const key = String(set.assignedTo);
+      if (!received.has(key)) received.set(key, []);
+      received.get(key).push({ id: lead._id, name: lead.name });
+    }
+  }
 
   if (writes.length > 0) {
     await Lead.bulkWrite(writes, { ordered: false });
     await LeadActivity.insertMany(activities);
+    await cancelPendingTransfers(
+      writes.map((write) => write.updateOne.filter._id),
+      TRANSFER_CANCEL_REASONS.REASSIGNED,
+      actor.id,
+    );
+    await notifyAssignees(actor, received, { roundRobin: Boolean(team) });
   }
 
-  const result = { assigned: writes.length, unchanged, skipped: leadIds.length - leads.length, fromHistory };
+  const result = {
+    assigned: writes.length,
+    unchanged,
+    skipped: leadIds.length - leads.length,
+    fromHistory,
+    toTeamQueue,
+    people: received.size,
+  };
 
   if (leadIds.length > 1) {
     await recordAudit({
@@ -677,9 +732,9 @@ export async function assignLeads(actor, { leadIds, assigneeId, teamId, distribu
       target: { type: 'lead' },
       changes: {
         ...result,
-        to: targets.map((target) =>
-          target.kind === 'team' ? { team: String(target.team._id) } : { user: String(target.person.id) },
-        ),
+        to: team
+          ? [{ team: String(team._id), roundRobin: true }]
+          : people.map((member) => ({ user: String(member.id) })),
       },
       requestInfo,
     });

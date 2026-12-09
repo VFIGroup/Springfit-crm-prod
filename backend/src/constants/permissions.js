@@ -13,6 +13,7 @@ export const PERMISSIONS = Object.freeze({
   LEAD_CREATE: 'lead.create',
   LEAD_UPDATE: 'lead.update',
   LEAD_ASSIGN: 'lead.assign',
+  LEAD_TRANSFER: 'lead.transfer',
   LEAD_DELETE: 'lead.delete',
   LEAD_EXPORT: 'lead.export',
   LEAD_PHONE_VIEW: 'lead.phone.view',
@@ -47,6 +48,10 @@ export const PERMISSION_GROUPS = Object.freeze([
       { key: PERMISSIONS.LEAD_CREATE, description: 'Add leads manually' },
       { key: PERMISSIONS.LEAD_UPDATE, description: 'Update status, add notes and follow-ups' },
       { key: PERMISSIONS.LEAD_ASSIGN, description: 'Assign and reassign leads within their scope' },
+      {
+        key: PERMISSIONS.LEAD_TRANSFER,
+        description: 'Ask a teammate to take over one of their leads (the teammate must accept)',
+      },
       { key: PERMISSIONS.LEAD_DELETE, description: 'Delete leads' },
       { key: PERMISSIONS.LEAD_EXPORT, description: 'Export leads (every export is logged)' },
       { key: PERMISSIONS.LEAD_PHONE_VIEW, description: 'See full phone numbers' },

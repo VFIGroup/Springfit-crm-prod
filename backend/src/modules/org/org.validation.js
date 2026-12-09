@@ -26,6 +26,7 @@ export const createTeamSchema = {
   body: z.object({
     name: nameField,
     brand: brandField.optional(),
+    autoAssign: z.boolean().optional(),
     regionId: objectId('Region').optional(),
   }),
 };
@@ -37,7 +38,13 @@ export const updateTeamSchema = {
       name: nameField.optional(),
       // null removes the brand
       brand: brandField.nullable().optional(),
+      autoAssign: z.boolean().optional(),
       isActive: z.boolean().optional(),
     }),
   ),
+};
+
+export const updateTeamMemberSchema = {
+  params: z.object({ id: objectId('Team'), userId: objectId('User') }),
+  body: z.object({ inRotation: z.boolean({ error: 'inRotation must be true or false' }) }).strict(),
 };

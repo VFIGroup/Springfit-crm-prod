@@ -21,6 +21,13 @@ export const queryKeys = {
   leadActivity: (id) => ['leads', 'activity', id],
   leadAssignees: (search) => ['leads', 'assignees', search],
   leadConfig: ['lead-config'],
+  // Notifications and transfer requests (refreshed live by the notification stream).
+  notifications: ['notifications'],
+  notificationList: (filter) => ['notifications', 'list', filter],
+  unreadCount: ['notifications', 'unread-count'],
+  transfers: ['transfers'],
+  transferList: (box, status) => ['transfers', box, status ?? 'all'],
+  transferTargets: ['transfer-targets'],
   metaIntegration: ['integrations', 'meta'],
   metaLoginSession: (id) => ['integrations', 'meta', 'login', id],
 }

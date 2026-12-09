@@ -1,4 +1,5 @@
 import {
+  BellIcon,
   ChartIcon,
   ClockIcon,
   GridIcon,
@@ -30,6 +31,12 @@ export const NAV_SECTIONS = [
         icon: UsersIcon,
         permissions: ['lead.view'],
         count: { key: 'newLeads', style: 'pill' },
+      },
+      {
+        label: 'Notifications',
+        path: '/notifications',
+        icon: BellIcon,
+        count: { key: 'notifications', style: 'pill' },
       },
       { label: 'Pipeline', path: '/pipeline', icon: PipelineIcon, permissions: ['lead.view'] },
       {

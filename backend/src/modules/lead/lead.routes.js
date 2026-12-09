@@ -18,6 +18,7 @@ import {
   leadUpdatesSchema,
   listLeadsSchema,
   logCallSchema,
+  requestTransferSchema,
 } from './lead.validation.js';
 
 const router = Router();
@@ -35,6 +36,7 @@ router.use(authenticate, requirePermission(PERMISSIONS.LEAD_VIEW));
 // Fixed paths first, so they aren't read as an :id
 router.get('/config', leadController.getConfig);
 router.get('/summary', leadController.getSummary);
+router.get('/transfer-targets', requirePermission(PERMISSIONS.LEAD_TRANSFER), leadController.transferTargets);
 router.get('/future-summary', validate(futureSummarySchema), leadController.getFutureSummary);
 router.get('/updates', validate(leadUpdatesSchema), leadController.getUpdates);
 router.get(
@@ -84,6 +86,12 @@ router.post(
   requirePermission(PERMISSIONS.LEAD_UPDATE),
   validate(changeStatusSchema),
   leadController.changeStatus,
+);
+router.post(
+  '/:id/transfers',
+  requirePermission(PERMISSIONS.LEAD_TRANSFER),
+  validate(requestTransferSchema),
+  leadController.requestTransfer,
 );
 router.post(
   '/:id/reveal-phone',

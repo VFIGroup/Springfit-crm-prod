@@ -4,6 +4,7 @@ export const P = Object.freeze({
   LEAD_CREATE: 'lead.create',
   LEAD_UPDATE: 'lead.update',
   LEAD_ASSIGN: 'lead.assign',
+  LEAD_TRANSFER: 'lead.transfer',
   LEAD_EXPORT: 'lead.export',
   LEAD_PHONE_VIEW: 'lead.phone.view',
   LEAD_PHONE_REVEAL: 'lead.phone.reveal',

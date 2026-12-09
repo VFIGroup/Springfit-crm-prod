@@ -31,3 +31,17 @@ export async function updateTeam(req, res) {
   const team = await orgService.updateTeam(req.user, req.params.id, req.body, getRequestInfo(req));
   sendSuccess(res, { message: 'Team updated', data: { team } });
 }
+
+export async function updateTeamMember(req, res) {
+  const member = await orgService.updateTeamMember(
+    req.user,
+    req.params.id,
+    req.params.userId,
+    req.body,
+    getRequestInfo(req),
+  );
+  sendSuccess(res, {
+    message: member.inRotation ? 'Back in the rotation' : 'Paused in the rotation',
+    data: { member },
+  });
+}

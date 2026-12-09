@@ -17,7 +17,7 @@ import { toneFor } from './leadFormat'
 
 const MODES = [
   { key: 'person', label: 'A person' },
-  { key: 'team', label: 'A team queue' },
+  { key: 'team', label: 'A team (round robin)' },
   { key: 'share', label: 'Share between people', bulkOnly: true },
 ]
 
@@ -108,9 +108,11 @@ export function AssignLeadsDialog({ leads, onClose, onDone }) {
         mode === 'person'
           ? people.find((person) => person.id === personId)?.name
           : mode === 'team'
-            ? `${teams.find((team) => team.id === teamId)?.name} queue`
+            ? teams.find((team) => team.id === teamId)?.name
             : plural(shareIds.length, 'person', 'people')
       const parts = [`${plural(result.assigned, 'lead')} → ${target}`]
+      if (mode === 'team' && result.people) parts.push(`shared in turn by ${plural(result.people, 'person', 'people')}`)
+      if (result.toTeamQueue) parts.push(`${result.toTeamQueue} in the team queue (nobody available in the rotation)`)
       if (result.unchanged) parts.push(`${result.unchanged} already there`)
       if (result.skipped) parts.push(`${result.skipped} skipped (outside your scope)`)
       if (result.fromHistory) parts.push(`${result.fromHistory} moved out of History`)
@@ -184,6 +186,12 @@ export function AssignLeadsDialog({ leads, onClose, onDone }) {
         )}
 
         {error && <Alert>{error}</Alert>}
+        {mode === 'team' && (
+          <p className="text-[0.78125rem] text-muted">
+            Leads go to the team's members in turn (round robin), and each person is notified. If nobody in the
+            team can take leads right now, they wait in the team queue.
+          </p>
+        )}
         {mode === 'share' && (
           <p className="text-[0.78125rem] text-muted">
             Pick two or more people. Leads go to whoever has the fewest open leads first, then round in turn.

@@ -132,6 +132,11 @@ export const api = {
   patch: (path, body, options) => request(path, { ...options, method: 'PATCH', body }),
   delete: (path, options) => request(path, { ...options, method: 'DELETE' }),
   /**
+   * Opens a long-lived GET (Server-Sent Events) and returns the raw Response, with the same
+   * sign-in handling (an expired token is refreshed first). Read it with response.body.getReader().
+   */
+  stream: (path, options) => request(path, { ...options, method: 'GET', raw: true }),
+  /**
    * POSTs and returns a file instead of JSON (e.g. a CSV export), with the same sign-in handling:
    *   const { blob, filename, headers } = await api.download('/leads/export', body)
    */

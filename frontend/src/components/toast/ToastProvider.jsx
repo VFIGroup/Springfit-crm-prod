@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '../../lib/cn'
 import { focusRing } from '../../lib/styles'
-import { AlertIcon, CheckIcon, CloseIcon } from '../icons'
+import { AlertIcon, BellIcon, CheckIcon, CloseIcon } from '../icons'
 import { ToastContext } from './ToastContext'
 
 const DURATION_MS = 4500
+const INFO_DURATION_MS = 8000
 
 const TONES = {
   success: { icon: CheckIcon, tile: 'bg-mint text-mint-ink' },
   error: { icon: AlertIcon, tile: 'bg-rose text-rose-ink' },
+  info: { icon: BellIcon, tile: 'bg-lavender text-lavender-ink' },
 }
 
 function Toast({ toast, onDismiss }) {
@@ -24,6 +26,21 @@ function Toast({ toast, onDismiss }) {
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 pt-1">
         <span className="text-sm font-semibold">{toast.title}</span>
         {toast.description && <span className="text-[0.8125rem] text-muted">{toast.description}</span>}
+        {toast.action && (
+          <button
+            type="button"
+            onClick={() => {
+              toast.action.onClick()
+              onDismiss(toast.id)
+            }}
+            className={cn(
+              'mt-1.5 w-fit cursor-pointer rounded-lg bg-accent-tint px-3 py-1 text-[0.78125rem] font-semibold text-accent transition-colors hover:bg-lavender',
+              focusRing,
+            )}
+          >
+            {toast.action.label}
+          </button>
+        )}
       </div>
       <button
         type="button"
@@ -53,12 +70,12 @@ export function ToastProvider({ children }) {
   }, [])
 
   const show = useCallback(
-    (tone, title, description) => {
+    (tone, title, description, action) => {
       const id = ++nextId.current
-      setToasts((current) => [...current.slice(-3), { id, tone, title, description }])
+      setToasts((current) => [...current.slice(-3), { id, tone, title, description, action }])
       timers.current.set(
         id,
-        setTimeout(() => dismiss(id), DURATION_MS),
+        setTimeout(() => dismiss(id), tone === 'info' ? INFO_DURATION_MS : DURATION_MS),
       )
     },
     [dismiss],
@@ -74,6 +91,8 @@ export function ToastProvider({ children }) {
     () => ({
       success: (title, description) => show('success', title, description),
       error: (title, description) => show('error', title, description),
+      /** A heads-up (e.g. a new notification), optionally with one action: { label, onClick }. */
+      info: (title, description, action) => show('info', title, description, action),
     }),
     [show],
   )

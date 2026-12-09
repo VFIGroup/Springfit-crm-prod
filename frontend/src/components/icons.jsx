@@ -394,3 +394,36 @@ export function TagIcon(props) {
     </Icon>
   )
 }
+
+export function TransferIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <path d="M4 8h13M13.5 4.5 17 8l-3.5 3.5M20 16H7M10.5 12.5 7 16l3.5 3.5" />
+    </Icon>
+  )
+}
+
+export function XCircleIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="m9.5 9.5 5 5M14.5 9.5l-5 5" />
+    </Icon>
+  )
+}
+
+export function PauseIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <path d="M9 6v12M15 6v12" />
+    </Icon>
+  )
+}
+
+export function PlayIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <path d="M8 5.5v13l10-6.5z" />
+    </Icon>
+  )
+}

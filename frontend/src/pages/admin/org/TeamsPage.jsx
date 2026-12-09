@@ -1,9 +1,19 @@
 import { useId, useState } from 'react'
 import { useLeadConfig } from '../../../api/leads'
-import { useCreateTeam, useTeams, useUpdateTeam } from '../../../api/org'
+import { useCreateTeam, useTeams, useUpdateTeam, useUpdateTeamMember } from '../../../api/org'
 import { useUpdateUser, useUsers } from '../../../api/users'
 import { useAuth } from '../../../auth/useAuth'
-import { AlertIcon, CloseIcon, PencilIcon, PlusIcon, SearchIcon, UserPlusIcon, UsersIcon } from '../../../components/icons'
+import {
+  AlertIcon,
+  CloseIcon,
+  PauseIcon,
+  PencilIcon,
+  PlayIcon,
+  PlusIcon,
+  SearchIcon,
+  UserPlusIcon,
+  UsersIcon,
+} from '../../../components/icons'
 import { useToast } from '../../../components/toast/useToast'
 import { Avatar } from '../../../components/ui/Avatar'
 import { Button } from '../../../components/ui/Button'
@@ -18,7 +28,7 @@ import { Skeleton } from '../../../components/ui/Skeleton'
 import { P } from '../../../constants/permissions'
 import { AVATAR_TONES } from '../../../constants/tones'
 import { cn } from '../../../lib/cn'
-import { plural } from '../../../lib/format'
+import { formatRelativeTime, plural } from '../../../lib/format'
 import { focusRing } from '../../../lib/styles'
 
 const nameErrorFrom = (error) =>
@@ -221,6 +231,93 @@ function AddPeopleDialog({ team, onClose }) {
 
 // ---- Team card ----
 
+/**
+ * Members in round-robin order, the same order the server uses: whoever got a lead longest ago
+ * (or never) goes next. Paused people and people whose role can't work leads come last.
+ */
+function rotationOrder(members) {
+  const rank = (member) => (!member.canTakeLeads ? 2 : member.inRotation ? 0 : 1)
+  const time = (member) => (member.lastAutoAssignedAt ? new Date(member.lastAutoAssignedAt).getTime() : -1)
+  return [...members].sort(
+    (a, b) => rank(a) - rank(b) || time(a) - time(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  )
+}
+
+/** Small on/off switch. */
+function Switch({ checked, onChange, disabled, label }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={cn(
+        'relative inline-flex h-6 w-10.5 flex-none cursor-pointer items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+        checked ? 'bg-accent' : 'bg-line',
+        focusRing,
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'absolute left-0.5 size-5 rounded-full bg-white shadow-sm transition-transform duration-200 motion-reduce:transition-none',
+          checked && 'translate-x-4.5',
+        )}
+      />
+    </button>
+  )
+}
+
+function AutoAssignRow({ team, brandLabel, canManageOrg, rotationSize }) {
+  const updateTeam = useUpdateTeam()
+  const toast = useToast()
+
+  if (!team.brand) {
+    return (
+      <p className="text-xs text-muted">
+        Give this team a brand to send that brand's new leads to it automatically.
+      </p>
+    )
+  }
+
+  async function toggle(next) {
+    try {
+      await updateTeam.mutateAsync({ id: team.id, autoAssign: next })
+      toast.success(
+        next ? 'Auto-assign on' : 'Auto-assign off',
+        next
+          ? `New ${brandLabel(team.brand)} leads go to ${team.name} members in turn.`
+          : `New ${brandLabel(team.brand)} leads wait in the central queue.`,
+      )
+    } catch (error) {
+      toast.error("Couldn't change auto-assign", error.message)
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-3 rounded-control bg-page/70 px-3 py-2.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-[0.8125rem] font-semibold text-ink">Auto-assign new {brandLabel(team.brand)} leads</span>
+        <span className="text-xs text-muted">
+          {team.autoAssign
+            ? rotationSize > 0
+              ? `Round robin between ${plural(rotationSize, 'person', 'people')}`
+              : 'Nobody in the rotation yet: leads wait in the team queue'
+            : 'Off: new leads wait in the central queue'}
+        </span>
+      </div>
+      <Switch
+        checked={team.autoAssign}
+        onChange={toggle}
+        disabled={!canManageOrg || !team.isActive || updateTeam.isPending}
+        label={`Auto-assign new ${brandLabel(team.brand)} leads to ${team.name}`}
+      />
+    </div>
+  )
+}
+
 function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filter }) {
   const toast = useToast()
   const updateTeam = useUpdateTeam()
@@ -231,10 +328,26 @@ function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filt
   const [error, setError] = useState('')
   const [adding, setAdding] = useState(false)
   const [removingId, setRemovingId] = useState(null)
+  const updateMember = useUpdateTeamMember()
 
-  const members = (team.members ?? []).filter(
+  const ordered = rotationOrder(team.members ?? [])
+  const inRotation = ordered.filter((member) => member.canTakeLeads && member.inRotation)
+  const nextId = inRotation[0]?.id
+  const members = ordered.filter(
     (member) => !filter || `${member.name} ${member.title ?? ''}`.toLowerCase().includes(filter),
   )
+
+  async function toggleRotation(member) {
+    try {
+      await updateMember.mutateAsync({ teamId: team.id, userId: member.id, inRotation: !member.inRotation })
+      toast.success(
+        member.inRotation ? `${member.name} paused` : `${member.name} back in the rotation`,
+        member.inRotation ? "They won't get new leads from the rotation until resumed." : undefined,
+      )
+    } catch (toggleError) {
+      toast.error("Couldn't update the rotation", toggleError.message)
+    }
+  }
 
   async function saveEdit(event) {
     event.preventDefault()
@@ -348,6 +461,14 @@ function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filt
             </div>
           </div>
         )}
+        {!editing && team.members !== undefined && (
+          <AutoAssignRow
+            team={team}
+            brandLabel={brandLabel}
+            canManageOrg={canManageOrg}
+            rotationSize={inRotation.length}
+          />
+        )}
       </div>
 
       {team.members === undefined ? (
@@ -362,11 +483,50 @@ function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filt
             <li key={member.id} className="group flex items-center gap-3 px-5 py-2">
               <Avatar name={member.name} tone={toneFor(member.id)} size="sm" />
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-[0.84375rem] font-semibold text-ink">{member.name}</span>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate text-[0.84375rem] font-semibold text-ink">{member.name}</span>
+                  {member.id === nextId && (
+                    <Pill tone="mint" size="sm" className="px-2 py-0.5" title="Gets the next lead in the rotation">
+                      Next
+                    </Pill>
+                  )}
+                  {member.canTakeLeads && !member.inRotation && (
+                    <Pill tone="sun" size="sm" className="px-2 py-0.5">
+                      Paused
+                    </Pill>
+                  )}
+                  {!member.canTakeLeads && (
+                    <Pill tone="neutral" size="sm" className="px-2 py-0.5" title="Their role can't view and update leads">
+                      Not in rotation
+                    </Pill>
+                  )}
+                </span>
                 <span className="truncate text-xs text-muted">
-                  {[member.title, member.role?.name].filter(Boolean).join(' · ')}
+                  {[
+                    member.title,
+                    member.role?.name,
+                    member.lastAutoAssignedAt && `last lead ${formatRelativeTime(member.lastAutoAssignedAt)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </span>
               </span>
+              {canManageOrg && member.canTakeLeads && team.isActive && (
+                <button
+                  type="button"
+                  onClick={() => toggleRotation(member)}
+                  disabled={updateMember.isPending && updateMember.variables?.userId === member.id}
+                  aria-label={member.inRotation ? `Pause ${member.name} in the rotation` : `Resume ${member.name} in the rotation`}
+                  title={member.inRotation ? 'Pause (no new leads from the rotation)' : 'Resume'}
+                  className={cn(
+                    iconButton,
+                    'size-8 hover:text-ink disabled:opacity-50',
+                    member.inRotation && 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+                  )}
+                >
+                  {member.inRotation ? <PauseIcon size={15} /> : <PlayIcon size={15} />}
+                </button>
+              )}
               {canManageUsers && (
                 <button
                   type="button"
