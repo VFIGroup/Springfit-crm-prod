@@ -69,6 +69,8 @@ function viewCondition(actor, view) {
     case LEAD_VIEWS.FOLLOW_UPS:
       // Callbacks due today or overdue.
       return { ...ACTIVE, isOpen: true, nextFollowUpAt: { $ne: null, $lte: endOfTodayIST() } };
+    case LEAD_VIEWS.FUTURE:
+      return { ...ACTIVE, status: LEAD_STATUSES.FUTURE };
     case LEAD_VIEWS.REENQUIRED:
       return {
         ...ACTIVE,
@@ -129,7 +131,7 @@ export function buildLeadFilter(actor, filters) {
 
 export const sortFor = (sort, view) => {
   // Follow-ups: most overdue first.
-  if (view === LEAD_VIEWS.FOLLOW_UPS) return { nextFollowUpAt: 1, _id: 1 };
+  if (view === LEAD_VIEWS.FOLLOW_UPS || view === LEAD_VIEWS.FUTURE) return { nextFollowUpAt: 1, _id: 1 };
   return sort === 'oldest' ? { receivedAt: 1, _id: 1 } : { receivedAt: -1, _id: -1 };
 };
 
@@ -208,6 +210,66 @@ export async function getUpdates(actor, { since, ...filters }) {
     count: Math.min(count, MAX_UPDATES_COUNT),
     capped: count > MAX_UPDATES_COUNT,
     serverTime: new Date().toISOString(),
+  };
+}
+
+/**
+ * The Future tab's headline numbers: future leads by when they're due (overdue, next 7 days,
+ * 8 to 30 days, later) and by brand. Same filters as the list, so the numbers match it.
+ */
+export async function getFutureSummary(actor, filters) {
+  // Aggregations don't cast ids like find() does, so let Mongoose cast the filter first.
+  const filter = Lead.find(buildLeadFilter(actor, { ...filters, view: LEAD_VIEWS.FUTURE })).cast();
+  const now = Date.now();
+  const in7 = new Date(now + 7 * DAY_MS);
+  const in30 = new Date(now + 30 * DAY_MS);
+  const [row] = await Lead.aggregate([
+    { $match: filter },
+    {
+      $facet: {
+        buckets: [
+          {
+            $group: {
+              _id: null,
+              total: { $sum: 1 },
+              overdue: { $sum: { $cond: [{ $lt: ['$nextFollowUpAt', new Date(now)] }, 1, 0] } },
+              next7: {
+                $sum: {
+                  $cond: [
+                    {
+                      $and: [{ $gte: ['$nextFollowUpAt', new Date(now)] }, { $lt: ['$nextFollowUpAt', in7] }],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+              },
+              next30: {
+                $sum: {
+                  $cond: [
+                    { $and: [{ $gte: ['$nextFollowUpAt', in7] }, { $lt: ['$nextFollowUpAt', in30] }] },
+                    1,
+                    0,
+                  ],
+                },
+              },
+              later: { $sum: { $cond: [{ $gte: ['$nextFollowUpAt', in30] }, 1, 0] } },
+            },
+          },
+        ],
+        byBrand: [{ $group: { _id: '$brand', count: { $sum: 1 } } }, { $sort: { count: -1 } }],
+      },
+    },
+  ]);
+  const buckets = row?.buckets[0] ?? { total: 0, overdue: 0, next7: 0, next30: 0, later: 0 };
+  return {
+    total: buckets.total,
+    overdue: buckets.overdue,
+    next7: buckets.next7,
+    next30: buckets.next30,
+    later: buckets.later,
+    byBrand: (row?.byBrand ?? []).map((item) => ({ brand: item._id, count: item.count })),
+    serverTime: new Date(now).toISOString(),
   };
 }
 

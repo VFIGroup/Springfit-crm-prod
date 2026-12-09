@@ -147,6 +147,7 @@ export const LEAD_VIEWS = Object.freeze({
   NEW: 'new',
   REENQUIRED: 'reenquired',
   FOLLOW_UPS: 'followups',
+  FUTURE: 'future',
   HISTORY: 'history',
 });
 

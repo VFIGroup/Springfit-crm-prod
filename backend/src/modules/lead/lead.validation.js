@@ -129,6 +129,11 @@ export const leadUpdatesSchema = {
   }),
 };
 
+/** The Future tab's summary takes the list's filters (the view is always "future"). */
+export const futureSummarySchema = {
+  query: z.object({ ...leadFilterFields, view: z.literal(LEAD_VIEWS.FUTURE).optional() }),
+};
+
 export const leadActivitySchema = {
   params: idParams('Lead id'),
   query: z.object({ ...paginationQuery, limit: z.coerce.number().int().min(1).max(100).default(50) }),

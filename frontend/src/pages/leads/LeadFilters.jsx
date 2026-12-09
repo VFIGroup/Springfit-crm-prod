@@ -4,7 +4,8 @@ import { Button } from "../../components/ui/Button";
 import { Select } from "../../components/ui/Select";
 import { cn } from "../../lib/cn";
 import { focusRing } from "../../lib/styles";
-import { RECEIVED_RANGES } from "./leadFormat";
+import { describeRange } from "./leadFormat";
+import { TimeRangeFilter } from "./TimeRangeFilter";
 
 function FilterChip({ label, value, onRemove }) {
   return (
@@ -95,8 +96,7 @@ export function LeadFilters({
     filters.range && {
       key: "range",
       label: "Received",
-      value: RECEIVED_RANGES.find((range) => range.key === filters.range)
-        ?.label,
+      value: describeRange(filters.range),
     },
     filters.q && { key: "q", label: "Search", value: `“${filters.q}”` },
   ].filter(Boolean);
@@ -233,15 +233,11 @@ export function LeadFilters({
             "All teams",
             "basis-40",
           )}
-        {select(
-          "range",
-          "Filter by date received",
-          RECEIVED_RANGES.filter((range) => range.key).map((range) => ({
-            value: range.key,
-            label: range.label,
-          })),
-          "Any time",
-        )}
+        <TimeRangeFilter
+          value={filters.range}
+          onChange={(range) => onChange({ range })}
+          className="grow basis-44 sm:grow-0 xl:min-w-0 xl:flex-1 xl:basis-0"
+        />
       </div>
 
       {chips.length > 0 && (

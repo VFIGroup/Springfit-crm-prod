@@ -50,6 +50,17 @@ export function useLeadUpdates(filters, since) {
   })
 }
 
+/** Future tab headline numbers (due buckets, by brand), for the same filters as the list. */
+export function useFutureSummary(filters, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: ['leads', 'future-summary', filters],
+    queryFn: ({ signal }) =>
+      api.get('/leads/future-summary', { query: { ...filters, view: 'future' }, signal }).then((res) => res.data),
+    placeholderData: keepPreviousData,
+    enabled,
+  })
+}
+
 export function useLead(id) {
   return useQuery({
     queryKey: queryKeys.lead(id),

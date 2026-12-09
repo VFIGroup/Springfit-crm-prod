@@ -12,6 +12,7 @@ import {
   changeStatusSchema,
   createLeadSchema,
   exportLeadsSchema,
+  futureSummarySchema,
   leadActivitySchema,
   leadIdSchema,
   leadUpdatesSchema,
@@ -34,6 +35,7 @@ router.use(authenticate, requirePermission(PERMISSIONS.LEAD_VIEW));
 // Fixed paths first, so they aren't read as an :id
 router.get('/config', leadController.getConfig);
 router.get('/summary', leadController.getSummary);
+router.get('/future-summary', validate(futureSummarySchema), leadController.getFutureSummary);
 router.get('/updates', validate(leadUpdatesSchema), leadController.getUpdates);
 router.get(
   '/assignees',

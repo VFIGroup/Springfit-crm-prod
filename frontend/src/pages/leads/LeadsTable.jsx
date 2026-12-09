@@ -11,14 +11,14 @@ import { focusRing } from '../../lib/styles'
 import { PhoneReveal } from './PhoneReveal'
 import { formatAgo, formatDuration, minutesSince, toneFor, waitingLevel } from './leadFormat'
 
-const COLUMNS = ['Lead', 'Source', 'Brand · interest', 'City', 'Status', 'Owner', 'Received', 'Date & time']
+const COLUMNS = ['#', 'Lead', 'Source', 'Brand · interest', 'City', 'Status', 'Owner', 'Received', 'Date & time']
 
 // Written out in full so Tailwind can find them. In rem, so they follow the UI's base size.
 // Sized so the whole table fits a 1366px laptop screen next to the sidebar; narrower screens scroll.
 const GRID_WITH_SELECT =
-  'grid grid-cols-[1.375rem_minmax(11.875rem,1.9fr)_minmax(7rem,1.1fr)_minmax(8.75rem,1.4fr)_minmax(5.25rem,0.8fr)_minmax(5.5rem,0.7fr)_minmax(8.25rem,1.2fr)_minmax(6.25rem,0.9fr)_minmax(6.75rem,0.9fr)] items-center gap-3 px-4'
+  'grid grid-cols-[1.375rem_2.25rem_minmax(11.875rem,1.9fr)_minmax(7rem,1.1fr)_minmax(8.75rem,1.4fr)_minmax(5.25rem,0.8fr)_minmax(5.5rem,0.7fr)_minmax(8.25rem,1.2fr)_minmax(6.25rem,0.9fr)_minmax(6.75rem,0.9fr)] items-center gap-3 px-4'
 const GRID_PLAIN =
-  'grid grid-cols-[minmax(11.875rem,1.9fr)_minmax(7rem,1.1fr)_minmax(8.75rem,1.4fr)_minmax(5.25rem,0.8fr)_minmax(5.5rem,0.7fr)_minmax(8.25rem,1.2fr)_minmax(6.25rem,0.9fr)_minmax(6.75rem,0.9fr)] items-center gap-3 px-4'
+  'grid grid-cols-[2.25rem_minmax(11.875rem,1.9fr)_minmax(7rem,1.1fr)_minmax(8.75rem,1.4fr)_minmax(5.25rem,0.8fr)_minmax(5.5rem,0.7fr)_minmax(8.25rem,1.2fr)_minmax(6.25rem,0.9fr)_minmax(6.75rem,0.9fr)] items-center gap-3 px-4'
 
 const WAITING_STYLES = {
   warn: { dot: 'bg-sun-ink', text: 'text-sun-ink' },
@@ -113,6 +113,7 @@ function ReceivedCell({ lead, thresholds, now }) {
 
 function LeadRow({
   lead,
+  serial,
   grid,
   lookups,
   now,
@@ -149,6 +150,9 @@ function LeadRow({
         </div>
       )}
 
+      <div role="cell" className="text-[0.78125rem] font-semibold text-muted tabular-nums">
+        {serial}
+      </div>
       <div role="cell" className="flex min-w-0 items-center gap-2.5">
         <Avatar name={lead.name} tone={toneFor(lead.id)} />
         <div className="flex min-w-0 flex-col gap-0.5">
@@ -245,6 +249,7 @@ function TableSkeleton({ grid, selectable }) {
   return Array.from({ length: 8 }, (_, index) => (
     <div key={index} className={cn(grid, 'border-b border-line-soft py-3.5')} style={{ opacity: 1 - index * 0.09 }}>
       {selectable && <Skeleton className="size-4.5 rounded" />}
+      <Skeleton className="h-3.5 w-5" />
       <div className="flex items-center gap-2.5">
         <Skeleton className="size-9 rounded-full" />
         <div className="flex flex-col gap-1.5">
@@ -293,6 +298,8 @@ export function LeadsTable({
   onClearFilters,
   emptyHint,
   markHistory,
+  // Number of the first row on this page (1 on page 1, 26 on page 2 with 25 per page…).
+  firstSerial = 1,
 }) {
   const grid = selectable ? GRID_WITH_SELECT : GRID_PLAIN
   const pageIds = leads.map((lead) => lead.id)
@@ -307,7 +314,7 @@ export function LeadsTable({
         role="table"
         aria-label="Leads"
         aria-busy={isPending || updating}
-        className={cn('min-w-276 transition-opacity duration-200', updating && 'opacity-60')}
+        className={cn('min-w-286 transition-opacity duration-200', updating && 'opacity-60')}
       >
         <div
           role="row"
@@ -350,10 +357,11 @@ export function LeadsTable({
             }
           />
         ) : (
-          leads.map((lead) => (
+          leads.map((lead, index) => (
             <LeadRow
               key={lead.id}
               lead={lead}
+              serial={firstSerial + index}
               grid={grid}
               lookups={lookups}
               now={now}

@@ -259,3 +259,36 @@ describe('Importing users', () => {
     assert.equal(await server.models.User.exists({ email: 'nobody@example.com' }), null);
   });
 });
+
+describe('Future tab', () => {
+  it('lists future leads soonest first, with due-date buckets', async () => {
+    const owner = await server.signedIn({ role: 'sales-exec', name: 'Future Owner' });
+    const soon = await leadFor(owner);
+    const later = await leadFor(owner, { brand: 'serta' });
+    const overdue = await leadFor(owner);
+    await owner.api.post(`/leads/${later.id}/status`, { status: 'future', followUpAt: inHours(24 * 60) });
+    await owner.api.post(`/leads/${soon.id}/status`, { status: 'future', followUpAt: inHours(24 * 3) });
+    await owner.api.post(`/leads/${overdue.id}/status`, { status: 'future', followUpAt: inHours(2) });
+    await Lead.updateOne({ _id: overdue.id }, { nextFollowUpAt: new Date(Date.now() - 60_000) });
+
+    const list = await owner.api.get('/leads?view=future');
+    assert.deepEqual(
+      list.body.data.leads.map((lead) => lead.id),
+      [overdue.id, soon.id, later.id],
+    );
+
+    const summary = (await owner.api.get('/leads/future-summary')).body.data;
+    assert.equal(summary.total, 3);
+    assert.equal(summary.overdue, 1);
+    assert.equal(summary.next7, 1);
+    assert.equal(summary.next30, 0);
+    assert.equal(summary.later, 1);
+    assert.deepEqual(summary.byBrand, [
+      { brand: 'springfit', count: 2 },
+      { brand: 'serta', count: 1 },
+    ]);
+
+    // Filters apply to the summary too.
+    assert.equal((await owner.api.get('/leads/future-summary?brand=serta')).body.data.total, 1);
+  });
+});

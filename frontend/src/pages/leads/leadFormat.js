@@ -49,23 +49,89 @@ export function waitingLevel(lead, thresholds, now) {
   return null
 }
 
-/** Received-date presets for the filter. `from` is worked out when the filter is applied. */
+/**
+ * Received-date filter. The URL keeps a short `range` value:
+ *   preset        today, yesterday, 24h, 7d, 30d, 90d   (7d = today and the 6 days before)
+ *   last N        last-6h, last-45d                     (rolling, from now)
+ *   custom        2026-12-01T09:00~2026-12-09T18:00     (local time, either side optional)
+ * `from`/`to` are worked out when the filter is applied, so "today" stays today.
+ */
 export const RECEIVED_RANGES = [
   { key: '', label: 'Any time' },
   { key: 'today', label: 'Today' },
+  { key: 'yesterday', label: 'Yesterday' },
+  { key: '24h', label: 'Last 24 hours' },
   { key: '7d', label: 'Last 7 days' },
   { key: '30d', label: 'Last 30 days' },
   { key: '90d', label: 'Last 90 days' },
 ]
 
-export function rangeStart(key, now = new Date()) {
-  if (!key) return undefined
-  const start = new Date(now)
-  start.setHours(0, 0, 0, 0)
-  const days = { today: 0, '7d': 6, '30d': 29, '90d': 89 }[key]
-  if (days === undefined) return undefined
-  start.setDate(start.getDate() - days)
-  return start.toISOString()
+const HOUR_MS = 60 * 60 * 1000
+const LAST_PATTERN = /^last-(\d{1,4})([hd])$/
+const CUSTOM_SEPARATOR = '~'
+
+const startOfDay = (date) => {
+  const copy = new Date(date)
+  copy.setHours(0, 0, 0, 0)
+  return copy
+}
+
+export const lastRange = (amount, unit) => `last-${amount}${unit}`
+export const customRange = (from, to) => `${from ?? ''}${CUSTOM_SEPARATOR}${to ?? ''}`
+
+/** { from?: Date, to?: Date } for a range value. Unknown values mean no limit. */
+export function rangeBounds(range, now = new Date()) {
+  if (!range) return {}
+  if (range.includes(CUSTOM_SEPARATOR)) {
+    const [from, to] = range.split(CUSTOM_SEPARATOR).map((part) => (part ? new Date(part) : undefined))
+    return {
+      from: from && !Number.isNaN(from.getTime()) ? from : undefined,
+      to: to && !Number.isNaN(to.getTime()) ? to : undefined,
+    }
+  }
+  const last = LAST_PATTERN.exec(range)
+  if (last) {
+    const hours = Number(last[1]) * (last[2] === 'd' ? 24 : 1)
+    return { from: new Date(now.getTime() - hours * HOUR_MS) }
+  }
+  const today = startOfDay(now)
+  switch (range) {
+    case 'today':
+      return { from: today }
+    case 'yesterday':
+      return { from: new Date(today.getTime() - 24 * HOUR_MS), to: new Date(today.getTime() - 1) }
+    case '24h':
+      return { from: new Date(now.getTime() - 24 * HOUR_MS) }
+    default: {
+      const days = { '7d': 6, '30d': 29, '90d': 89 }[range]
+      if (days === undefined) return {}
+      const from = new Date(today)
+      from.setDate(from.getDate() - days)
+      return { from }
+    }
+  }
+}
+
+/** Short label for the filter button and chip. */
+export function describeRange(range) {
+  if (!range) return 'Any time'
+  const preset = RECEIVED_RANGES.find((item) => item.key === range)
+  if (preset) return preset.label
+  const last = LAST_PATTERN.exec(range)
+  if (last) {
+    const amount = Number(last[1])
+    const unit = last[2] === 'd' ? 'day' : 'hour'
+    return `Last ${amount} ${unit}${amount === 1 ? '' : 's'}`
+  }
+  if (range.includes(CUSTOM_SEPARATOR)) {
+    const { from, to } = rangeBounds(range)
+    const short = (date) =>
+      date.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    if (from && to) return `${short(from)} – ${short(to)}`
+    if (from) return `Since ${short(from)}`
+    if (to) return `Until ${short(to)}`
+  }
+  return 'Any time'
 }
 
 /** Re-renders every `intervalMs` so "5 min ago" and waiting timers stay current. */

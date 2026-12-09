@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useAssignees,
+  useFutureSummary,
   useLeadSummary,
   useLeadUpdates,
   useLeads,
@@ -25,6 +26,7 @@ import { AddLeadDialog } from "./AddLeadDialog";
 import { AssignLeadsDialog } from "./AssignLeadsDialog";
 import { BulkActionBar } from "./BulkActionBar";
 import { ExportLeadsDialog } from "./ExportLeadsDialog";
+import { FutureLeadsView } from "./FutureLeadsView";
 import { LeadDrawer } from "./LeadDrawer";
 import { LeadFilters } from "./LeadFilters";
 import { LeadViewTabs } from "./LeadViewTabs";
@@ -34,7 +36,7 @@ import {
   formatCount,
   formatDuration,
   minutesSince,
-  rangeStart,
+  rangeBounds,
   useLeadLookups,
   useNow,
 } from "./leadFormat";
@@ -71,10 +73,16 @@ const VIEW_INFO = {
     hint: "Waiting for an owner, oldest first",
     empty: "Everything is assigned. New leads will land here first.",
   },
+  future: {
+    label: "Future",
+    hint: "Buying later: soonest callback first",
+    empty: "No future leads.",
+  },
   followups: {
     label: "Follow-ups",
     hint: "Callbacks due today or overdue, most overdue first",
-    empty: "No callbacks due. Leads set to Follow up or Future show up here on their callback date.",
+    empty:
+      "No callbacks due. Leads set to Follow up or Future show up here on their callback date.",
   },
   new: {
     label: "Fresh",
@@ -105,6 +113,7 @@ function useViews() {
     "followups",
     "new",
     "reenquired",
+    "future",
     // History leads are never someone's own (giving one to a person makes it active).
     !ownScope && "history",
   ].filter(Boolean);
@@ -140,6 +149,10 @@ function useLeadFilters(defaultView) {
 
 /** URL filters -> API query (also used for live updates and export). */
 function apiFiltersFrom(filters) {
+  // Rounded to the minute: rolling ranges ("last 6 hours") would otherwise change the query
+  // (and refetch) on every render.
+  const minute = new Date(Math.floor(Date.now() / 60_000) * 60_000);
+  const { from, to } = rangeBounds(filters.range, minute);
   return {
     view: filters.view,
     search: filters.q || undefined,
@@ -150,7 +163,8 @@ function apiFiltersFrom(filters) {
     department: filters.department || undefined,
     ownerId: filters.owner || undefined,
     teamId: filters.team || undefined,
-    from: rangeStart(filters.range),
+    from: from?.toISOString(),
+    to: to?.toISOString(),
     sort: filters.sort,
   };
 }
@@ -243,6 +257,10 @@ export function LeadsPage() {
   const updating =
     listQuery.isFetching && !listQuery.isPending && listQuery.isPlaceholderData;
   const hasFilters = FILTER_KEYS.some((key) => filters[key]);
+  const isFuture = filters.view === "future";
+  // These views are always ordered by callback date (the server ignores the sort).
+  const dateSorted = isFuture || filters.view === "followups";
+  const futureSummary = useFutureSummary(apiFilters, { enabled: isFuture });
 
   const teamOptions = useMemo(() => {
     if (scope === "all") return teams.data ?? [];
@@ -360,16 +378,22 @@ export function LeadsPage() {
             />
             <div className="flex items-center gap-3">
               {updating && <Spinner size={18} className="text-accent" />}
-              <Select
-                variant="filter"
-                aria-label="Sort"
-                value={filters.sort}
-                onChange={(event) => update({ sort: event.target.value })}
-                wrapperClassName="w-40"
-              >
-                <option value="newest">Newest first</option>
-                <option value="oldest">Oldest first</option>
-              </Select>
+              {dateSorted ? (
+                <span className="text-[0.8125rem] font-medium text-muted">
+                  Soonest callback first
+                </span>
+              ) : (
+                <Select
+                  variant="filter"
+                  aria-label="Sort"
+                  value={filters.sort}
+                  onChange={(event) => update({ sort: event.target.value })}
+                  wrapperClassName="w-40"
+                >
+                  <option value="newest">Newest first</option>
+                  <option value="oldest">Oldest first</option>
+                </Select>
+              )}
             </div>
           </div>
 
@@ -403,6 +427,21 @@ export function LeadsPage() {
               </Button>
             }
           />
+        ) : isFuture ? (
+          <FutureLeadsView
+            leads={leads}
+            isPending={listQuery.isPending || lookups.isPending}
+            summary={futureSummary.data}
+            lookups={lookups}
+            now={now}
+            onOpen={(lead) => update({ lead: lead.id })}
+            activeId={openLeadId}
+            firstSerial={(filters.page - 1) * filters.size + 1}
+            brandFilter={filters.brand}
+            onBrand={(brand) => update({ brand })}
+            hasFilters={hasFilters}
+            onClearFilters={clearFilters}
+          />
         ) : (
           <LeadsTable
             leads={leads}
@@ -424,6 +463,7 @@ export function LeadsPage() {
             emptyHint={VIEW_INFO[filters.view]?.empty}
             // A search in All also finds History leads: tag them there.
             markHistory={filters.view !== "history"}
+            firstSerial={(filters.page - 1) * filters.size + 1}
           />
         )}
 

@@ -60,6 +60,10 @@ export async function getSummary(req, res) {
   sendSuccess(res, { data: await leadService.getSummary(req.user) });
 }
 
+export async function getFutureSummary(req, res) {
+  sendSuccess(res, { data: await leadService.getFutureSummary(req.user, req.query) });
+}
+
 export async function getUpdates(req, res) {
   sendSuccess(res, { data: await leadService.getUpdates(req.user, req.query) });
 }
