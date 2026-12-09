@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LEAD_BRAND_KEYS } from '#constants/leads.js';
 import { atLeastOneField, idParams, objectId, requiredString } from '#utils/validation.js';
 
 const nameField = requiredString('Name')
@@ -19,11 +20,24 @@ export const listTeamsSchema = {
   query: z.object({ regionId: objectId('Region').optional() }),
 };
 
+const brandField = z.enum(LEAD_BRAND_KEYS, { error: 'Choose a brand' });
+
 export const createTeamSchema = {
-  body: z.object({ name: nameField, regionId: objectId('Region') }),
+  body: z.object({
+    name: nameField,
+    brand: brandField.optional(),
+    regionId: objectId('Region').optional(),
+  }),
 };
 
 export const updateTeamSchema = {
   params: idParams('Team id'),
-  body: atLeastOneField(z.object({ name: nameField.optional(), isActive: z.boolean().optional() })),
+  body: atLeastOneField(
+    z.object({
+      name: nameField.optional(),
+      // null removes the brand
+      brand: brandField.nullable().optional(),
+      isActive: z.boolean().optional(),
+    }),
+  ),
 };

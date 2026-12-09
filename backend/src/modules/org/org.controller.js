@@ -18,7 +18,7 @@ export async function updateRegion(req, res) {
 }
 
 export async function listTeams(req, res) {
-  const teams = await orgService.listTeams(req.query);
+  const teams = await orgService.listTeams(req.user, req.query);
   sendSuccess(res, { data: { teams } });
 }
 

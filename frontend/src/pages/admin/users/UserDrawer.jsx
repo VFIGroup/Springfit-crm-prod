@@ -258,7 +258,7 @@ export function UserDrawer({ userId, onClose }) {
                 </span>
               </DetailRow>
               <DetailRow label="Team">{user.team?.name ?? notSet}</DetailRow>
-              <DetailRow label="Region">{user.region?.name ?? notSet}</DetailRow>
+              {user.region && <DetailRow label="Region">{user.region.name}</DetailRow>}
               <DetailRow label="Job title">{user.title || notSet}</DetailRow>
               <DetailRow label="Mobile">{user.phone || notSet}</DetailRow>
               <DetailRow label="Last sign-in">

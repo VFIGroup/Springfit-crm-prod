@@ -1,16 +1,22 @@
 import { useId, useState } from 'react'
-import { useCreateRegion, useCreateTeam, useRegions, useTeams, useUpdateRegion, useUpdateTeam } from '../../../api/org'
+import { useLeadConfig } from '../../../api/leads'
+import { useCreateTeam, useTeams, useUpdateTeam } from '../../../api/org'
+import { useUpdateUser, useUsers } from '../../../api/users'
 import { useAuth } from '../../../auth/useAuth'
-import { AlertIcon, MapPinIcon, PencilIcon, PlusIcon, UsersIcon } from '../../../components/icons'
+import { AlertIcon, CloseIcon, PencilIcon, PlusIcon, SearchIcon, UserPlusIcon, UsersIcon } from '../../../components/icons'
 import { useToast } from '../../../components/toast/useToast'
+import { Avatar } from '../../../components/ui/Avatar'
 import { Button } from '../../../components/ui/Button'
-import { Card, CardHeader } from '../../../components/ui/Card'
+import { Card } from '../../../components/ui/Card'
+import { Checkbox } from '../../../components/ui/Checkbox'
+import { Dialog } from '../../../components/ui/Dialog'
 import { EmptyState } from '../../../components/ui/EmptyState'
 import { Input } from '../../../components/ui/Input'
 import { Pill } from '../../../components/ui/Pill'
 import { Select } from '../../../components/ui/Select'
 import { Skeleton } from '../../../components/ui/Skeleton'
 import { P } from '../../../constants/permissions'
+import { AVATAR_TONES } from '../../../constants/tones'
 import { cn } from '../../../lib/cn'
 import { plural } from '../../../lib/format'
 import { focusRing } from '../../../lib/styles'
@@ -18,21 +24,41 @@ import { focusRing } from '../../../lib/styles'
 const nameErrorFrom = (error) =>
   error.code === 'DUPLICATE_KEY' ? 'That name is already used.' : (error.fieldErrors?.name ?? error.message)
 
-/** Single-line "name" form used to add a region or a team. */
-function AddForm({ label, placeholder, onSubmit, busy, extra, submitLabel = 'Add' }) {
+function toneFor(id = '') {
+  const sum = [...String(id)].reduce((total, char) => total + char.charCodeAt(0), 0)
+  return AVATAR_TONES[sum % AVATAR_TONES.length]
+}
+
+const iconButton = cn(
+  'flex size-9 flex-none cursor-pointer items-center justify-center rounded-xl text-muted transition-colors hover:bg-page hover:text-accent',
+  focusRing,
+)
+
+/** Brands from the lead config (labels), so teams can be tagged with the brand they sell. */
+function useBrands() {
+  const config = useLeadConfig()
+  const brands = config.data?.brands ?? []
+  return { brands, label: (key) => brands.find((brand) => brand.key === key)?.label ?? key }
+}
+
+// ---- New team ----
+
+function NewTeamForm({ brands }) {
   const id = useId()
+  const toast = useToast()
+  const createTeam = useCreateTeam()
   const [name, setName] = useState('')
+  const [brand, setBrand] = useState('')
   const [error, setError] = useState('')
 
-  async function handleSubmit(event) {
+  async function submit(event) {
     event.preventDefault()
-    if (name.trim().length < 2) {
-      setError('Use at least 2 characters.')
-      return
-    }
+    if (name.trim().length < 2) return setError('Use at least 2 characters.')
     try {
-      await onSubmit(name.trim())
+      const team = await createTeam.mutateAsync({ name: name.trim(), ...(brand && { brand }) })
+      toast.success(`${team.name} created`)
       setName('')
+      setBrand('')
       setError('')
     } catch (submitError) {
       setError(nameErrorFrom(submitError))
@@ -40,10 +66,10 @@ function AddForm({ label, placeholder, onSubmit, busy, extra, submitLabel = 'Add
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-1.5">
+    <form onSubmit={submit} noValidate className="flex flex-col gap-1.5">
       <div className="flex flex-wrap gap-2">
         <label htmlFor={id} className="sr-only">
-          {label}
+          New team name
         </label>
         <Input
           id={id}
@@ -52,360 +78,410 @@ function AddForm({ label, placeholder, onSubmit, busy, extra, submitLabel = 'Add
             setName(event.target.value)
             setError('')
           }}
-          placeholder={placeholder}
+          placeholder="New team, e.g. Springfit Sales"
           maxLength={60}
-          className="h-11 min-w-0 flex-1 basis-44"
+          className="h-11 min-w-0 flex-1 basis-56"
           aria-invalid={Boolean(error) || undefined}
-          aria-describedby={error ? `${id}-error` : undefined}
         />
-        {extra}
-        <Button type="submit" loading={busy} className="gap-2">
-          {!busy && <PlusIcon size={17} />}
-          {submitLabel}
+        <Select
+          variant="filter"
+          aria-label="Brand this team sells"
+          value={brand}
+          onChange={(event) => setBrand(event.target.value)}
+          wrapperClassName="basis-44 grow sm:grow-0"
+          className="h-11"
+        >
+          <option value="">No brand</option>
+          {brands.map((item) => (
+            <option key={item.key} value={item.key}>
+              {item.label}
+            </option>
+          ))}
+        </Select>
+        <Button type="submit" loading={createTeam.isPending} className="gap-2">
+          {!createTeam.isPending && <PlusIcon size={17} />}
+          Create team
         </Button>
       </div>
-      {error && (
-        <p id={`${id}-error`} className="text-[0.78125rem] font-medium text-rose-ink">
-          {error}
-        </p>
-      )}
+      {error && <p className="text-[0.78125rem] font-medium text-rose-ink">{error}</p>}
     </form>
   )
 }
 
-/** A region or team row: name, details, and (for org managers) rename + activate/deactivate. */
-function OrgRow({ item, meta, canManage, onRename, onToggleActive }) {
-  const id = useId()
-  const [editing, setEditing] = useState(false)
-  const [name, setName] = useState(item.name)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+// ---- Add people ----
 
-  async function save(event) {
-    event.preventDefault()
-    if (name.trim() === item.name) {
-      setEditing(false)
-      return
-    }
-    if (name.trim().length < 2) {
-      setError('Use at least 2 characters.')
-      return
-    }
-    setBusy(true)
-    try {
-      await onRename(name.trim())
-      setEditing(false)
-      setError('')
-    } catch (renameError) {
-      setError(nameErrorFrom(renameError))
-    } finally {
-      setBusy(false)
-    }
+function AddPeopleDialog({ team, onClose }) {
+  const toast = useToast()
+  const updateUser = useUpdateUser()
+  const [search, setSearch] = useState('')
+  const [selected, setSelected] = useState(() => new Set())
+  const [saving, setSaving] = useState(false)
+  const users = useUsers({ status: 'active', limit: 100, ...(search.trim() && { search: search.trim() }) })
+  const candidates = (users.data?.users ?? []).filter((user) => user.team?.id !== team.id)
+
+  function toggle(id) {
+    setSelected((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
   }
 
-  if (editing) {
-    return (
-      <li className="border-t border-line-soft px-5 py-3 first:border-t-0">
-        <form onSubmit={save} noValidate className="flex flex-col gap-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor={id} className="sr-only">
-              New name for {item.name}
-            </label>
-            <Input
-              id={id}
-              value={name}
-              autoFocus
-              maxLength={60}
-              onChange={(event) => {
-                setName(event.target.value)
-                setError('')
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.preventDefault()
-                  setName(item.name)
-                  setEditing(false)
-                }
-              }}
-              className="h-10 min-w-0 flex-1 basis-40"
-              aria-invalid={Boolean(error) || undefined}
-            />
-            <Button type="submit" size="sm" loading={busy}>
-              Save
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => {
-                setName(item.name)
-                setError('')
-                setEditing(false)
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
-          {error && <p className="text-[0.78125rem] font-medium text-rose-ink">{error}</p>}
-        </form>
-      </li>
-    )
+  async function save() {
+    setSaving(true)
+    const failed = []
+    for (const id of selected) {
+      try {
+        await updateUser.mutateAsync({ id, teamId: team.id })
+      } catch (error) {
+        failed.push(error.message)
+      }
+    }
+    setSaving(false)
+    const added = selected.size - failed.length
+    if (added > 0) toast.success(`Added ${plural(added, 'person', 'people')} to ${team.name}`)
+    if (failed.length > 0) toast.error(`Couldn't add ${plural(failed.length, 'person', 'people')}`, failed[0])
+    onClose()
   }
 
   return (
-    <li
-      className={cn(
-        'flex flex-wrap items-center gap-3 border-t border-line-soft px-5 py-3.5 first:border-t-0',
-        !item.isActive && 'bg-page/50',
-      )}
+    <Dialog
+      open
+      onClose={onClose}
+      title={`Add people to ${team.name}`}
+      description="People already in another team move to this one."
+      size="md"
+      busy={saving}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={save} loading={saving} disabled={selected.size === 0}>
+            {selected.size ? `Add ${plural(selected.size, 'person', 'people')}` : 'Add people'}
+          </Button>
+        </>
+      }
     >
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className={cn('flex flex-wrap items-center gap-2 font-semibold', !item.isActive && 'text-muted')}>
-          {item.name}
-          {!item.isActive && <Pill tone="neutral">Inactive</Pill>}
-        </span>
-        <span className="text-[0.78125rem] text-muted">{meta}</span>
+      <div className="flex flex-col gap-3">
+        <div className="relative">
+          <SearchIcon size={17} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted" />
+          <Input
+            data-autofocus
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search name, email or job title"
+            aria-label="Search people"
+            className="h-11 pl-10"
+          />
+        </div>
+        <div className="max-h-[50vh] overflow-y-auto rounded-control border border-line">
+          {users.isPending ? (
+            <div className="flex flex-col gap-3 p-4">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          ) : candidates.length === 0 ? (
+            <p className="p-5 text-center text-[0.84375rem] text-muted">
+              {search ? 'Nobody matches that search.' : 'Everyone is already in this team.'}
+            </p>
+          ) : (
+            <ul>
+              {candidates.map((user) => (
+                <li key={user.id} className="border-t border-line-soft first:border-t-0">
+                  <label className="flex cursor-pointer items-center gap-3 px-4 py-2.5 hover:bg-page/70">
+                    <Checkbox checked={selected.has(user.id)} onChange={() => toggle(user.id)} />
+                    <Avatar name={user.name} tone={toneFor(user.id)} size="sm" />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-[0.84375rem] font-semibold text-ink">{user.name}</span>
+                      <span className="truncate text-xs text-muted">
+                        {[user.title, user.role?.name].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                    {user.team && (
+                      <Pill tone="neutral" size="sm" className="flex-none">
+                        {user.team.name}
+                      </Pill>
+                    )}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {users.data?.pagination?.total > 100 && !search && (
+          <p className="text-xs text-muted">Showing the first 100. Search to find others.</p>
+        )}
       </div>
-      {canManage && (
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setEditing(true)}
-            aria-label={`Rename ${item.name}`}
-            title="Rename"
-            className={cn(
-              'flex size-9 cursor-pointer items-center justify-center rounded-xl text-muted transition-colors hover:bg-page hover:text-accent',
-              focusRing,
-            )}
-          >
-            <PencilIcon size={17} />
-          </button>
+    </Dialog>
+  )
+}
+
+// ---- Team card ----
+
+function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filter }) {
+  const toast = useToast()
+  const updateTeam = useUpdateTeam()
+  const updateUser = useUpdateUser()
+  const [editing, setEditing] = useState(false)
+  const [name, setName] = useState(team.name)
+  const [brand, setBrand] = useState(team.brand ?? '')
+  const [error, setError] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [removingId, setRemovingId] = useState(null)
+
+  const members = (team.members ?? []).filter(
+    (member) => !filter || `${member.name} ${member.title ?? ''}`.toLowerCase().includes(filter),
+  )
+
+  async function saveEdit(event) {
+    event.preventDefault()
+    if (name.trim().length < 2) return setError('Use at least 2 characters.')
+    try {
+      await updateTeam.mutateAsync({ id: team.id, name: name.trim(), brand: brand || null })
+      setEditing(false)
+      setError('')
+    } catch (saveError) {
+      setError(nameErrorFrom(saveError))
+    }
+  }
+
+  async function toggleActive() {
+    try {
+      await updateTeam.mutateAsync({ id: team.id, isActive: !team.isActive })
+      toast.success(team.isActive ? `${team.name} deactivated` : `${team.name} activated`)
+    } catch (toggleError) {
+      toast.error("Couldn't update the team", toggleError.message)
+    }
+  }
+
+  async function remove(member) {
+    setRemovingId(member.id)
+    try {
+      await updateUser.mutateAsync({ id: member.id, teamId: null })
+      toast.success(`${member.name} removed from ${team.name}`)
+    } catch (removeError) {
+      toast.error(`Couldn't remove ${member.name}`, removeError.message)
+    } finally {
+      setRemovingId(null)
+    }
+  }
+
+  return (
+    <Card className={cn('gap-0 px-0 py-0', !team.isActive && 'opacity-75')}>
+      <div className="flex flex-col gap-3 border-b border-line-soft px-5 py-4">
+        {editing ? (
+          <form onSubmit={saveEdit} noValidate className="flex flex-col gap-2">
+            <div className="flex flex-wrap gap-2">
+              <Input
+                value={name}
+                autoFocus
+                maxLength={60}
+                aria-label="Team name"
+                onChange={(event) => {
+                  setName(event.target.value)
+                  setError('')
+                }}
+                className="h-10 min-w-0 flex-1 basis-40"
+              />
+              <Select
+                variant="filter"
+                aria-label="Brand"
+                value={brand}
+                onChange={(event) => setBrand(event.target.value)}
+                wrapperClassName="basis-36 grow sm:grow-0"
+                className="h-10"
+              >
+                <option value="">No brand</option>
+                {brands.map((item) => (
+                  <option key={item.key} value={item.key}>
+                    {item.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            {error && <p className="text-[0.78125rem] font-medium text-rose-ink">{error}</p>}
+            <div className="flex gap-2">
+              <Button type="submit" size="sm" loading={updateTeam.isPending}>
+                Save
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setName(team.name)
+                  setBrand(team.brand ?? '')
+                  setError('')
+                  setEditing(false)
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <h3 className="truncate text-[1rem] font-bold text-ink">{team.name}</h3>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {team.brand && <Pill tone="lavender">{brandLabel(team.brand)}</Pill>}
+                <Pill tone="plain" className="border border-line">
+                  {plural(team.userCount, 'member')}
+                </Pill>
+                {!team.isActive && <Pill tone="neutral">Inactive</Pill>}
+              </div>
+            </div>
+            <div className="flex items-center gap-1">
+              {canManageUsers && team.isActive && (
+                <Button size="sm" variant="soft" className="h-9 gap-1.5 rounded-lg" onClick={() => setAdding(true)}>
+                  <UserPlusIcon size={15} />
+                  Add people
+                </Button>
+              )}
+              {canManageOrg && (
+                <button type="button" onClick={() => setEditing(true)} aria-label={`Edit ${team.name}`} title="Edit" className={iconButton}>
+                  <PencilIcon size={17} />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {team.members === undefined ? (
+        <p className="px-5 py-4 text-[0.8125rem] text-muted">{plural(team.userCount, 'member')}</p>
+      ) : members.length === 0 ? (
+        <p className="px-5 py-6 text-center text-[0.8125rem] text-muted">
+          {filter ? 'Nobody here matches.' : 'No one in this team yet.'}
+        </p>
+      ) : (
+        <ul className="max-h-96 overflow-y-auto py-1">
+          {members.map((member) => (
+            <li key={member.id} className="group flex items-center gap-3 px-5 py-2">
+              <Avatar name={member.name} tone={toneFor(member.id)} size="sm" />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-[0.84375rem] font-semibold text-ink">{member.name}</span>
+                <span className="truncate text-xs text-muted">
+                  {[member.title, member.role?.name].filter(Boolean).join(' · ')}
+                </span>
+              </span>
+              {canManageUsers && (
+                <button
+                  type="button"
+                  onClick={() => remove(member)}
+                  disabled={removingId === member.id}
+                  aria-label={`Remove ${member.name} from ${team.name}`}
+                  title="Remove from team"
+                  className={cn(iconButton, 'size-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-rose-ink disabled:opacity-50')}
+                >
+                  <CloseIcon size={15} />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {canManageOrg && (
+        <div className="mt-auto flex justify-end border-t border-line-soft px-3 py-1.5">
           <Button
             size="sm"
             variant="ghost"
-            loading={busy}
-            onClick={async () => {
-              setBusy(true)
-              try {
-                await onToggleActive()
-              } finally {
-                setBusy(false)
-              }
-            }}
-            className={item.isActive ? 'text-rose-ink hover:bg-rose hover:text-rose-ink' : 'text-mint-ink hover:bg-mint'}
+            onClick={toggleActive}
+            className={team.isActive ? 'text-muted hover:bg-rose hover:text-rose-ink' : 'text-mint-ink hover:bg-mint'}
           >
-            {item.isActive ? 'Deactivate' : 'Activate'}
+            {team.isActive ? 'Deactivate team' : 'Activate team'}
           </Button>
         </div>
       )}
-    </li>
-  )
-}
 
-function ListSkeleton() {
-  return (
-    <div className="flex flex-col gap-3 px-5 py-4">
-      {Array.from({ length: 4 }, (_, index) => (
-        <div key={index} className="flex flex-col gap-1.5">
-          <Skeleton className="h-4 w-36" />
-          <Skeleton className="h-3 w-24" />
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function LoadError({ query, label }) {
-  return (
-    <EmptyState
-      icon={AlertIcon}
-      tone="rose"
-      title={`Couldn't load ${label}`}
-      description={query.error?.message}
-      action={
-        <Button variant="secondary" onClick={() => query.refetch()}>
-          Try again
-        </Button>
-      }
-    />
+      {adding && <AddPeopleDialog team={team} onClose={() => setAdding(false)} />}
+    </Card>
   )
 }
 
 export function TeamsPage() {
-  const toast = useToast()
   const { can } = useAuth()
-  const canManage = can(P.ORG_MANAGE)
-
-  const regions = useRegions()
+  const canManageOrg = can(P.ORG_MANAGE)
+  const canManageUsers = can(P.USER_MANAGE)
   const teams = useTeams()
-  const createRegion = useCreateRegion()
-  const updateRegion = useUpdateRegion()
-  const createTeam = useCreateTeam()
-  const updateTeam = useUpdateTeam()
+  const { brands, label } = useBrands()
+  const [search, setSearch] = useState('')
+  const filter = search.trim().toLowerCase()
 
-  const [regionFilter, setRegionFilter] = useState('')
-  const [newTeamRegion, setNewTeamRegion] = useState('')
-
-  const activeRegions = (regions.data ?? []).filter((region) => region.isActive)
-  const visibleTeams = (teams.data ?? []).filter((team) => !regionFilter || team.region?.id === regionFilter)
-  // Default the "new team" region to the filtered region, or the first active one.
-  const teamRegionId = newTeamRegion || regionFilter || activeRegions[0]?.id || ''
-
-  async function toggleRegion(region) {
-    try {
-      await updateRegion.mutateAsync({ id: region.id, isActive: !region.isActive })
-      toast.success(region.isActive ? `${region.name} deactivated` : `${region.name} activated`)
-    } catch (error) {
-      toast.error("Couldn't update the region", error.message)
-    }
-  }
-
-  async function toggleTeam(team) {
-    try {
-      await updateTeam.mutateAsync({ id: team.id, isActive: !team.isActive })
-      toast.success(team.isActive ? `${team.name} deactivated` : `${team.name} activated`)
-    } catch (error) {
-      toast.error("Couldn't update the team", error.message)
-    }
-  }
+  const list = teams.data ?? []
+  // Active teams first; with a search, only teams whose name or members match.
+  const visible = [...list]
+    .sort((a, b) => Number(b.isActive) - Number(a.isActive))
+    .filter(
+      (team) =>
+        !filter ||
+        team.name.toLowerCase().includes(filter) ||
+        team.members?.some((member) => `${member.name} ${member.title ?? ''}`.toLowerCase().includes(filter)),
+    )
 
   return (
     <>
       <p className="max-w-3xl text-[0.84375rem] leading-relaxed text-muted">
-        Regions contain teams, and people belong to a team or a region. Team Leads see their team’s records and
-        Sales Managers see their region’s. Deactivating hides a team or region from new assignments; people already
-        in it keep it.
+        Teams group people who work leads together, for example one sales team per brand. Leads can be given to a
+        team's queue or to a person in it. Team Leads see their own team's leads.
       </p>
 
-      <div className="flex flex-wrap items-start gap-4">
-        {/* Regions */}
-        <Card className="min-w-0 grow basis-90 gap-0 px-0 py-0">
-          <div className="flex flex-col gap-4 border-b border-line-soft px-5 py-5">
-            <CardHeader
-              title="Regions"
-              subtitle={regions.data ? plural(regions.data.length, 'region') : 'Loading…'}
-            />
-            {canManage && (
-              <AddForm
-                label="New region name"
-                placeholder="New region, e.g. Delhi NCR"
-                busy={createRegion.isPending}
-                onSubmit={async (name) => {
-                  const region = await createRegion.mutateAsync({ name })
-                  toast.success(`${region.name} added`)
-                }}
-              />
-            )}
-          </div>
-          {regions.isPending ? (
-            <ListSkeleton />
-          ) : regions.isError ? (
-            <LoadError query={regions} label="regions" />
-          ) : regions.data.length === 0 ? (
-            <EmptyState
-              icon={MapPinIcon}
-              title="No regions yet"
-              description="Add your first region, for example North or Delhi NCR. Teams are created inside a region."
-            />
-          ) : (
-            <ul className="py-1">
-              {regions.data.map((region) => (
-                <OrgRow
-                  key={region.id}
-                  item={region}
-                  meta={`${plural(region.teamCount, 'team')} · ${plural(region.userCount, 'person', 'people')}`}
-                  canManage={canManage}
-                  onRename={(name) => updateRegion.mutateAsync({ id: region.id, name })}
-                  onToggleActive={() => toggleRegion(region)}
-                />
-              ))}
-            </ul>
-          )}
-        </Card>
+      <Card className="gap-4 px-5 py-5">
+        {canManageOrg && <NewTeamForm brands={brands} />}
+        <div className="relative max-w-sm">
+          <SearchIcon size={17} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted" />
+          <Input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Find a team or person"
+            aria-label="Find a team or person"
+            className="h-11 pl-10"
+          />
+        </div>
+      </Card>
 
-        {/* Teams */}
-        <Card className="min-w-0 grow-[1.4] basis-110 gap-0 px-0 py-0">
-          <div className="flex flex-col gap-4 border-b border-line-soft px-5 py-5">
-            <CardHeader
-              title="Teams"
-              subtitle={teams.data ? plural(visibleTeams.length, 'team') : 'Loading…'}
-              action={
-                <Select
-                  variant="filter"
-                  aria-label="Show teams in region"
-                  value={regionFilter}
-                  onChange={(event) => setRegionFilter(event.target.value)}
-                  wrapperClassName="w-48"
-                  className="h-10"
-                >
-                  <option value="">All regions</option>
-                  {regions.data?.map((region) => (
-                    <option key={region.id} value={region.id}>
-                      {region.name}
-                    </option>
-                  ))}
-                </Select>
-              }
+      {teams.isPending ? (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 3 }, (_, index) => (
+            <Skeleton key={index} className="h-56 w-full rounded-section" />
+          ))}
+        </div>
+      ) : teams.isError ? (
+        <EmptyState
+          icon={AlertIcon}
+          tone="rose"
+          title="Couldn't load teams"
+          description={teams.error?.message}
+          action={
+            <Button variant="secondary" onClick={() => teams.refetch()}>
+              Try again
+            </Button>
+          }
+        />
+      ) : visible.length === 0 ? (
+        <EmptyState
+          icon={UsersIcon}
+          title={filter ? 'No matches' : 'No teams yet'}
+          description={filter ? 'No team or person matches that search.' : 'Create a team for each brand, e.g. Springfit Sales.'}
+        />
+      ) : (
+        <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {visible.map((team) => (
+            <TeamCard
+              key={team.id}
+              team={team}
+              brands={brands}
+              brandLabel={label}
+              canManageOrg={canManageOrg}
+              canManageUsers={canManageUsers}
+              filter={filter}
             />
-            {canManage &&
-              (activeRegions.length === 0 ? (
-                <p className="rounded-xl bg-page px-4 py-3 text-[0.8125rem] text-muted">
-                  Add an active region first; every team belongs to one.
-                </p>
-              ) : (
-                <AddForm
-                  label="New team name"
-                  placeholder="New team, e.g. Inbound calls"
-                  busy={createTeam.isPending}
-                  extra={
-                    <Select
-                      variant="filter"
-                      aria-label="Region for the new team"
-                      value={teamRegionId}
-                      onChange={(event) => setNewTeamRegion(event.target.value)}
-                      wrapperClassName="basis-40 grow sm:grow-0"
-                      className="h-11"
-                    >
-                      {activeRegions.map((region) => (
-                        <option key={region.id} value={region.id}>
-                          {region.name}
-                        </option>
-                      ))}
-                    </Select>
-                  }
-                  onSubmit={async (name) => {
-                    const team = await createTeam.mutateAsync({ name, regionId: teamRegionId })
-                    toast.success(`${team.name} added`, team.region?.name)
-                  }}
-                />
-              ))}
-          </div>
-          {teams.isPending ? (
-            <ListSkeleton />
-          ) : teams.isError ? (
-            <LoadError query={teams} label="teams" />
-          ) : visibleTeams.length === 0 ? (
-            <EmptyState
-              icon={UsersIcon}
-              title={regionFilter ? 'No teams in this region' : 'No teams yet'}
-              description="Teams group people who work leads together, for example an inbound call team."
-            />
-          ) : (
-            <ul className="py-1">
-              {visibleTeams.map((team) => (
-                <OrgRow
-                  key={team.id}
-                  item={team}
-                  meta={`${team.region?.name ?? 'No region'} · ${plural(team.userCount, 'person', 'people')}`}
-                  canManage={canManage}
-                  onRename={(name) => updateTeam.mutateAsync({ id: team.id, name })}
-                  onToggleActive={() => toggleTeam(team)}
-                />
-              ))}
-            </ul>
-          )}
-        </Card>
-      </div>
+          ))}
+        </div>
+      )}
     </>
   )
 }

@@ -96,3 +96,46 @@ describe('Regions and teams', () => {
     assert.equal(newTeam.body.code, 'INVALID_REGION');
   });
 });
+
+describe('Brand teams (no region)', () => {
+  it('creates a team without a region, with a brand, and lists its members', async () => {
+    const res = await admin.api.post('/org/teams', { name: 'Springfit Sales', brand: 'springfit' });
+    assert.equal(res.status, 201);
+    const team = res.body.data.team;
+    assert.equal(team.region, null);
+    assert.equal(team.brand, 'springfit');
+    assert.equal((await admin.api.post('/org/teams', { name: 'springfit sales' })).status, 409);
+
+    // Putting someone in the team works without a region.
+    const exec = await server.createUser({ role: 'sales-exec', name: 'Zoya Member' });
+    const placed = await admin.api.patch(`/users/${exec._id}`, { teamId: team.id });
+    assert.equal(placed.status, 200);
+    assert.equal(placed.body.data.user.team.name, 'Springfit Sales');
+    assert.equal(placed.body.data.user.region, null);
+
+    const listed = (await admin.api.get('/org/teams')).body.data.teams.find((t) => t.id === team.id);
+    assert.equal(listed.userCount, 1);
+    assert.deepEqual(
+      listed.members.map((member) => member.name),
+      ['Zoya Member'],
+    );
+    assert.equal(listed.members[0].role.name, 'Sales Exec / Telecaller');
+
+    // People who can't view users get the teams, but not who is in them.
+    const forCaller = (await caller.api.get('/org/teams')).body.data.teams.find((t) => t.id === team.id);
+    assert.equal(forCaller.members, undefined);
+  });
+
+  it('can change or remove the brand', async () => {
+    const team = (await admin.api.post('/org/teams', { name: 'Brand Swap', brand: 'serta' })).body.data.team;
+    assert.equal(
+      (await admin.api.patch(`/org/teams/${team.id}`, { brand: 'simmons' })).body.data.team.brand,
+      'simmons',
+    );
+    assert.equal(
+      (await admin.api.patch(`/org/teams/${team.id}`, { brand: null })).body.data.team.brand,
+      null,
+    );
+    assert.equal((await admin.api.patch(`/org/teams/${team.id}`, { brand: 'nope' })).status, 400);
+  });
+});

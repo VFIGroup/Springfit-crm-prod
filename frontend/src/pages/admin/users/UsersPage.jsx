@@ -26,7 +26,7 @@ import { UserStatusPill } from './UserBadges'
 import { UserDrawer } from './UserDrawer'
 
 const PAGE_SIZE = 20
-const COLUMNS = ['User', 'Role', 'Team / region', 'Status', 'Last sign-in', '']
+const COLUMNS = ['User', 'Role', 'Team', 'Status', 'Last sign-in', '']
 const ROW_GRID =
   'grid grid-cols-[minmax(14.375rem,2.2fr)_minmax(9.375rem,1.3fr)_minmax(9.375rem,1.3fr)_minmax(9.375rem,1.2fr)_minmax(6.875rem,0.9fr)_1.75rem] items-center gap-4 px-4'
 
@@ -116,7 +116,7 @@ function UserRow({ user, isSelf, onOpen }) {
       </div>
       <div role="cell" className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate font-medium text-ink-2">{user.team?.name ?? '—'}</span>
-        <span className="truncate text-xs text-muted">{user.region?.name ?? 'No region'}</span>
+        {user.region && <span className="truncate text-xs text-muted">{user.region.name}</span>}
       </div>
       <div role="cell">
         <UserStatusPill user={user} />
@@ -193,7 +193,7 @@ export function UsersPage() {
             <option value="">All teams</option>
             {teams.data?.map((team) => (
               <option key={team.id} value={team.id}>
-                {team.name} · {team.region?.name}
+                {team.region ? `${team.name} · ${team.region.name}` : team.name}
               </option>
             ))}
           </Select>

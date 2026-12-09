@@ -1,15 +1,18 @@
 /**
- * Organisation structure: regions contain teams, users belong to a team and/or region.
+ * Organisation structure: teams (optionally inside a region), users belong to a team and/or region.
  * These are what the `team` and `region` data scopes are based on.
  */
+import { PERMISSIONS } from '#constants/permissions.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { diffChanges, recordAudit } from '#modules/audit/audit.service.js';
 import { User } from '#modules/user/user.model.js';
+import { hasPermission } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
 import { Region } from './region.model.js';
 import { Team } from './team.model.js';
 
 const snapshot = (doc) => ({ name: doc.name, isActive: doc.isActive });
+const teamSnapshot = (team) => ({ ...snapshot(team), brand: team.brand ?? null });
 
 /** { "<id>": count } from an aggregation grouped by `field`. */
 async function countBy(Model, field, match = {}) {
@@ -68,30 +71,61 @@ export async function updateRegion(actor, regionId, updates, requestInfo) {
 
 // ---- Teams ----
 
-/** Teams (optionally in one region) with how many active users each has. */
-export async function listTeams({ regionId } = {}) {
+/**
+ * Teams (optionally in one region) with how many active users each has. People who can view
+ * users also get each team's active members (name, job title, role), for the Teams page.
+ */
+export async function listTeams(actor, { regionId } = {}) {
   const filter = regionId ? { region: regionId } : {};
-  const [teams, userCounts] = await Promise.all([
+  const withMembers = hasPermission(actor, PERMISSIONS.USER_VIEW);
+  const [teams, userCounts, members] = await Promise.all([
     Team.find(filter).sort({ name: 1 }).populate('region', 'name'),
     countBy(User, 'team', { isActive: true }),
+    withMembers
+      ? User.find({ team: { $ne: null }, isActive: true })
+          .sort({ name: 1 })
+          .select('name title team role')
+          .populate('role', 'name')
+          .lean()
+      : [],
   ]);
-  return teams.map((team) => ({ ...team.toJSON(), userCount: userCounts.get(team.id) ?? 0 }));
-}
 
-export async function createTeam(actor, { name, regionId }, requestInfo) {
-  const region = await Region.findById(regionId);
-  if (!region || !region.isActive) {
-    throw ApiError.badRequest('The selected region does not exist or is inactive', {
-      code: 'INVALID_REGION',
+  const membersByTeam = new Map();
+  for (const user of members) {
+    const key = String(user.team);
+    if (!membersByTeam.has(key)) membersByTeam.set(key, []);
+    membersByTeam.get(key).push({
+      id: String(user._id),
+      name: user.name,
+      title: user.title ?? null,
+      role: user.role ? { id: String(user.role._id), name: user.role.name } : null,
     });
   }
 
-  const team = await Team.create({ name, region: region._id });
+  return teams.map((team) => ({
+    ...team.toJSON(),
+    userCount: userCounts.get(team.id) ?? 0,
+    ...(withMembers && { members: membersByTeam.get(team.id) ?? [] }),
+  }));
+}
+
+export async function createTeam(actor, { name, brand, regionId }, requestInfo) {
+  let region = null;
+  if (regionId) {
+    region = await Region.findById(regionId);
+    if (!region || !region.isActive) {
+      throw ApiError.badRequest('The selected region does not exist or is inactive', {
+        code: 'INVALID_REGION',
+      });
+    }
+  }
+
+  const team = await Team.create({ name, brand: brand ?? null, region: region?._id ?? null });
   await recordAudit({
     actor,
     action: AUDIT_ACTIONS.TEAM_CREATE,
     target: { type: 'team', id: team._id },
-    changes: { ...snapshot(team), region: region.name },
+    changes: { ...teamSnapshot(team), region: region?.name ?? null },
     requestInfo,
   });
   return team.populate('region', 'name');
@@ -101,7 +135,7 @@ export async function updateTeam(actor, teamId, updates, requestInfo) {
   const team = await Team.findById(teamId);
   if (!team) throw ApiError.notFound('Team not found');
 
-  const before = snapshot(team);
+  const before = teamSnapshot(team);
   team.set(updates);
   await team.save();
 
@@ -109,7 +143,7 @@ export async function updateTeam(actor, teamId, updates, requestInfo) {
     actor,
     action: AUDIT_ACTIONS.TEAM_UPDATE,
     target: { type: 'team', id: team._id },
-    changes: diffChanges(before, snapshot(team)),
+    changes: diffChanges(before, teamSnapshot(team)),
     requestInfo,
   });
   return team.populate('region', 'name');

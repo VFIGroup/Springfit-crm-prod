@@ -26,11 +26,19 @@ export function UserFormFields({ idPrefix, values, onChange, errors, roles, team
   // Inactive teams/regions can't be newly chosen, but an existing one stays visible.
   const teamOptions = teams.filter((team) => team.isActive || team.id === values.teamId)
   const regionOptions = regions.filter((region) => region.isActive || region.id === values.regionId)
+  // Grouped by region only when some team has one; brand teams have no region.
+  const grouped = teamOptions.some((team) => team.region)
   const teamsByRegion = teamOptions.reduce((groups, team) => {
-    const regionName = team.region?.name ?? 'Other'
+    const regionName = team.region?.name ?? 'No region'
     ;(groups[regionName] ??= []).push(team)
     return groups
   }, {})
+  const teamOption = (team) => (
+    <option key={team.id} value={team.id}>
+      {team.name}
+      {team.isActive ? '' : ' (inactive)'}
+    </option>
+  )
 
   const id = (field) => `${idPrefix}-${field}`
   const text = (field) => (event) => onChange({ [field]: event.target.value })
@@ -38,11 +46,13 @@ export function UserFormFields({ idPrefix, values, onChange, errors, roles, team
   function handleTeamChange(event) {
     const teamId = event.target.value
     const team = teams.find((candidate) => candidate.id === teamId)
-    onChange({ teamId, regionId: team ? team.region.id : values.regionId })
+    onChange({ teamId, regionId: team ? (team.region?.id ?? '') : values.regionId })
   }
 
   const teamRequired = role?.scope === 'team'
   const regionRequired = role?.scope === 'region' && !values.teamId
+  // Regions aren't used for now: only shown for region-scoped roles or someone who already has one.
+  const showRegion = role?.scope === 'region' || Boolean(values.regionId && !selectedTeam)
 
   return (
     <div className="grid gap-x-4 gap-y-5 sm:grid-cols-2">
@@ -126,24 +136,22 @@ export function UserFormFields({ idPrefix, values, onChange, errors, roles, team
           {...fieldA11y(id('team'), errors.teamId)}
         >
           <option value="">{teamOptions.length ? 'No team' : 'No teams yet'}</option>
-          {Object.entries(teamsByRegion).map(([regionName, regionTeams]) => (
-            <optgroup key={regionName} label={regionName}>
-              {regionTeams.map((team) => (
-                <option key={team.id} value={team.id}>
-                  {team.name}
-                  {team.isActive ? '' : ' (inactive)'}
-                </option>
-              ))}
-            </optgroup>
-          ))}
+          {grouped
+            ? Object.entries(teamsByRegion).map(([regionName, regionTeams]) => (
+                <optgroup key={regionName} label={regionName}>
+                  {regionTeams.map(teamOption)}
+                </optgroup>
+              ))
+            : teamOptions.map(teamOption)}
         </Select>
       </FormField>
 
+      {showRegion && (
       <FormField
         id={id('region')}
         label={regionRequired ? 'Region' : 'Region (optional)'}
         error={errors.regionId}
-        hint={selectedTeam ? `Set by the team: ${selectedTeam.region?.name}` : undefined}
+        hint={selectedTeam?.region ? `Set by the team: ${selectedTeam.region.name}` : undefined}
       >
         <Select
           id={id('region')}
@@ -161,6 +169,7 @@ export function UserFormFields({ idPrefix, values, onChange, errors, roles, team
           ))}
         </Select>
       </FormField>
+      )}
     </div>
   )
 }
