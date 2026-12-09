@@ -116,6 +116,22 @@ describe('Logging calls', () => {
     assert.equal(interested.body.data.lead.nextFollowUpAt, null);
   });
 
+  it('works on leads saved before calls were tracked (no callAttempts field)', async () => {
+    const { id } = await leadFor(exec);
+    await Lead.collection.updateOne(
+      { _id: new Lead.base.Types.ObjectId(id) },
+      { $unset: { callAttempts: '' } },
+    );
+
+    const status = await exec.api.post(`/leads/${id}/status`, { status: 'interested' });
+    assert.equal(status.status, 200);
+    assert.equal(status.body.data.lead.status, 'interested');
+
+    const call = await exec.api.post(`/leads/${id}/calls`, { outcome: 'connected' });
+    assert.equal(call.status, 200);
+    assert.equal(call.body.data.lead.callAttempts, 1);
+  });
+
   it("won't move a lead back to Fresh", async () => {
     const { id } = await leadFor(exec);
     await exec.api.post(`/leads/${id}/status`, { status: 'interested' });

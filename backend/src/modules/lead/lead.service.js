@@ -320,7 +320,12 @@ function statusUpdate(actor, lead, { status, followUpAt, junkReason, junkNote },
 async function saveFlowUpdate(lead, update) {
   try {
     const saved = await Lead.findOneAndUpdate(
-      { _id: lead._id, status: lead.status, callAttempts: lead.callAttempts ?? 0 },
+      {
+        _id: lead._id,
+        status: lead.status,
+        // Leads saved before calls were tracked have no callAttempts field at all (null matches missing).
+        callAttempts: lead.callAttempts ? lead.callAttempts : { $in: [0, null] },
+      },
       update,
       {
         returnDocument: 'after',
