@@ -6,6 +6,7 @@ export function userFormValues(user) {
     name: user?.name ?? '',
     email: user?.email ?? '',
     phone: user?.phone ?? '',
+    title: user?.title ?? '',
     roleId: user?.role?.id ?? '',
     teamId: user?.team?.id ?? '',
     regionId: user?.region?.id ?? '',
@@ -53,6 +54,7 @@ export function createUserPayload(values, password) {
     name: values.name.trim(),
     email: values.email.trim(),
     ...(values.phone.trim() && { phone: values.phone.trim() }),
+    ...(values.title.trim() && { title: values.title.trim() }),
     password,
     roleId: values.roleId,
     ...(values.teamId ? { teamId: values.teamId } : values.regionId && { regionId: values.regionId }),
@@ -62,7 +64,7 @@ export function createUserPayload(values, password) {
 /** Body for PATCH /users/:id with only what changed. Role, team and region travel together. */
 export function updateUserPayload(original, values) {
   const changes = {}
-  for (const field of ['name', 'email', 'phone']) {
+  for (const field of ['name', 'email', 'phone', 'title']) {
     if (values[field].trim() !== original[field]) changes[field] = values[field].trim()
   }
   const placementChanged = ['roleId', 'teamId', 'regionId'].some((field) => values[field] !== original[field])

@@ -3,13 +3,16 @@
  */
 import { config } from '#config/env.js';
 import {
+  CALL_OUTCOMES,
   COUNT_CAP,
   IVR_CALL_RESULTS,
+  JUNK_REASONS,
   LEAD_BRANDS,
   LEAD_LIMITS,
   LEAD_SOURCE_INFO,
   LEAD_STATUS_INFO,
   LEAD_VIEWS,
+  MAX_CALL_ATTEMPTS,
   REENQUIRED_WINDOW_DAYS,
   WAITING_THRESHOLDS_MINUTES,
 } from '#constants/leads.js';
@@ -32,6 +35,9 @@ export async function getConfig(_req, res) {
       },
       brands: LEAD_BRANDS,
       statuses: LEAD_STATUS_INFO,
+      junkReasons: JUNK_REASONS,
+      callOutcomes: CALL_OUTCOMES,
+      maxCallAttempts: MAX_CALL_ATTEMPTS,
       views: Object.values(LEAD_VIEWS),
       waitingThresholdsMinutes: WAITING_THRESHOLDS_MINUTES,
       reenquiredWindowDays: REENQUIRED_WINDOW_DAYS,
@@ -93,6 +99,16 @@ export async function createLead(req, res) {
 export async function addNote(req, res) {
   const activity = await leadService.addNote(req.user, req.params.id, req.body);
   sendSuccess(res, { statusCode: 201, message: 'Note added', data: { activity } });
+}
+
+export async function logCall(req, res) {
+  const lead = await leadService.logCall(req.user, req.params.id, req.body);
+  sendSuccess(res, { message: 'Call logged', data: { lead } });
+}
+
+export async function changeStatus(req, res) {
+  const lead = await leadService.changeStatus(req.user, req.params.id, req.body);
+  sendSuccess(res, { message: 'Status updated', data: { lead } });
 }
 
 export async function listAssignees(req, res) {

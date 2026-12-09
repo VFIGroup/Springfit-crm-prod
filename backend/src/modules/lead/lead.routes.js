@@ -9,12 +9,14 @@ import {
   addNoteSchema,
   assignLeadsSchema,
   assigneesSchema,
+  changeStatusSchema,
   createLeadSchema,
   exportLeadsSchema,
   leadActivitySchema,
   leadIdSchema,
   leadUpdatesSchema,
   listLeadsSchema,
+  logCallSchema,
 } from './lead.validation.js';
 
 const router = Router();
@@ -68,6 +70,18 @@ router.post(
   requirePermission(PERMISSIONS.LEAD_UPDATE),
   validate(addNoteSchema),
   leadController.addNote,
+);
+router.post(
+  '/:id/calls',
+  requirePermission(PERMISSIONS.LEAD_UPDATE),
+  validate(logCallSchema),
+  leadController.logCall,
+);
+router.post(
+  '/:id/status',
+  requirePermission(PERMISSIONS.LEAD_UPDATE),
+  validate(changeStatusSchema),
+  leadController.changeStatus,
 );
 router.post(
   '/:id/reveal-phone',

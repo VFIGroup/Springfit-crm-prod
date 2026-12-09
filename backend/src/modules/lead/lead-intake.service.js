@@ -13,6 +13,7 @@
  * which stay out of the working views. A live enquiry from someone with a History lead brings
  * that lead back as if it had just arrived.
  */
+import { LEAD_STATUSES } from '#constants/leads.js';
 import { ApiError } from '#utils/api-error.js';
 import { blindIndex, encryptField } from '#utils/field-encryption.js';
 import { maskEmail } from '#utils/mask.js';
@@ -28,6 +29,8 @@ export const INTAKE_OUTCOMES = Object.freeze({
 });
 
 const DUPLICATE_KEY = 11000;
+
+const WAITING_STATUSES = new Set([LEAD_STATUSES.FOLLOW_UP, LEAD_STATUSES.FUTURE]);
 
 /** "  Priya   Sharma " -> ["priya sharma", "priya", "sharma"] */
 export function nameKeysFor(name) {
@@ -78,6 +81,15 @@ async function mergeIntoOpenLead(existing, input, refKey, actor, { history }) {
     set.emailMasked = maskEmail(input.email);
   }
 
+  // A lead waiting for a callback (Follow up / Future) whose person enquires again moves to
+  // Re-enquired, so it's picked up now instead of on the callback date. History imports don't count.
+  const wakesUp = !history && WAITING_STATUSES.has(existing.status);
+  if (wakesUp) {
+    set.status = LEAD_STATUSES.RE_ENQUIRED;
+    set.statusChangedAt = now;
+    set.nextFollowUpAt = null;
+  }
+
   const update = { $inc: { enquiryCount: 1 }, $set: set, $max: { lastEnquiryAt: input.receivedAt } };
   if (refKey) update.$push = { sourceRefs: refKey };
 
@@ -96,6 +108,15 @@ async function mergeIntoOpenLead(existing, input, refKey, actor, { history }) {
       createdAt: input.receivedAt,
     },
   ];
+  if (wakesUp) {
+    activities.push({
+      lead: lead._id,
+      type: LEAD_ACTIVITY_TYPES.STATUS_CHANGED,
+      actor: null,
+      data: { from: existing.status, to: LEAD_STATUSES.RE_ENQUIRED },
+      createdAt: now,
+    });
+  }
   if (input.note) {
     activities.push({
       lead: lead._id,

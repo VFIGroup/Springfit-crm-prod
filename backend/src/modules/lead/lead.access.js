@@ -24,6 +24,7 @@ export const LEAD_DETAIL_POPULATE = [
   ...LEAD_LIST_POPULATE,
   { path: 'createdBy', select: 'name' },
   { path: 'assignedBy', select: 'name' },
+  { path: 'closedBy', select: 'name' },
 ];
 
 /** A lead inside the actor's scope. Out-of-scope leads look exactly like missing ones (404). */

@@ -8,6 +8,9 @@ export const LEAD_ACTIVITY_TYPES = Object.freeze({
   RE_ENQUIRED: 're_enquired',
   ASSIGNED: 'assigned',
   NOTE: 'note',
+  // A call was logged (and usually the status updated in the same step).
+  CALL_LOGGED: 'call_logged',
+  STATUS_CHANGED: 'status_changed',
 });
 
 /**
@@ -18,6 +21,8 @@ export const LEAD_ACTIVITY_TYPES = Object.freeze({
  *   received / re_enquired  { source, campaignName?, formName?, interest? }
  *   assigned                { from: {user?, team?}, to: {user?, team?} }  (ids and names)
  *   note                    { text }
+ *   call_logged             { attempt, outcome, note? }
+ *   status_changed          { from, to, followUpAt?, junkReason?, junkNote? }
  */
 const leadActivitySchema = new mongoose.Schema(
   {

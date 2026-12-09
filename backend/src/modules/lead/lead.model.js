@@ -1,5 +1,12 @@
 import mongoose from 'mongoose';
-import { LEAD_BRAND_KEYS, LEAD_LIMITS, LEAD_SOURCES, LEAD_STATUSES } from '#constants/leads.js';
+import {
+  CALL_OUTCOMES,
+  JUNK_REASONS,
+  LEAD_BRAND_KEYS,
+  LEAD_LIMITS,
+  LEAD_SOURCES,
+  LEAD_STATUSES,
+} from '#constants/leads.js';
 import { toJSONOptions } from '#utils/mongoose.js';
 
 const { ObjectId } = mongoose.Schema.Types;
@@ -74,10 +81,27 @@ const leadSchema = new mongoose.Schema(
     assignedAt: { type: Date, default: null },
     assignedBy: { type: ObjectId, ref: 'User', default: null },
 
-    // PROVISIONAL until the lead flow is defined (see constants/leads.js).
+    // The lead flow (see constants/leads.js). Changed with changeStatus()/logCall() in lead.service.js.
     status: { type: String, enum: Object.values(LEAD_STATUSES), default: LEAD_STATUSES.NEW },
     // Derived from status. Only one open lead may exist per phone + brand.
     isOpen: { type: Boolean, default: true },
+    statusChangedAt: { type: Date, default: null },
+    // When to call back (Follow up / Future). Cleared when the lead moves to another status.
+    nextFollowUpAt: { type: Date, default: null },
+    // Junk only: why it was closed.
+    junkReason: { type: String, enum: [...JUNK_REASONS.map((reason) => reason.key), null], default: null },
+    junkNote: { type: String, trim: true, maxlength: LEAD_LIMITS.junkNote, default: null },
+    closedAt: { type: Date, default: null },
+    closedBy: { type: ObjectId, ref: 'User', default: null },
+
+    // Calls logged on this lead (the flow allows up to MAX_CALL_ATTEMPTS before closing it as Junk).
+    callAttempts: { type: Number, default: 0, min: 0 },
+    lastCallAt: { type: Date, default: null },
+    lastCallOutcome: {
+      type: String,
+      enum: [...CALL_OUTCOMES.map((outcome) => outcome.key), null],
+      default: null,
+    },
 
     // How many times this person enquired (1 = just the first time).
     enquiryCount: { type: Number, default: 1, min: 1 },
@@ -121,5 +145,8 @@ leadSchema.index({ status: 1, receivedAt: -1 });
 leadSchema.index({ lastEnquiryAt: -1 });
 leadSchema.index({ nameKeys: 1 });
 leadSchema.index({ isHistory: 1, receivedAt: -1 });
+// Follow-ups due, for each person and overall.
+leadSchema.index({ assignedTo: 1, nextFollowUpAt: 1 });
+leadSchema.index({ nextFollowUpAt: 1 });
 
 export const Lead = mongoose.model('Lead', leadSchema);

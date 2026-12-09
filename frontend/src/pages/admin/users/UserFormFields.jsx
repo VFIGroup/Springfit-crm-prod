@@ -13,7 +13,7 @@ function scopeHint(role) {
 }
 
 /**
- * Name, email, phone, role, team and region: shared by "Add user" and "Edit user".
+ * Name, email, job title, phone, role, team and region: shared by "Add user" and "Edit user".
  * Controlled: `onChange(patch)` receives only the fields that changed.
  *
  * Choosing a team also sets the region to that team's region (as the server does), and the
@@ -67,6 +67,18 @@ export function UserFormFields({ idPrefix, values, onChange, errors, roles, team
           autoComplete="off"
           placeholder="name@gmail.com"
           {...fieldA11y(id('email'), errors.email)}
+        />
+      </FormField>
+
+      <FormField id={id('title')} label="Job title (optional)" error={errors.title}>
+        <Input
+          id={id('title')}
+          value={values.title}
+          onChange={text('title')}
+          autoComplete="off"
+          maxLength={100}
+          placeholder="e.g. ASM - Pune, Springfit CCE"
+          {...fieldA11y(id('title'), errors.title)}
         />
       </FormField>
 

@@ -51,6 +51,10 @@ export function toLeadDTO(lead, viewer, { detail = false } = {}) {
     receivedAt: lead.receivedAt,
     status: lead.status,
     isOpen: lead.isOpen,
+    nextFollowUpAt: lead.nextFollowUpAt ?? null,
+    callAttempts: lead.callAttempts ?? 0,
+    lastCallAt: lead.lastCallAt ?? null,
+    lastCallOutcome: lead.lastCallOutcome ?? null,
     assignedTo: ref(lead.assignedTo),
     team: ref(lead.team),
     region: ref(lead.region),
@@ -67,6 +71,11 @@ export function toLeadDTO(lead, viewer, { detail = false } = {}) {
     dto.createdBy = ref(lead.createdBy);
     dto.assignedBy = ref(lead.assignedBy);
     dto.lastActivityAt = lead.lastActivityAt ?? null;
+    dto.statusChangedAt = lead.statusChangedAt ?? null;
+    dto.junkReason = lead.junkReason ?? null;
+    dto.junkNote = lead.junkNote ?? null;
+    dto.closedAt = lead.closedAt ?? null;
+    dto.closedBy = ref(lead.closedBy);
   }
   return dto;
 }

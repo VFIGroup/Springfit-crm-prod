@@ -25,6 +25,8 @@ const userSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true, maxlength: 100 },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true, maxlength: 254 },
     phone: { type: String, trim: true, maxlength: 20 },
+    // Job title, e.g. "ASM - Pune" or "Serta Simmons CCE". Display only: access comes from the role.
+    title: { type: String, trim: true, maxlength: 100 },
     // Never returned by queries unless explicitly requested with .select('+password').
     password: { type: String, required: true, select: false },
     // True while the user is still on a password someone else chose (new account or admin reset).

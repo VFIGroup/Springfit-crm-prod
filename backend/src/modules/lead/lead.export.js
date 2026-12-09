@@ -38,6 +38,8 @@ const COLUMNS = [
   ['City', (lead) => lead.city],
   ['Pincode', (lead) => lead.pincode],
   ['Status', (lead) => STATUS_LABEL[lead.status] ?? lead.status],
+  ['Calls', (lead) => lead.callAttempts],
+  ['Next follow-up', (lead) => (lead.nextFollowUpAt ? new Date(lead.nextFollowUpAt).toISOString() : '')],
   ['Owner', (lead) => lead.assignedTo?.name],
   ['Team', (lead) => lead.team?.name],
   ['Region', (lead) => lead.region?.name],
@@ -78,7 +80,7 @@ export async function prepareExport(actor, { filters, reason }, requestInfo) {
     requestInfo,
   });
 
-  return { filter, sort: sortFor(filters.sort), rowCount, truncated: total > maxRows, maxRows };
+  return { filter, sort: sortFor(filters.sort, filters.view), rowCount, truncated: total > maxRows, maxRows };
 }
 
 /** Streams the CSV, respecting back-pressure so a slow client doesn't buffer it all in memory. */

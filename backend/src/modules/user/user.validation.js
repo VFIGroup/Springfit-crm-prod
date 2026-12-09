@@ -26,6 +26,11 @@ export const passwordField = requiredString('Password')
   // bcrypt silently ignores everything after 72 bytes, so reject longer passwords.
   .refine((value) => Buffer.byteLength(value, 'utf8') <= 72, 'Password is too long');
 
+export const titleField = z
+  .string({ error: 'Job title must be text' })
+  .trim()
+  .max(100, 'Job title must be at most 100 characters');
+
 // ---- Request schemas ----
 
 export const userIdSchema = { params: idParams('User id') };
@@ -44,6 +49,7 @@ export const createUserSchema = {
     name: nameField,
     email: emailField,
     phone: phoneField.optional(),
+    title: titleField.optional(),
     // Temporary password the admin hands to the user; they must change it at first sign-in.
     password: passwordField,
     roleId: objectId('Role'),
@@ -60,6 +66,8 @@ export const updateUserSchema = {
       email: emailField.optional(),
       // An empty string removes the phone number.
       phone: phoneField.or(z.literal('')).optional(),
+      // An empty string removes the job title.
+      title: titleField.optional(),
       roleId: objectId('Role').optional(),
       // null removes the user from their team / region
       teamId: objectId('Team').nullable().optional(),

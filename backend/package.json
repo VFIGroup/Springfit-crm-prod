@@ -26,6 +26,7 @@
     "format:check": "prettier --check .",
     "create-super-admin": "node scripts/create-super-admin.js",
     "reset-password": "node scripts/reset-password.js",
+    "import-users": "node scripts/import-users.js",
     "seed-leads": "node scripts/seed-leads.js",
     "meta": "node scripts/meta.js",
     "google": "node scripts/google.js"

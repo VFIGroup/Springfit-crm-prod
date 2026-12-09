@@ -6,7 +6,7 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { Pill } from '../../components/ui/Pill'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { cn } from '../../lib/cn'
-import { formatDate, formatDateTime, formatTime } from '../../lib/format'
+import { formatDate, formatDateTime, formatRelativeTime, formatTime } from '../../lib/format'
 import { focusRing } from '../../lib/styles'
 import { PhoneReveal } from './PhoneReveal'
 import { formatAgo, formatDuration, minutesSince, toneFor, waitingLevel } from './leadFormat'
@@ -200,8 +200,25 @@ function LeadRow({
       <div role="cell" className="truncate text-ink-2">
         {lead.city || <span className="text-muted">—</span>}
       </div>
-      <div role="cell">
+      <div role="cell" className="flex min-w-0 flex-col items-start gap-1">
         <Pill tone={status.tone}>{status.label}</Pill>
+        {lead.isOpen && lead.nextFollowUpAt ? (
+          <span
+            className={cn(
+              'truncate text-[0.71875rem]',
+              new Date(lead.nextFollowUpAt) <= now ? 'font-semibold text-rose-ink' : 'text-muted',
+            )}
+            title={`Call back ${formatDateTime(lead.nextFollowUpAt)}`}
+          >
+            Call back {formatRelativeTime(lead.nextFollowUpAt)}
+          </span>
+        ) : (
+          lead.callAttempts > 0 && (
+            <span className="text-[0.71875rem] text-muted">
+              {lead.callAttempts} {lead.callAttempts === 1 ? 'call' : 'calls'}
+            </span>
+          )
+        )}
       </div>
       <div role="cell" className="min-w-0">
         <OwnerCell lead={lead} canAssign={canAssign} onAssign={onAssign} />

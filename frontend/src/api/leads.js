@@ -126,6 +126,26 @@ export function useAddLeadNote(leadId, author) {
   })
 }
 
+/** Puts the updated lead straight into the cache, then refreshes lists and the timeline. */
+function useLeadFlowMutation(leadId, path) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body) => api.post(`/leads/${leadId}/${path}`, body).then((res) => res.data.lead),
+    onSuccess: (lead) => queryClient.setQueryData(queryKeys.lead(leadId), lead),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.leads }),
+  })
+}
+
+/** body: { outcome, note?, status?, followUpAt?, junkReason?, junkNote? } */
+export function useLogCall(leadId) {
+  return useLeadFlowMutation(leadId, 'calls')
+}
+
+/** body: { status, followUpAt?, junkReason?, junkNote? } */
+export function useChangeStatus(leadId) {
+  return useLeadFlowMutation(leadId, 'status')
+}
+
 /** Never cached: the full number lives only in the component that asked for it. */
 export function useRevealPhone() {
   return useMutation({

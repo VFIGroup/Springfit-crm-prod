@@ -100,7 +100,9 @@ function UserRow({ user, isSelf, onOpen }) {
               </Pill>
             )}
           </span>
-          <span className="truncate text-xs text-muted">{user.email}</span>
+          <span className="truncate text-xs text-muted">
+            {user.title ? `${user.title} · ${user.email}` : user.email}
+          </span>
         </div>
       </div>
       <div role="cell" className="flex min-w-0 flex-col items-start gap-1">
@@ -162,7 +164,7 @@ export function UsersPage() {
         <div className="flex flex-wrap items-center gap-2.5 px-5">
           <SearchField
             label="Search users"
-            placeholder="Search name, email or phone"
+            placeholder="Search name, email, phone or job title"
             value={searchText}
             onChange={(event) => setSearchText(event.target.value)}
             className="max-w-80 basis-60"

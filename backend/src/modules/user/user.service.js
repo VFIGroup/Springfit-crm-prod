@@ -31,6 +31,7 @@ const userSnapshot = (user) => ({
   name: user.name,
   email: user.email,
   phone: user.phone,
+  title: user.title ?? null,
   role: String(user.role?._id ?? user.role),
   team: user.team ? String(user.team) : null,
   region: user.region ? String(user.region) : null,
@@ -152,7 +153,7 @@ export async function listUsers(actor, { page, limit, roleId, teamId, regionId, 
   if (status) conditions.push(STATUS_FILTERS[status]);
   if (search) {
     const pattern = new RegExp(escapeRegex(search), 'i');
-    conditions.push({ $or: [{ name: pattern }, { email: pattern }, { phone: pattern }] });
+    conditions.push({ $or: [{ name: pattern }, { email: pattern }, { phone: pattern }, { title: pattern }] });
   }
   const filter = { $and: conditions };
 
@@ -173,7 +174,7 @@ export async function listUsers(actor, { page, limit, roleId, teamId, regionId, 
  * email and password with the user, who must set their own password at first sign-in.
  */
 export async function createUser(actor, input, requestInfo) {
-  const { name, email, phone, password, roleId, teamId, regionId } = input;
+  const { name, email, phone, title, password, roleId, teamId, regionId } = input;
 
   if (await User.exists({ email })) throw emailTaken();
   const role = await getAssignableRole(actor, roleId);
@@ -184,6 +185,7 @@ export async function createUser(actor, input, requestInfo) {
     name,
     email,
     phone,
+    title: title || undefined,
     password,
     mustChangePassword: true,
     role: role._id,
@@ -233,6 +235,7 @@ export async function updateUser(actor, userId, updates, requestInfo) {
   }
   if (updates.name !== undefined) user.name = updates.name;
   if (updates.phone !== undefined) user.phone = updates.phone || undefined;
+  if (updates.title !== undefined) user.title = updates.title || undefined;
   if (updates.isActive !== undefined) user.isActive = updates.isActive;
 
   const deactivated = before.isActive && !user.isActive;

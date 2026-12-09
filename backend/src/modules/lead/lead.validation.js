@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import {
+  CALL_OUTCOMES,
   IVR_CALL_RESULTS,
+  JUNK_REASONS,
   LEAD_BRAND_KEYS,
   LEAD_LIMITS,
   LEAD_SOURCES,
@@ -140,6 +142,60 @@ export const addNoteSchema = {
       .min(1, 'Write a note first')
       .max(LEAD_LIMITS.note, `Notes can be at most ${LEAD_LIMITS.note} characters`),
   }),
+};
+
+// ---- Lead flow ----
+
+const MAX_FOLLOW_UP_DAYS = 400;
+
+/** The status a lead moves to, with what that status needs (callback date / junk reason). */
+const statusFields = {
+  status: z.enum(Object.values(LEAD_STATUSES), { error: 'Choose a status' }),
+  followUpAt: z.coerce
+    .date({ error: 'Choose a valid callback date' })
+    .refine(
+      (date) => date.getTime() < Date.now() + MAX_FOLLOW_UP_DAYS * 24 * 60 * 60 * 1000,
+      'The callback date is too far ahead',
+    )
+    .optional(),
+  junkReason: z
+    .enum(
+      JUNK_REASONS.map((reason) => reason.key),
+      { error: 'Choose a reason' },
+    )
+    .optional(),
+  junkNote: z
+    .string({ error: 'Reason must be text' })
+    .trim()
+    .max(LEAD_LIMITS.junkNote, `Keep the reason under ${LEAD_LIMITS.junkNote} characters`)
+    .optional()
+    .transform((value) => value || undefined),
+};
+
+export const changeStatusSchema = {
+  params: idParams('Lead id'),
+  body: z.object(statusFields).strict(),
+};
+
+export const logCallSchema = {
+  params: idParams('Lead id'),
+  body: z
+    .object({
+      outcome: z.enum(
+        CALL_OUTCOMES.map((outcome) => outcome.key),
+        { error: 'Choose what happened on the call' },
+      ),
+      note: z
+        .string({ error: 'Note must be text' })
+        .trim()
+        .max(LEAD_LIMITS.note, `Notes can be at most ${LEAD_LIMITS.note} characters`)
+        .optional()
+        .transform((value) => value || undefined),
+      // Optional: the call may not change the status (e.g. not answered, try again).
+      ...statusFields,
+      status: statusFields.status.optional(),
+    })
+    .strict(),
 };
 
 export const assigneesSchema = {

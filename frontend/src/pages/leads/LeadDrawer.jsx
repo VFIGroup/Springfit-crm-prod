@@ -7,7 +7,9 @@ import {
   MailIcon,
   MapPinIcon,
   NoteIcon,
+  PhoneIcon,
   RefreshIcon,
+  TagIcon,
   UserPlusIcon,
   UsersIcon,
 } from '../../components/icons'
@@ -23,6 +25,7 @@ import { Textarea } from '../../components/ui/Textarea'
 import { P } from '../../constants/permissions'
 import { cn } from '../../lib/cn'
 import { formatDateTime, formatRelativeTime } from '../../lib/format'
+import { LeadProgress } from './LeadProgress'
 import { PhoneReveal } from './PhoneReveal'
 import { toneFor } from './leadFormat'
 
@@ -70,7 +73,11 @@ const ACTIVITY_STYLE = {
   re_enquired: { icon: RefreshIcon, tile: 'bg-peach text-peach-ink' },
   assigned: { icon: UserPlusIcon, tile: 'bg-mint text-mint-ink' },
   note: { icon: NoteIcon, tile: 'bg-lavender text-lavender-ink' },
+  call_logged: { icon: PhoneIcon, tile: 'bg-sky text-sky-ink' },
+  status_changed: { icon: TagIcon, tile: 'bg-sun text-sun-ink' },
 }
+
+const labelIn = (list, key) => list?.find((item) => item.key === key)?.label ?? key
 
 function describeActivity(activity, lookups) {
   const { data = {} } = activity
@@ -88,6 +95,21 @@ function describeActivity(activity, lookups) {
     }
     case 'note':
       return { title: 'Note', note: data.text }
+    case 'call_logged':
+      return {
+        title: `Call ${data.attempt}: ${labelIn(lookups.config?.callOutcomes, data.outcome)}`,
+        note: data.note,
+      }
+    case 'status_changed': {
+      const detail = []
+      if (data.followUpAt) detail.push(`Call back ${formatDateTime(data.followUpAt)}`)
+      if (data.junkReason) detail.push(labelIn(lookups.config?.junkReasons, data.junkReason))
+      if (data.junkNote) detail.push(data.junkNote)
+      return {
+        title: `${lookups.status(data.from).label} → ${lookups.status(data.to).label}`,
+        detail: detail.join(' · ') || (activity.actor ? '' : 'They enquired again'),
+      }
+    }
     default:
       return { title: activity.type }
   }
@@ -271,6 +293,10 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign }) {
               again or it's given to someone.
             </p>
           )}
+
+          <Section title="Progress">
+            <LeadProgress lead={lead} lookups={lookups} />
+          </Section>
 
           {/* Contact */}
           <Section title="Contact">

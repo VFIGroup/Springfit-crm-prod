@@ -42,27 +42,98 @@ export const LEAD_BRANDS = Object.freeze([
 export const LEAD_BRAND_KEYS = Object.freeze(LEAD_BRANDS.map((brand) => brand.key));
 
 /**
- * PROVISIONAL statuses. The real lead flow (stages, transitions, reasons) is still being
- * defined. When it is, replace this list; `isOpen` decides which leads count for
- * duplicate detection (a repeat enquiry merges into an open lead, a closed one starts a new lead).
+ * The lead flow (agreed with the business, 2026-12-09):
+ *
+ *   Fresh lead -> call attempts (1 to 6, status updated after each call)
+ *     -> Follow up (call back later) / Interested / Future (buying later) / Re-enquired
+ *     -> Sale (closed, won) or Junk (closed, reason required)
+ *
+ * `isOpen` decides which leads count for duplicate detection (a repeat enquiry merges into an
+ * open lead, a closed one starts a new lead). `needsDate`: a callback date is required.
+ * `needsReason`: a reason from JUNK_REASONS is required.
  */
 export const LEAD_STATUSES = Object.freeze({
   NEW: 'new',
-  CONTACTED: 'contacted',
-  VISIT_BOOKED: 'visit_booked',
-  CONVERTED: 'converted',
-  LOST: 'lost',
+  FOLLOW_UP: 'follow_up',
+  INTERESTED: 'interested',
+  FUTURE: 'future',
+  RE_ENQUIRED: 're_enquired',
+  SALE: 'sale',
+  JUNK: 'junk',
 });
 
 export const LEAD_STATUS_INFO = Object.freeze([
-  { key: LEAD_STATUSES.NEW, label: 'New', tone: 'sky', isOpen: true },
-  { key: LEAD_STATUSES.CONTACTED, label: 'Contacted', tone: 'lavender', isOpen: true },
-  { key: LEAD_STATUSES.VISIT_BOOKED, label: 'Visit booked', tone: 'peach', isOpen: true },
-  { key: LEAD_STATUSES.CONVERTED, label: 'Converted', tone: 'mint', isOpen: false },
-  { key: LEAD_STATUSES.LOST, label: 'Lost', tone: 'neutral', isOpen: false },
+  {
+    key: LEAD_STATUSES.NEW,
+    label: 'Fresh',
+    description: 'New enquiry, not worked yet',
+    tone: 'sky',
+    isOpen: true,
+  },
+  {
+    key: LEAD_STATUSES.FOLLOW_UP,
+    label: 'Follow up',
+    description: 'Call back later',
+    tone: 'lavender',
+    isOpen: true,
+    needsDate: true,
+  },
+  {
+    key: LEAD_STATUSES.INTERESTED,
+    label: 'Interested',
+    description: 'Wants to buy',
+    tone: 'peach',
+    isOpen: true,
+  },
+  {
+    key: LEAD_STATUSES.FUTURE,
+    label: 'Future',
+    description: 'Buying later',
+    tone: 'sun',
+    isOpen: true,
+    needsDate: true,
+  },
+  {
+    key: LEAD_STATUSES.RE_ENQUIRED,
+    label: 'Re-enquired',
+    description: 'Enquired again',
+    tone: 'neutral',
+    isOpen: true,
+  },
+  { key: LEAD_STATUSES.SALE, label: 'Sale', description: 'Order won, closed', tone: 'mint', isOpen: false },
+  {
+    key: LEAD_STATUSES.JUNK,
+    label: 'Junk',
+    description: 'Closed, reason required',
+    tone: 'rose',
+    isOpen: false,
+    needsReason: true,
+  },
 ]);
 
 export const isOpenStatus = (status) => LEAD_STATUS_INFO.find((info) => info.key === status)?.isOpen ?? true;
+export const statusInfo = (status) => LEAD_STATUS_INFO.find((info) => info.key === status);
+
+/** Why a lead was closed as Junk. "other" needs a short note. */
+export const JUNK_REASONS = Object.freeze([
+  { key: 'did_not_enquire', label: 'Did not enquire' },
+  { key: 'budget_issue', label: 'Budget issue' },
+  { key: 'long_time_mattress', label: 'Long-time mattress' },
+  { key: 'not_reachable', label: 'Not reachable (6 calls)' },
+  { key: 'other', label: 'Other' },
+]);
+
+/** What happened on a call. Only "connected" means the person picked up. */
+export const CALL_OUTCOMES = Object.freeze([
+  { key: 'connected', label: 'Connected' },
+  { key: 'not_answered', label: 'Not answered' },
+  { key: 'busy', label: 'Busy' },
+  { key: 'switched_off', label: 'Switched off / not reachable' },
+  { key: 'wrong_number', label: 'Wrong number' },
+]);
+
+/** Call attempts before a lead that never picks up should be closed as Junk ("Not reachable"). */
+export const MAX_CALL_ATTEMPTS = 6;
 
 /**
  * Named list filters, shown as tabs on the Leads page. Logic lives in lead.service.js.
@@ -75,6 +146,7 @@ export const LEAD_VIEWS = Object.freeze({
   UNASSIGNED: 'unassigned',
   NEW: 'new',
   REENQUIRED: 'reenquired',
+  FOLLOW_UPS: 'followups',
   HISTORY: 'history',
 });
 
@@ -93,6 +165,7 @@ export const LEAD_LIMITS = Object.freeze({
   city: 60,
   pincode: 10,
   note: 2000,
+  junkNote: 300,
   formAnswers: 30,
   formQuestion: 200,
   formAnswer: 500,

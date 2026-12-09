@@ -71,10 +71,15 @@ const VIEW_INFO = {
     hint: "Waiting for an owner, oldest first",
     empty: "Everything is assigned. New leads will land here first.",
   },
+  followups: {
+    label: "Follow-ups",
+    hint: "Callbacks due today or overdue, most overdue first",
+    empty: "No callbacks due. Leads set to Follow up or Future show up here on their callback date.",
+  },
   new: {
-    label: "New",
-    hint: "Not contacted yet",
-    empty: "No new leads right now.",
+    label: "Fresh",
+    hint: "Not worked yet",
+    empty: "No fresh leads right now.",
   },
   reenquired: {
     label: "Re-enquired",
@@ -97,6 +102,7 @@ function useViews() {
     !ownScope && "all",
     can(P.LEAD_UPDATE) && "mine",
     can(P.LEAD_ASSIGN) && "unassigned",
+    "followups",
     "new",
     "reenquired",
     // History leads are never someone's own (giving one to a person makes it active).

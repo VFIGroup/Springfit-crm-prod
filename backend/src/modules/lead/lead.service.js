@@ -12,6 +12,8 @@ import {
   LEAD_STATUSES,
   LEAD_VIEWS,
   REENQUIRED_WINDOW_DAYS,
+  isOpenStatus,
+  statusInfo,
 } from '#constants/leads.js';
 import { PERMISSIONS } from '#constants/permissions.js';
 import { SCOPES } from '#constants/scopes.js';
@@ -39,6 +41,13 @@ const MAX_UPDATES_COUNT = 99;
 
 const sameId = (a, b) => String(a ?? '') === String(b ?? '');
 
+// India Standard Time (UTC+5:30, no daylight saving): "today" for follow-ups means the IST day.
+const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+function endOfTodayIST(now = Date.now()) {
+  const istMidnight = Math.floor((now + IST_OFFSET_MS) / DAY_MS) * DAY_MS;
+  return new Date(istMidnight + DAY_MS - IST_OFFSET_MS - 1);
+}
+
 // ---------------------------------------------------------------------------
 // Filters
 
@@ -57,6 +66,9 @@ function viewCondition(actor, view) {
       return { ...ACTIVE, assignedTo: null };
     case LEAD_VIEWS.NEW:
       return { ...ACTIVE, status: LEAD_STATUSES.NEW };
+    case LEAD_VIEWS.FOLLOW_UPS:
+      // Callbacks due today or overdue.
+      return { ...ACTIVE, isOpen: true, nextFollowUpAt: { $ne: null, $lte: endOfTodayIST() } };
     case LEAD_VIEWS.REENQUIRED:
       return {
         ...ACTIVE,
@@ -115,8 +127,11 @@ export function buildLeadFilter(actor, filters) {
   return { $and: conditions };
 }
 
-export const sortFor = (sort) =>
-  sort === 'oldest' ? { receivedAt: 1, _id: 1 } : { receivedAt: -1, _id: -1 };
+export const sortFor = (sort, view) => {
+  // Follow-ups: most overdue first.
+  if (view === LEAD_VIEWS.FOLLOW_UPS) return { nextFollowUpAt: 1, _id: 1 };
+  return sort === 'oldest' ? { receivedAt: 1, _id: 1 } : { receivedAt: -1, _id: -1 };
+};
 
 /** Exact count up to COUNT_CAP; beyond that the UI shows "10,000+". */
 async function cappedCount(filter) {
@@ -138,7 +153,7 @@ export async function listLeads(actor, query) {
   const filter = buildLeadFilter(actor, query);
   const [leads, total] = await Promise.all([
     Lead.find(filter)
-      .sort(sortFor(sort))
+      .sort(sortFor(sort, query.view))
       .skip(skipFor({ page, limit }))
       .limit(limit)
       .populate(LEAD_LIST_POPULATE)
@@ -230,6 +245,162 @@ export async function addNote(actor, leadId, { text }) {
   await Lead.updateOne({ _id: lead._id }, { $set: { lastActivityAt: activity.createdAt } });
   await activity.populate('actor', 'name');
   return toActivityDTO(activity);
+}
+
+// ---------------------------------------------------------------------------
+// Lead flow: status changes and calls
+
+const conflictError = () =>
+  ApiError.conflict('Someone else just updated this lead. Reload it and try again.', {
+    code: 'LEAD_CHANGED',
+  });
+
+/**
+ * Works out the update for moving `lead` to a new status, or null if nothing would change.
+ * Rules: Follow up / Future need a future callback date; Junk needs a reason ("other" also a note);
+ * "Fresh" can't be chosen by hand; closed leads (Sale/Junk) can only be reopened by people who
+ * assign leads (managers, admins).
+ */
+function statusUpdate(actor, lead, { status, followUpAt, junkReason, junkNote }, now) {
+  if (!status) return null;
+  const info = statusInfo(status);
+  if (status === LEAD_STATUSES.NEW && lead.status !== LEAD_STATUSES.NEW) {
+    throw ApiError.badRequest("A lead can't be moved back to Fresh", { code: 'INVALID_STATUS' });
+  }
+  if (!lead.isOpen && status !== lead.status && !hasPermission(actor, PERMISSIONS.LEAD_ASSIGN)) {
+    throw ApiError.forbidden('This lead is closed. Ask a manager to reopen it.', { code: 'LEAD_CLOSED' });
+  }
+  if (info.needsDate) {
+    if (!followUpAt) {
+      throw ApiError.badRequest(`Choose when to call back for "${info.label}"`, {
+        code: 'FOLLOW_UP_DATE_REQUIRED',
+      });
+    }
+    // A few minutes' grace for slow clocks; anything earlier is a mistake.
+    if (followUpAt.getTime() < now.getTime() - 10 * 60 * 1000) {
+      throw ApiError.badRequest('The callback date must be in the future', { code: 'FOLLOW_UP_DATE_PAST' });
+    }
+  }
+  if (info.needsReason) {
+    if (!junkReason)
+      throw ApiError.badRequest('Choose why this lead is junk', { code: 'JUNK_REASON_REQUIRED' });
+    if (junkReason === 'other' && !junkNote) {
+      throw ApiError.badRequest('Write a short reason', { code: 'JUNK_NOTE_REQUIRED' });
+    }
+  }
+
+  const nextFollowUpAt = info.needsDate ? followUpAt : null;
+  const sameDate = (lead.nextFollowUpAt?.getTime?.() ?? null) === (nextFollowUpAt?.getTime() ?? null);
+  const sameJunk =
+    !info.needsReason || (lead.junkReason === junkReason && (lead.junkNote ?? null) === (junkNote ?? null));
+  if (status === lead.status && sameDate && sameJunk) return null;
+
+  const open = isOpenStatus(status);
+  const set = {
+    status,
+    isOpen: open,
+    statusChangedAt: now,
+    nextFollowUpAt,
+    junkReason: info.needsReason ? junkReason : null,
+    junkNote: info.needsReason ? (junkNote ?? null) : null,
+    closedAt: open ? null : lead.isOpen ? now : lead.closedAt,
+    closedBy: open ? null : lead.isOpen ? actor.id : lead.closedBy,
+    lastActivityAt: now,
+  };
+  const data = { from: lead.status, to: status };
+  if (nextFollowUpAt) data.followUpAt = nextFollowUpAt;
+  if (info.needsReason) {
+    data.junkReason = junkReason;
+    if (junkNote) data.junkNote = junkNote;
+  }
+  return { set, data };
+}
+
+/** Saves the change if the lead is still as we read it; a reopened duplicate gets a clear error. */
+async function saveFlowUpdate(lead, update) {
+  try {
+    const saved = await Lead.findOneAndUpdate(
+      { _id: lead._id, status: lead.status, callAttempts: lead.callAttempts ?? 0 },
+      update,
+      {
+        returnDocument: 'after',
+      },
+    );
+    if (!saved) throw conflictError();
+    return saved;
+  } catch (error) {
+    if (error.code === 11000) {
+      throw ApiError.conflict(
+        "This person already has another open lead for this brand, so this one can't be reopened.",
+        {
+          code: 'OPEN_LEAD_EXISTS',
+        },
+      );
+    }
+    throw error;
+  }
+}
+
+/** Moves a lead to a new status (e.g. Interested, Follow up with a date, Junk with a reason). */
+export async function changeStatus(actor, leadId, input) {
+  const lead = await findLeadInScope(actor, leadId);
+  const now = new Date();
+  const change = statusUpdate(actor, lead, input, now);
+  if (!change) return getLead(actor, lead._id);
+
+  await saveFlowUpdate(lead, { $set: change.set });
+  await LeadActivity.create({
+    lead: lead._id,
+    type: LEAD_ACTIVITY_TYPES.STATUS_CHANGED,
+    actor: actor.id,
+    data: change.data,
+  });
+  return getLead(actor, lead._id);
+}
+
+/**
+ * Records a call (outcome, optional note) and, in the same step, the status it led to.
+ * Calls can't be logged on closed leads.
+ */
+export async function logCall(actor, leadId, { outcome, note, ...statusInput }) {
+  const lead = await findLeadInScope(actor, leadId);
+  if (!lead.isOpen) {
+    throw ApiError.badRequest('This lead is closed. Reopen it before logging a call.', {
+      code: 'LEAD_CLOSED',
+    });
+  }
+  const now = new Date();
+  const change = statusUpdate(actor, lead, statusInput, now);
+  const attempt = (lead.callAttempts ?? 0) + 1;
+
+  await saveFlowUpdate(lead, {
+    $set: { lastCallAt: now, lastCallOutcome: outcome, lastActivityAt: now, ...change?.set },
+    $inc: { callAttempts: 1 },
+  });
+
+  const callData = { attempt, outcome };
+  if (note) callData.note = note;
+  const activities = [
+    {
+      lead: lead._id,
+      type: LEAD_ACTIVITY_TYPES.CALL_LOGGED,
+      actor: actor.id,
+      data: callData,
+      createdAt: now,
+    },
+  ];
+  if (change) {
+    activities.push({
+      lead: lead._id,
+      type: LEAD_ACTIVITY_TYPES.STATUS_CHANGED,
+      actor: actor.id,
+      data: change.data,
+      // Just after the call, so the timeline reads call -> status.
+      createdAt: new Date(now.getTime() + 1),
+    });
+  }
+  await LeadActivity.insertMany(activities);
+  return getLead(actor, lead._id);
 }
 
 // ---------------------------------------------------------------------------
