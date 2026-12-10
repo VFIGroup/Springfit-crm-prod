@@ -20,7 +20,7 @@ import { LoginPage } from './pages/LoginPage'
 import { NotificationsPage } from './pages/notifications/NotificationsPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 
-const BUILT_PATHS = new Set(['/dashboard', '/leads', '/notifications', '/admin'])
+const BUILT_PATHS = new Set(['/dashboard', '/leads', '/distribution', '/notifications', '/admin'])
 
 function App() {
   return (
@@ -37,9 +37,10 @@ function App() {
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/leads" element={<RequirePermission anyOf={[P.LEAD_VIEW]}><LeadsPage /></RequirePermission>} />
         <Route
-          path="/leads/distribution"
+          path="/distribution"
           element={<RequirePermission anyOf={[P.LEAD_DISTRIBUTION_MANAGE]}><DistributionStudioPage /></RequirePermission>}
         />
+        <Route path="/leads/distribution" element={<Navigate to="/distribution" replace />} />
         <Route path="/notifications" element={<NotificationsPage />} />
 
         <Route

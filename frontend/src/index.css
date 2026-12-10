@@ -78,6 +78,16 @@ Common patterns
   --animate-rise: rise 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-ping-soft: ping-soft 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
   --animate-deplete: deplete 30s linear forwards;
+  --animate-spin-slow: ring-spin 28s linear infinite;
+  --animate-dash-flow: dash-flow 1.6s linear infinite;
+
+  /* Distribution console: the router's dotted ring turns, connectors "flow" while live. */
+  @keyframes ring-spin {
+    to { transform: rotate(360deg); }
+  }
+  @keyframes dash-flow {
+    to { stroke-dashoffset: -16; }
+  }
 
   /* A row that just arrived glows lavender, then settles. */
   @keyframes lead-flash {

@@ -5,17 +5,20 @@
  *   enquired on or after that date are distributed (older leads and History imports never are).
  * - Runs only inside office hours (IST). Leads arriving at night wait for the next shift.
  * - Each lead goes to its brand's team (active, auto-assign on), then to a member chosen by the
- *   team's method (see lead/round-robin.service.js), skipping people at the open-lead limit.
- * - Leads that can't be placed stay waiting with a reason (no_team / no_members / all_at_cap)
- *   and are retried every cycle.
+ *   team's method (see lead/round-robin.service.js): optionally only people who are online, and
+ *   never people at the open-lead limit.
+ * - Leads that can't be placed stay waiting with a reason (no_team / no_members / nobody_online /
+ *   all_at_cap) and are retried every cycle.
+ * - Dry run (while switched off): each new lead is "routed" in memory and shown live, but nothing
+ *   is assigned.
  *
  * A cycle runs right after a lead arrives, when settings change, and every 30 s (server.js).
  * Cycles never overlap in this process, and each assignment is an atomic "only if still
  * unassigned" update, so a lead is never given twice. With several API processes, add a lease
  * (e.g. a lockUntil field on the settings document) before running cycles in more than one.
  */
-import { LEAD_BRANDS, LEAD_SOURCE_INFO } from '#constants/leads.js';
 import { logger } from '#config/logger.js';
+import { LEAD_BRANDS, LEAD_SOURCE_INFO } from '#constants/leads.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { diffChanges, recordAudit } from '#modules/audit/audit.service.js';
 import { LEAD_ACTIVITY_TYPES, LeadActivity } from '#modules/lead/lead-activity.model.js';
@@ -24,6 +27,7 @@ import { leadWorkerRoleIds, loadTeamPool, openLeadCounts } from '#modules/lead/r
 import { publishTopic } from '#modules/notification/notification.bus.js';
 import { NOTIFICATION_TYPES } from '#modules/notification/notification.model.js';
 import { notify } from '#modules/notification/notification.service.js';
+import { isOnline } from '#modules/notification/presence.js';
 import { Team } from '#modules/org/team.model.js';
 import { User } from '#modules/user/user.model.js';
 import { ApiError } from '#utils/api-error.js';
@@ -37,7 +41,7 @@ export const DISTRIBUTION_TOPIC = 'distribution';
 const BATCH_SIZE = 200; // leads per brand per cycle (a cycle runs again at once if more are waiting)
 const LIVE_EVENTS_PER_CYCLE = 30; // beyond this, assignments are sent as one "burst" event
 const QUEUE_MARK_LIMIT = 500;
-const RECENT_EVENTS = 30;
+const LATEST_LEADS = 8;
 
 /** Replaceable clock, so tests can pretend it's night or a weekday morning. */
 export const distributionClock = { now: () => new Date() };
@@ -45,17 +49,21 @@ export const distributionClock = { now: () => new Date() };
 const brandLabel = (key) => LEAD_BRANDS.find((brand) => brand.key === key)?.label ?? key;
 const sourceLabel = (key) => LEAD_SOURCE_INFO.find((source) => source.key === key)?.label ?? key;
 const idOf = (value) => (value ? String(value._id ?? value) : null);
+const teamRef = (team) => (team ? { id: idOf(team), name: team.name } : null);
 
-/** "Priya S.": enough to follow the live view without showing full customer details. */
+/** "Priya S." */
 export function shortName(name = '') {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'New lead';
   return parts.length === 1 ? parts[0] : `${parts[0]} ${parts.at(-1)[0].toUpperCase()}.`;
 }
 
+/** What the live view shows about a lead (Super Admin only). Never contact details. */
 const leadLabel = (lead) => ({
   id: idOf(lead),
+  name: lead.name,
   label: shortName(lead.name),
+  city: lead.city || null,
   brand: lead.brand,
   source: lead.source ?? null,
 });
@@ -82,6 +90,8 @@ export async function getSettings() {
 export function toSettingsDTO(settings) {
   return {
     enabled: Boolean(settings.enabled),
+    dryRun: Boolean(settings.dryRun),
+    onlineOnly: settings.onlineOnly !== false,
     startFrom: settings.startFrom ?? null,
     officeHours: {
       enabled: settings.officeHours?.enabled ?? true,
@@ -102,19 +112,27 @@ export function toSettingsDTO(settings) {
   };
 }
 
-/** off | live | outside_hours, and when the next shift starts. */
+/** off | dry_run | live | outside_hours, and when the next shift starts. */
 function statusOf(settings, now) {
-  if (!settings.enabled) return { status: 'off', nextShiftAt: null };
+  if (!settings.enabled) return { status: settings.dryRun ? 'dry_run' : 'off', nextShiftAt: null };
   if (!isWithinOfficeHours(settings.officeHours, now)) {
     return { status: 'outside_hours', nextShiftAt: nextShiftStart(settings.officeHours, now) };
   }
   return { status: 'live', nextShiftAt: null };
 }
 
+/** Who can be picked, per the settings. */
+const poolOptions = (settings) => ({
+  maxOpenPerPerson: settings.maxOpenPerPerson ?? null,
+  isOnline: settings.onlineOnly === false ? null : (userId) => isOnline(userId),
+});
+
 const auditable = (settings) => {
   const dto = toSettingsDTO(settings);
   return {
     enabled: dto.enabled,
+    dryRun: dto.dryRun,
+    onlineOnly: dto.onlineOnly,
     startFrom: dto.startFrom ? new Date(dto.startFrom).toISOString() : null,
     officeHours: JSON.stringify(dto.officeHours),
     maxOpenPerPerson: dto.maxOpenPerPerson,
@@ -132,7 +150,14 @@ export async function updateSettings(actor, changes, requestInfo) {
 
   const now = distributionClock.now();
   const set = { updatedBy: actor.id };
-  for (const key of ['enabled', 'startFrom', 'maxOpenPerPerson', 'whenNobodyAvailable']) {
+  for (const key of [
+    'enabled',
+    'dryRun',
+    'onlineOnly',
+    'startFrom',
+    'maxOpenPerPerson',
+    'whenNobodyAvailable',
+  ]) {
     if (key in changes) set[key] = changes[key];
   }
   if (changes.officeHours) {
@@ -141,10 +166,12 @@ export async function updateSettings(actor, changes, requestInfo) {
   if (turningOn) {
     set.enabledAt = now;
     set.enabledBy = actor.id;
+    set.dryRun = false; // practice is over
   }
 
   await DistributionSettings.updateOne({ key: 'global' }, { $set: set });
   const updated = await getSettings();
+  simulation.reset();
 
   // Starting fresh: waiting leads get their reasons worked out (and shown) again.
   if (turningOn) await Lead.updateMany({ queuedReason: { $ne: null } }, { $set: { queuedReason: null } });
@@ -167,13 +194,10 @@ export async function updateSettings(actor, changes, requestInfo) {
 // The engine
 // ---------------------------------------------------------------------------------------------
 
+const WAITING = { assignedTo: null, isOpen: true, isHistory: false };
+
 /** Leads waiting to be distributed. */
-export const eligibleFilter = (startFrom) => ({
-  assignedTo: null,
-  isOpen: true,
-  isHistory: false,
-  lastEnquiryAt: { $gte: startFrom },
-});
+export const eligibleFilter = (startFrom) => ({ ...WAITING, lastEnquiryAt: { $gte: startFrom } });
 
 /** The team that takes each brand's leads: the oldest active team with auto-assign on. */
 async function teamsByBrand() {
@@ -193,7 +217,7 @@ async function markQueued(filter, reason, team, settings, now) {
   const fresh = await Lead.find({ ...filter, queuedReason: { $ne: reason } })
     .sort({ lastEnquiryAt: 1 })
     .limit(QUEUE_MARK_LIMIT)
-    .select('name brand source')
+    .select('name city brand source')
     .lean();
   if (fresh.length === 0) return 0;
 
@@ -218,7 +242,7 @@ async function markQueued(filter, reason, team, settings, now) {
     type: 'lead_queued',
     reason,
     brand: fresh[0].brand,
-    team: team ? { id: idOf(team), name: team.name } : null,
+    team: teamRef(team),
     count: fresh.length,
     leads: fresh.slice(0, 8).map(leadLabel),
     at: now,
@@ -249,16 +273,17 @@ async function assignOne(lead, entry, team, pool, now) {
     type: LEAD_ACTIVITY_TYPES.ASSIGNED,
     actor: null,
     data: {
-      from: { user: null, team: lead.team && !sameTeam(lead.team, team) ? { id: idOf(lead.team) } : null },
-      to: { user: { id: String(entry.id), name: entry.name }, team: { id: idOf(team), name: team.name } },
+      from: {
+        user: null,
+        team: lead.team && idOf(lead.team) !== idOf(team) ? { id: idOf(lead.team) } : null,
+      },
+      to: { user: { id: String(entry.id), name: entry.name }, team: teamRef(team) },
       via: 'auto_distribution',
       method: pool.method,
     },
   });
   return true;
 }
-
-const sameTeam = (a, b) => idOf(a) === idOf(b);
 
 /** One notification per person per cycle. */
 async function notifyReceivers(received) {
@@ -301,7 +326,7 @@ export async function runCycle({ now = distributionClock.now() } = {}) {
       continue;
     }
 
-    const pool = await loadTeamPool(team, { maxOpenPerPerson: settings.maxOpenPerPerson });
+    const pool = await loadTeamPool(team, poolOptions(settings));
     if (!pool.pick()) {
       queued += await markQueued(filter, pool.reason(), team, settings, now);
       continue;
@@ -310,7 +335,7 @@ export async function runCycle({ now = distributionClock.now() } = {}) {
     const leads = await Lead.find(filter)
       .sort({ lastEnquiryAt: 1, _id: 1 })
       .limit(BATCH_SIZE)
-      .select('name brand source team lastEnquiryAt')
+      .select('name city brand source team lastEnquiryAt')
       .lean();
     if (leads.length === BATCH_SIZE) more = true;
 
@@ -343,7 +368,7 @@ export async function runCycle({ now = distributionClock.now() } = {}) {
       liveAssignments.push({
         type: 'lead_assigned',
         lead: leadLabel(lead),
-        team: { id: idOf(team), name: team.name },
+        team: teamRef(team),
         assignee: { id: String(entry.id), name: entry.name },
         method: pool.method,
         waitedMs,
@@ -353,7 +378,7 @@ export async function runCycle({ now = distributionClock.now() } = {}) {
     if (events.length > 0) await DistributionEvent.insertMany(events);
     if (blocked) {
       more = false; // the rest of this brand must wait; no point looping
-      queued += await markQueued(filter, 'all_at_cap', team, settings, now);
+      queued += await markQueued(filter, pool.reason(), team, settings, now);
     }
   }
 
@@ -361,13 +386,13 @@ export async function runCycle({ now = distributionClock.now() } = {}) {
   liveAssignments.slice(0, LIVE_EVENTS_PER_CYCLE).forEach(publish);
   if (liveAssignments.length > LIVE_EVENTS_PER_CYCLE) {
     const rest = liveAssignments.slice(LIVE_EVENTS_PER_CYCLE);
-    const perPerson = new Map();
+    const perTeam = new Map();
     for (const item of rest) {
-      const current = perPerson.get(item.assignee.id) ?? { ...item.assignee, team: item.team, count: 0 };
+      const current = perTeam.get(item.team.id) ?? { ...item.team, count: 0 };
       current.count += 1;
-      perPerson.set(item.assignee.id, current);
+      perTeam.set(item.team.id, current);
     }
-    publish({ type: 'burst', count: rest.length, people: [...perPerson.values()], at: now });
+    publish({ type: 'burst', count: rest.length, teams: [...perTeam.values()], at: now });
   }
   await notifyReceivers(received);
 
@@ -405,20 +430,94 @@ export function triggerDistribution() {
   return running;
 }
 
-/** Resolves when no cycle is running (tests). */
-export const distributionIdle = () => running ?? Promise.resolve();
+// ---------------------------------------------------------------------------------------------
+// Dry run
+// ---------------------------------------------------------------------------------------------
 
-/** Called by lead intake for every new (or re-enquiring) live lead. */
+/** Simulated turns (in memory only), so a dry run shows a believable rotation. */
+const simulation = {
+  passes: new Map(),
+  reset() {
+    this.passes.clear();
+  },
+};
+
+/** Works out who would get `lead` and shows it live. Assigns nothing. */
+async function simulate(lead, settings, now) {
+  const base = { type: 'lead_simulated', lead: leadLabel(lead), at: now };
+  if (!isWithinOfficeHours(settings.officeHours, now)) {
+    publish({ ...base, reason: 'outside_hours', nextShiftAt: nextShiftStart(settings.officeHours, now) });
+    return;
+  }
+  const team = (await teamsByBrand()).get(lead.brand);
+  if (!team) {
+    publish({ ...base, reason: 'no_team' });
+    return;
+  }
+  const pool = await loadTeamPool(team, { ...poolOptions(settings), dryRun: true });
+  for (const entry of pool.entries) {
+    const pass = simulation.passes.get(String(entry.id));
+    if (pass !== undefined) entry.pass = pass;
+  }
+  const entry = pool.pick();
+  if (!entry) {
+    publish({ ...base, team: teamRef(team), reason: pool.reason() });
+    return;
+  }
+  simulation.passes.set(String(entry.id), entry.pass + 1 / entry.weight);
+  publish({
+    ...base,
+    team: teamRef(team),
+    assignee: { id: String(entry.id), name: entry.name },
+    method: pool.method,
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Arrivals
+// ---------------------------------------------------------------------------------------------
+
+const arrivals = new Set();
+
+async function handleArrival(lead, { reEnquiry }) {
+  const settings = await getSettings();
+  const now = distributionClock.now();
+  const { status, nextShiftAt } = statusOf(settings, now);
+  publish({
+    type: 'lead_received',
+    lead: leadLabel(lead),
+    reEnquiry,
+    assigned: Boolean(lead.assignedTo),
+    status,
+    nextShiftAt,
+    at: now,
+  });
+  if (lead.assignedTo) return;
+  if (status === 'dry_run') await simulate(lead, settings, now);
+  else if (status === 'live') await triggerDistribution();
+}
+
+/** Called by lead intake for every new (or re-enquiring) live lead. Never throws. */
 export function onLeadReceived(lead, { reEnquiry = false } = {}) {
-  publish({ type: 'lead_received', lead: leadLabel(lead), reEnquiry });
-  if (!lead.assignedTo) triggerDistribution();
+  const work = handleArrival(lead, { reEnquiry })
+    .catch((error) => logger.error({ err: error }, 'Lead distribution arrival failed'))
+    .finally(() => arrivals.delete(work));
+  arrivals.add(work);
+}
+
+/** Resolves once arrivals and cycles in progress have finished (tests). */
+export async function distributionIdle() {
+  while (arrivals.size > 0 || running) {
+    await Promise.all([...arrivals]);
+    if (running) await running;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
 // What the Studio shows
 // ---------------------------------------------------------------------------------------------
 
-/** A team's members with their rotation position, load and today's count. */
+/** A team's members with their rotation position, presence, load and today's count. */
 async function describeTeam(team, settings, assignedToday) {
   const [members, workerRoles, pool] = await Promise.all([
     User.find({ team: team._id, isActive: true })
@@ -427,12 +526,14 @@ async function describeTeam(team, settings, assignedToday) {
       .populate('role', 'name')
       .lean(),
     leadWorkerRoleIds(),
-    loadTeamPool(team, { maxOpenPerPerson: settings.maxOpenPerPerson, dryRun: true }),
+    loadTeamPool(team, { ...poolOptions(settings), dryRun: true }),
   ]);
   const workers = new Set(workerRoles.map(String));
   const open = await openLeadCounts(members.map((member) => member._id));
   const order = pool.order().map((entry) => String(entry.id));
   const capped = new Set(pool.entries.filter(pool.isAtCap).map((entry) => String(entry.id)));
+  const onlineInRotation = pool.entries.filter((entry) => isOnline(entry.id));
+  const cap = settings.maxOpenPerPerson ?? null;
 
   return {
     id: idOf(team),
@@ -443,6 +544,11 @@ async function describeTeam(team, settings, assignedToday) {
     method: team.distributionMethod ?? 'round_robin',
     rotationSize: pool.size,
     available: order.length,
+    online: onlineInRotation.length,
+    // Team load: open leads held by the people online now, against their combined limit.
+    openOnline: onlineInRotation.reduce((sum, entry) => sum + (open.get(String(entry.id)) ?? 0), 0),
+    capacity: cap ? cap * onlineInRotation.length : null,
+    assignedToday: members.reduce((sum, member) => sum + (assignedToday.get(String(member._id)) ?? 0), 0),
     members: members.map((member) => {
       const id = String(member._id);
       const position = order.indexOf(id);
@@ -453,6 +559,7 @@ async function describeTeam(team, settings, assignedToday) {
         role: member.role ? { id: idOf(member.role), name: member.role.name } : null,
         canTakeLeads: Boolean(member.role && workers.has(String(member.role._id))),
         inRotation: member.inRotation !== false,
+        online: isOnline(member._id),
         weight: member.distributionWeight ?? 1,
         open: open.get(id) ?? 0,
         assignedToday: assignedToday.get(id) ?? 0,
@@ -462,6 +569,216 @@ async function describeTeam(team, settings, assignedToday) {
         lastAutoAssignedAt: member.lastAutoAssignedAt ?? null,
       };
     }),
+  };
+}
+
+/** Where a recent lead stands now, for the Live activity list. */
+function arrivalState(lead, settings, status) {
+  if (lead.assignedTo) {
+    return {
+      state: 'assigned',
+      assignee: { id: idOf(lead.assignedTo), name: lead.assignedTo.name },
+      team: teamRef(lead.team),
+      auto: !lead.assignedBy,
+    };
+  }
+  const team = teamRef(lead.team);
+  if (status === 'off' || status === 'dry_run') return { state: 'held', reason: 'off', team };
+  if (settings.startFrom && new Date(lead.lastEnquiryAt) < new Date(settings.startFrom)) {
+    return { state: 'held', reason: 'before_start', team };
+  }
+  if (status === 'outside_hours') return { state: 'held', reason: 'outside_hours', team };
+  if (lead.queuedReason) return { state: 'waiting', reason: lead.queuedReason, team };
+  return { state: 'routing', team };
+}
+
+/** Light status for the sidebar badge and the Leads banner. */
+export async function getStatus() {
+  const settings = await getSettings();
+  return { settings: toSettingsDTO(settings), ...statusOf(settings, distributionClock.now()) };
+}
+
+/** Everything the Studio needs, in one request. */
+export async function getOverview() {
+  const now = distributionClock.now();
+  const settings = await getSettings();
+  const { status, nextShiftAt } = statusOf(settings, now);
+  const today = startOfDayIST(now);
+  const startFrom = settings.startFrom ?? null;
+
+  const [
+    teams,
+    routing,
+    receivedBySource,
+    waitingTotal,
+    oldestWaiting,
+    newHeld,
+    reasonRows,
+    assignedRows,
+    latest,
+  ] = await Promise.all([
+    Team.find({ brand: { $ne: null }, isActive: true })
+      .sort({ createdAt: 1 })
+      .lean(),
+    teamsByBrand(),
+    Lead.aggregate([
+      { $match: { isHistory: false, receivedAt: { $gte: today } } },
+      { $group: { _id: '$source', count: { $sum: 1 } } },
+    ]),
+    Lead.countDocuments(WAITING),
+    Lead.findOne(WAITING).sort({ lastEnquiryAt: 1 }).select('lastEnquiryAt').lean(),
+    startFrom ? Lead.countDocuments(eligibleFilter(startFrom)) : 0,
+    Lead.aggregate([
+      { $match: { ...(startFrom ? eligibleFilter(startFrom) : WAITING), queuedReason: { $ne: null } } },
+      { $group: { _id: { brand: '$brand', reason: '$queuedReason' }, count: { $sum: 1 } } },
+    ]),
+    DistributionEvent.aggregate([
+      { $match: { outcome: DISTRIBUTION_OUTCOMES.ASSIGNED, at: { $gte: today } } },
+      {
+        $group: {
+          _id: { assignee: '$assignee', brand: '$brand' },
+          count: { $sum: 1 },
+          waited: { $sum: '$waitedMs' },
+        },
+      },
+    ]),
+    Lead.find({ isHistory: false })
+      .sort({ lastEnquiryAt: -1, _id: -1 })
+      .limit(LATEST_LEADS)
+      .select('name city brand source lastEnquiryAt assignedTo assignedBy team queuedReason')
+      .populate([
+        { path: 'assignedTo', select: 'name' },
+        { path: 'team', select: 'name' },
+      ])
+      .lean(),
+  ]);
+
+  const assignedToday = new Map();
+  const assignedByBrand = new Map();
+  let assignedTotal = 0;
+  let waitedTotal = 0;
+  for (const row of assignedRows) {
+    const user = String(row._id.assignee);
+    assignedToday.set(user, (assignedToday.get(user) ?? 0) + row.count);
+    assignedByBrand.set(row._id.brand, (assignedByBrand.get(row._id.brand) ?? 0) + row.count);
+    assignedTotal += row.count;
+    waitedTotal += row.waited ?? 0;
+  }
+
+  const reasonsByBrand = new Map();
+  const reasons = {};
+  for (const row of reasonRows) {
+    const entry = reasonsByBrand.get(row._id.brand) ?? {};
+    entry[row._id.reason] = (entry[row._id.reason] ?? 0) + row.count;
+    reasonsByBrand.set(row._id.brand, entry);
+    reasons[row._id.reason] = (reasons[row._id.reason] ?? 0) + row.count;
+  }
+
+  const describedTeams = await Promise.all(teams.map((team) => describeTeam(team, settings, assignedToday)));
+  const participating = describedTeams.filter((team) =>
+    [...routing.values()].some((item) => idOf(item) === team.id),
+  );
+  const received = new Map(receivedBySource.map((row) => [row._id, row.count]));
+
+  return {
+    settings: toSettingsDTO(settings),
+    status,
+    nextShiftAt,
+    serverTime: now,
+    today: {
+      received: [...received.values()].reduce((sum, count) => sum + count, 0),
+      assigned: assignedTotal,
+      avgAssignMs: assignedTotal > 0 ? Math.round(waitedTotal / assignedTotal) : null,
+    },
+    waiting: {
+      total: waitingTotal,
+      oldestAt: oldestWaiting?.lastEnquiryAt ?? null,
+      // Unassigned leads the router would take (from the start date) vs older ones it never will.
+      newHeld,
+      older: startFrom ? waitingTotal - newHeld : waitingTotal,
+      reasons,
+    },
+    agents: {
+      online: participating.reduce((sum, team) => sum + team.online, 0),
+      total: participating.reduce((sum, team) => sum + team.rotationSize, 0),
+    },
+    sources: LEAD_SOURCE_INFO.map((source) => ({
+      key: source.key,
+      label: sourceLabel(source.key),
+      receivedToday: received.get(source.key) ?? 0,
+    })),
+    brands: LEAD_BRANDS.map((brand) => ({
+      key: brand.key,
+      label: brand.label,
+      teamId: routing.has(brand.key) ? idOf(routing.get(brand.key)) : null,
+      waitingReasons: reasonsByBrand.get(brand.key) ?? {},
+      assignedToday: assignedByBrand.get(brand.key) ?? 0,
+    })),
+    teams: describedTeams,
+    latest: latest.map((lead) => ({
+      ...leadLabel(lead),
+      at: lead.lastEnquiryAt,
+      ...arrivalState(lead, settings, status),
+    })),
+  };
+}
+
+/** What switching on from `startFrom` would do right now. */
+export async function previewDistribution({ startFrom }) {
+  const settings = await getSettings();
+  const filter = eligibleFilter(startFrom);
+  const [rows, routing, olderUntouched] = await Promise.all([
+    Lead.aggregate([{ $match: filter }, { $group: { _id: '$brand', count: { $sum: 1 } } }]),
+    teamsByBrand(),
+    Lead.countDocuments({ ...WAITING, lastEnquiryAt: { $lt: startFrom } }),
+  ]);
+  const waiting = new Map(rows.map((row) => [row._id, row.count]));
+
+  const brands = await Promise.all(
+    LEAD_BRANDS.map(async (brand) => {
+      const count = waiting.get(brand.key) ?? 0;
+      const team = routing.get(brand.key);
+      if (!team) {
+        return {
+          key: brand.key,
+          label: brand.label,
+          waiting: count,
+          team: null,
+          people: 0,
+          online: 0,
+          available: 0,
+          warning: `No team takes ${brand.label} leads, so they'll wait in the queue.`,
+        };
+      }
+      const pool = await loadTeamPool(team, { ...poolOptions(settings), dryRun: true });
+      const available = pool.order().length;
+      const online = pool.entries.filter((entry) => entry.online).length;
+      let warning = null;
+      if (pool.size === 0) warning = `${team.name} has nobody in its rotation, so these leads will wait.`;
+      else if (online === 0)
+        warning = `Nobody in ${team.name} is online right now. Leads wait until someone opens the CRM.`;
+      else if (available === 0) warning = `Everyone online in ${team.name} is at the open-lead limit.`;
+      return {
+        key: brand.key,
+        label: brand.label,
+        waiting: count,
+        team: { id: idOf(team), name: team.name, method: team.distributionMethod ?? 'round_robin' },
+        people: pool.size,
+        online,
+        available,
+        warning,
+      };
+    }),
+  );
+
+  const now = distributionClock.now();
+  return {
+    startFrom,
+    total: brands.reduce((sum, brand) => sum + brand.waiting, 0),
+    olderUntouched,
+    brands,
+    withinOfficeHours: isWithinOfficeHours(settings.officeHours, now),
+    nextShiftAt: nextShiftStart(settings.officeHours, now),
   };
 }
 
@@ -486,164 +803,6 @@ function toEventDTO(event) {
     assignee: event.assignee?._id ? { id: idOf(event.assignee), name: event.assignee.name } : null,
     team: event.team?._id ? { id: idOf(event.team), name: event.team.name } : null,
     at: event.at,
-  };
-}
-
-/** Everything the Studio and the Leads header need, in one request. */
-export async function getOverview() {
-  const now = distributionClock.now();
-  const settings = await getSettings();
-  const today = startOfDayIST(now);
-  const waitingFrom = settings.enabled && settings.startFrom ? settings.startFrom : today;
-  const waitingFilter = {
-    assignedTo: null,
-    isOpen: true,
-    isHistory: false,
-    lastEnquiryAt: { $gte: waitingFrom },
-  };
-
-  const [teams, routing, receivedBySource, waitingRows, assignedRows, recent] = await Promise.all([
-    Team.find({ brand: { $ne: null } })
-      .sort({ createdAt: 1 })
-      .lean(),
-    teamsByBrand(),
-    Lead.aggregate([
-      { $match: { isHistory: false, receivedAt: { $gte: today } } },
-      { $group: { _id: '$source', count: { $sum: 1 } } },
-    ]),
-    Lead.aggregate([
-      { $match: waitingFilter },
-      { $group: { _id: { brand: '$brand', reason: '$queuedReason' }, count: { $sum: 1 } } },
-    ]),
-    DistributionEvent.aggregate([
-      { $match: { outcome: DISTRIBUTION_OUTCOMES.ASSIGNED, at: { $gte: today } } },
-      {
-        $group: {
-          _id: { assignee: '$assignee', brand: '$brand' },
-          count: { $sum: 1 },
-          waited: { $sum: '$waitedMs' },
-        },
-      },
-    ]),
-    DistributionEvent.find().sort({ at: -1, _id: -1 }).limit(RECENT_EVENTS).populate(populateEvent).lean(),
-  ]);
-
-  const assignedToday = new Map();
-  const assignedByBrand = new Map();
-  let assignedTotal = 0;
-  let waitedTotal = 0;
-  for (const row of assignedRows) {
-    const user = String(row._id.assignee);
-    assignedToday.set(user, (assignedToday.get(user) ?? 0) + row.count);
-    assignedByBrand.set(row._id.brand, (assignedByBrand.get(row._id.brand) ?? 0) + row.count);
-    assignedTotal += row.count;
-    waitedTotal += row.waited ?? 0;
-  }
-
-  const waitingByBrand = new Map();
-  let waitingTotal = 0;
-  for (const row of waitingRows) {
-    const entry = waitingByBrand.get(row._id.brand) ?? { total: 0, reasons: {} };
-    entry.total += row.count;
-    if (row._id.reason) entry.reasons[row._id.reason] = (entry.reasons[row._id.reason] ?? 0) + row.count;
-    waitingByBrand.set(row._id.brand, entry);
-    waitingTotal += row.count;
-  }
-
-  const describedTeams = await Promise.all(
-    teams.filter((team) => team.isActive).map((team) => describeTeam(team, settings, assignedToday)),
-  );
-  const received = new Map(receivedBySource.map((row) => [row._id, row.count]));
-
-  return {
-    settings: toSettingsDTO(settings),
-    ...statusOf(settings, now),
-    serverTime: now,
-    today: {
-      received: [...received.values()].reduce((sum, count) => sum + count, 0),
-      assigned: assignedTotal,
-      waiting: waitingTotal,
-      waitingSince: waitingFrom,
-      avgAssignMs: assignedTotal > 0 ? Math.round(waitedTotal / assignedTotal) : null,
-    },
-    sources: LEAD_SOURCE_INFO.map((source) => ({
-      key: source.key,
-      label: sourceLabel(source.key),
-      receivedToday: received.get(source.key) ?? 0,
-    })),
-    brands: LEAD_BRANDS.map((brand) => {
-      const team = routing.get(brand.key);
-      const waiting = waitingByBrand.get(brand.key) ?? { total: 0, reasons: {} };
-      return {
-        key: brand.key,
-        label: brand.label,
-        teamId: team ? idOf(team) : null,
-        waiting: waiting.total,
-        waitingReasons: waiting.reasons,
-        assignedToday: assignedByBrand.get(brand.key) ?? 0,
-      };
-    }),
-    teams: describedTeams,
-    recent: recent.map(toEventDTO),
-  };
-}
-
-/** What switching on from `startFrom` would do right now. */
-export async function previewDistribution({ startFrom }) {
-  const settings = await getSettings();
-  const filter = eligibleFilter(startFrom);
-  const [rows, routing, olderUntouched] = await Promise.all([
-    Lead.aggregate([{ $match: filter }, { $group: { _id: '$brand', count: { $sum: 1 } } }]),
-    teamsByBrand(),
-    Lead.countDocuments({
-      assignedTo: null,
-      isOpen: true,
-      isHistory: false,
-      lastEnquiryAt: { $lt: startFrom },
-    }),
-  ]);
-  const waiting = new Map(rows.map((row) => [row._id, row.count]));
-
-  const brands = await Promise.all(
-    LEAD_BRANDS.map(async (brand) => {
-      const count = waiting.get(brand.key) ?? 0;
-      const team = routing.get(brand.key);
-      if (!team) {
-        return {
-          key: brand.key,
-          label: brand.label,
-          waiting: count,
-          team: null,
-          people: 0,
-          available: 0,
-          warning: `No team takes ${brand.label} leads, so they'll wait in the queue.`,
-        };
-      }
-      const pool = await loadTeamPool(team, { maxOpenPerPerson: settings.maxOpenPerPerson, dryRun: true });
-      const available = pool.order().length;
-      let warning = null;
-      if (pool.size === 0) warning = `${team.name} has nobody in its rotation, so these leads will wait.`;
-      else if (available === 0) warning = `Everyone in ${team.name} is at the open-lead limit.`;
-      return {
-        key: brand.key,
-        label: brand.label,
-        waiting: count,
-        team: { id: idOf(team), name: team.name, method: team.distributionMethod ?? 'round_robin' },
-        people: pool.size,
-        available,
-        warning,
-      };
-    }),
-  );
-
-  const now = distributionClock.now();
-  return {
-    startFrom,
-    total: brands.reduce((sum, brand) => sum + brand.waiting, 0),
-    olderUntouched,
-    brands,
-    withinOfficeHours: isWithinOfficeHours(settings.officeHours, now),
-    nextShiftAt: nextShiftStart(settings.officeHours, now),
   };
 }
 

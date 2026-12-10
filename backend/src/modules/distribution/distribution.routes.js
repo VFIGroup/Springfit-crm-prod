@@ -16,6 +16,7 @@ router.use((_req, res, next) => {
 });
 
 router.get('/overview', controller.getOverview);
+router.get('/status', controller.getStatus);
 router.get('/settings', controller.getSettings);
 router.patch('/settings', validate(updateSettingsSchema), controller.updateSettings);
 router.get('/preview', validate(previewSchema), controller.preview);

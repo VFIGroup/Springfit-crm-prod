@@ -3,6 +3,7 @@ import { ApiError } from '#utils/api-error.js';
 import { openEventStream } from '#utils/sse.js';
 import { listenerCount, subscribe } from './notification.bus.js';
 import * as notificationService from './notification.service.js';
+import { markSeen } from './presence.js';
 
 const MAX_STREAMS_PER_USER = 8; // open tabs/devices
 
@@ -32,7 +33,10 @@ export async function stream(req, res) {
   }
 
   let unsubscribe = () => {};
-  const send = openEventStream(req, res, () => unsubscribe());
+  const send = openEventStream(req, res, () => {
+    unsubscribe();
+    markSeen(userId); // still counts as online for a short while (reconnects)
+  });
   send({ type: 'ready', unreadCount: await notificationService.unreadCount(userId) });
   unsubscribe = subscribe(userId, send);
 }

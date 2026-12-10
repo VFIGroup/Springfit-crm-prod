@@ -16,7 +16,8 @@ import { formatWait, methodLabel, QUEUE_REASONS, sourceStyle } from './distribut
 const PAGE_SIZE = 25
 
 /** Every automatic decision (kept 30 days): who got which lead, and why others waited. */
-export function ActivityLog({ overview, lookups }) {
+/** `embedded`: inside a dialog, without its own card. */
+export function ActivityLog({ overview, lookups, embedded = false }) {
   const [filters, setFilters] = useState({ outcome: '', brand: '', teamId: '' })
   const [page, setPage] = useState(1)
   const query = useDistributionEvents({
@@ -31,11 +32,12 @@ export function ActivityLog({ overview, lookups }) {
     setPage(1)
   }
 
+  const Wrapper = embedded ? 'div' : Card
   const events = query.data?.events ?? []
   const pagination = query.data?.pagination
 
   return (
-    <Card className="gap-4 px-0 pt-5 pb-3">
+    <Wrapper className={embedded ? '-mx-6 flex flex-col gap-4' : 'gap-4 px-0 pt-5 pb-3'}>
       <div className="flex flex-wrap items-center gap-2 px-5">
         <Select variant="filter" aria-label="Result" value={filters.outcome} onChange={change('outcome')} wrapperClassName="w-40">
           <option value="">All results</option>
@@ -149,6 +151,6 @@ export function ActivityLog({ overview, lookups }) {
           />
         </div>
       )}
-    </Card>
+    </Wrapper>
   )
 }

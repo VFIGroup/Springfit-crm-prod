@@ -19,6 +19,11 @@ const distributionSettingsSchema = new mongoose.Schema(
       start: { type: String, default: '10:00' },
       end: { type: String, default: '19:00' },
     },
+    // Practice mode while switched off: the router works out who would get each new lead and shows
+    // it live, without assigning anything.
+    dryRun: { type: Boolean, default: false },
+    // Only give leads to people who have the CRM open right now (see notification/presence.js).
+    onlineOnly: { type: Boolean, default: true },
     // Skip people who already have this many open leads (null = no limit).
     maxOpenPerPerson: { type: Number, default: null },
     // When a brand's team has nobody available: leave the lead in the central queue, or put it in

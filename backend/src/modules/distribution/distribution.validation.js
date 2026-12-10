@@ -33,6 +33,8 @@ export const updateSettingsSchema = {
         enabled: z.boolean({ error: 'enabled must be true or false' }).optional(),
         startFrom: z.coerce.date({ error: 'Start date must be a valid date' }).nullable().optional(),
         officeHours: officeHours.optional(),
+        dryRun: z.boolean({ error: 'dryRun must be true or false' }).optional(),
+        onlineOnly: z.boolean({ error: 'onlineOnly must be true or false' }).optional(),
         maxOpenPerPerson: z
           .number({ error: 'The limit must be a number' })
           .int()

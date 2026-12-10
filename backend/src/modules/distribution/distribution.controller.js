@@ -11,6 +11,10 @@ export async function getOverview(_req, res) {
   sendSuccess(res, { data: await distributionService.getOverview() });
 }
 
+export async function getStatus(_req, res) {
+  sendSuccess(res, { data: await distributionService.getStatus() });
+}
+
 export async function getSettings(_req, res) {
   sendSuccess(res, {
     data: { settings: distributionService.toSettingsDTO(await distributionService.getSettings()) },

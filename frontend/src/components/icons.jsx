@@ -427,3 +427,27 @@ export function PlayIcon(props) {
     </Icon>
   )
 }
+
+export function ShuffleIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <path d="M16 4h4v4M4 20 20 4M20 16v4h-4M15 15l5 5M4 4l5 5" />
+    </Icon>
+  )
+}
+
+export function BoltIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <path d="M13 3 5 13.5h6L10 21l8-10.5h-6z" />
+    </Icon>
+  )
+}
+
+export function FlaskIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <path d="M9.5 3.5h5M10.5 3.5v5.2L5.3 18a1.8 1.8 0 0 0 1.6 2.6h10.2a1.8 1.8 0 0 0 1.6-2.6l-5.2-9.3V3.5M8 14.5h8" />
+    </Icon>
+  )
+}

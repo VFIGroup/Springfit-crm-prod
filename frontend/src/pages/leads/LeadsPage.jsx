@@ -32,7 +32,10 @@ import { LeadFilters } from "./LeadFilters";
 import { LeadViewTabs } from "./LeadViewTabs";
 import { LeadsTable } from "./LeadsTable";
 import { NewLeadsBanner } from "./NewLeadsBanner";
-import { DistributionStrip } from "../distribution/DistributionStrip";
+import {
+  DistributionBanner,
+  DistributionButton,
+} from "../distribution/DistributionEntry";
 import {
   formatCount,
   formatDuration,
@@ -343,6 +346,7 @@ export function LeadsPage() {
         }
         actions={
           <>
+            {can(P.LEAD_DISTRIBUTION_MANAGE) && <DistributionButton />}
             {canExport && (
               <Button
                 variant="secondary"
@@ -366,7 +370,7 @@ export function LeadsPage() {
         }
       />
 
-      {can(P.LEAD_DISTRIBUTION_MANAGE) && <DistributionStrip />}
+      {can(P.LEAD_DISTRIBUTION_MANAGE) && <DistributionBanner />}
 
       <Card className="gap-4 px-0 pt-4 pb-3 lg:min-h-0 lg:flex-1">
         <div className="flex flex-col gap-4 px-5">

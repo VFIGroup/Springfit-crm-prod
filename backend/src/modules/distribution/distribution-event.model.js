@@ -8,9 +8,10 @@ export const DISTRIBUTION_OUTCOMES = Object.freeze({ ASSIGNED: 'assigned', QUEUE
  * Why a waiting lead couldn't be placed:
  *   no_team      no active team with auto-assign for the lead's brand
  *   no_members   the team has nobody in its rotation
+ *   nobody_online  people are in the rotation, but none has the CRM open (when "online only" is on)
  *   all_at_cap   everyone in the rotation has reached the open-lead limit
  */
-export const QUEUE_REASONS = Object.freeze(['no_team', 'no_members', 'all_at_cap']);
+export const QUEUE_REASONS = Object.freeze(['no_team', 'no_members', 'nobody_online', 'all_at_cap']);
 
 const RETENTION_DAYS = 30;
 

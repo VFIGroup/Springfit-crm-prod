@@ -11,7 +11,7 @@ import { cn } from '../../lib/cn'
 import { formatRelativeTime, plural } from '../../lib/format'
 import { focusRing } from '../../lib/styles'
 import { toneFor } from '../leads/leadFormat'
-import { METHODS } from './distributionFormat'
+import { brandColor, METHODS } from './distributionFormat'
 
 function MethodPicker({ team, onChange, disabled }) {
   return (
@@ -109,11 +109,16 @@ function TeamCard({ team, brandLabel }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2">
+            <span
+              className="size-2.5 rounded-full"
+              style={{ background: brandColor(team.brand), boxShadow: `0 0 0 4px ${brandColor(team.brand)}26` }}
+            />
             <h3 className="text-[1.0625rem] font-bold">{team.name}</h3>
-            <Pill tone="lavender">{brandLabel(team.brand)}</Pill>
+            <Pill tone="neutral">{brandLabel(team.brand)}</Pill>
           </div>
           <span className="text-xs text-muted">
-            {plural(team.rotationSize, 'person', 'people')} in rotation · {team.available} available now
+            {plural(team.rotationSize, 'person', 'people')} in rotation · {team.online} online ·{' '}
+            {team.available} can take a lead now
           </span>
         </div>
         <label className="flex items-center gap-3 rounded-control bg-page/70 px-3 py-2">
@@ -174,7 +179,16 @@ function TeamCard({ team, brandLabel }) {
                     <td className="py-2.5 pr-2 pl-5 font-bold text-muted tabular-nums">{member.position ?? '—'}</td>
                     <td className="px-2 py-2.5">
                       <span className="flex items-center gap-2.5">
-                        <Avatar name={member.name} tone={toneFor(member.id)} size="sm" />
+                        <span className="relative flex-none">
+                          <Avatar name={member.name} tone={toneFor(member.id)} size="sm" />
+                          <span
+                            title={member.online ? 'Online' : 'Offline'}
+                            className={cn(
+                              'absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-surface',
+                              member.online ? 'bg-src-web' : 'bg-line',
+                            )}
+                          />
+                        </span>
                         <span className="flex min-w-0 flex-col">
                           <span className="flex items-center gap-1.5">
                             <span className="truncate font-semibold text-ink">{member.name}</span>
@@ -185,7 +199,11 @@ function TeamCard({ team, brandLabel }) {
                             )}
                           </span>
                           <span className="truncate text-xs text-muted">
-                            {[member.title ?? member.role?.name, member.lastAutoAssignedAt && `last lead ${formatRelativeTime(member.lastAutoAssignedAt)}`]
+                            {[
+                              member.online ? 'Online' : 'Offline',
+                              member.title ?? member.role?.name,
+                              member.lastAutoAssignedAt && `last lead ${formatRelativeTime(member.lastAutoAssignedAt)}`,
+                            ]
                               .filter(Boolean)
                               .join(' · ')}
                           </span>

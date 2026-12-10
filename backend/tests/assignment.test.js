@@ -57,6 +57,7 @@ before(async () => {
     enabled: true,
     startFrom: new Date('2020-01-01'),
     officeHours: { enabled: false },
+    onlineOnly: false,
   });
 
   admin = await server.signedIn({ role: 'admin', name: 'Asha Admin' });

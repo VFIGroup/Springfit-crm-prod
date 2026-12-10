@@ -31,6 +31,7 @@ export const queryKeys = {
   // Automatic lead distribution (Super Admin)
   distribution: ['distribution'],
   distributionOverview: ['distribution', 'overview'],
+  distributionStatus: ['distribution', 'status'],
   distributionPreview: (startFrom) => ['distribution', 'preview', startFrom],
   distributionEvents: (filters) => ['distribution', 'events', filters],
   metaIntegration: ['integrations', 'meta'],

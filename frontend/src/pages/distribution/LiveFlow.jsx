@@ -1,20 +1,68 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
-import { InboxIcon, UsersIcon } from '../../components/icons'
-import { Avatar } from '../../components/ui/Avatar'
-import { Pill } from '../../components/ui/Pill'
+import {
+  BoltIcon,
+  ClockIcon,
+  FlaskIcon,
+  GridIcon,
+  InboxIcon,
+  LockIcon,
+  MegaphoneIcon,
+  PhoneIcon,
+  SearchIcon,
+  StoreIcon,
+} from '../../components/icons'
 import { cn } from '../../lib/cn'
-import { toneFor } from '../leads/leadFormat'
-import { methodLabel, QUEUE_REASONS, sourceStyle } from './distributionFormat'
+import { brandColor, formatShift, SOURCE_INFO } from './distributionFormat'
 
-const MAX_FLYING = 8 // more than this at once: skip the flight, just flash the target
-const PARK_LIVE_MS = 3500 // how long a lead waits at its brand for the assignment event
-const MAX_AVATARS = 16
-const SOURCE_COLORS = {
-  meta: '#6E6BE8',
-  google: '#F0A06A',
-  website: '#4FB394',
-  ivr: '#2563A8',
-  manual: '#6B6A80',
+const MAX_FLYING = 10 // more than this at once: skip the flight, just flash the target
+const PARK_MS = { live: 3500, dry_run: 2500 } // how long a lead waits at the router for a decision
+const FAN = 9 // px between connectors where they meet the router
+
+const SOURCE_LOOK = {
+  website: { icon: GridIcon, color: '#4FB394' },
+  meta: { icon: MegaphoneIcon, color: '#8B89F5' },
+  ivr: { icon: PhoneIcon, color: '#5B9DF5' },
+  google: { icon: SearchIcon, color: '#F5B68A' },
+  manual: { icon: StoreIcon, color: '#A5A4BC' },
+}
+
+const HUB_LOOK = {
+  off: { icon: LockIcon, color: '#A5A4BC', title: 'Paused' },
+  outside_hours: { icon: ClockIcon, color: '#F2B544', title: 'After hours' },
+  dry_run: { icon: FlaskIcon, color: '#5B9DF5', title: 'Dry run' },
+  live: { icon: BoltIcon, color: '#3CCFB0', title: 'Routing' },
+}
+const hubLook = (status) => HUB_LOOK[status] ?? HUB_LOOK.off
+
+const count = (value) => (value ?? 0).toLocaleString('en-IN')
+const firstName = (name = '') => name.trim().split(/\s+/)[0] || 'someone'
+
+/** What the router and the header pill say for each status. */
+function hubCopy({ status, nextShiftAt, agents }) {
+  const resumes = nextShiftAt ? formatShift(nextShiftAt) : 'the next shift'
+  switch (status) {
+    case 'live':
+      return { sub: `${agents.online} of ${agents.total} agents online`, pill: 'Live · routing new leads' }
+    case 'outside_hours':
+      return { sub: `Resumes ${resumes}`, pill: `After hours · holding until ${resumes}` }
+    case 'dry_run':
+      return { sub: 'Shows who would get each lead', pill: 'Dry run · nothing is assigned' }
+    default:
+      return { sub: 'Switch on to start', pill: 'Paused · holding new leads' }
+  }
+}
+
+function waitingText({ waiting, settings, status }) {
+  if (!settings.startFrom) return `${count(waiting.total)} waiting for an owner`
+  if (status === 'live') return `${count(waiting.newHeld)} waiting to route · ${count(waiting.older)} older`
+  return `${count(waiting.newHeld)} new held · ${count(waiting.older)} older waiting`
+}
+
+function teamLine(team, participating) {
+  if (!team) return 'No team takes these leads'
+  if (!participating) return team.autoAssign ? 'Not taking leads' : 'Auto-assign off'
+  if (team.rotationSize === 0) return 'Nobody in rotation yet'
+  return `${team.online} of ${team.rotationSize} online`
 }
 
 function usePrefersMotion() {
@@ -30,179 +78,138 @@ function usePrefersMotion() {
 }
 
 /** Smooth horizontal S-curve between two points. */
-const curve = (a, b) => {
+function curve(a, b) {
   const dx = Math.max(40, (b.x - a.x) * 0.5)
   return `M ${a.x} ${a.y} C ${a.x + dx} ${a.y}, ${b.x - dx} ${b.y}, ${b.x} ${b.y}`
 }
 
-function SourceNode({ source, nodeRef }) {
-  const style = sourceStyle(source.key)
+function SourceCard({ source, nodeRef }) {
+  const look = SOURCE_LOOK[source.key] ?? SOURCE_LOOK.manual
+  const Icon = look.icon
   return (
     <div
       ref={nodeRef}
-      className="relative z-10 flex items-center gap-2.5 rounded-control border border-line bg-surface px-3 py-2.5 shadow-xs"
+      className="relative z-10 flex items-center gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.04] px-3.5 py-3 backdrop-blur-sm"
     >
-      <span className={cn('size-2.5 flex-none rounded-full', style.dot)} />
-      <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-semibold">{source.label}</span>
-      <span className="text-xs font-semibold text-muted tabular-nums" title="Received today">
-        {source.receivedToday}
+      <span
+        className="flex size-9 flex-none items-center justify-center rounded-xl"
+        style={{ background: `${look.color}1F`, color: look.color }}
+      >
+        <Icon size={17} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-[0.84375rem] font-semibold text-white">{source.label}</span>
+        <span className="truncate text-[0.71875rem] text-white/45">{source.sub}</span>
+      </span>
+      <span className="flex flex-col items-end">
+        <span className="text-[0.9375rem] font-bold text-white tabular-nums">{count(source.receivedToday)}</span>
+        <span className="text-[0.625rem] font-semibold tracking-wide text-white/35 uppercase">today</span>
       </span>
     </div>
   )
 }
 
-function BrandNode({ brand, team, routing, nodeRef }) {
+function Router({ overview, routing, setRef }) {
+  const look = hubLook(overview.status)
+  const Icon = look.icon
+  const live = overview.status === 'live'
+  const { sub } = hubCopy(overview)
+  return (
+    <div className="flex flex-col items-center gap-10">
+      <div className="relative flex size-48 items-center justify-center">
+        {/* Glow + slowly turning dotted ring */}
+        <span
+          aria-hidden="true"
+          className="absolute inset-4 rounded-full blur-2xl transition-colors duration-700"
+          style={{ background: `${look.color}${live ? '40' : '22'}` }}
+        />
+        <span
+          aria-hidden="true"
+          className={cn('absolute inset-0 rounded-full border-2 border-dotted', live && 'motion-safe:animate-spin-slow')}
+          style={{ borderColor: `${look.color}55` }}
+        />
+        <span aria-hidden="true" className="absolute inset-4 rounded-full border border-white/[0.06]" />
+        <div
+          ref={setRef('hub')}
+          className="relative z-10 flex size-34 flex-col items-center justify-center gap-1 rounded-full border border-white/10 px-4 text-center"
+          style={{
+            background: 'radial-gradient(circle at 50% 30%, #1E2347 0%, #141834 70%)',
+            boxShadow: `0 0 0 1px ${look.color}22, 0 18px 40px -16px ${look.color}66`,
+          }}
+        >
+          <span
+            className="mb-0.5 flex size-9 items-center justify-center rounded-full"
+            style={{ background: `${look.color}24`, color: look.color }}
+          >
+            <Icon size={18} />
+          </span>
+          <span className="text-[1rem] leading-tight font-bold text-white">{look.title}</span>
+          <span className="text-[0.6875rem] leading-snug text-white/50">
+            {live && routing > 0 ? `Routing ${routing} lead${routing === 1 ? '' : 's'}…` : sub}
+          </span>
+        </div>
+      </div>
+
+      <div
+        ref={setRef('waiting')}
+        className="relative z-10 flex max-w-full items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3.5 py-2 text-[0.75rem] font-semibold text-white/75 backdrop-blur-sm"
+      >
+        <InboxIcon size={14} className="flex-none text-white/45" />
+        <span className="truncate tabular-nums">{waitingText(overview)}</span>
+      </div>
+    </div>
+  )
+}
+
+function TeamCard({ card, nodeRef }) {
+  const { brand, team, participating } = card
+  const color = brandColor(brand.key)
+  const next = participating ? team?.members.find((member) => member.isNext) : null
   return (
     <div
       ref={nodeRef}
       className={cn(
-        'relative z-10 flex flex-col gap-1 rounded-control border bg-surface px-3.5 py-2.5 shadow-xs transition-colors',
-        routing > 0 ? 'border-focus' : 'border-line',
+        'relative z-10 flex items-center gap-3 rounded-2xl border px-3.5 py-3 backdrop-blur-sm transition-opacity',
+        participating ? 'border-white/[0.08] bg-white/[0.05]' : 'border-dashed border-white/[0.08] bg-white/[0.02] opacity-55',
       )}
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-[0.875rem] font-bold">{brand.label}</span>
-        {routing > 0 && (
-          <span className="flex items-center gap-1 text-[0.6875rem] font-bold text-accent">
-            <span className="size-1.5 animate-pulse rounded-full bg-accent" />
-            routing
-          </span>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.71875rem] text-muted">
-        {team ? (
-          <span className="truncate">→ {team.name}</span>
-        ) : (
-          <span className="font-semibold text-rose-ink">No team</span>
-        )}
-        <span className="tabular-nums">· {brand.assignedToday} today</span>
-        {brand.waiting > 0 && (
-          <span className="font-semibold text-sun-ink tabular-nums">· {brand.waiting} waiting</span>
-        )}
-      </div>
+      <span
+        className="size-2.5 flex-none rounded-full"
+        style={{ background: color, boxShadow: participating ? `0 0 10px ${color}` : 'none' }}
+      />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-[0.84375rem] font-semibold text-white">{team?.name ?? brand.label}</span>
+        <span className="truncate text-[0.71875rem] text-white/45">
+          {teamLine(team, participating)}
+          {next ? ` · next ${firstName(next.name)}` : ''}
+        </span>
+      </span>
+      <span className="flex flex-col items-end">
+        <span className="text-[0.9375rem] font-bold text-white tabular-nums">{count(brand.assignedToday)}</span>
+        <span className="text-[0.625rem] font-semibold tracking-wide text-white/35 uppercase">today</span>
+      </span>
     </div>
   )
 }
 
-function TeamLane({ team, setRef }) {
-  const rotation = team.members
-    .filter((member) => member.position !== null)
-    .sort((a, b) => a.position - b.position)
-  const others = team.members.filter((member) => member.position === null)
-  const shown = [...rotation, ...others].slice(0, MAX_AVATARS)
-  const hidden = team.members.length - shown.length
-
+function Legend({ brands }) {
   return (
-    <div
-      ref={setRef(`team:${team.id}`)}
-      className="relative z-10 flex flex-col gap-2.5 rounded-control border border-line bg-surface px-3.5 py-3 shadow-xs"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-[0.875rem] font-bold">{team.name}</span>
-          <Pill tone="lavender" size="sm" className="px-2 py-0.5">
-            {methodLabel(team.method)}
-          </Pill>
-        </div>
-        <span className="text-xs text-muted tabular-nums">
-          {team.available}/{team.members.length} available
-        </span>
-      </div>
-      {team.members.length === 0 ? (
-        <p className="flex items-center gap-2 text-xs text-muted">
-          <UsersIcon size={14} /> Nobody in this team yet
-        </p>
-      ) : (
-        <div className="flex flex-wrap gap-x-2 gap-y-2.5">
-          {shown.map((member) => {
-            const out = member.position === null
-            return (
-              <span
-                key={member.id}
-                ref={setRef(`member:${member.id}`)}
-                title={`${member.name} · ${member.assignedToday} today · ${member.open} open${
-                  !member.canTakeLeads ? ' · not eligible' : !member.inRotation ? ' · paused' : member.atCap ? ' · at limit' : ''
-                }`}
-                className={cn('relative flex flex-col items-center gap-1', out && 'opacity-40 grayscale')}
-              >
-                <span
-                  className={cn(
-                    'relative rounded-full',
-                    member.isNext && 'ring-2 ring-accent ring-offset-2 ring-offset-surface',
-                  )}
-                >
-                  <Avatar name={member.name} tone={toneFor(member.id)} size="sm" />
-                  {member.assignedToday > 0 && (
-                    <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ink px-1 text-[0.625rem] font-bold text-white tabular-nums">
-                      {member.assignedToday}
-                    </span>
-                  )}
-                </span>
-                <span
-                  className={cn(
-                    'max-w-14 truncate text-[0.65625rem]',
-                    member.isNext ? 'font-bold text-accent' : 'text-muted',
-                  )}
-                >
-                  {member.isNext ? 'Next' : member.name.split(' ')[0]}
-                </span>
-              </span>
-            )
-          })}
-          {hidden > 0 && (
-            <span className="flex size-8.5 items-center justify-center rounded-full bg-page text-[0.6875rem] font-bold text-muted">
-              +{hidden}
-            </span>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function WaitingTray({ overview, nodeRef }) {
-  const reasons = {}
-  for (const brand of overview.brands) {
-    for (const [reason, count] of Object.entries(brand.waitingReasons ?? {})) {
-      reasons[reason] = (reasons[reason] ?? 0) + count
-    }
-  }
-  const off = overview.status === 'off'
-  return (
-    <div
-      ref={nodeRef}
-      className="relative z-10 flex flex-col gap-2 rounded-control border border-dashed border-field-line bg-page/70 px-3.5 py-3"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-2 text-[0.875rem] font-bold">
-          <InboxIcon size={16} className="text-muted" /> Waiting
-        </span>
-        <span className="text-lg font-bold tabular-nums">{overview.today.waiting}</span>
-      </div>
-      <p className="text-xs text-muted">
-        {off
-          ? 'Distribution is off: new leads wait here for manual assignment.'
-          : overview.status === 'outside_hours'
-            ? 'Outside office hours: these go out when the next shift starts.'
-            : 'Leads that couldn’t be placed yet. They are retried automatically.'}
-      </p>
-      {Object.keys(reasons).length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {Object.entries(reasons).map(([reason, count]) => (
-            <Pill key={reason} tone={QUEUE_REASONS[reason]?.tone ?? 'neutral'} size="sm" className="px-2 py-0.5">
-              {QUEUE_REASONS[reason]?.short ?? reason} · {count}
-            </Pill>
-          ))}
-        </div>
-      )}
-    </div>
+    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5" aria-label="Brand colours">
+      {brands.map((brand) => (
+        <li key={brand.key} className="flex items-center gap-1.5 text-[0.75rem] font-medium text-white/60">
+          <span className="size-2 rounded-full" style={{ background: brandColor(brand.key) }} />
+          {brand.label}
+        </li>
+      ))}
+    </ul>
   )
 }
 
 /**
- * The live flow: sources → brands → team members. Each lead is a chip that glides along the
- * connectors to the person who got it (or into Waiting). Chips are plain DOM elements animated
- * with the Web Animations API, so a busy stream never re-renders React.
+ * The live flow: sources → router → brand teams, on a dark canvas. Each lead is a glowing dot in
+ * its brand's colour that travels to the router, then on to the team that got it (or down into
+ * the waiting pill). Dots are plain DOM elements animated with the Web Animations API, so a busy
+ * stream never re-renders React.
  *
  * Parent pushes stream events with ref.current.push(event).
  */
@@ -210,17 +217,27 @@ export function LiveFlow({ overview, ref }) {
   const containerRef = useRef(null)
   const overlayRef = useRef(null)
   const nodes = useRef(new Map())
-  const parked = useRef(new Map()) // leadId -> { brand, timer }: at its brand, waiting for a decision
-  const arriving = useRef(new Map()) // leadId -> decision that came in while it was still flying in
+  const paths = useRef(new Map()) // connector id -> SVG path, so dots follow the drawn lines
+  const parked = useRef(new Map()) // leadId -> timer: at the router, waiting for a decision
+  const arriving = useRef(new Map()) // leadId -> decision that came while it was still flying in
   const flying = useRef(0)
-  const statusRef = useRef(overview.status)
   const motion = usePrefersMotion()
-  const [routing, setRouting] = useState({}) // brand -> number of leads being routed
+  const [routing, setRouting] = useState(0)
   const [lines, setLines] = useState([])
 
-  useEffect(() => {
-    statusRef.current = overview.status
-  }, [overview.status])
+  const sources = SOURCE_INFO.map((info) => ({
+    ...info,
+    receivedToday: overview.sources.find((source) => source.key === info.key)?.receivedToday ?? 0,
+  }))
+  const cards = overview.brands.map((brand) => ({
+    brand,
+    team:
+      overview.teams.find((team) => team.id === brand.teamId) ??
+      overview.teams.find((team) => team.brand === brand.key) ??
+      null,
+    participating: Boolean(brand.teamId),
+  }))
+  const live = overview.status === 'live'
 
   const setRef = useCallback(
     (key) => (element) => {
@@ -230,216 +247,254 @@ export function LiveFlow({ overview, ref }) {
     [],
   )
 
-  const teamFor = useCallback(
-    (brandKey) => {
-      const teamId = overview.brands.find((brand) => brand.key === brandKey)?.teamId
-      return overview.teams.find((team) => team.id === teamId) ?? null
-    },
-    [overview.brands, overview.teams],
-  )
-
-  /** A node's edge point in the overlay's coordinates. side: 'left' | 'right' | 'center' */
-  const point = useCallback((key, side = 'center') => {
+  /** A point on a node's edge, in the overlay's coordinates. */
+  const point = useCallback((key, side, offset = 0) => {
     const element = nodes.current.get(key)
     const overlay = overlayRef.current
     if (!element || !overlay) return null
     const box = element.getBoundingClientRect()
     const origin = overlay.getBoundingClientRect()
-    const x = side === 'left' ? box.left : side === 'right' ? box.right : box.left + box.width / 2
-    return { x: x - origin.left, y: box.top + box.height / 2 - origin.top }
+    const midX = box.left + box.width / 2 - origin.left
+    const midY = box.top + box.height / 2 - origin.top
+    if (side === 'left') return { x: box.left - origin.left, y: midY + offset }
+    if (side === 'right') return { x: box.right - origin.left, y: midY + offset }
+    if (side === 'top') return { x: midX, y: box.top - origin.top }
+    if (side === 'bottom') return { x: midX, y: box.bottom - origin.top }
+    return { x: midX, y: midY }
   }, [])
 
-  // Connector lines, re-measured whenever the layout changes size.
+  const sourceKeys = sources.map((source) => source.key).join()
+  const cardKeys = cards.map((card) => `${card.brand.key}:${card.participating}`).join()
+
+  // Connectors, re-measured whenever the layout changes size.
   useLayoutEffect(() => {
     const container = containerRef.current
     if (!container) return undefined
     function measure() {
       const next = []
-      for (const brand of overview.brands) {
-        const brandIn = point(`brand:${brand.key}`, 'left')
-        const brandOut = point(`brand:${brand.key}`, 'right')
-        if (!brandIn || !brandOut) continue
-        for (const source of overview.sources) {
-          const from = point(`source:${source.key}`, 'right')
-          if (from) next.push({ id: `${source.key}-${brand.key}`, d: curve(from, brandIn), kind: 'in' })
+      const sourceList = sourceKeys.split(',')
+      sourceList.forEach((key, index) => {
+        const from = point(`source:${key}`, 'right')
+        const to = point('hub', 'left', (index - (sourceList.length - 1) / 2) * FAN)
+        if (from && to) next.push({ id: `in:${key}`, d: curve(from, to), kind: 'in' })
+      })
+      const cardList = cardKeys.split(',').map((item) => item.split(':'))
+      cardList.forEach(([brand, participating], index) => {
+        const from = point('hub', 'right', (index - (cardList.length - 1) / 2) * FAN)
+        const to = point(`team:${brand}`, 'left')
+        if (from && to) {
+          next.push({ id: `out:${brand}`, d: curve(from, to), kind: participating === 'true' ? 'out' : 'idle', brand })
         }
-        const target = brand.teamId ? point(`team:${brand.teamId}`, 'left') : point('waiting', 'left')
-        if (target) next.push({ id: `${brand.key}-out`, d: curve(brandOut, target), kind: brand.teamId ? 'out' : 'none' })
+      })
+      const hubBottom = point('hub', 'bottom')
+      const waitTop = point('waiting', 'top')
+      if (hubBottom && waitTop) {
+        next.push({ id: 'wait', d: `M ${hubBottom.x} ${hubBottom.y} L ${waitTop.x} ${waitTop.y}`, kind: 'wait' })
+        paths.current.set('wait-up', `M ${waitTop.x} ${waitTop.y} L ${hubBottom.x} ${hubBottom.y}`)
       }
+      for (const line of next) paths.current.set(line.id, line.d)
       setLines(next)
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(container)
     return () => observer.disconnect()
-  }, [overview.brands, overview.sources, overview.teams, point, motion])
+  }, [sourceKeys, cardKeys, point, motion])
 
-  /** Pop a node (a person who just got a lead), with a floating "+N". */
+  /** A glow around a node (the router taking a lead, a source sending one). */
+  const glow = useCallback(
+    (key, color) => {
+      const element = nodes.current.get(key)
+      if (!element || !motion) return
+      element.animate(
+        [{ boxShadow: `0 0 0 0 ${color}99` }, { boxShadow: `0 0 0 14px ${color}00` }],
+        { duration: 800, easing: 'ease-out', composite: 'add' },
+      )
+    },
+    [motion],
+  )
+
+  /** Pops a node that just received something, with an optional floating "+N". */
   const pop = useCallback(
-    (key, text = '+1') => {
+    (key, color, text) => {
       const element = nodes.current.get(key)
       if (!element) return
-      const target = element.firstElementChild ?? element
-      if (motion) {
-        target.animate(
-          [
-            { transform: 'scale(1)', filter: 'drop-shadow(0 0 0 rgba(88,86,214,0))' },
-            { transform: 'scale(1.22)', filter: 'drop-shadow(0 0 10px rgba(88,86,214,0.55))' },
-            { transform: 'scale(1)', filter: 'drop-shadow(0 0 0 rgba(88,86,214,0))' },
-          ],
-          { duration: 650, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
-        )
-      } else {
-        target.animate([{ opacity: 1 }, { opacity: 0.4 }, { opacity: 1 }], { duration: 600 })
+      if (!motion) {
+        element.animate([{ opacity: 1 }, { opacity: 0.45 }, { opacity: 1 }], { duration: 600 })
+        return
       }
-      const at = point(key, 'center')
+      element.animate(
+        [
+          { transform: 'scale(1)', boxShadow: `0 0 0 0 ${color}00` },
+          { transform: 'scale(1.035)', boxShadow: `0 0 26px -2px ${color}AA`, offset: 0.35 },
+          { transform: 'scale(1)', boxShadow: `0 0 0 0 ${color}00` },
+        ],
+        { duration: 900, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+      )
+      const at = point(key, 'right')
       const overlay = overlayRef.current
-      if (!at || !overlay || !motion) return
+      if (!text || !at || !overlay) return
       const badge = document.createElement('span')
       badge.textContent = text
-      badge.className = 'absolute rounded-full bg-accent px-1.5 py-0.5 text-[0.6875rem] font-bold text-white shadow-accent'
-      badge.style.left = `${at.x}px`
-      badge.style.top = `${at.y - 18}px`
+      badge.className = 'absolute rounded-full px-1.5 py-0.5 text-[0.6875rem] font-bold text-[#0D1024]'
+      badge.style.background = color
+      badge.style.left = `${at.x - 30}px`
+      badge.style.top = `${at.y - 30}px`
       overlay.appendChild(badge)
       badge
         .animate(
           [
-            { transform: 'translate(-50%, 0) scale(0.6)', opacity: 0 },
-            { transform: 'translate(-50%, -10px) scale(1)', opacity: 1, offset: 0.25 },
-            { transform: 'translate(-50%, -26px) scale(1)', opacity: 0 },
+            { transform: 'translateY(0) scale(0.6)', opacity: 0 },
+            { transform: 'translateY(-8px) scale(1)', opacity: 1, offset: 0.25 },
+            { transform: 'translateY(-24px) scale(1)', opacity: 0 },
           ],
-          { duration: 1100, easing: 'ease-out' },
+          { duration: 1200, easing: 'ease-out' },
         )
         .finished.finally(() => badge.remove())
     },
     [motion, point],
   )
 
-  /** A soft glow on a node (a brand receiving a lead). */
-  const pulse = useCallback(
-    (key) => {
-      const element = nodes.current.get(key)
-      if (!element || !motion) return
-      element.animate(
-        [
-          { boxShadow: '0 0 0 0 rgba(88,86,214,0.35)' },
-          { boxShadow: '0 0 0 8px rgba(88,86,214,0)' },
-        ],
-        { duration: 700, easing: 'ease-out' },
-      )
-    },
-    [motion],
-  )
-
-  /** Flies a chip from one node to another; resolves when it lands. */
+  /** Sends a dot along a connector; resolves when it arrives. */
   const fly = useCallback(
-    (lead, fromKey, fromSide, toKey, toSide, duration) => {
+    (pathId, { color, hollow = false, label = null, duration = 1000 }) => {
       const overlay = overlayRef.current
-      const from = point(fromKey, fromSide)
-      const to = point(toKey, toSide)
-      if (!motion || !overlay || !from || !to || flying.current >= MAX_FLYING) return Promise.resolve()
+      const d = paths.current.get(pathId)
+      if (!motion || !overlay || !d || flying.current >= MAX_FLYING) return Promise.resolve()
 
       flying.current += 1
-      const chip = document.createElement('span')
-      chip.className =
-        'absolute top-0 left-0 flex items-center gap-1.5 rounded-full border border-line bg-surface py-1 pr-2.5 pl-1.5 text-[0.71875rem] font-semibold whitespace-nowrap text-ink shadow-card'
       const dot = document.createElement('span')
-      dot.className = 'size-2 rounded-full'
-      dot.style.background = SOURCE_COLORS[lead.source] ?? SOURCE_COLORS.manual
-      chip.append(dot, document.createTextNode(lead.label ?? 'New lead'))
-      chip.style.offsetPath = `path("${curve(from, to)}")`
-      chip.style.offsetRotate = '0deg'
-      chip.style.offsetAnchor = 'center'
-      overlay.appendChild(chip)
+      // The core sits on the line; a label trails behind it, so it never covers where it's going.
+      dot.className = 'absolute top-0 left-0 flex flex-row-reverse items-center gap-1.5'
+      dot.style.offsetPath = `path("${d}")`
+      dot.style.offsetRotate = '0deg'
+      dot.style.offsetAnchor = 'calc(100% - 5px) 50%'
 
-      return chip
+      const core = document.createElement('span')
+      core.className = 'block size-2.5 flex-none rounded-full'
+      core.style.boxShadow = `0 0 8px 2px ${color}CC, 0 0 22px 6px ${color}55`
+      if (hollow) core.style.border = `2px solid ${color}`
+      else core.style.background = color
+      dot.append(core)
+
+      if (label) {
+        const tag = document.createElement('span')
+        tag.textContent = label
+        tag.className =
+          'rounded-full border border-white/10 bg-[#0D1024]/85 px-2 py-0.5 text-[0.65625rem] font-semibold whitespace-nowrap text-white/85'
+        dot.append(tag)
+      }
+      overlay.appendChild(dot)
+
+      return dot
         .animate(
           [
-            { offsetDistance: '0%', opacity: 0, transform: 'scale(0.6)' },
-            { offsetDistance: '8%', opacity: 1, transform: 'scale(1)', offset: 0.1 },
-            { offsetDistance: '92%', opacity: 1, transform: 'scale(1)', offset: 0.88 },
-            { offsetDistance: '100%', opacity: 0, transform: 'scale(0.5)' },
+            { offsetDistance: '0%', opacity: 0 },
+            { offsetDistance: '6%', opacity: 1, offset: 0.08 },
+            { offsetDistance: '94%', opacity: 1, offset: 0.9 },
+            { offsetDistance: '100%', opacity: 0 },
           ],
           { duration, easing: 'cubic-bezier(0.45, 0, 0.25, 1)', fill: 'forwards' },
         )
         .finished.catch(() => {})
         .finally(() => {
-          chip.remove()
+          dot.remove()
           flying.current -= 1
         })
     },
-    [motion, point],
+    [motion],
   )
 
-  const bumpRouting = useCallback((brand, delta) => {
-    setRouting((current) => ({ ...current, [brand]: Math.max(0, (current[brand] ?? 0) + delta) }))
+  const unpark = useCallback((leadId) => {
+    const timer = parked.current.get(leadId)
+    if (timer === undefined) return false
+    clearTimeout(timer)
+    parked.current.delete(leadId)
+    setRouting((current) => Math.max(0, current - 1))
+    return true
   }, [])
 
-  const unpark = useCallback(
-    (leadId) => {
-      const entry = parked.current.get(leadId)
-      if (!entry) return null
-      clearTimeout(entry.timer)
-      parked.current.delete(leadId)
-      bumpRouting(entry.brand, -1)
-      return entry
-    },
-    [bumpRouting],
-  )
-
   const toWaiting = useCallback(
-    async (lead) => {
-      await fly(lead, `brand:${lead.brand}`, 'right', 'waiting', 'left', 1000)
-      pop('waiting', '+1')
+    async (lead, { hollow = false } = {}) => {
+      await fly('wait', { color: brandColor(lead.brand), hollow, duration: 700 })
+      pop('waiting', brandColor(lead.brand))
     },
     [fly, pop],
   )
 
-  /** Takes an assigned lead from its brand to the person (or their team card). */
+  /** Router → the team that got the lead (or would, in a dry run). */
   const deliver = useCallback(
-    async ({ lead, assignee, team }) => {
-      const memberKey = `member:${assignee.id}`
-      const targetKey = nodes.current.has(memberKey) ? memberKey : `team:${team.id}`
-      await fly(lead, `brand:${lead.brand}`, 'right', targetKey, targetKey === memberKey ? 'center' : 'left', 1100)
-      pop(targetKey)
+    async ({ lead, assignee }, { dryRun = false } = {}) => {
+      const color = brandColor(lead.brand)
+      const name = firstName(assignee?.name)
+      await fly(`out:${lead.brand}`, {
+        color,
+        hollow: dryRun,
+        label: dryRun ? `would → ${name}` : `→ ${name}`,
+        duration: 1150,
+      })
+      pop(`team:${lead.brand}`, color, dryRun ? null : '+1')
     },
     [fly, pop],
+  )
+
+  /** Finishes a lead's trip once its decision is known. */
+  const settle = useCallback(
+    (lead, decision) => {
+      if (decision.type === 'lead_assigned') return deliver(decision)
+      if (decision.type === 'lead_simulated') {
+        return decision.assignee ? deliver(decision, { dryRun: true }) : toWaiting(lead, { hollow: true })
+      }
+      return toWaiting(lead)
+    },
+    [deliver, toWaiting],
   )
 
   const handlers = useRef({})
   handlers.current = {
-    async lead_received({ lead }) {
+    async lead_received({ lead, status, assigned }) {
+      const color = brandColor(lead.brand)
       arriving.current.set(lead.id, null)
-      await fly(lead, `source:${lead.source}`, 'right', `brand:${lead.brand}`, 'left', 950)
-      pulse(`brand:${lead.brand}`)
+      glow(`source:${lead.source}`, SOURCE_LOOK[lead.source]?.color ?? color)
+      await fly(`in:${lead.source}`, { color, duration: 1100 })
+      glow('hub', color)
+      if (assigned) {
+        arriving.current.delete(lead.id) // enquired again: already has an owner
+        return undefined
+      }
       const decision = arriving.current.get(lead.id)
       arriving.current.delete(lead.id)
-      if (decision?.type === 'lead_assigned') return deliver(decision)
-      if (decision?.type === 'lead_queued') return toWaiting(lead)
+      if (decision) return settle(lead, decision)
 
-      // No decision yet: wait at the brand for it; without one in time, it goes to Waiting.
-      const live = statusRef.current === 'live' && teamFor(lead.brand)
-      const timer = setTimeout(
-        () => {
-          if (unpark(lead.id)) toWaiting(lead)
-        },
-        live ? PARK_LIVE_MS : 300,
-      )
-      parked.current.set(lead.id, { brand: lead.brand, timer })
-      bumpRouting(lead.brand, 1)
+      if (!PARK_MS[status]) return toWaiting(lead) // off or after hours: held in the queue
+      // Wait at the router for the decision; without one in time, it waits in the queue.
+      const timer = setTimeout(() => {
+        if (unpark(lead.id)) toWaiting(lead)
+      }, PARK_MS[status])
+      parked.current.set(lead.id, timer)
+      setRouting((current) => current + 1)
       return undefined
     },
     async lead_assigned(event) {
       const { lead } = event
       if (arriving.current.has(lead.id)) {
-        arriving.current.set(lead.id, event) // finished when it lands at the brand
+        arriving.current.set(lead.id, event) // finished when it reaches the router
         return
       }
+      // Not parked: a lead that was already waiting is being picked up from the queue.
       if (!unpark(lead.id)) {
-        await fly(lead, `source:${lead.source}`, 'right', `brand:${lead.brand}`, 'left', 800)
-        pulse(`brand:${lead.brand}`)
+        await fly('wait-up', { color: brandColor(lead.brand), duration: 650 })
+        glow('hub', brandColor(lead.brand))
       }
       await deliver(event)
+    },
+    async lead_simulated(event) {
+      const { lead } = event
+      if (arriving.current.has(lead.id)) {
+        arriving.current.set(lead.id, event)
+        return
+      }
+      if (unpark(lead.id)) await settle(lead, event)
     },
     lead_queued({ leads = [] }) {
       leads.slice(0, 4).forEach((lead, index) => {
@@ -447,12 +502,14 @@ export function LiveFlow({ overview, ref }) {
           arriving.current.set(lead.id, { type: 'lead_queued' })
           return
         }
-        unpark(lead.id)
-        setTimeout(() => toWaiting(lead), index * 140)
+        if (unpark(lead.id)) setTimeout(() => toWaiting(lead), index * 140)
       })
     },
-    burst({ people = [] }) {
-      for (const person of people) pop(`member:${person.id}`, `+${person.count}`)
+    burst({ teams = [] }) {
+      for (const team of teams) {
+        const card = cards.find((item) => item.team?.id === team.id)
+        if (card) pop(`team:${card.brand.key}`, brandColor(card.brand.key), `+${team.count}`)
+      }
     },
   }
 
@@ -469,73 +526,106 @@ export function LiveFlow({ overview, ref }) {
   // Clear pending timers when leaving the page.
   useEffect(() => {
     const pending = parked.current
-    return () => pending.forEach((entry) => clearTimeout(entry.timer))
+    return () => pending.forEach((timer) => clearTimeout(timer))
   }, [])
 
-  const brandsWithTeam = overview.brands
-    .map((brand) => ({ brand, team: teamFor(brand.key) }))
-  const lanes = brandsWithTeam.filter(({ team }) => team).map(({ team }) => team)
-  const uniqueLanes = lanes.filter((team, index) => lanes.findIndex((item) => item.id === team.id) === index)
+  const look = hubLook(overview.status)
 
   return (
-    <div ref={containerRef} className="relative">
-      {/* Connectors */}
-      <svg className="pointer-events-none absolute inset-0 hidden size-full lg:block" aria-hidden="true">
-        <defs>
-          <linearGradient id="flow-out" x1="0" x2="1">
-            <stop offset="0%" stopColor="#8C8AF0" stopOpacity="0.55" />
-            <stop offset="100%" stopColor="#8C8AF0" stopOpacity="0.2" />
-          </linearGradient>
-        </defs>
-        {lines.map((line) => (
-          <path
-            key={line.id}
-            d={line.d}
-            fill="none"
-            stroke={line.kind === 'in' ? '#E6E6EF' : line.kind === 'out' ? 'url(#flow-out)' : '#E6E6EF'}
-            strokeWidth={line.kind === 'out' ? 2 : 1.25}
-            strokeDasharray={line.kind === 'none' ? '4 5' : undefined}
-          />
-        ))}
-      </svg>
+    <section
+      aria-label="Live flow"
+      className="relative overflow-hidden rounded-section border border-white/[0.06] text-white shadow-card"
+      style={{
+        backgroundColor: '#0D1024',
+        backgroundImage: 'radial-gradient(rgba(255,255,255,0.075) 1px, transparent 1px)',
+        backgroundSize: '22px 22px',
+      }}
+    >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 left-1/2 size-[34rem] -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl transition-colors duration-700"
+        style={{ background: `${look.color}${live ? '14' : '0A'}` }}
+      />
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(9rem,0.75fr)_minmax(11rem,0.95fr)_minmax(18rem,2.2fr)] lg:gap-x-14">
-        <section className="flex flex-col justify-center gap-2.5" aria-label="Incoming">
-          <h3 className="text-[0.6875rem] font-bold tracking-wider text-muted uppercase">Incoming · today</h3>
-          {overview.sources.map((source) => (
-            <SourceNode key={source.key} source={source} nodeRef={setRef(`source:${source.key}`)} />
-          ))}
-        </section>
+      <header className="relative flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] px-6 py-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="text-[1.0625rem] font-bold">Live flow</h2>
+          <span className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.06] px-3 py-1 text-[0.75rem] font-semibold text-white/80">
+            <span className="relative flex size-2">
+              {live && (
+                <span
+                  className="absolute inset-0 rounded-full motion-safe:animate-ping-soft"
+                  style={{ background: look.color }}
+                />
+              )}
+              <span className="relative size-2 rounded-full" style={{ background: look.color }} />
+            </span>
+            {hubCopy(overview).pill}
+          </span>
+        </div>
+        <Legend brands={overview.brands} />
+      </header>
 
-        <section className="flex flex-col justify-center gap-2.5" aria-label="Brands">
-          <h3 className="text-[0.6875rem] font-bold tracking-wider text-muted uppercase">Brands</h3>
-          {brandsWithTeam.map(({ brand, team }) => (
-            <BrandNode
-              key={brand.key}
-              brand={brand}
-              team={team}
-              routing={routing[brand.key] ?? 0}
-              nodeRef={setRef(`brand:${brand.key}`)}
-            />
-          ))}
-        </section>
+      <div ref={containerRef} className="relative px-6 pt-5 pb-7">
+        {/* Connectors */}
+        <svg className="pointer-events-none absolute inset-0 hidden size-full lg:block" aria-hidden="true">
+          {lines.map((line) => {
+            const color = line.brand ? brandColor(line.brand) : '#FFFFFF'
+            return (
+              <g key={line.id}>
+                <path
+                  d={line.d}
+                  fill="none"
+                  stroke={line.kind === 'out' ? color : '#FFFFFF'}
+                  strokeOpacity={line.kind === 'out' ? 0.32 : line.kind === 'idle' ? 0.06 : 0.1}
+                  strokeWidth={line.kind === 'out' ? 1.75 : 1.25}
+                  strokeDasharray={line.kind === 'idle' || line.kind === 'wait' ? '3 5' : undefined}
+                />
+                {live && (line.kind === 'in' || line.kind === 'out') && (
+                  <path
+                    d={line.d}
+                    fill="none"
+                    stroke={line.kind === 'out' ? color : '#FFFFFF'}
+                    strokeOpacity={line.kind === 'out' ? 0.75 : 0.22}
+                    strokeWidth={1.75}
+                    strokeLinecap="round"
+                    strokeDasharray="2 6"
+                    className="motion-safe:animate-dash-flow"
+                  />
+                )}
+              </g>
+            )
+          })}
+        </svg>
 
-        <section className="flex flex-col justify-center gap-2.5" aria-label="Teams">
-          <h3 className="text-[0.6875rem] font-bold tracking-wider text-muted uppercase">Teams · rotation order</h3>
-          {uniqueLanes.length === 0 && (
-            <p className="rounded-control border border-dashed border-field-line px-4 py-5 text-center text-[0.8125rem] text-muted">
-              No team takes leads yet. Switch a team on in the Teams tab.
-            </p>
-          )}
-          {uniqueLanes.map((team) => (
-            <TeamLane key={team.id} team={team} setRef={setRef} />
-          ))}
-          <WaitingTray overview={overview} nodeRef={setRef('waiting')} />
-        </section>
+        <div className="relative grid gap-8 lg:grid-cols-[minmax(13rem,1fr)_minmax(13rem,1fr)_minmax(13rem,1fr)] lg:gap-x-20">
+          <section className="flex flex-col gap-2.5" aria-label="Sources">
+            <h3 className="mb-1 text-[0.6875rem] font-bold tracking-[0.12em] text-white/40 uppercase">Sources</h3>
+            {sources.map((source) => (
+              <SourceCard key={source.key} source={source} nodeRef={setRef(`source:${source.key}`)} />
+            ))}
+          </section>
+
+          <section className="flex flex-col gap-2.5" aria-label="Router">
+            <h3 className="mb-1 text-center text-[0.6875rem] font-bold tracking-[0.12em] text-white/40 uppercase">
+              Router
+            </h3>
+            <div className="flex flex-1 items-center justify-center">
+              <Router overview={overview} routing={routing} setRef={setRef} />
+            </div>
+          </section>
+
+          <section className="flex flex-col gap-2.5" aria-label="Teams">
+            <h3 className="mb-1 text-[0.6875rem] font-bold tracking-[0.12em] text-white/40 uppercase">Teams</h3>
+            {cards.map((card) => (
+              <TeamCard key={card.brand.key} card={card} nodeRef={setRef(`team:${card.brand.key}`)} />
+            ))}
+          </section>
+        </div>
+
+        {/* Travelling dots */}
+        <div ref={overlayRef} className="pointer-events-none absolute inset-0 z-20 overflow-visible" aria-hidden="true" />
       </div>
-
-      {/* Flying chips */}
-      <div ref={overlayRef} className="pointer-events-none absolute inset-0 z-20 overflow-visible" aria-hidden="true" />
-    </div>
+    </section>
   )
 }

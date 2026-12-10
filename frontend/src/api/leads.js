@@ -3,7 +3,10 @@ import { useAuth } from '../auth/useAuth'
 import { P } from '../constants/permissions'
 import { api } from '../lib/api'
 import { queryKeys } from './keys'
+import { useDistributionStatus } from './distribution'
 import { useUnreadCount } from './notifications'
+
+const DISTRIBUTION_BADGE = { off: 'Off', dry_run: 'Dry run', live: 'Live', outside_hours: 'Paused' }
 
 const LIVE_POLL_MS = 20_000
 const NAV_POLL_MS = 60_000
@@ -170,5 +173,10 @@ export function useNavCounts() {
   const { can } = useAuth()
   const summary = useLeadSummary({ enabled: can(P.LEAD_VIEW) })
   const unread = useUnreadCount()
-  return { newLeads: summary.data?.waiting.count, notifications: unread.data || undefined }
+  const distribution = useDistributionStatus({ enabled: can(P.LEAD_DISTRIBUTION_MANAGE) })
+  return {
+    newLeads: summary.data?.waiting.count,
+    notifications: unread.data || undefined,
+    distribution: DISTRIBUTION_BADGE[distribution.data?.status],
+  }
 }

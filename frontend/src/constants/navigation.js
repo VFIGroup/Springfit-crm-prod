@@ -6,6 +6,7 @@ import {
   MegaphoneIcon,
   PipelineIcon,
   ShieldIcon,
+  ShuffleIcon,
   SlidersIcon,
   StoreIcon,
   UsersIcon,
@@ -19,6 +20,7 @@ import {
  * `count` names a number from useNavCounts() (api/leads.js); numbers that don't exist yet aren't shown:
  *   'pill'  -> shown as a highlighted "24 new" badge
  *   'plain' -> shown as a quiet number
+ *   'status' -> a short word (e.g. "Off", "Live") in a matching colour
  */
 export const NAV_SECTIONS = [
   {
@@ -31,6 +33,13 @@ export const NAV_SECTIONS = [
         icon: UsersIcon,
         permissions: ['lead.view'],
         count: { key: 'newLeads', style: 'pill' },
+      },
+      {
+        label: 'Distribution',
+        path: '/distribution',
+        icon: ShuffleIcon,
+        permissions: ['lead.distribution.manage'],
+        count: { key: 'distribution', style: 'status' },
       },
       {
         label: 'Notifications',

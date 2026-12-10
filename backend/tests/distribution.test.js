@@ -62,6 +62,8 @@ before(async () => {
   await Lead.init();
 
   superAdmin = await server.signedIn({ role: 'super-admin', name: 'Sam Super' });
+  // Presence (who has the CRM open) is tested on its own below.
+  await setSettings({ onlineOnly: false });
   admin = await server.signedIn({ role: 'admin', name: 'Asha Admin' });
   ({ team: springfit, users: members } = await teamWith('Springfit Sales', 'springfit', [
     'Ravi',
@@ -160,7 +162,12 @@ describe('Switching on', () => {
     assert.equal(team.rotationSize, 3);
     assert.equal(team.members.filter((member) => member.isNext).length, 1);
     assert.ok(data.today.assigned >= 2);
-    assert.ok(data.recent.length > 0);
+    assert.ok(data.latest.length > 0);
+    assert.ok(data.latest.some((lead) => lead.state === 'assigned' && lead.auto));
+    assert.ok(data.waiting.total >= 2, 'older and serta leads still wait');
+    assert.ok(data.waiting.older >= 1);
+    assert.ok(data.waiting.oldestAt);
+    assert.equal(data.agents.total, 3);
     assert.equal(data.brands.find((brand) => brand.key === 'serta').waitingReasons.no_members, 1);
   });
 });
@@ -245,6 +252,88 @@ describe('Rules and methods', () => {
     });
     assert.equal(bad.status, 400);
     await superAdmin.api.patch(`/org/teams/${springfit._id}`, { distributionMethod: 'round_robin' });
+  });
+});
+
+describe('Dry run and presence', () => {
+  it('dry run shows who would get a lead, without assigning it', async () => {
+    await setSettings({ enabled: false, dryRun: true });
+    const http = server.app.listen(0);
+    const { port } = http.address();
+    const controller = new AbortController();
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}${API}/distribution/stream`, {
+        headers: { Authorization: `Bearer ${superAdmin.accessToken}` },
+        signal: controller.signal,
+      });
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let text = '';
+      const readUntil = async (pattern) => {
+        while (!pattern.test(text)) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          text += decoder.decode(value, { stream: true });
+        }
+      };
+      await readUntil(/"type":"ready"/);
+      const id = await newLead('springfit', { name: 'Dry Runner' });
+      await readUntil(/"type":"lead_simulated"/);
+      assert.match(text, /"assignee":\{"id":"[a-f\d]{24}","name":"(Ravi|Sana|Tara)"\}/);
+      assert.equal(await owner(id), null, 'nothing assigned in a dry run');
+      const status = (await superAdmin.api.get('/distribution/status')).body.data;
+      assert.equal(status.status, 'dry_run');
+    } finally {
+      controller.abort();
+      http.close();
+      await setSettings({ enabled: true, dryRun: false });
+    }
+  });
+
+  it('online only: gives leads only to people with the CRM open', async () => {
+    await setSettings({ onlineOnly: true });
+    const http = server.app.listen(0);
+    const { port } = http.address();
+    const controller = new AbortController();
+    try {
+      // Only Sana has the CRM open (a live notification stream).
+      const sana = members[1];
+      const { accessToken } = await server.login(sana.email);
+      const res = await fetch(`http://127.0.0.1:${port}${API}/notifications/stream`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: controller.signal,
+      });
+      await res.body.getReader().read(); // connected
+      const ids = [await newLead('springfit'), await newLead('springfit')];
+      for (const id of ids) assert.equal(String(await owner(id)), String(sana._id));
+
+      const { data } = (await superAdmin.api.get('/distribution/overview')).body;
+      const team = data.teams.find((item) => item.id === String(springfit._id));
+      assert.equal(team.online, 1);
+      assert.equal(team.members.find((member) => member.name === 'Sana').online, true);
+    } finally {
+      controller.abort();
+      http.close();
+      await setSettings({ onlineOnly: false });
+    }
+  });
+
+  it('with nobody online, leads wait with a reason', async () => {
+    await setSettings({ onlineOnly: true });
+    try {
+      const realNow = Date.now;
+      // Past the 90 s reconnect grace for anyone who was connected.
+      Date.now = () => realNow() + 5 * 60 * 1000;
+      try {
+        const id = await newLead('springfit');
+        assert.equal(await owner(id), null);
+        assert.equal((await Lead.findById(id).lean()).queuedReason, 'nobody_online');
+      } finally {
+        Date.now = realNow;
+      }
+    } finally {
+      await setSettings({ onlineOnly: false });
+    }
   });
 });
 

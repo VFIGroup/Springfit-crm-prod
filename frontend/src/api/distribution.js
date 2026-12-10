@@ -15,6 +15,16 @@ export function useDistributionOverview({ enabled = true, refetchInterval = 30_0
   })
 }
 
+/** Just the status and settings (sidebar badge, Leads banner). */
+export function useDistributionStatus({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.distributionStatus,
+    queryFn: ({ signal }) => api.get('/distribution/status', { signal }).then((res) => res.data),
+    refetchInterval: 60_000,
+    enabled,
+  })
+}
+
 /** What switching on from `startFrom` (ISO string) would do. */
 export function useDistributionPreview(startFrom, { enabled = true } = {}) {
   return useQuery({

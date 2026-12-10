@@ -11,8 +11,17 @@ import { Pill } from './ui/Pill'
 import { UserMenu } from './UserMenu'
 import { useSideTooltip } from './useSideTooltip'
 
+const STATUS_TONES = { Live: 'mint', Paused: 'sun', 'Dry run': 'sky', Off: 'neutral' }
+
 function NavCount({ count, value }) {
   if (!value) return null
+  if (count.style === 'status') {
+    return (
+      <Pill tone={STATUS_TONES[value] ?? 'neutral'} size="sm" className="ml-auto px-2.25 py-0.75">
+        {value}
+      </Pill>
+    )
+  }
   if (count.style === 'pill') {
     return (
       <Pill tone="peach" size="sm" className="ml-auto px-2.25 py-0.75">

@@ -63,8 +63,9 @@ function compareTurns(a, b) {
  * @param {object} [options]
  * @param {number|null} [options.maxOpenPerPerson]  skip people with this many open leads (null = no cap)
  * @param {boolean} [options.dryRun]      only look (previews, overview): don't save starting turns
+ * @param {(userId) => boolean} [options.isOnline]  only people this says are online can be picked
  */
-export async function loadTeamPool(team, { maxOpenPerPerson = null, dryRun = false } = {}) {
+export async function loadTeamPool(team, { maxOpenPerPerson = null, dryRun = false, isOnline = null } = {}) {
   const method = team.distributionMethod ?? 'round_robin';
   const members = await User.find(await rotationFilter(team._id))
     .select('name team region distributionWeight rotationPass rotationTeam lastAutoAssignedAt')
@@ -94,13 +95,14 @@ export async function loadTeamPool(team, { maxOpenPerPerson = null, dryRun = fal
     pass: hasTurn(member) ? member.rotationPass : floor,
     open: open.get(String(member._id)) ?? 0,
     lastAutoAssignedAt: member.lastAutoAssignedAt ?? null,
+    online: isOnline ? isOnline(member._id) : true,
   }));
 
   const isAtCap = (entry) => Boolean(maxOpenPerPerson) && entry.open >= maxOpenPerPerson;
 
   /** Available members, whoever goes next first. */
   function order() {
-    const available = entries.filter((entry) => !isAtCap(entry));
+    const available = entries.filter((entry) => entry.online && !isAtCap(entry));
     return method === 'fewest_open'
       ? available.sort((a, b) => a.open - b.open || compareTurns(a, b))
       : available.sort(compareTurns);
@@ -114,7 +116,11 @@ export async function loadTeamPool(team, { maxOpenPerPerson = null, dryRun = fal
     isAtCap,
     /** The next person, or null (then `reason()` says why). */
     pick: () => order()[0] ?? null,
-    reason: () => (entries.length === 0 ? 'no_members' : 'all_at_cap'),
+    reason: () => {
+      if (entries.length === 0) return 'no_members';
+      if (!entries.some((entry) => entry.online)) return 'nobody_online';
+      return 'all_at_cap';
+    },
     /** Records that `entry` just received a lead. Call only once the lead was really given. */
     async commit(entry, now = new Date()) {
       const step = 1 / entry.weight;

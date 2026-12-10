@@ -42,13 +42,20 @@ export function StatusOrb({ status, size = 'md' }) {
   )
 }
 
-/** Compact KPI: label over a big number. */
-export function Stat({ label, value, hint, format, className }) {
+const KPI_TONES = {
+  plain: { box: 'border-line bg-surface', label: 'text-muted', hint: 'text-muted' },
+  accent: { box: 'border-transparent bg-accent text-white shadow-accent', label: 'text-white/75', hint: 'text-white/75' },
+  peach: { box: 'border-peach-ink/10 bg-peach text-peach-ink', label: 'text-peach-ink/80', hint: 'text-peach-ink/80' },
+}
+
+/** KPI tile: label, a big number that counts to new values, and a hint. */
+export function Kpi({ label, value, hint, format, tone = 'plain' }) {
+  const look = KPI_TONES[tone] ?? KPI_TONES.plain
   return (
-    <div className={cn('flex min-w-0 flex-col gap-0.5', className)}>
-      <span className="truncate text-[0.71875rem] font-semibold tracking-wide text-muted uppercase">{label}</span>
-      <AnimatedNumber value={value} format={format} className="text-[1.625rem] leading-tight font-bold tracking-tight" />
-      {hint && <span className="truncate text-xs text-muted">{hint}</span>}
+    <div className={cn('flex min-w-0 flex-col gap-1 rounded-card border px-4.5 py-4 shadow-card', look.box)}>
+      <span className={cn('truncate text-[0.75rem] font-semibold', look.label)}>{label}</span>
+      <AnimatedNumber value={value} format={format} className="text-[1.75rem] leading-tight font-bold tracking-tight" />
+      {hint && <span className={cn('truncate text-xs', look.hint)}>{hint}</span>}
     </div>
   )
 }
