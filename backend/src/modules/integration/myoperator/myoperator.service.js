@@ -14,6 +14,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { LEAD_SOURCES } from '#constants/leads.js';
+import { afterIvrCall, callFromMyOperator } from '#modules/ivr/ivr.service.js';
 import { ApiError } from '#utils/api-error.js';
 import { decryptField, encryptField } from '#utils/field-encryption.js';
 import { compactCampaign } from '../form-answers.js';
@@ -37,14 +38,21 @@ export function brandForKey(key) {
 const text = (value, max = 200) =>
   typeof value === 'string' || typeof value === 'number' ? String(value).trim().slice(0, max) : undefined;
 
-/** The agent who answered (the first agent leg that was answered), and the department. */
+/**
+ * The agent who answered (the first agent leg that was answered), the department, and every
+ * agent the IVR rang, with how each attempt ended.
+ */
 function whoAnswered(legs) {
   const agentLegs = (Array.isArray(legs) ? legs : []).filter((leg) => leg?.type === 'agent');
   const answered = agentLegs.find((leg) => leg.result === 'answered' || leg.dial_status === 'ANSWER');
   const department = [answered, ...agentLegs, ...(Array.isArray(legs) ? legs : [])].find(
     (leg) => leg?.department?.name,
   )?.department?.name;
-  return { agent: text(answered?.agent?.name), department: text(department) };
+  const agentsTried = agentLegs
+    .map((leg) => ({ name: text(leg.agent?.name, 100), result: text(leg.result ?? leg.dial_status, 40) }))
+    .filter((attempt) => attempt.name)
+    .slice(0, 20);
+  return { agent: text(answered?.agent?.name), department: text(department), agentsTried };
 }
 
 /**
@@ -77,16 +85,18 @@ export async function recordMyOperatorEvent(body, headers, log = logger) {
     return { queued: false, ignored };
   }
 
-  const { agent, department } = whoAnswered(call.legs);
+  const { agent, department, agentsTried } = whoAnswered(call.legs);
   const data = {
     callerNumber,
     status: text(call.status, 20),
     category: text(category, 20),
     startedAt: text(call.started_at, 40),
+    endedAt: text(call.ended_at, 40),
     duration: Number.isFinite(call.duration) ? call.duration : undefined,
     location: text(call.location, 100),
     calledNumber: text(call.did ?? event.system_identifier, 32),
     agent,
+    agentsTried,
     department,
     notes: (Array.isArray(call.comments) ? call.comments : [])
       .map((comment) => text(comment?.content, 500))
@@ -151,5 +161,13 @@ export async function processMyOperatorCall(item) {
   if (!item.dataEnc)
     throw new InboundLeadError('NO_DATA', "The call's details are missing.", { retryable: false });
   const data = JSON.parse(decryptField(item.dataEnc));
-  return ingestInboundLead(mapMyOperatorCall(data, { brand, sourceRef: item.externalId }));
+  const result = await ingestInboundLead(mapMyOperatorCall(data, { brand, sourceRef: item.externalId }));
+  // The call's own record (call history) and the IVR desk's rotation. The lead is already safe:
+  // a failure here is logged, never retried (retrying would add the call to the lead twice).
+  try {
+    await afterIvrCall(result, callFromMyOperator(data, item.externalId));
+  } catch (error) {
+    logger.error({ err: error, brand }, 'Could not record the IVR call on the desk');
+  }
+  return result;
 }

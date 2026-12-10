@@ -6,6 +6,9 @@ export const P = Object.freeze({
   LEAD_ASSIGN: 'lead.assign',
   LEAD_TRANSFER: 'lead.transfer',
   LEAD_DISTRIBUTION_MANAGE: 'lead.distribution.manage',
+  // The IVR desk: runs it (Super Admin) / works on it (given to the desk's members automatically)
+  IVR_DESK_MANAGE: 'ivr.desk.manage',
+  IVR_DESK_WORK: 'ivr.desk.work',
   LEAD_EXPORT: 'lead.export',
   LEAD_PHONE_VIEW: 'lead.phone.view',
   LEAD_PHONE_REVEAL: 'lead.phone.reveal',

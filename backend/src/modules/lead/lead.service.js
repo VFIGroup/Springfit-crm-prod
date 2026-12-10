@@ -90,7 +90,7 @@ function viewCondition(actor, view) {
  * Search: a full phone number (exact, via the blind index) or the start of any word of the name.
  * Partial phone numbers can't be searched: numbers are encrypted at rest.
  */
-function searchCondition(search) {
+export function searchCondition(search) {
   const looksLikePhone = /^[+\d][\d\s()-]{5,}$/.test(search);
   if (looksLikePhone) {
     const phone = normalizePhone(search);

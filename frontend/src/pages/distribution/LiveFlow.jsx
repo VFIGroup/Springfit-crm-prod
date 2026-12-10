@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import {
   BoltIcon,
+  ChevronRightIcon,
   ClockIcon,
   FlaskIcon,
   GridIcon,
@@ -12,6 +14,7 @@ import {
   StoreIcon,
 } from '../../components/icons'
 import { cn } from '../../lib/cn'
+import { focusRing } from '../../lib/styles'
 import { brandColor, formatShift, SOURCE_INFO } from './distributionFormat'
 
 const MAX_FLYING = 10 // more than this at once: skip the flight, just flash the target
@@ -604,6 +607,22 @@ export function LiveFlow({ overview, ref }) {
             {sources.map((source) => (
               <SourceCard key={source.key} source={source} nodeRef={setRef(`source:${source.key}`)} />
             ))}
+            {/* IVR calls skip the router: the IVR desk works them, then hands them over. */}
+            <Link
+              to="/ivr"
+              className={cn(
+                'relative z-10 mt-1 flex items-center gap-2.5 rounded-2xl border border-dashed border-white/[0.12] px-3.5 py-2.5 text-[0.78125rem] text-white/55 transition-colors hover:border-white/25 hover:text-white/85',
+                focusRing,
+              )}
+            >
+              <PhoneIcon size={15} className="flex-none" style={{ color: SOURCE_LOOK.ivr.color }} />
+              <span className="min-w-0 flex-1">
+                IVR calls go to the <span className="font-semibold text-white/85">IVR desk</span>
+                {' · '}
+                <span className="tabular-nums">{count(overview.ivrDesk?.callsToday ?? 0)}</span> today
+              </span>
+              <ChevronRightIcon size={15} className="flex-none" />
+            </Link>
           </section>
 
           <section className="flex flex-col gap-2.5" aria-label="Router">

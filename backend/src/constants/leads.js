@@ -12,6 +12,18 @@ export const LEAD_SOURCES = Object.freeze({
   MANUAL: 'manual',
 });
 
+/**
+ * Which workspace owns a lead. Every IVR lead belongs to the IVR desk until the desk hands it
+ * over to sales (handedOverAt is set); then it is an ordinary Leads-tab lead. Worked out from
+ * the lead itself, so it holds for every IVR lead, old or new, however it came in.
+ */
+export const LEAD_DESKS = Object.freeze({ IVR: 'ivr' });
+
+/** Mongo conditions: on the IVR desk / not on it (fresh objects: Mongoose may modify filters). */
+export const onIvrDesk = () => ({ source: LEAD_SOURCES.IVR, handedOverAt: null });
+export const notOnIvrDesk = () => ({ $nor: [onIvrDesk()] });
+export const isOnIvrDesk = (lead) => lead?.source === LEAD_SOURCES.IVR && !lead.handedOverAt;
+
 export const LEAD_SOURCE_INFO = Object.freeze([
   { key: LEAD_SOURCES.META, label: 'Meta', description: 'Facebook and Instagram lead ads', tone: 'lavender' },
   { key: LEAD_SOURCES.GOOGLE, label: 'Google', description: 'Google Ads lead forms', tone: 'peach' },
@@ -22,7 +34,7 @@ export const LEAD_SOURCE_INFO = Object.freeze([
 
 /**
  * Phone call results for IVR leads (stored as the lead's campaign.formName, the department as
- * campaign.name). Used by the IVR filters on the leads page.
+ * campaign.name). Used by the IVR desk filters.
  */
 export const IVR_CALL_RESULTS = Object.freeze([
   { key: 'missed', label: 'Missed call', formName: 'Missed call' },

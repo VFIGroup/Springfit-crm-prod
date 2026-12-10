@@ -6,6 +6,7 @@
  * gets the masked copies stored on the lead. Decryption only happens for viewers who are allowed
  * to see the full value.
  */
+import { LEAD_DESKS, isOnIvrDesk } from '#constants/leads.js';
 import { PERMISSIONS } from '#constants/permissions.js';
 import { hasPermission } from '#utils/access-control.js';
 import { decryptField } from '#utils/field-encryption.js';
@@ -62,6 +63,11 @@ export function toLeadDTO(lead, viewer, { detail = false } = {}) {
     enquiryCount: lead.enquiryCount ?? 1,
     lastEnquiryAt: lead.lastEnquiryAt ?? lead.receivedAt,
     isHistory: lead.isHistory === true,
+    desk: isOnIvrDesk(lead) ? LEAD_DESKS.IVR : null,
+    handedOverAt: lead.handedOverAt ?? null,
+    handedOverBy: ref(lead.handedOverBy),
+    ivrCallCount: lead.ivrCallCount ?? 0,
+    lastIvrCall: lead.lastIvrCall?.at ? { status: lead.lastIvrCall.status, at: lead.lastIvrCall.at } : null,
     createdAt: lead.createdAt,
   };
 

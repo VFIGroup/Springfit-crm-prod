@@ -15,12 +15,20 @@ import {
   MAX_CALL_ATTEMPTS,
   REENQUIRED_WINDOW_DAYS,
   WAITING_THRESHOLDS_MINUTES,
+  isOnIvrDesk,
 } from '#constants/leads.js';
+import { canUseIvrDesk } from '#modules/ivr/ivr-desk.js';
+import { listCalls } from '#modules/ivr/ivr.service.js';
 import { sendSuccess } from '#utils/api-response.js';
 import { getRequestInfo } from '#utils/request.js';
 import { isInScope } from '#utils/access-control.js';
 import { INTAKE_OUTCOMES, ingestLead } from './lead-intake.service.js';
-import { LEAD_DETAIL_POPULATE, LEAD_SCOPE_FIELDS, manualPlacementFor } from './lead.access.js';
+import {
+  LEAD_DETAIL_POPULATE,
+  LEAD_SCOPE_FIELDS,
+  findLeadInScope,
+  manualPlacementFor,
+} from './lead.access.js';
 import { prepareExport, streamExport } from './lead.export.js';
 import { toLeadDTO } from './lead.serializer.js';
 import * as transferService from './lead-transfer.service.js';
@@ -77,6 +85,12 @@ export async function listActivity(req, res) {
   sendSuccess(res, { data: await leadService.listActivity(req.user, req.params.id, req.query) });
 }
 
+/** Every IVR call from this lead's caller, newest first. */
+export async function listIvrCalls(req, res) {
+  const lead = await findLeadInScope(req.user, req.params.id);
+  sendSuccess(res, { data: { calls: await listCalls(lead._id) } });
+}
+
 const CREATE_MESSAGES = {
   [INTAKE_OUTCOMES.CREATED]: 'Lead added',
   [INTAKE_OUTCOMES.MERGED]:
@@ -90,13 +104,16 @@ export async function createLead(req, res) {
     { actor: req.user, placement: manualPlacementFor(req.user) },
   );
 
-  // A merged lead may belong to another team: only describe it if the caller can see it.
-  const visible = isInScope(req.user, lead, LEAD_SCOPE_FIELDS);
+  // A merged lead may belong to another team, or be an IVR desk call: only describe it if the
+  // caller can open it.
+  const visible = isOnIvrDesk(lead) ? canUseIvrDesk(req.user) : isInScope(req.user, lead, LEAD_SCOPE_FIELDS);
   if (visible) await lead.populate(LEAD_DETAIL_POPULATE);
 
   sendSuccess(res, {
     statusCode: outcome === INTAKE_OUTCOMES.CREATED ? 201 : 200,
-    message: visible ? CREATE_MESSAGES[outcome] : `${CREATE_MESSAGES[outcome]} It's handled by another team.`,
+    message: visible
+      ? CREATE_MESSAGES[outcome]
+      : `${CREATE_MESSAGES[outcome]} It's handled by ${isOnIvrDesk(lead) ? 'the IVR desk' : 'another team'}.`,
     data: { outcome, lead: visible ? toLeadDTO(lead, req.user, { detail: true }) : null },
   });
 }

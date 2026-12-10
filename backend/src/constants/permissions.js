@@ -20,6 +20,9 @@ export const PERMISSIONS = Object.freeze({
   LEAD_PHONE_VIEW: 'lead.phone.view',
   LEAD_PHONE_REVEAL: 'lead.phone.reveal',
 
+  // IVR desk: phone-call leads, worked apart from the Leads tab
+  IVR_DESK_MANAGE: 'ivr.desk.manage',
+
   // Reports and dashboards (limited by scope)
   REPORT_VIEW: 'report.view',
 
@@ -39,6 +42,14 @@ export const PERMISSIONS = Object.freeze({
 });
 
 export const ALL_PERMISSIONS = Object.freeze(Object.values(PERMISSIONS));
+
+/**
+ * Permissions that come from what a person is, not from their role, so they are never stored on
+ * a role. Added to req.user.permissions by authenticate() (and to the login payload).
+ *
+ *   IVR_DESK_WORK  the person is a member of the IVR desk team: they work IVR leads
+ */
+export const COMPUTED_PERMISSIONS = Object.freeze({ IVR_DESK_WORK: 'ivr.desk.work' });
 
 /** Human-readable catalog for the role editor (GET /roles/permissions). */
 export const PERMISSION_GROUPS = Object.freeze([
@@ -63,6 +74,17 @@ export const PERMISSION_GROUPS = Object.freeze([
       {
         key: PERMISSIONS.LEAD_PHONE_REVEAL,
         description: 'Reveal one phone number at a time (logged, daily limit)',
+      },
+    ],
+  },
+  {
+    group: 'IVR desk',
+    permissions: [
+      {
+        key: PERMISSIONS.IVR_DESK_MANAGE,
+        description:
+          'Run the IVR desk: see every IVR lead, choose who handles calls, round robin settings. ' +
+          '(People in the IVR desk team work its leads without this.)',
       },
     ],
   },

@@ -1,3 +1,5 @@
+import { CLOCK, formatMoment } from '../../lib/format'
+
 /** Labels, colours and small helpers shared by the Distribution console and the Leads page. */
 
 export const STATUS_INFO = {
@@ -17,11 +19,10 @@ export const BRAND_COLORS = {
 }
 export const brandColor = (key) => BRAND_COLORS[key] ?? '#9A99B0'
 
-/** Source cards in the live flow, in display order. */
+/** Source cards in the live flow, in display order. IVR calls go to the IVR desk instead. */
 export const SOURCE_INFO = [
   { key: 'website', label: 'Website forms', sub: 'Shopify · brand stores' },
   { key: 'meta', label: 'Meta lead ads', sub: 'Facebook · Instagram' },
-  { key: 'ivr', label: 'IVR', sub: 'Missed call · Sales line' },
   { key: 'google', label: 'Google Ads', sub: 'Lead form extensions' },
   { key: 'manual', label: 'Walk-in & manual', sub: 'Stores · Admin entry' },
 ]
@@ -83,9 +84,9 @@ export function formatAge(iso, now = Date.now()) {
 const IST = 'Asia/Kolkata'
 const IST_OFFSET_MS = 330 * 60_000
 
-/** "Wed 10:00" (IST) */
+/** "Wed 10:00 AM" (IST) */
 export function formatShift(iso) {
-  return new Date(iso).toLocaleString('en-IN', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: IST })
+  return formatMoment(iso, { weekday: 'short', ...CLOCK, timeZone: IST })
 }
 
 /** "10 Dec 2026" (IST) */
@@ -93,11 +94,9 @@ export function formatDay(iso) {
   return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: IST })
 }
 
-/** "10 Dec 2026, 11:00" (IST) */
+/** "10 Dec 2026, 11:00 AM" (IST) */
 export function formatStart(iso) {
-  const date = new Date(iso)
-  const time = date.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: IST })
-  return `${formatDay(iso)}, ${time}`
+  return `${formatDay(iso)}, ${formatMoment(iso, { ...CLOCK, timeZone: IST })}`
 }
 
 /** { date: 'YYYY-MM-DD', time: 'HH:MM' } of a moment, in IST (for date and time inputs). */

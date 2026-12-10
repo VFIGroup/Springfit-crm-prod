@@ -13,7 +13,8 @@
  * which stay out of the working views. A live enquiry from someone with a History lead brings
  * that lead back as if it had just arrived.
  */
-import { LEAD_STATUSES } from '#constants/leads.js';
+import { LEAD_SOURCES, LEAD_STATUSES, isOnIvrDesk } from '#constants/leads.js';
+import { isIvrDeskMember, ivrDeskId } from '#modules/ivr/ivr-desk.js';
 import { ApiError } from '#utils/api-error.js';
 import { blindIndex, encryptField } from '#utils/field-encryption.js';
 import { maskEmail } from '#utils/mask.js';
@@ -170,7 +171,8 @@ export async function ingestLead(rawInput, { actor = null, placement, history = 
     if (open) {
       const merged = await mergeIntoOpenLead(open, input, refKey, actor, { history });
       if (merged) {
-        if (!history) onLeadReceived(merged, { reEnquiry: true });
+        // IVR desk leads are shared out by the desk (ivr.service.js), not by distribution.
+        if (!history && !isOnIvrDesk(merged)) onLeadReceived(merged, { reEnquiry: true });
         return { lead: merged, outcome: INTAKE_OUTCOMES.MERGED };
       }
       return { lead: open, outcome: INTAKE_OUTCOMES.DUPLICATE_IGNORED };
@@ -181,7 +183,16 @@ export async function ingestLead(rawInput, { actor = null, placement, history = 
       .sort({ receivedAt: -1 })
       .select('_id');
     const now = new Date();
-    const where = placement ?? { assignedTo: null, team: null, region: null };
+    // Every IVR lead belongs to the IVR desk: it waits there for the desk's rotation (or stays
+    // with the desk member who added it by hand).
+    const desk = input.source === LEAD_SOURCES.IVR;
+    const where = desk
+      ? {
+          assignedTo: actor && (await isIvrDeskMember(actor)) ? actor.id : null,
+          team: await ivrDeskId(),
+          region: null,
+        }
+      : (placement ?? { assignedTo: null, team: null, region: null });
 
     try {
       const lead = await Lead.create({
@@ -231,7 +242,7 @@ export async function ingestLead(rawInput, { actor = null, placement, history = 
       }
       await LeadActivity.insertMany(activities);
 
-      if (!history) onLeadReceived(lead);
+      if (!history && !desk) onLeadReceived(lead);
       return { lead, outcome: INTAKE_OUTCOMES.CREATED };
     } catch (error) {
       if (error.code !== DUPLICATE_KEY) throw error;

@@ -6,6 +6,9 @@ import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { startGoogleAdsReader, stopGoogleAdsReader } from '#modules/integration/google/google-ads.reader.js';
 import { startInboundLeadWorker, stopInboundLeadWorker } from '#modules/integration/inbound-lead.worker.js';
+import { backfillIvrCalls } from '#modules/ivr/ivr-backfill.js';
+import { getIvrDesk } from '#modules/ivr/ivr-desk.js';
+import { triggerIvrAssignment } from '#modules/ivr/ivr.service.js';
 import { triggerDistribution } from '#modules/distribution/distribution.service.js';
 import { expireStaleTransfers } from '#modules/lead/lead-transfer.service.js';
 import { ensureDefaultRoles } from '#modules/role/role.service.js';
@@ -35,6 +38,7 @@ function logMetaSetup() {
 async function start() {
   await connectDatabase();
   await ensureDefaultRoles();
+  await getIvrDesk(); // creates the IVR desk team on first start
 
   const app = createApp();
   const server = app.listen(config.port, (error) => {
@@ -45,6 +49,13 @@ async function start() {
     logger.info(`SpringFit CRM API running on port ${config.port} (${config.env})`);
     logMetaSetup();
   });
+
+  // Call history for IVR leads that came in before calls were stored one by one (only adds records).
+  backfillIvrCalls()
+    .then(({ calls, leads }) => {
+      if (calls > 0) logger.info(`IVR desk: rebuilt ${calls} call(s) of call history for ${leads} lead(s)`);
+    })
+    .catch((error) => logger.error({ err: error }, 'IVR call history backfill failed'));
 
   // Turns queued lead notifications (Meta webhooks, Google Ads) into leads, in the background.
   startInboundLeadWorker();
@@ -68,9 +79,14 @@ async function start() {
 
   // Automatic lead distribution (does nothing while it's switched off): picks up leads that
   // waited for office hours, for a free person, or for someone to join a team.
-  const distribution = setInterval(() => triggerDistribution(), 30 * 1000);
+  // The IVR desk's own rotation runs on the same beat (calls waiting for someone to come online).
+  const distribution = setInterval(() => {
+    triggerDistribution();
+    triggerIvrAssignment();
+  }, 30 * 1000);
   distribution.unref();
   triggerDistribution();
+  triggerIvrAssignment();
 
   // Keep idle connections open longer than typical load balancers (AWS ALB: 60s)
   // to avoid intermittent 502 errors.

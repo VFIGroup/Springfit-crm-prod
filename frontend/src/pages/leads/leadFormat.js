@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLeadConfig } from '../../api/leads'
+import { CLOCK, formatMoment } from '../../lib/format'
 import { AVATAR_TONES } from '../../constants/tones'
 
 const countFormatter = new Intl.NumberFormat('en-IN')
@@ -125,8 +126,7 @@ export function describeRange(range) {
   }
   if (range.includes(CUSTOM_SEPARATOR)) {
     const { from, to } = rangeBounds(range)
-    const short = (date) =>
-      date.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    const short = (date) => formatMoment(date, { day: 'numeric', month: 'short', ...CLOCK })
     if (from && to) return `${short(from)} – ${short(to)}`
     if (from) return `Since ${short(from)}`
     if (to) return `Until ${short(to)}`

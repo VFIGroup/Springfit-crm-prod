@@ -69,6 +69,7 @@ router.post(
 
 router.get('/:id', validate(leadIdSchema), leadController.getLead);
 router.get('/:id/activity', validate(leadActivitySchema), leadController.listActivity);
+router.get('/:id/ivr-calls', validate(leadIdSchema), leadController.listIvrCalls);
 router.post(
   '/:id/notes',
   requirePermission(PERMISSIONS.LEAD_UPDATE),

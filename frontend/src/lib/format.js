@@ -46,22 +46,24 @@ export function formatDate(value) {
   return new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-/** "4 Dec 2026, 14:05" */
-export function formatDateTime(value) {
-  if (!value) return null
-  return new Date(value).toLocaleString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+/** The 12-hour clock every time in the app uses: "2:05 PM". */
+export const CLOCK = Object.freeze({ hour: 'numeric', minute: '2-digit', hour12: true })
+
+/** Formats a moment with the given options, writing am/pm in capitals. */
+export function formatMoment(value, options, locale = 'en-GB') {
+  return new Date(value).toLocaleString(locale, options).replace(/\b(am|pm)\b/i, (meridiem) => meridiem.toUpperCase())
 }
 
-/** "14:05" */
+/** "4 Dec 2026, 2:05 PM" */
+export function formatDateTime(value) {
+  if (!value) return null
+  return formatMoment(value, { day: 'numeric', month: 'short', year: 'numeric', ...CLOCK })
+}
+
+/** "2:05 PM" */
 export function formatTime(value) {
   if (!value) return null
-  return new Date(value).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  return formatMoment(value, CLOCK)
 }
 
 /** 1 -> "1 user", 3 -> "3 users" */

@@ -6,6 +6,7 @@ import auditRoutes from '#modules/audit/audit.routes.js';
 import authRoutes from '#modules/auth/auth.routes.js';
 import distributionRoutes from '#modules/distribution/distribution.routes.js';
 import integrationRoutes from '#modules/integration/integration.routes.js';
+import ivrRoutes from '#modules/ivr/ivr.routes.js';
 import transferRoutes from '#modules/lead/lead-transfer.routes.js';
 import leadRoutes from '#modules/lead/lead.routes.js';
 import notificationRoutes from '#modules/notification/notification.routes.js';
@@ -25,5 +26,6 @@ router.use('/integrations', integrationRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/transfers', transferRoutes);
 router.use('/distribution', distributionRoutes);
+router.use('/ivr', ivrRoutes);
 
 export default router;

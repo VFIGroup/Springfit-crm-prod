@@ -4,6 +4,7 @@ import { P } from '../constants/permissions'
 import { api } from '../lib/api'
 import { queryKeys } from './keys'
 import { useDistributionStatus } from './distribution'
+import { useIvrSummary } from './ivr'
 import { useUnreadCount } from './notifications'
 
 const DISTRIBUTION_BADGE = { off: 'Off', dry_run: 'Dry run', live: 'Live', outside_hours: 'Paused' }
@@ -174,8 +175,10 @@ export function useNavCounts() {
   const summary = useLeadSummary({ enabled: can(P.LEAD_VIEW) })
   const unread = useUnreadCount()
   const distribution = useDistributionStatus({ enabled: can(P.LEAD_DISTRIBUTION_MANAGE) })
+  const ivr = useIvrSummary({ enabled: can(P.IVR_DESK_MANAGE) || can(P.IVR_DESK_WORK) })
   return {
     newLeads: summary.data?.waiting.count,
+    ivrCallBacks: ivr.data?.badge || undefined,
     notifications: unread.data || undefined,
     distribution: DISTRIBUTION_BADGE[distribution.data?.status],
   }

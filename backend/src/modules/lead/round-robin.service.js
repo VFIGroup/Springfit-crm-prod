@@ -16,6 +16,7 @@
 import { PERMISSIONS } from '#constants/permissions.js';
 import { Role } from '#modules/role/role.model.js';
 import { User } from '#modules/user/user.model.js';
+import { LEAD_ACTIVITY_TYPES, LeadActivity } from './lead-activity.model.js';
 import { Lead } from './lead.model.js';
 
 /** Only people who can work leads (see and update them) can be given leads. */
@@ -133,4 +134,50 @@ export async function loadTeamPool(team, { maxOpenPerPerson = null, dryRun = fal
       );
     },
   };
+}
+
+const idOf = (value) => (value ? String(value._id ?? value) : null);
+
+/**
+ * Gives one waiting lead to the person the pool picked, only if nobody else took it meanwhile
+ * (atomic), then moves the rotation on and records it on the lead's timeline.
+ *
+ * @param {object} lead    needs _id and team
+ * @param {object} entry   pool.pick()
+ * @param {object} team    the team the lead goes to (Team document or lean)
+ * @param {object} options { now, via ('auto_distribution' | 'ivr_desk'), where (extra conditions) }
+ * @returns {Promise<boolean>} false if the lead was no longer waiting
+ */
+export async function assignFromPool(lead, entry, team, pool, { now = new Date(), via, where = {} }) {
+  const result = await Lead.updateOne(
+    { ...where, _id: lead._id, assignedTo: null, isOpen: true },
+    {
+      $set: {
+        assignedTo: entry.id,
+        team: team._id,
+        region: entry.region ?? team.region ?? null,
+        assignedAt: now,
+        assignedBy: null,
+        queuedReason: null,
+        lastActivityAt: now,
+      },
+    },
+  );
+  if (result.modifiedCount === 0) return false;
+  await pool.commit(entry, now);
+  await LeadActivity.create({
+    lead: lead._id,
+    type: LEAD_ACTIVITY_TYPES.ASSIGNED,
+    actor: null,
+    data: {
+      from: {
+        user: null,
+        team: lead.team && idOf(lead.team) !== idOf(team) ? { id: idOf(lead.team) } : null,
+      },
+      to: { user: { id: String(entry.id), name: entry.name }, team: { id: idOf(team), name: team.name } },
+      via,
+      method: pool.method,
+    },
+  });
+  return true;
 }

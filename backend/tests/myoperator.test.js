@@ -14,6 +14,7 @@ let server;
 let Lead;
 let LeadActivity;
 let InboundLead;
+let IvrCall;
 let processInboundLeadsSoon;
 let counter = 0;
 
@@ -94,6 +95,17 @@ async function waitForLeads(count = 1) {
   throw new Error('leads not created');
 }
 
+async function waitForCalls(leadId, count) {
+  const deadline = Date.now() + 3000;
+  while (Date.now() < deadline) {
+    processInboundLeadsSoon();
+    const calls = await IvrCall.find({ lead: leadId }).sort({ startedAt: 1, _id: 1 }).lean();
+    if (calls.length >= count) return calls;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+  throw new Error('calls not stored');
+}
+
 describe('MyOperator calls', () => {
   before(async () => {
     server = await startTestServer({
@@ -102,11 +114,17 @@ describe('MyOperator calls', () => {
     ({ Lead } = await import('#modules/lead/lead.model.js'));
     ({ LeadActivity } = await import('#modules/lead/lead-activity.model.js'));
     ({ InboundLead } = await import('#modules/integration/inbound-lead.model.js'));
+    ({ IvrCall } = await import('#modules/ivr/ivr-call.model.js'));
     ({ processInboundLeadsSoon } = await import('#modules/integration/inbound-lead.worker.js'));
   });
   after(() => server.stop());
   beforeEach(async () => {
-    await Promise.all([Lead.deleteMany({}), InboundLead.deleteMany({}), LeadActivity.deleteMany({})]);
+    await Promise.all([
+      Lead.deleteMany({}),
+      InboundLead.deleteMany({}),
+      LeadActivity.deleteMany({}),
+      IvrCall.deleteMany({}),
+    ]);
   });
 
   it('turns an incoming call into a lead for the account’s brand', async () => {
@@ -166,21 +184,49 @@ describe('MyOperator calls', () => {
     assert.equal(await InboundLead.countDocuments({}), 0);
   });
 
-  it('filters IVR leads by call result and department, and lists departments', async () => {
+  it('puts calls on the IVR desk (not the Leads tab), filterable by call result and department', async () => {
     await send(summary({ number: '9876500001' })).expect(200);
     await send(summary({ number: '9876500002', status: 'missed' })).expect(200);
     await waitForLeads(2);
-    const { api } = await server.signedIn({ role: 'admin' });
-    const list = async (query) => (await api.get(`/leads?${query}`)).body.data;
-    const ids = (data) => (data.items ?? data.leads ?? data.data ?? []).length;
-    assert.equal(ids(await list('call=missed')), 1);
-    assert.equal(ids(await list('call=answered')), 1);
-    assert.equal(ids(await list('department=Sales')), 2);
-    assert.equal(ids(await list('department=Nope')), 0);
-    assert.equal((await api.get('/leads?call=bogus')).status, 400);
+    const { api } = await server.signedIn({ role: 'super-admin' });
+    assert.equal((await api.get('/leads?view=all')).body.data.pagination.total, 0);
+
+    const list = async (query) => (await api.get(`/ivr/leads?${query}`)).body.data.leads.length;
+    assert.equal(await list('call=missed'), 1);
+    assert.equal(await list('call=answered'), 1);
+    assert.equal(await list('department=Sales'), 2);
+    assert.equal(await list('department=Nope'), 0);
+    assert.equal((await api.get('/ivr/leads?call=bogus')).status, 400);
     const config = (await api.get('/leads/config')).body.data;
     assert.deepEqual(config.ivr.departments, ['Sales']);
     assert.equal(config.ivr.callResults[0].key, 'missed');
+  });
+
+  it('stores each call with the agents the IVR rang', async () => {
+    const first = summary();
+    await send(first).expect(200);
+    await send(first).expect(200); // MyOperator retry: still one call
+    const [lead] = await waitForLeads();
+    const calls = await waitForCalls(lead._id, 1);
+    assert.equal(calls[0].status, 'answered');
+    assert.equal(calls[0].answeredBy, 'Rekha');
+    assert.equal(calls[0].duration, 82);
+    assert.equal(calls[0].department, 'Sales');
+    assert.equal(new Date(calls[0].endedAt).toISOString(), '2026-12-09T05:29:26.000Z');
+    assert.deepEqual(
+      calls[0].agentsTried.map(({ name, result }) => ({ name, result })),
+      [
+        { name: 'Agent One', result: 'not_answered' },
+        { name: 'Rekha', result: 'answered' },
+      ],
+    );
+
+    await send(summary({ status: 'missed' })).expect(200);
+    const both = await waitForCalls(lead._id, 2);
+    assert.equal(both.length, 2);
+    const updated = await Lead.findById(lead._id).lean();
+    assert.equal(updated.ivrCallCount, 2);
+    assert.equal(updated.lastIvrCall.status, 'missed');
   });
 
   it('refuses a missing or wrong key', async () => {

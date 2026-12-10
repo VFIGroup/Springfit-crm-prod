@@ -23,6 +23,7 @@ import { Pill } from '../../components/ui/Pill'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { Switch } from '../../components/ui/Switch'
 import { cn } from '../../lib/cn'
+import { CLOCK, formatMoment } from '../../lib/format'
 import { focusRing } from '../../lib/styles'
 import { useEventStream } from '../../lib/useEventStream'
 import { LeadViewTabs } from '../leads/LeadViewTabs'
@@ -199,12 +200,12 @@ function KpiRow({ overview }) {
   )
 }
 
-/** "14:05", or "9 Dec" for an earlier day (IST). */
+/** "2:05 PM", or "9 Dec" for an earlier day (IST). */
 function activityTime(iso) {
   const date = new Date(iso)
   const day = (value) => value.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
   if (day(date) !== day(new Date())) return day(date)
-  return date.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' })
+  return formatMoment(date, { ...CLOCK, timeZone: 'Asia/Kolkata' })
 }
 
 /** Pill text, tone and the line under it, for where a lead stands. */

@@ -24,8 +24,8 @@ function NavCount({ count, value }) {
   }
   if (count.style === 'pill') {
     return (
-      <Pill tone="peach" size="sm" className="ml-auto px-2.25 py-0.75">
-        {value} new
+      <Pill tone={count.tone ?? 'peach'} size="sm" className="ml-auto px-2.25 py-0.75">
+        {value} {count.suffix ?? 'new'}
       </Pill>
     )
   }
@@ -38,7 +38,7 @@ function NavItem({ item, collapsed, onNavigate, counts }) {
   const countValue = item.count ? (counts[item.count.key] ?? 0) : 0
   const isPillCount = item.count?.style === 'pill'
   const tooltipLabel = countValue
-    ? `${item.label} · ${countValue}${isPillCount ? ' new' : ''}`
+    ? `${item.label} · ${countValue}${isPillCount ? ` ${item.count.suffix ?? 'new'}` : ''}`
     : item.label
 
   return (

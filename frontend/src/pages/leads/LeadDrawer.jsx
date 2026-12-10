@@ -31,6 +31,7 @@ import { formatDateTime, formatRelativeTime } from '../../lib/format'
 import { LeadProgress } from './LeadProgress'
 import { PhoneReveal } from './PhoneReveal'
 import { TransferLeadDialog } from './TransferLeadDialog'
+import { IvrCallHistory } from '../ivr/IvrCallHistory'
 import { toneFor } from './leadFormat'
 
 function Section({ title, action, children, className }) {
@@ -84,6 +85,7 @@ const ACTIVITY_STYLE = {
   transfer_declined: { icon: XCircleIcon, tile: 'bg-rose text-rose-ink' },
   transfer_cancelled: { icon: XCircleIcon, tile: 'bg-neutral text-neutral-ink' },
   transfer_expired: { icon: ClockIcon, tile: 'bg-neutral text-neutral-ink' },
+  handed_over: { icon: TransferIcon, tile: 'bg-sky text-sky-ink' },
 }
 
 const TRANSFER_CANCEL_TEXT = {
@@ -91,6 +93,13 @@ const TRANSFER_CANCEL_TEXT = {
   reassigned: 'Cancelled because the lead was reassigned',
   closed: 'Cancelled because the lead was closed',
   lead_changed: 'Cancelled because the lead changed hands',
+}
+
+// How an assignment happened, for the timeline.
+const ASSIGNED_VIA = {
+  ivr_desk: 'IVR desk rotation',
+  ivr_take: 'Picked up on the IVR desk',
+  ivr_assign: 'Given out on the IVR desk',
 }
 
 const labelIn = (list, key) => list?.find((item) => item.key === key)?.label ?? key
@@ -112,7 +121,7 @@ function describeActivity(activity, lookups) {
           ? `Automatic distribution${data.to?.team?.name ? ` · ${data.to.team.name}` : ''}`
           : data.via === 'round_robin' && data.to?.user
             ? 'Team rotation (round robin)'
-            : ''
+            : (ASSIGNED_VIA[data.via] ?? '')
       const detail = [via, from ? `Previously with ${from}` : '']
       return { title: `Assigned to ${to}`, detail: detail.filter(Boolean).join(' · ') }
     }
@@ -129,6 +138,16 @@ function describeActivity(activity, lookups) {
       }
     case 'transfer_expired':
       return { title: `Transfer to ${data.to?.name} expired`, detail: 'No answer within 48 hours' }
+    case 'handed_over':
+      return data.to?.user
+        ? {
+            title: `Handed over to ${data.to.user.name}`,
+            detail: ['From the IVR desk', data.to.team?.name].filter(Boolean).join(' · '),
+          }
+        : {
+            title: `Handed over to the ${lookups.brand(data.to?.brand)} team`,
+            detail: 'From the IVR desk · shared out by the team rotation',
+          }
     case 'note':
       return { title: 'Note', note: data.text }
     case 'call_logged':
@@ -298,7 +317,11 @@ function PendingTransferBanner({ transfer, isSender }) {
   )
 }
 
-export function LeadDrawer({ leadId, lookups, onClose, onAssign }) {
+/**
+ * @param {(lead) => ReactNode} [deskActions]  IVR desk buttons (Take, Hand over…) shown by the owner
+ * @param {string} [notFoundHint]  why a lead might not open, in place of the default
+ */
+export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, notFoundHint }) {
   const { can, user } = useAuth()
   const leadQuery = useLead(leadId)
   const lead = leadQuery.data
@@ -307,7 +330,10 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign }) {
   const source = lead ? lookups.source(lead.source) : null
   const status = lead ? lookups.status(lead.status) : null
   const campaign = lead?.campaign ?? {}
-  const canAssign = can(P.LEAD_ASSIGN)
+  // Calls on the IVR desk are given out on the desk, not with the Leads tab's Assign.
+  const onDesk = lead?.desk === 'ivr'
+  const canAssign = can(P.LEAD_ASSIGN) && !onDesk && Boolean(onAssign)
+  const ivrCalls = lead?.ivrCallCount ?? 0
   const ownsLead = Boolean(lead?.assignedTo && lead.assignedTo.id === user?.id)
   const pendingTransfer = lead?.pendingTransfer ?? null
   const canTransfer = can(P.LEAD_TRANSFER) && ownsLead && lead?.isOpen && !pendingTransfer
@@ -332,7 +358,7 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign }) {
           title={leadQuery.error.status === 404 ? 'Lead not found' : "Couldn't load this lead"}
           description={
             leadQuery.error.status === 404
-              ? "It may belong to a team or region you can't see."
+              ? (notFoundHint ?? "It may belong to a team or region you can't see.")
               : leadQuery.error.message
           }
           action={
@@ -375,6 +401,12 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign }) {
             <LeadProgress lead={lead} lookups={lookups} />
           </Section>
 
+          {ivrCalls > 0 && (
+            <Section title={ivrCalls === 1 ? 'Call' : `Calls · ${ivrCalls}`}>
+              <IvrCallHistory leadId={lead.id} />
+            </Section>
+          )}
+
           {/* Contact */}
           <Section title="Contact">
             <div className="flex flex-col gap-3.5 rounded-control border border-line bg-linear-to-br from-surface to-page/60 p-4">
@@ -406,8 +438,9 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign }) {
           <Section
             title="Owner"
             action={
-              (canAssign || canTransfer) && (
+              (canAssign || canTransfer || deskActions) && (
                 <div className="flex gap-2">
+                  {deskActions?.(lead)}
                   {canTransfer && (
                     <Button
                       variant={canAssign ? 'ghost' : 'soft'}
@@ -431,6 +464,13 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign }) {
           >
             {pendingTransfer && (
               <PendingTransferBanner transfer={pendingTransfer} isSender={pendingTransfer.from?.id === user?.id} />
+            )}
+            {lead.handedOverAt && (
+              <p className="flex items-center gap-2 text-[0.78125rem] text-muted">
+                <PhoneIcon size={14} className="flex-none text-sky-ink" />
+                From the IVR desk · handed over {formatRelativeTime(lead.handedOverAt)}
+                {lead.handedOverBy && ` by ${lead.handedOverBy.name}`}
+              </p>
             )}
             <div className="flex items-center gap-3 rounded-control border border-line px-4 py-3.5">
               {lead.assignedTo ? (
@@ -471,7 +511,8 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign }) {
               {campaign.formName && <DetailRow label="Form">{campaign.formName}</DetailRow>}
               {lead.createdBy && <DetailRow label="Added by">{lead.createdBy.name}</DetailRow>}
             </dl>
-            {lead.formAnswers?.length > 0 && (
+            {/* An IVR lead's answers are its first call, already in Calls above. */}
+            {lead.formAnswers?.length > 0 && !(lead.source === 'ivr' && ivrCalls > 0) && (
               <div className="grid gap-2 sm:grid-cols-2">
                 {lead.formAnswers.map((item, index) => (
                   <div key={index} className="flex flex-col gap-0.5 rounded-xl bg-page px-3.5 py-2.5">

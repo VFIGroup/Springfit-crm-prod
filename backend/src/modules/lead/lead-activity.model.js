@@ -17,6 +17,8 @@ export const LEAD_ACTIVITY_TYPES = Object.freeze({
   TRANSFER_DECLINED: 'transfer_declined',
   TRANSFER_CANCELLED: 'transfer_cancelled',
   TRANSFER_EXPIRED: 'transfer_expired',
+  // The IVR desk sent the lead to sales (a brand team's rotation or a named person).
+  HANDED_OVER: 'handed_over',
 });
 
 /**

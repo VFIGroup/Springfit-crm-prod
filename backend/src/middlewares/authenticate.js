@@ -1,4 +1,5 @@
 import { API_PREFIX } from '#constants/api.js';
+import { permissionsFor } from '#modules/ivr/ivr-desk.js';
 import { getCachedRole } from '#modules/role/role.cache.js';
 import { User } from '#modules/user/user.model.js';
 import { ApiError } from '#utils/api-error.js';
@@ -61,6 +62,7 @@ export async function authenticate(req, _res, next) {
   }
 
   // Permissions come from the role (cached), not the token, so role edits apply without re-login.
+  // Plus computed ones (e.g. IVR desk members work IVR leads), see COMPUTED_PERMISSIONS.
   const role = await getCachedRole(user.role);
   if (!role) {
     throw ApiError.forbidden('Your account has no valid role. Contact an administrator.', {
@@ -73,7 +75,7 @@ export async function authenticate(req, _res, next) {
     name: user.name,
     roleId: role.id,
     scope: role.scope,
-    permissions: role.permissions,
+    permissions: await permissionsFor(user, role.permissions),
     teamId: user.team ? String(user.team) : null,
     regionId: user.region ? String(user.region) : null,
   };

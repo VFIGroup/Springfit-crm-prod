@@ -9,6 +9,9 @@ import { toJSONOptions } from '#utils/mongoose.js';
  */
 export const TEAM_DISTRIBUTION_METHODS = Object.freeze(['round_robin', 'weighted', 'fewest_open']);
 
+/** brand: an ordinary team. ivr_desk: the one team that handles IVR calls (see ivr/ivr-desk.js). */
+export const TEAM_KINDS = Object.freeze({ BRAND: 'brand', IVR_DESK: 'ivr_desk' });
+
 const teamSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 60 },
@@ -22,11 +25,17 @@ const teamSchema = new mongoose.Schema(
     // How leads are shared between members (see round-robin.service.js).
     distributionMethod: { type: String, enum: TEAM_DISTRIBUTION_METHODS, default: 'round_robin' },
     isActive: { type: Boolean, default: true },
+    kind: { type: String, enum: Object.values(TEAM_KINDS), default: TEAM_KINDS.BRAND },
+    // IVR desk only: calls go only to members who have the CRM open.
+    onlineOnly: { type: Boolean, default: true },
   },
   { timestamps: true, toJSON: toJSONOptions() },
 );
 
 // Teams without a region (region null) need unique names among themselves.
 teamSchema.index({ region: 1, name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
+
+// There is exactly one IVR desk.
+teamSchema.index({ kind: 1 }, { unique: true, partialFilterExpression: { kind: TEAM_KINDS.IVR_DESK } });
 
 export const Team = mongoose.model('Team', teamSchema);

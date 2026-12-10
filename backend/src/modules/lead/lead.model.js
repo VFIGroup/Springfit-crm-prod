@@ -84,6 +84,19 @@ const leadSchema = new mongoose.Schema(
     // all_at_cap). Lets the live view show reasons without logging the same lead every cycle.
     queuedReason: { type: String, default: null },
 
+    // IVR leads stay on the IVR desk until handed over to sales (see onIvrDesk in constants/leads.js).
+    handedOverAt: { type: Date, default: null },
+    handedOverBy: { type: ObjectId, ref: 'User', default: null },
+    // IVR calls from this person (each one is an IvrCall): how many, and the latest one.
+    ivrCallCount: { type: Number, default: 0, min: 0 },
+    lastIvrCall: {
+      type: new mongoose.Schema(
+        { status: { type: String, default: null }, at: { type: Date, default: null } },
+        { _id: false },
+      ),
+      default: undefined,
+    },
+
     // The lead flow (see constants/leads.js). Changed with changeStatus()/logCall() in lead.service.js.
     status: { type: String, enum: Object.values(LEAD_STATUSES), default: LEAD_STATUSES.NEW },
     // Derived from status. Only one open lead may exist per phone + brand.
@@ -153,5 +166,9 @@ leadSchema.index({ isHistory: 1, receivedAt: -1 });
 // Follow-ups due, for each person and overall.
 leadSchema.index({ assignedTo: 1, nextFollowUpAt: 1 });
 leadSchema.index({ nextFollowUpAt: 1 });
+// IVR desk: its lists, and calls waiting for someone on the desk.
+// The IVR desk's lists and rotation, and leads whose call history is still to be rebuilt.
+leadSchema.index({ source: 1, handedOverAt: 1, isOpen: 1, assignedTo: 1, lastEnquiryAt: -1 });
+leadSchema.index({ ivrCallCount: 1, source: 1 });
 
 export const Lead = mongoose.model('Lead', leadSchema);

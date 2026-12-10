@@ -30,8 +30,8 @@ function FilterChip({ label, value, onRemove }) {
 /**
  * Search, filters and the "active filters" chips.
  *
- * @param {object} filters   Current URL filters: { q, source, brand, status, call, department, owner, team, range }
- *                           (call and department are IVR-only and shown once the source is IVR)
+ * @param {object} filters   Current URL filters: { q, source, brand, status, owner, team, range }
+ *                           (IVR call filters live on the IVR desk)
  * @param {(changes) => void} onChange
  * @param {object[]} owners  People for the Owner filter (only for people who assign leads)
  * @param {object[]} teams   Teams for the Team filter (only for region/all scopes)
@@ -51,11 +51,6 @@ export function LeadFilters({
     owners?.find((owner) => owner.id === id)?.name ?? "Selected person";
   const teamName = (id) =>
     teams?.find((team) => team.id === id)?.name ?? "Selected team";
-  const isIvr = filters.source === "ivr";
-  const callResults = config?.ivr?.callResults ?? [];
-  const departments = config?.ivr?.departments ?? [];
-  const callLabel = (key) =>
-    callResults.find((result) => result.key === key)?.label ?? key;
 
   const chips = [
     filters.source && {
@@ -72,16 +67,6 @@ export function LeadFilters({
       key: "status",
       label: "Status",
       value: lookups.status(filters.status).label,
-    },
-    filters.call && {
-      key: "call",
-      label: "Call",
-      value: callLabel(filters.call),
-    },
-    filters.department && {
-      key: "department",
-      label: "Department",
-      value: filters.department,
     },
     filters.owner && {
       key: "owner",
@@ -108,8 +93,6 @@ export function LeadFilters({
       source: "",
       brand: "",
       status: "",
-      call: "",
-      department: "",
       owner: "",
       team: "",
       range: "",
@@ -123,13 +106,7 @@ export function LeadFilters({
       variant="filter"
       aria-label={label}
       value={filters[key] ?? ""}
-      onChange={(event) => {
-        const value = event.target.value;
-        // The call and department filters only apply to IVR leads.
-        if (key === "source" && value !== "ivr")
-          onChange({ source: value, call: "", department: "" });
-        else onChange({ [key]: value });
-      }}
+      onChange={(event) => onChange({ [key]: event.target.value })}
       wrapperClassName={cn(
         "grow sm:grow-0 xl:min-w-0 xl:flex-1 xl:basis-0",
         basis,
@@ -173,23 +150,6 @@ export function LeadFilters({
           })),
           "All sources",
         )}
-        {isIvr &&
-          select(
-            "call",
-            "Filter by call result",
-            callResults.map((result) => ({
-              value: result.key,
-              label: result.label,
-            })),
-            "All calls",
-          )}
-        {isIvr &&
-          select(
-            "department",
-            "Filter by department",
-            departments.map((name) => ({ value: name, label: name })),
-            "All departments",
-          )}
         {select(
           "brand",
           "Filter by brand",
@@ -249,11 +209,7 @@ export function LeadFilters({
               value={chip.value}
               onRemove={() => {
                 if (chip.key === "q") onSearchTextChange("");
-                onChange(
-                  chip.key === "source"
-                    ? { source: "", call: "", department: "" }
-                    : { [chip.key]: "" },
-                );
+                onChange({ [chip.key]: "" });
               }}
             />
           ))}

@@ -9,6 +9,7 @@ import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { recordAudit } from '#modules/audit/audit.service.js';
+import { permissionsFor } from '#modules/ivr/ivr-desk.js';
 import { getCachedRole } from '#modules/role/role.cache.js';
 import { USER_PUBLIC_POPULATE, User } from '#modules/user/user.model.js';
 import { emailService } from '#services/email/email.service.js';
@@ -34,7 +35,8 @@ async function issueAuthTokens(user, requestInfo, { persistent = false } = {}) {
 async function toSessionPayload(user) {
   await user.populate(USER_PUBLIC_POPULATE);
   const role = await getCachedRole(user.role._id);
-  return { user, permissions: role ? [...role.permissions].sort() : [] };
+  const permissions = role ? await permissionsFor(user, role.permissions) : new Set();
+  return { user, permissions: [...permissions].sort() };
 }
 
 async function sendPasswordResetEmail(email) {

@@ -34,6 +34,14 @@ export const queryKeys = {
   distributionStatus: ['distribution', 'status'],
   distributionPreview: (startFrom) => ['distribution', 'preview', startFrom],
   distributionEvents: (filters) => ['distribution', 'events', filters],
+  // The IVR desk. A lead's call history sits under ['leads'] so it refreshes with the lead.
+  ivr: ['ivr'],
+  ivrOverview: ['ivr', 'overview'],
+  ivrSummary: ['ivr', 'summary'],
+  ivrLeads: (filters) => ['ivr', 'leads', filters],
+  ivrHandoverTargets: ['ivr', 'handover-targets'],
+  ivrCandidates: ['ivr', 'candidates'],
+  ivrCalls: (leadId) => ['leads', 'ivr-calls', leadId],
   metaIntegration: ['integrations', 'meta'],
   metaLoginSession: (id) => ['integrations', 'meta', 'login', id],
 }

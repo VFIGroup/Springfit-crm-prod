@@ -11,7 +11,7 @@ import { leadWorkerRoleIds } from '#modules/lead/round-robin.service.js';
 import { hasPermission } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
 import { Region } from './region.model.js';
-import { Team } from './team.model.js';
+import { Team, TEAM_KINDS } from './team.model.js';
 
 const snapshot = (doc) => ({ name: doc.name, isActive: doc.isActive });
 const teamSnapshot = (team) => ({
@@ -155,6 +155,11 @@ export async function createTeam(actor, { name, brand, autoAssign = false, regio
 export async function updateTeam(actor, teamId, updates, requestInfo) {
   const team = await Team.findById(teamId);
   if (!team) throw ApiError.notFound('Team not found');
+  if (team.kind === TEAM_KINDS.IVR_DESK && (updates.brand || updates.isActive === false || updates.region)) {
+    throw ApiError.badRequest('The IVR desk cannot be given a brand or region, or switched off.', {
+      code: 'IVR_DESK_LOCKED',
+    });
+  }
 
   const before = teamSnapshot(team);
   team.set(updates);

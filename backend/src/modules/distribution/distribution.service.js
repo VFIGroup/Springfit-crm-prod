@@ -18,12 +18,17 @@
  * (e.g. a lockUntil field on the settings document) before running cycles in more than one.
  */
 import { logger } from '#config/logger.js';
-import { LEAD_BRANDS, LEAD_SOURCE_INFO } from '#constants/leads.js';
+import { LEAD_BRANDS, LEAD_SOURCE_INFO, LEAD_SOURCES, notOnIvrDesk } from '#constants/leads.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { diffChanges, recordAudit } from '#modules/audit/audit.service.js';
-import { LEAD_ACTIVITY_TYPES, LeadActivity } from '#modules/lead/lead-activity.model.js';
+import { IvrCall } from '#modules/ivr/ivr-call.model.js';
 import { Lead } from '#modules/lead/lead.model.js';
-import { leadWorkerRoleIds, loadTeamPool, openLeadCounts } from '#modules/lead/round-robin.service.js';
+import {
+  assignFromPool,
+  leadWorkerRoleIds,
+  loadTeamPool,
+  openLeadCounts,
+} from '#modules/lead/round-robin.service.js';
 import { publishTopic } from '#modules/notification/notification.bus.js';
 import { NOTIFICATION_TYPES } from '#modules/notification/notification.model.js';
 import { notify } from '#modules/notification/notification.service.js';
@@ -194,10 +199,18 @@ export async function updateSettings(actor, changes, requestInfo) {
 // The engine
 // ---------------------------------------------------------------------------------------------
 
-const WAITING = { assignedTo: null, isOpen: true, isHistory: false };
+// IVR desk leads (desk: 'ivr') are shared out by the desk, never here; once handed over to sales
+// they are ordinary waiting leads.
+const WAITING = { assignedTo: null, isOpen: true, isHistory: false, ...notOnIvrDesk() };
 
-/** Leads waiting to be distributed. */
-export const eligibleFilter = (startFrom) => ({ ...WAITING, lastEnquiryAt: { $gte: startFrom } });
+/**
+ * Leads waiting to be distributed: enquired on or after the start, or handed over from the IVR
+ * desk since then (an older call that the desk qualified today still counts as new).
+ */
+export const eligibleFilter = (startFrom) => ({
+  ...WAITING,
+  $or: [{ lastEnquiryAt: { $gte: startFrom } }, { handedOverAt: { $gte: startFrom } }],
+});
 
 /** The team that takes each brand's leads: the oldest active team with auto-assign on. */
 async function teamsByBrand() {
@@ -248,41 +261,6 @@ async function markQueued(filter, reason, team, settings, now) {
     at: now,
   });
   return fresh.length;
-}
-
-/** Gives one waiting lead to `entry`, if nobody else took it meanwhile. */
-async function assignOne(lead, entry, team, pool, now) {
-  const result = await Lead.updateOne(
-    { _id: lead._id, assignedTo: null, isOpen: true },
-    {
-      $set: {
-        assignedTo: entry.id,
-        team: team._id,
-        region: entry.region ?? team.region ?? null,
-        assignedAt: now,
-        assignedBy: null,
-        queuedReason: null,
-        lastActivityAt: now,
-      },
-    },
-  );
-  if (result.modifiedCount === 0) return false;
-  await pool.commit(entry, now);
-  await LeadActivity.create({
-    lead: lead._id,
-    type: LEAD_ACTIVITY_TYPES.ASSIGNED,
-    actor: null,
-    data: {
-      from: {
-        user: null,
-        team: lead.team && idOf(lead.team) !== idOf(team) ? { id: idOf(lead.team) } : null,
-      },
-      to: { user: { id: String(entry.id), name: entry.name }, team: teamRef(team) },
-      via: 'auto_distribution',
-      method: pool.method,
-    },
-  });
-  return true;
 }
 
 /** One notification per person per cycle. */
@@ -347,7 +325,12 @@ export async function runCycle({ now = distributionClock.now() } = {}) {
         blocked = true; // everyone reached the limit during this batch
         break;
       }
-      if (!(await assignOne(lead, entry, team, pool, now))) continue;
+      const given = await assignFromPool(lead, entry, team, pool, {
+        now,
+        via: 'auto_distribution',
+        where: notOnIvrDesk(),
+      });
+      if (!given) continue;
       assigned += 1;
 
       const waitedMs = Math.max(0, now - new Date(lead.lastEnquiryAt));
@@ -584,7 +567,8 @@ function arrivalState(lead, settings, status) {
   }
   const team = teamRef(lead.team);
   if (status === 'off' || status === 'dry_run') return { state: 'held', reason: 'off', team };
-  if (settings.startFrom && new Date(lead.lastEnquiryAt) < new Date(settings.startFrom)) {
+  const newest = Math.max(new Date(lead.lastEnquiryAt).getTime(), new Date(lead.handedOverAt ?? 0).getTime());
+  if (settings.startFrom && newest < new Date(settings.startFrom).getTime()) {
     return { state: 'held', reason: 'before_start', team };
   }
   if (status === 'outside_hours') return { state: 'held', reason: 'outside_hours', team };
@@ -616,13 +600,21 @@ export async function getOverview() {
     reasonRows,
     assignedRows,
     latest,
+    ivrCallsToday,
   ] = await Promise.all([
     Team.find({ brand: { $ne: null }, isActive: true })
       .sort({ createdAt: 1 })
       .lean(),
     teamsByBrand(),
     Lead.aggregate([
-      { $match: { isHistory: false, receivedAt: { $gte: today } } },
+      // IVR calls are counted on the IVR desk (handed-over ones too), not as incoming here.
+      {
+        $match: {
+          isHistory: false,
+          source: { $ne: LEAD_SOURCES.IVR },
+          receivedAt: { $gte: today },
+        },
+      },
       { $group: { _id: '$source', count: { $sum: 1 } } },
     ]),
     Lead.countDocuments(WAITING),
@@ -642,15 +634,16 @@ export async function getOverview() {
         },
       },
     ]),
-    Lead.find({ isHistory: false })
+    Lead.find({ isHistory: false, ...notOnIvrDesk() })
       .sort({ lastEnquiryAt: -1, _id: -1 })
       .limit(LATEST_LEADS)
-      .select('name city brand source lastEnquiryAt assignedTo assignedBy team queuedReason')
+      .select('name city brand source lastEnquiryAt handedOverAt assignedTo assignedBy team queuedReason')
       .populate([
         { path: 'assignedTo', select: 'name' },
         { path: 'team', select: 'name' },
       ])
       .lean(),
+    IvrCall.countDocuments({ startedAt: { $gte: today } }), // they go to the IVR desk, not the router
   ]);
 
   const assignedToday = new Map();
@@ -702,6 +695,7 @@ export async function getOverview() {
       online: participating.reduce((sum, team) => sum + team.online, 0),
       total: participating.reduce((sum, team) => sum + team.rotationSize, 0),
     },
+    ivrDesk: { callsToday: ivrCallsToday },
     sources: LEAD_SOURCE_INFO.map((source) => ({
       key: source.key,
       label: sourceLabel(source.key),
@@ -730,7 +724,11 @@ export async function previewDistribution({ startFrom }) {
   const [rows, routing, olderUntouched] = await Promise.all([
     Lead.aggregate([{ $match: filter }, { $group: { _id: '$brand', count: { $sum: 1 } } }]),
     teamsByBrand(),
-    Lead.countDocuments({ ...WAITING, lastEnquiryAt: { $lt: startFrom } }),
+    Lead.countDocuments({
+      ...WAITING,
+      lastEnquiryAt: { $lt: startFrom },
+      $or: [{ handedOverAt: null }, { handedOverAt: { $lt: startFrom } }],
+    }),
   ]);
   const waiting = new Map(rows.map((row) => [row._id, row.count]));
 

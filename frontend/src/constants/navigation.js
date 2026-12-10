@@ -4,6 +4,7 @@ import {
   ClockIcon,
   GridIcon,
   MegaphoneIcon,
+  PhoneIcon,
   PipelineIcon,
   ShieldIcon,
   ShuffleIcon,
@@ -18,7 +19,7 @@ import {
  * `permissions`: the item is shown if the user has ANY of these (none = everyone).
  *   This only hides links; each page and the API check permissions again.
  * `count` names a number from useNavCounts() (api/leads.js); numbers that don't exist yet aren't shown:
- *   'pill'  -> shown as a highlighted "24 new" badge
+ *   'pill'  -> shown as a highlighted "24 new" badge (`suffix` and `tone` change the word and colour)
  *   'plain' -> shown as a quiet number
  *   'status' -> a short word (e.g. "Off", "Live") in a matching colour
  */
@@ -33,6 +34,13 @@ export const NAV_SECTIONS = [
         icon: UsersIcon,
         permissions: ['lead.view'],
         count: { key: 'newLeads', style: 'pill' },
+      },
+      {
+        label: 'IVR desk',
+        path: '/ivr',
+        icon: PhoneIcon,
+        permissions: ['ivr.desk.manage', 'ivr.desk.work'],
+        count: { key: 'ivrCallBacks', style: 'pill', suffix: 'missed', tone: 'rose' },
       },
       {
         label: 'Distribution',

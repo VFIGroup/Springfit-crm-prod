@@ -16,11 +16,12 @@ import { DashboardPage } from './pages/dashboard/DashboardPage'
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
 import { LeadsPage } from './pages/leads/LeadsPage'
 import { DistributionStudioPage } from './pages/distribution/DistributionStudioPage'
+import { IvrDeskPage } from './pages/ivr/IvrDeskPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotificationsPage } from './pages/notifications/NotificationsPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 
-const BUILT_PATHS = new Set(['/dashboard', '/leads', '/distribution', '/notifications', '/admin'])
+const BUILT_PATHS = new Set(['/dashboard', '/leads', '/ivr', '/distribution', '/notifications', '/admin'])
 
 function App() {
   return (
@@ -36,6 +37,14 @@ function App() {
       <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/leads" element={<RequirePermission anyOf={[P.LEAD_VIEW]}><LeadsPage /></RequirePermission>} />
+        <Route
+          path="/ivr"
+          element={
+            <RequirePermission anyOf={[P.IVR_DESK_MANAGE, P.IVR_DESK_WORK]}>
+              <IvrDeskPage />
+            </RequirePermission>
+          }
+        />
         <Route
           path="/distribution"
           element={<RequirePermission anyOf={[P.LEAD_DISTRIBUTION_MANAGE]}><DistributionStudioPage /></RequirePermission>}

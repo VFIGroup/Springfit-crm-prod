@@ -1,3 +1,5 @@
+import { CLOCK, formatMoment } from '../../lib/format'
+
 /** Shared helpers for showing notifications (page, toasts). */
 
 export const TRANSFER_TYPES = new Set([
@@ -19,7 +21,10 @@ export function notificationLink(notification) {
     // The lead isn't yours yet, so it can't be opened: answer the request instead.
     return notification.transfer?.status === 'pending' ? '/notifications?tab=transfers' : null
   }
+  // IVR desk calls open on the desk (also "called again" for a call still on it).
+  if (notification.lead?.id && notification.data?.desk === 'ivr') return `/ivr?lead=${notification.lead.id}`
   if (notification.lead?.id) return `/leads?lead=${notification.lead.id}`
+  if (notification.type === 'lead_assigned' && notification.data?.desk === 'ivr') return '/ivr?view=mine'
   if (notification.type === 'lead_assigned') return '/leads?view=mine'
   return null
 }
@@ -56,7 +61,7 @@ export function timeAgo(iso, now = Date.now()) {
   if (minutes < 60) return `${minutes} min ago`
   const hours = Math.round(minutes / 60)
   if (hours < 24) return `${hours} h ago`
-  return new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+  return formatMoment(iso, { day: 'numeric', month: 'short', ...CLOCK })
 }
 
 /** "expires in 31 h" for a pending request. */
