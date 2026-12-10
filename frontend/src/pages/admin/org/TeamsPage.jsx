@@ -25,6 +25,7 @@ import { Input } from '../../../components/ui/Input'
 import { Pill } from '../../../components/ui/Pill'
 import { Select } from '../../../components/ui/Select'
 import { Skeleton } from '../../../components/ui/Skeleton'
+import { Switch } from '../../../components/ui/Switch'
 import { P } from '../../../constants/permissions'
 import { AVATAR_TONES } from '../../../constants/tones'
 import { cn } from '../../../lib/cn'
@@ -232,41 +233,22 @@ function AddPeopleDialog({ team, onClose }) {
 // ---- Team card ----
 
 /**
- * Members in round-robin order, the same order the server uses: whoever got a lead longest ago
- * (or never) goes next. Paused people and people whose role can't work leads come last.
+ * Members in turn order, as the server decides it: the lowest turn goes next (someone new joins at
+ * the team's lowest), then whoever got a lead longest ago. Paused people and people whose role
+ * can't work leads come last.
  */
 function rotationOrder(members) {
   const rank = (member) => (!member.canTakeLeads ? 2 : member.inRotation ? 0 : 1)
+  const turns = members.filter((member) => typeof member.turn === 'number').map((member) => member.turn)
+  const floor = turns.length > 0 ? Math.min(...turns) : 0
+  const turn = (member) => (typeof member.turn === 'number' ? member.turn : floor)
   const time = (member) => (member.lastAutoAssignedAt ? new Date(member.lastAutoAssignedAt).getTime() : -1)
   return [...members].sort(
-    (a, b) => rank(a) - rank(b) || time(a) - time(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-  )
-}
-
-/** Small on/off switch. */
-function Switch({ checked, onChange, disabled, label }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={cn(
-        'relative inline-flex h-6 w-10.5 flex-none cursor-pointer items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60',
-        checked ? 'bg-accent' : 'bg-line',
-        focusRing,
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className={cn(
-          'absolute left-0.5 size-5 rounded-full bg-white shadow-sm transition-transform duration-200 motion-reduce:transition-none',
-          checked && 'translate-x-4.5',
-        )}
-      />
-    </button>
+    (a, b) =>
+      rank(a) - rank(b) ||
+      turn(a) - turn(b) ||
+      time(a) - time(b) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   )
 }
 
@@ -277,7 +259,7 @@ function AutoAssignRow({ team, brandLabel, canManageOrg, rotationSize }) {
   if (!team.brand) {
     return (
       <p className="text-xs text-muted">
-        Give this team a brand to send that brand's new leads to it automatically.
+        Give this team a brand so it can take that brand's leads automatically.
       </p>
     )
   }
@@ -286,10 +268,10 @@ function AutoAssignRow({ team, brandLabel, canManageOrg, rotationSize }) {
     try {
       await updateTeam.mutateAsync({ id: team.id, autoAssign: next })
       toast.success(
-        next ? 'Auto-assign on' : 'Auto-assign off',
+        next ? `${team.name} takes ${brandLabel(team.brand)} leads` : `${team.name} left automatic distribution`,
         next
-          ? `New ${brandLabel(team.brand)} leads go to ${team.name} members in turn.`
-          : `New ${brandLabel(team.brand)} leads wait in the central queue.`,
+          ? 'While Lead distribution is on, new leads go to its members in turn.'
+          : `${brandLabel(team.brand)} leads now wait in the queue.`,
       )
     } catch (error) {
       toast.error("Couldn't change auto-assign", error.message)
@@ -299,13 +281,13 @@ function AutoAssignRow({ team, brandLabel, canManageOrg, rotationSize }) {
   return (
     <div className="flex items-center gap-3 rounded-control bg-page/70 px-3 py-2.5">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-[0.8125rem] font-semibold text-ink">Auto-assign new {brandLabel(team.brand)} leads</span>
+        <span className="text-[0.8125rem] font-semibold text-ink">Takes {brandLabel(team.brand)} leads automatically</span>
         <span className="text-xs text-muted">
           {team.autoAssign
             ? rotationSize > 0
-              ? `Round robin between ${plural(rotationSize, 'person', 'people')}`
-              : 'Nobody in the rotation yet: leads wait in the team queue'
-            : 'Off: new leads wait in the central queue'}
+              ? `Shared between ${plural(rotationSize, 'person', 'people')} while Lead distribution is on`
+              : 'Nobody in the rotation yet: leads will wait'
+            : 'Off: this team gets leads only by hand'}
         </span>
       </div>
       <Switch
@@ -332,7 +314,7 @@ function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filt
 
   const ordered = rotationOrder(team.members ?? [])
   const inRotation = ordered.filter((member) => member.canTakeLeads && member.inRotation)
-  const nextId = inRotation[0]?.id
+  const nextId = team.distributionMethod === 'fewest_open' ? null : inRotation[0]?.id
   const members = ordered.filter(
     (member) => !filter || `${member.name} ${member.title ?? ''}`.toLowerCase().includes(filter),
   )

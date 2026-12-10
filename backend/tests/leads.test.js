@@ -331,7 +331,10 @@ describe('Assigning leads', () => {
     // A team with nobody in it keeps the lead in its queue.
     const empty = await server.createTeam('Empty Team', south);
     const queuedId = (await ingest({})).id;
-    const queuedRes = await admin.api.post('/leads/assign', { leadIds: [queuedId], teamId: String(empty._id) });
+    const queuedRes = await admin.api.post('/leads/assign', {
+      leadIds: [queuedId],
+      teamId: String(empty._id),
+    });
     assert.equal(queuedRes.body.data.toTeamQueue, 1);
     const queued = await Lead.findById(queuedId).lean();
     assert.equal(queued.assignedTo, null);

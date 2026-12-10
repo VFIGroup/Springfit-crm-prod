@@ -37,7 +37,7 @@ import { cancelPendingTransfers, pendingTransferFor } from './lead-transfer.serv
 import { LEAD_DETAIL_POPULATE, LEAD_LIST_POPULATE, findLeadInScope, leadScopeFilter } from './lead.access.js';
 import { Lead } from './lead.model.js';
 import { toActivityDTO, toLeadDTO } from './lead.serializer.js';
-import { LEAD_WORKER_PERMISSIONS, leadWorkerRoleIds, nextMember } from './round-robin.service.js';
+import { LEAD_WORKER_PERMISSIONS, leadWorkerRoleIds, loadTeamPool } from './round-robin.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const USER_SCOPE_FIELDS = { ownerField: '_id' };
@@ -564,7 +564,9 @@ async function resolveAssignee(actor, userId) {
 }
 
 async function resolveTeam(actor, teamId) {
-  const team = await Team.findOne({ _id: teamId, isActive: true }).select('name region').lean();
+  const team = await Team.findOne({ _id: teamId, isActive: true })
+    .select('name region distributionMethod')
+    .lean();
   if (!team || !isInScope(actor, { _id: null, team: team._id, region: team.region }, USER_SCOPE_FIELDS)) {
     throw ApiError.badRequest('That team does not exist, is inactive, or is outside your scope', {
       code: 'INVALID_TEAM',
@@ -636,7 +638,8 @@ export async function assignLeads(actor, { leadIds, assigneeId, teamId, distribu
   let unchanged = 0;
   let fromHistory = 0;
   let toTeamQueue = 0;
-  let rotationEmpty = false;
+  // A hand-picked team uses its rotation method; the open-lead limit is for automatic distribution only.
+  const pool = team ? await loadTeamPool(team) : null;
 
   for (const [index, lead] of leads.entries()) {
     let set;
@@ -649,13 +652,13 @@ export async function assignLeads(actor, { leadIds, assigneeId, teamId, distribu
         unchanged += 1;
         continue;
       }
-      const member = rotationEmpty ? null : await nextMember(team._id);
+      const member = pool.pick();
       if (member) {
         viaRoundRobin = true;
-        set = { assignedTo: member._id, team: team._id, region: member.region ?? team.region ?? null };
-        toDescription = { user: { id: String(member._id), name: member.name }, team: null };
+        await pool.commit(member, now);
+        set = { assignedTo: member.id, team: team._id, region: member.region ?? team.region ?? null };
+        toDescription = { user: { id: String(member.id), name: member.name }, team: null };
       } else {
-        rotationEmpty = true; // don't ask again for every remaining lead
         if (!lead.assignedTo && sameId(lead.team?._id, team._id)) {
           unchanged += 1;
           continue;

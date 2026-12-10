@@ -28,6 +28,11 @@ export const queryKeys = {
   transfers: ['transfers'],
   transferList: (box, status) => ['transfers', box, status ?? 'all'],
   transferTargets: ['transfer-targets'],
+  // Automatic lead distribution (Super Admin)
+  distribution: ['distribution'],
+  distributionOverview: ['distribution', 'overview'],
+  distributionPreview: (startFrom) => ['distribution', 'preview', startFrom],
+  distributionEvents: (filters) => ['distribution', 'events', filters],
   metaIntegration: ['integrations', 'meta'],
   metaLoginSession: (id) => ['integrations', 'meta', 'login', id],
 }

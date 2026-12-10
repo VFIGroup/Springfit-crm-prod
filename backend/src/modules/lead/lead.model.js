@@ -80,6 +80,9 @@ const leadSchema = new mongoose.Schema(
     region: { type: ObjectId, ref: 'Region', default: null },
     assignedAt: { type: Date, default: null },
     assignedBy: { type: ObjectId, ref: 'User', default: null },
+    // Automatic distribution couldn't place this waiting lead yet, and why (no_team, no_members,
+    // all_at_cap). Lets the live view show reasons without logging the same lead every cycle.
+    queuedReason: { type: String, default: null },
 
     // The lead flow (see constants/leads.js). Changed with changeStatus()/logCall() in lead.service.js.
     status: { type: String, enum: Object.values(LEAD_STATUSES), default: LEAD_STATUSES.NEW },
@@ -143,6 +146,8 @@ leadSchema.index({ team: 1, receivedAt: -1 });
 leadSchema.index({ region: 1, receivedAt: -1 });
 leadSchema.index({ status: 1, receivedAt: -1 });
 leadSchema.index({ lastEnquiryAt: -1 });
+// Automatic distribution: waiting leads, oldest enquiry first.
+leadSchema.index({ assignedTo: 1, isOpen: 1, lastEnquiryAt: 1 });
 leadSchema.index({ nameKeys: 1 });
 leadSchema.index({ isHistory: 1, receivedAt: -1 });
 // Follow-ups due, for each person and overall.

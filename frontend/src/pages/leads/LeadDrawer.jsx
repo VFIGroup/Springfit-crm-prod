@@ -107,7 +107,13 @@ function describeActivity(activity, lookups) {
     case 'assigned': {
       const to = data.to?.user ? data.to.user.name : data.to?.team ? `${data.to.team.name} queue` : 'someone'
       const from = data.from?.user?.name ?? (data.from?.team ? `${data.from.team.name} queue` : null)
-      const detail = [data.via === 'round_robin' && data.to?.user ? 'Team rotation (round robin)' : '', from ? `Previously with ${from}` : '']
+      const via =
+        data.via === 'auto_distribution'
+          ? `Automatic distribution${data.to?.team?.name ? ` · ${data.to.team.name}` : ''}`
+          : data.via === 'round_robin' && data.to?.user
+            ? 'Team rotation (round robin)'
+            : ''
+      const detail = [via, from ? `Previously with ${from}` : '']
       return { title: `Assigned to ${to}`, detail: detail.filter(Boolean).join(' · ') }
     }
     case 'transfer_requested':

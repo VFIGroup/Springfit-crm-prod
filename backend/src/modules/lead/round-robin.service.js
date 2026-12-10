@@ -1,17 +1,22 @@
 /**
- * Round robin: hands a team's leads to its members in turn.
+ * Team rotation: decides which member of a team gets the next lead.
  *
- * "In turn" = the member who has waited longest since their last automatic lead goes next
- * (someone who never had one goes first). Picking and stamping happen in one atomic update, so
- * two leads arriving at the same moment never go to the same person.
+ * Methods (team.distributionMethod):
+ *   round_robin  equal turns
+ *   weighted     turns in proportion to each member's weight (1-5): weight 2 gets two for every one
+ *   fewest_open  whoever has the fewest open leads right now (ties: whose turn it is)
+ *
+ * Turns use a "stride" counter per person (user.rotationPass): the lowest goes next and then moves
+ * on by 1/weight (round robin: always 1). Someone who joins the team or is resumed starts at the
+ * team's current lowest, so they take their turn without being flooded with leads.
  *
  * Who is in the rotation: active members of the team, not paused (`inRotation`), whose role can
- * work leads (view + update). Leads given by hand don't move anyone's place in the queue.
+ * work leads (view + update). Optionally, people at the open-lead cap are skipped.
  */
 import { PERMISSIONS } from '#constants/permissions.js';
-import { Team } from '#modules/org/team.model.js';
 import { Role } from '#modules/role/role.model.js';
 import { User } from '#modules/user/user.model.js';
+import { Lead } from './lead.model.js';
 
 /** Only people who can work leads (see and update them) can be given leads. */
 export const LEAD_WORKER_PERMISSIONS = [PERMISSIONS.LEAD_VIEW, PERMISSIONS.LEAD_UPDATE];
@@ -28,38 +33,98 @@ export async function rotationFilter(teamId) {
   return { team: teamId, isActive: true, inRotation: true, role: { $in: await leadWorkerRoleIds() } };
 }
 
-/**
- * The next person in the team's rotation, stamped as having just received a lead.
- * @returns {Promise<{ _id, name, team, region } | null>} null when nobody is available
- */
-export async function nextMember(teamId) {
-  return User.findOneAndUpdate(
-    await rotationFilter(teamId),
-    { $set: { lastAutoAssignedAt: new Date() } },
-    { sort: { lastAutoAssignedAt: 1, _id: 1 }, returnDocument: 'after', projection: 'name team region' },
-  ).lean();
+/** { "<userId>": number of open leads } */
+export async function openLeadCounts(userIds) {
+  if (userIds.length === 0) return new Map();
+  const rows = await Lead.aggregate([
+    { $match: { assignedTo: { $in: userIds }, isOpen: true } },
+    { $group: { _id: '$assignedTo', count: { $sum: 1 } } },
+  ]);
+  return new Map(rows.map((row) => [String(row._id), row.count]));
+}
+
+const sameId = (a, b) => String(a ?? '') === String(b ?? '');
+const time = (date) => (date ? new Date(date).getTime() : -1);
+const byId = (a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0);
+
+// Turns are fractions (1/3 for weight 3); treat values this close as equal.
+const EPSILON = 1e-9;
+
+function compareTurns(a, b) {
+  const pass = a.pass - b.pass;
+  if (Math.abs(pass) > EPSILON) return pass;
+  return time(a.lastAutoAssignedAt) - time(b.lastAutoAssignedAt) || byId(a, b);
 }
 
 /**
- * Where a new lead from an integration lands:
- *   - the brand's team has auto-assign on and someone is available -> that person
- *   - the brand's team has auto-assign on but nobody is available  -> the team's queue
- *   - otherwise                                                    -> the central queue
- * @returns {Promise<{ assignedTo, team, region, assigneeName? }>}
+ * Loads a team's rotation so leads can be picked one after another.
+ *
+ * @param {object} team                   Team document (needs _id, distributionMethod)
+ * @param {object} [options]
+ * @param {number|null} [options.maxOpenPerPerson]  skip people with this many open leads (null = no cap)
+ * @param {boolean} [options.dryRun]      only look (previews, overview): don't save starting turns
  */
-export async function placementForNewLead(brand) {
-  const team = await Team.findOne({ brand, autoAssign: true, isActive: true })
-    .sort({ createdAt: 1 })
-    .select('region')
+export async function loadTeamPool(team, { maxOpenPerPerson = null, dryRun = false } = {}) {
+  const method = team.distributionMethod ?? 'round_robin';
+  const members = await User.find(await rotationFilter(team._id))
+    .select('name team region distributionWeight rotationPass rotationTeam lastAutoAssignedAt')
     .lean();
-  if (!team) return { assignedTo: null, team: null, region: null };
 
-  const member = await nextMember(team._id);
-  if (!member) return { assignedTo: null, team: team._id, region: team.region ?? null };
+  const counted = method === 'fewest_open' || Boolean(maxOpenPerPerson);
+  const open = counted ? await openLeadCounts(members.map((member) => member._id)) : new Map();
+
+  // Members who already have a turn in this team, and the lowest turn among them.
+  const hasTurn = (member) =>
+    typeof member.rotationPass === 'number' && sameId(member.rotationTeam, team._id);
+  const passes = members.filter(hasTurn).map((member) => member.rotationPass);
+  const floor = passes.length > 0 ? Math.min(...passes) : 0;
+  const joiners = members.filter((member) => !hasTurn(member)).map((member) => member._id);
+  if (joiners.length > 0 && !dryRun) {
+    await User.updateMany(
+      { _id: { $in: joiners } },
+      { $set: { rotationPass: floor, rotationTeam: team._id } },
+    );
+  }
+
+  const entries = members.map((member) => ({
+    id: member._id,
+    name: member.name,
+    region: member.region ?? null,
+    weight: method === 'weighted' ? Math.min(5, Math.max(1, member.distributionWeight ?? 1)) : 1,
+    pass: hasTurn(member) ? member.rotationPass : floor,
+    open: open.get(String(member._id)) ?? 0,
+    lastAutoAssignedAt: member.lastAutoAssignedAt ?? null,
+  }));
+
+  const isAtCap = (entry) => Boolean(maxOpenPerPerson) && entry.open >= maxOpenPerPerson;
+
+  /** Available members, whoever goes next first. */
+  function order() {
+    const available = entries.filter((entry) => !isAtCap(entry));
+    return method === 'fewest_open'
+      ? available.sort((a, b) => a.open - b.open || compareTurns(a, b))
+      : available.sort(compareTurns);
+  }
+
   return {
-    assignedTo: member._id,
-    team: team._id,
-    region: member.region ?? team.region ?? null,
-    assigneeName: member.name,
+    method,
+    size: entries.length,
+    entries,
+    order,
+    isAtCap,
+    /** The next person, or null (then `reason()` says why). */
+    pick: () => order()[0] ?? null,
+    reason: () => (entries.length === 0 ? 'no_members' : 'all_at_cap'),
+    /** Records that `entry` just received a lead. Call only once the lead was really given. */
+    async commit(entry, now = new Date()) {
+      const step = 1 / entry.weight;
+      entry.pass += step;
+      entry.open += 1;
+      entry.lastAutoAssignedAt = now;
+      await User.updateOne(
+        { _id: entry.id },
+        { $inc: { rotationPass: step }, $set: { lastAutoAssignedAt: now, rotationTeam: team._id } },
+      );
+    },
   };
 }

@@ -13,9 +13,7 @@
  * which stay out of the working views. A live enquiry from someone with a History lead brings
  * that lead back as if it had just arrived.
  */
-import { LEAD_BRANDS, LEAD_STATUSES } from '#constants/leads.js';
-import { NOTIFICATION_TYPES } from '#modules/notification/notification.model.js';
-import { notify } from '#modules/notification/notification.service.js';
+import { LEAD_STATUSES } from '#constants/leads.js';
 import { ApiError } from '#utils/api-error.js';
 import { blindIndex, encryptField } from '#utils/field-encryption.js';
 import { maskEmail } from '#utils/mask.js';
@@ -23,7 +21,7 @@ import { maskE164, normalizePhone } from '#utils/phone.js';
 import { LEAD_ACTIVITY_TYPES, LeadActivity } from './lead-activity.model.js';
 import { Lead } from './lead.model.js';
 import { leadIntakeInput } from './lead.validation.js';
-import { placementForNewLead } from './round-robin.service.js';
+import { onLeadReceived } from '#modules/distribution/distribution.service.js';
 
 export const INTAKE_OUTCOMES = Object.freeze({
   CREATED: 'created',
@@ -138,14 +136,12 @@ async function mergeIntoOpenLead(existing, input, refKey, actor, { history }) {
  * @param {object|null} context.actor      req.user for manual leads, null for integrations
  * @param {object} [context.placement]     { assignedTo, team, region } for the new lead (default: central queue)
  * @param {boolean} [context.history]      an older enquiry being imported: create a History lead
- * @param {boolean} [context.autoRoute]    send a NEW lead to its brand team's rotation (default:
- *                                         on for live integration leads without a placement)
+ *
+ * Unassigned live leads are shared out by automatic distribution (distribution.service.js), which
+ * decides when (office hours) and to whom; intake only tells it a lead arrived.
  * @returns {Promise<{ lead: object, outcome: string }>}
  */
-export async function ingestLead(
-  rawInput,
-  { actor = null, placement, history = false, autoRoute = !actor && !placement && !history } = {},
-) {
+export async function ingestLead(rawInput, { actor = null, placement, history = false } = {}) {
   const parsed = leadIntakeInput.safeParse(rawInput);
   if (!parsed.success) {
     throw ApiError.badRequest('Validation failed', {
@@ -173,7 +169,10 @@ export async function ingestLead(
     const open = await Lead.findOne({ phoneHash, brand: input.brand, isOpen: true });
     if (open) {
       const merged = await mergeIntoOpenLead(open, input, refKey, actor, { history });
-      if (merged) return { lead: merged, outcome: INTAKE_OUTCOMES.MERGED };
+      if (merged) {
+        if (!history) onLeadReceived(merged, { reEnquiry: true });
+        return { lead: merged, outcome: INTAKE_OUTCOMES.MERGED };
+      }
       return { lead: open, outcome: INTAKE_OUTCOMES.DUPLICATE_IGNORED };
     }
 
@@ -182,10 +181,7 @@ export async function ingestLead(
       .sort({ receivedAt: -1 })
       .select('_id');
     const now = new Date();
-    // Only a brand-new lead takes a turn in the rotation (merges and duplicates returned above).
-    const { assigneeName, ...where } =
-      placement ??
-      (autoRoute ? await placementForNewLead(input.brand) : { assignedTo: null, team: null, region: null });
+    const where = placement ?? { assignedTo: null, team: null, region: null };
 
     try {
       const lead = await Lead.create({
@@ -233,33 +229,9 @@ export async function ingestLead(
           data: { text: input.note },
         });
       }
-      const routed = autoRoute && !placement && where.assignedTo;
-      if (routed) {
-        activities.push({
-          lead: lead._id,
-          type: LEAD_ACTIVITY_TYPES.ASSIGNED,
-          actor: null,
-          data: {
-            from: { user: null, team: null },
-            to: { user: { id: String(where.assignedTo), name: assigneeName }, team: null },
-            via: 'round_robin',
-          },
-          createdAt: new Date(input.receivedAt.getTime() + 1),
-        });
-      }
       await LeadActivity.insertMany(activities);
 
-      if (routed) {
-        const brand = LEAD_BRANDS.find((item) => item.key === input.brand)?.label ?? input.brand;
-        await notify([where.assignedTo], {
-          type: NOTIFICATION_TYPES.LEAD_ASSIGNED,
-          title: `New lead assigned: ${lead.name}`,
-          body: `${brand} · your turn in the team rotation`,
-          lead: lead._id,
-          data: { count: 1, leadIds: [String(lead._id)], source: input.source },
-        });
-      }
-
+      if (!history) onLeadReceived(lead);
       return { lead, outcome: INTAKE_OUTCOMES.CREATED };
     } catch (error) {
       if (error.code !== DUPLICATE_KEY) throw error;

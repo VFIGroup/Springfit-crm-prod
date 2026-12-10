@@ -14,6 +14,7 @@ export const PERMISSIONS = Object.freeze({
   LEAD_UPDATE: 'lead.update',
   LEAD_ASSIGN: 'lead.assign',
   LEAD_TRANSFER: 'lead.transfer',
+  LEAD_DISTRIBUTION_MANAGE: 'lead.distribution.manage',
   LEAD_DELETE: 'lead.delete',
   LEAD_EXPORT: 'lead.export',
   LEAD_PHONE_VIEW: 'lead.phone.view',
@@ -51,6 +52,10 @@ export const PERMISSION_GROUPS = Object.freeze([
       {
         key: PERMISSIONS.LEAD_TRANSFER,
         description: 'Ask a teammate to take over one of their leads (the teammate must accept)',
+      },
+      {
+        key: PERMISSIONS.LEAD_DISTRIBUTION_MANAGE,
+        description: 'Run automatic lead distribution: switch it on or off, rules, team rotation, live view',
       },
       { key: PERMISSIONS.LEAD_DELETE, description: 'Delete leads' },
       { key: PERMISSIONS.LEAD_EXPORT, description: 'Export leads (every export is logged)' },

@@ -23,3 +23,23 @@ export function subscribe(userId, listener) {
 export function listenerCount(userId) {
   return emitter.listenerCount(channel(userId));
 }
+
+/**
+ * Topics everyone allowed can listen to (e.g. 'distribution' for the live distribution view).
+ * Who may subscribe is checked by the route, not here.
+ */
+const topic = (name) => `topic:${name}`;
+
+export function publishTopic(name, event) {
+  emitter.emit(topic(name), event);
+}
+
+/** @returns {() => void} unsubscribe */
+export function subscribeTopic(name, listener) {
+  emitter.on(topic(name), listener);
+  return () => emitter.off(topic(name), listener);
+}
+
+export function topicListenerCount(name) {
+  return emitter.listenerCount(topic(name));
+}

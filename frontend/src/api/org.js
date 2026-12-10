@@ -20,7 +20,13 @@ export function useTeams() {
 
 function useOrgMutation(mutationFn) {
   const queryClient = useQueryClient()
-  return useMutation({ mutationFn, onSuccess: () => invalidatePeopleData(queryClient) })
+  return useMutation({
+    mutationFn,
+    onSuccess: () => {
+      invalidatePeopleData(queryClient)
+      queryClient.invalidateQueries({ queryKey: queryKeys.distribution }) // rotations shown in the Studio
+    },
+  })
 }
 
 export const useCreateRegion = () => useOrgMutation((body) => api.post('/org/regions', body).then((res) => res.data.region))

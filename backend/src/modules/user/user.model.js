@@ -40,6 +40,12 @@ const userSchema = new mongoose.Schema(
     // leave), and when they last got one (the person who waited longest goes next).
     inRotation: { type: Boolean, default: true },
     lastAutoAssignedAt: { type: Date, default: null },
+    // Distribution: share of leads in a "weighted" team (2 = twice as many as weight 1).
+    distributionWeight: { type: Number, min: 1, max: 5, default: 1 },
+    // Fair-turn counter (lowest goes next) and the team it counts for. null = joins at the
+    // team's current lowest, so a new or resumed member isn't flooded with leads.
+    rotationPass: { type: Number, default: null },
+    rotationTeam: { type: ObjectId, ref: 'Team', default: null },
     createdBy: { type: ObjectId, ref: 'User', default: null },
     // Bumped to invalidate every access token issued so far (see utils/jwt.js).
     tokenVersion: { type: Number, default: 0 },

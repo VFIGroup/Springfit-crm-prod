@@ -6,6 +6,7 @@ import { PERMISSIONS } from '#constants/permissions.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { diffChanges, recordAudit } from '#modules/audit/audit.service.js';
 import { User } from '#modules/user/user.model.js';
+import { triggerDistribution } from '#modules/distribution/distribution.service.js';
 import { leadWorkerRoleIds } from '#modules/lead/round-robin.service.js';
 import { hasPermission } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
@@ -17,6 +18,7 @@ const teamSnapshot = (team) => ({
   ...snapshot(team),
   brand: team.brand ?? null,
   autoAssign: Boolean(team.autoAssign),
+  distributionMethod: team.distributionMethod ?? 'round_robin',
 });
 
 /** { "<id>": count } from an aggregation grouped by `field`. */
@@ -89,7 +91,9 @@ export async function listTeams(actor, { regionId } = {}) {
     withMembers
       ? User.find({ team: { $ne: null }, isActive: true })
           .sort({ name: 1 })
-          .select('name title team role inRotation lastAutoAssignedAt')
+          .select(
+            'name title team role inRotation lastAutoAssignedAt distributionWeight rotationPass rotationTeam',
+          )
           .populate('role', 'name')
           .lean()
       : [],
@@ -110,6 +114,12 @@ export async function listTeams(actor, { regionId } = {}) {
       canTakeLeads: Boolean(user.role && workerRoleSet.has(String(user.role._id))),
       inRotation: user.inRotation !== false,
       lastAutoAssignedAt: user.lastAutoAssignedAt ?? null,
+      weight: user.distributionWeight ?? 1,
+      // Fair-turn counter in this team (lowest goes next); null = joins at the team's lowest.
+      turn:
+        String(user.rotationTeam ?? '') === key && typeof user.rotationPass === 'number'
+          ? user.rotationPass
+          : null,
     });
   }
 
@@ -149,6 +159,7 @@ export async function updateTeam(actor, teamId, updates, requestInfo) {
   const before = teamSnapshot(team);
   team.set(updates);
   await team.save();
+  triggerDistribution(); // e.g. auto-assign just switched on for waiting leads
 
   await recordAudit({
     actor,
@@ -160,21 +171,34 @@ export async function updateTeam(actor, teamId, updates, requestInfo) {
   return team.populate('region', 'name');
 }
 
-/** Pauses or resumes one team member in the round robin (e.g. while they're on leave). */
-export async function updateTeamMember(actor, teamId, userId, { inRotation }, requestInfo) {
-  const user = await User.findOneAndUpdate(
-    { _id: userId, team: teamId },
-    { $set: { inRotation } },
-    { returnDocument: 'after' },
-  ).select('name inRotation');
-  if (!user) throw ApiError.notFound('That person is not in this team');
+/**
+ * Changes one member's place in the team's rotation: pause/resume (e.g. while on leave) and their
+ * weight in a "weighted" team. Someone resumed rejoins at the team's current turn.
+ */
+export async function updateTeamMember(actor, teamId, userId, changes, requestInfo) {
+  const current = await User.findOne({ _id: userId, team: teamId }).select(
+    'name inRotation distributionWeight',
+  );
+  if (!current) throw ApiError.notFound('That person is not in this team');
+
+  const set = { ...changes };
+  if (changes.inRotation === true && current.inRotation === false) set.rotationPass = null;
+  const user = await User.findByIdAndUpdate(userId, { $set: set }, { returnDocument: 'after' }).select(
+    'name inRotation distributionWeight',
+  );
 
   await recordAudit({
     actor,
     action: AUDIT_ACTIONS.TEAM_UPDATE,
     target: { type: 'team', id: teamId },
-    changes: { member: user.name, inRotation },
+    changes: { member: user.name, ...changes },
     requestInfo,
   });
-  return { id: String(user._id), name: user.name, inRotation: user.inRotation };
+  if (changes.inRotation === true) triggerDistribution();
+  return {
+    id: String(user._id),
+    name: user.name,
+    inRotation: user.inRotation,
+    distributionWeight: user.distributionWeight ?? 1,
+  };
 }

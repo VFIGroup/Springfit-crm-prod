@@ -8,7 +8,8 @@ let LeadActivity;
 let LeadTransfer;
 let Notification;
 let ingestLead;
-let nextMember;
+let distributionIdle;
+let DistributionSettings;
 let admin;
 let team;
 let ravi;
@@ -19,7 +20,7 @@ let outsider;
 let phoneCounter = 0;
 const nextPhone = () => `+91 96${String(++phoneCounter).padStart(8, '0')}`;
 
-/** A live Meta lead for a brand, as an integration would send it (auto-routed). */
+/** A live Meta lead for a brand, as an integration would send it (then distributed). */
 async function liveLead(brand = 'springfit', overrides = {}) {
   const { lead } = await ingestLead({
     name: 'Rotation Lead',
@@ -28,6 +29,7 @@ async function liveLead(brand = 'springfit', overrides = {}) {
     source: 'meta',
     ...overrides,
   });
+  await distributionIdle();
   return Lead.findById(lead._id).lean();
 }
 
@@ -47,8 +49,15 @@ before(async () => {
   ({ LeadTransfer } = await import('#modules/lead/lead-transfer.model.js'));
   ({ Notification } = await import('#modules/notification/notification.model.js'));
   ({ ingestLead } = await import('#modules/lead/lead-intake.service.js'));
-  ({ nextMember } = await import('#modules/lead/round-robin.service.js'));
+  ({ distributionIdle } = await import('#modules/distribution/distribution.service.js'));
+  ({ DistributionSettings } = await import('#modules/distribution/distribution-settings.model.js'));
   await Promise.all([Lead.init(), LeadTransfer.init()]);
+  // Distribution on for everything, any time of day (its rules are tested in distribution.test.js).
+  await DistributionSettings.create({
+    enabled: true,
+    startFrom: new Date('2020-01-01'),
+    officeHours: { enabled: false },
+  });
 
   admin = await server.signedIn({ role: 'admin', name: 'Asha Admin' });
   team = await server.models.Team.create({ name: 'Springfit Sales', brand: 'springfit', autoAssign: true });
@@ -71,34 +80,42 @@ describe('Round robin', () => {
     assert.deepEqual(owners.slice(3), owners.slice(0, 3), 'then the same order again');
   });
 
-  it('never gives two simultaneous leads to the same person', async () => {
-    const picks = await Promise.all([nextMember(team._id), nextMember(team._id), nextMember(team._id)]);
-    assert.equal(new Set(picks.map((pick) => String(pick._id))).size, 3);
+  it('never gives leads arriving together to the same person', async () => {
+    const created = await Promise.all(
+      [1, 2, 3].map((i) =>
+        ingestLead({ name: `Together ${i}`, phone: nextPhone(), brand: 'springfit', source: 'meta' }),
+      ),
+    );
+    await distributionIdle();
+    const leads = await Lead.find({ _id: { $in: created.map(({ lead }) => lead._id) } }).lean();
+    assert.equal(new Set(leads.map((lead) => String(lead.assignedTo))).size, 3);
   });
 
-  it('skips paused and deactivated people, and queues in the team when nobody is left', async () => {
-    await server.models.User.updateOne({ _id: sana.user._id }, { inRotation: false });
-    await server.models.User.updateOne({ _id: tara.user._id }, { isActive: false });
-    const owners = new Set();
-    for (let i = 0; i < 3; i += 1) owners.add(String((await liveLead()).assignedTo));
-    assert.deepEqual([...owners], [String(ravi.user._id)]);
+  it('skips paused and deactivated people, and keeps the lead waiting when nobody is left', async () => {
+    try {
+      await server.models.User.updateOne({ _id: sana.user._id }, { inRotation: false });
+      await server.models.User.updateOne({ _id: tara.user._id }, { isActive: false });
+      const owners = new Set();
+      for (let i = 0; i < 3; i += 1) owners.add(String((await liveLead()).assignedTo));
+      assert.deepEqual([...owners], [String(ravi.user._id)]);
 
-    await server.models.User.updateOne({ _id: ravi.user._id }, { inRotation: false });
-    const queued = await liveLead();
-    assert.equal(queued.assignedTo, null);
-    assert.equal(String(queued.team), String(team._id));
-
-    await server.models.User.updateMany({ team: team._id }, { inRotation: true, isActive: true });
+      await server.models.User.updateOne({ _id: ravi.user._id }, { inRotation: false });
+      const queued = await liveLead();
+      assert.equal(queued.assignedTo, null);
+      assert.equal(queued.queuedReason, 'no_members');
+    } finally {
+      await server.models.User.updateMany({ team: team._id }, { inRotation: true, isActive: true });
+    }
   });
 
-  it('routes only brands whose team has auto-assign on, and records it on the timeline', async () => {
+  it('routes only brands with a team, and records it on the timeline', async () => {
     const serta = await liveLead('serta');
     assert.equal(serta.assignedTo, null);
-    assert.equal(serta.team, null);
+    assert.equal(serta.queuedReason, 'no_team');
 
     const routed = await liveLead('springfit');
     const assigned = await LeadActivity.findOne({ lead: routed._id, type: 'assigned' }).lean();
-    assert.equal(assigned.data.via, 'round_robin');
+    assert.equal(assigned.data.via, 'auto_distribution');
     assert.ok(assigned.data.to.user.name);
   });
 
@@ -123,7 +140,8 @@ describe('Round robin', () => {
       { name: 'Old', phone: nextPhone(), brand: 'springfit', source: 'meta' },
       { history: true },
     );
-    assert.equal(history.assignedTo, null);
+    await distributionIdle();
+    assert.equal((await Lead.findById(history._id).lean()).assignedTo, null);
     const afterStamp = (await server.models.User.findById(first.assignedTo).lean()).lastAutoAssignedAt;
     assert.equal(afterStamp.getTime(), before.getTime());
   });
@@ -147,7 +165,7 @@ describe('Assigning to a team by hand', () => {
     for (let i = 0; i < 6; i += 1) {
       const { lead } = await ingestLead(
         { name: `Bulk ${i}`, phone: nextPhone(), brand: 'durfi', source: 'meta' },
-        { autoRoute: false },
+        { placement: { assignedTo: null, team: null, region: null } },
       );
       ids.push(String(lead._id));
     }

@@ -4,6 +4,7 @@
 import { Router } from 'express';
 import auditRoutes from '#modules/audit/audit.routes.js';
 import authRoutes from '#modules/auth/auth.routes.js';
+import distributionRoutes from '#modules/distribution/distribution.routes.js';
 import integrationRoutes from '#modules/integration/integration.routes.js';
 import transferRoutes from '#modules/lead/lead-transfer.routes.js';
 import leadRoutes from '#modules/lead/lead.routes.js';
@@ -23,5 +24,6 @@ router.use('/leads', leadRoutes);
 router.use('/integrations', integrationRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/transfers', transferRoutes);
+router.use('/distribution', distributionRoutes);
 
 export default router;

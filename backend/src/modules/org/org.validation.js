@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LEAD_BRAND_KEYS } from '#constants/leads.js';
+import { TEAM_DISTRIBUTION_METHODS } from './team.model.js';
 import { atLeastOneField, idParams, objectId, requiredString } from '#utils/validation.js';
 
 const nameField = requiredString('Name')
@@ -39,6 +40,9 @@ export const updateTeamSchema = {
       // null removes the brand
       brand: brandField.nullable().optional(),
       autoAssign: z.boolean().optional(),
+      distributionMethod: z
+        .enum(TEAM_DISTRIBUTION_METHODS, { error: 'Choose how leads are shared' })
+        .optional(),
       isActive: z.boolean().optional(),
     }),
   ),
@@ -46,5 +50,17 @@ export const updateTeamSchema = {
 
 export const updateTeamMemberSchema = {
   params: z.object({ id: objectId('Team'), userId: objectId('User') }),
-  body: z.object({ inRotation: z.boolean({ error: 'inRotation must be true or false' }) }).strict(),
+  body: atLeastOneField(
+    z
+      .object({
+        inRotation: z.boolean({ error: 'inRotation must be true or false' }).optional(),
+        distributionWeight: z
+          .number({ error: 'Weight must be a number' })
+          .int()
+          .min(1, 'Weight is 1 to 5')
+          .max(5, 'Weight is 1 to 5')
+          .optional(),
+      })
+      .strict(),
+  ),
 };

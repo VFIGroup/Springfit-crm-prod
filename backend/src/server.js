@@ -6,6 +6,7 @@ import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { startGoogleAdsReader, stopGoogleAdsReader } from '#modules/integration/google/google-ads.reader.js';
 import { startInboundLeadWorker, stopInboundLeadWorker } from '#modules/integration/inbound-lead.worker.js';
+import { triggerDistribution } from '#modules/distribution/distribution.service.js';
 import { expireStaleTransfers } from '#modules/lead/lead-transfer.service.js';
 import { ensureDefaultRoles } from '#modules/role/role.service.js';
 import { createApp } from './app.js';
@@ -64,6 +65,12 @@ async function start() {
     5 * 60 * 1000,
   );
   transferExpiry.unref();
+
+  // Automatic lead distribution (does nothing while it's switched off): picks up leads that
+  // waited for office hours, for a free person, or for someone to join a team.
+  const distribution = setInterval(() => triggerDistribution(), 30 * 1000);
+  distribution.unref();
+  triggerDistribution();
 
   // Keep idle connections open longer than typical load balancers (AWS ALB: 60s)
   // to avoid intermittent 502 errors.
