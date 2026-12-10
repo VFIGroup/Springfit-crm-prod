@@ -9,7 +9,7 @@ import { formatCount } from './leadFormat'
  *
  * views: [{ key, label, hint }]   counts: { [key]: { count, capped } }
  */
-export function LeadViewTabs({ views, value, counts, onChange, label = 'Lead views' }) {
+export function LeadViewTabs({ views, value, counts, onChange, label = 'Lead views', small = false }) {
   const containerRef = useRef(null)
   const [indicator, setIndicator] = useState(null)
 
@@ -51,7 +51,8 @@ export function LeadViewTabs({ views, value, counts, onChange, label = 'Lead vie
             title={view.hint}
             onClick={() => onChange(view.key)}
             className={cn(
-              'relative z-10 flex h-10 flex-none cursor-pointer items-center gap-2 rounded-[10px] px-3.5 text-[0.84375rem] font-semibold whitespace-nowrap transition-colors',
+              'relative z-10 flex flex-none cursor-pointer items-center gap-2 rounded-[10px] font-semibold whitespace-nowrap transition-colors',
+              small ? 'h-8 px-3 text-[0.8125rem]' : 'h-10 px-3.5 text-[0.84375rem]',
               focusRing,
               selected ? 'text-ink' : 'text-ink-3 hover:text-ink',
             )}

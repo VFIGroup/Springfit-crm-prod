@@ -26,7 +26,8 @@ import { useEventStream } from '../../lib/useEventStream'
 import { Kpi } from '../distribution/StudioParts'
 import { LeadDrawer } from '../leads/LeadDrawer'
 import { LeadViewTabs } from '../leads/LeadViewTabs'
-import { useLeadLookups, useNow } from '../leads/leadFormat'
+import { rangeBounds, useLeadLookups, useNow } from '../leads/leadFormat'
+import { TimeRangeFilter } from '../leads/TimeRangeFilter'
 import { DeskSettings } from './DeskSettings'
 import { HandoverDialog } from './HandoverDialog'
 import { IvrCallsTable } from './IvrCallsTable'
@@ -34,7 +35,7 @@ import { CALL_INFO, IVR_VIEW_INFO, formatTalk } from './ivrFormat'
 import { PersonPicker } from './PersonPicker'
 
 const PAGE_SIZE = 25
-const FILTER_KEYS = ['q', 'brand', 'call', 'department', 'owner']
+const FILTER_KEYS = ['q', 'brand', 'call', 'department', 'owner', 'range']
 const REFRESH_AFTER_EVENT_MS = 600
 const FLASH_MS = 3000
 
@@ -92,7 +93,7 @@ function PageTabs({ value, onChange }) {
           aria-selected={value === tab.key}
           onClick={() => onChange(tab.key)}
           className={cn(
-            'flex h-10 cursor-pointer items-center rounded-[10px] px-4 text-[0.84375rem] font-semibold whitespace-nowrap transition-colors',
+            'flex h-8 cursor-pointer items-center rounded-[10px] px-3.5 text-[0.8125rem] font-semibold whitespace-nowrap transition-colors',
             focusRing,
             value === tab.key ? 'bg-accent text-white' : 'text-ink-3 hover:text-ink',
           )}
@@ -109,7 +110,7 @@ function KpiRow({ overview, manager }) {
     return (
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {Array.from({ length: 5 }, (_, index) => (
-          <Skeleton key={index} className="h-26 rounded-card" />
+          <Skeleton key={index} className="h-[4.75rem] rounded-card" />
         ))}
       </div>
     )
@@ -117,14 +118,16 @@ function KpiRow({ overview, manager }) {
   const { today, toCallBack, waiting, desk } = overview
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-      <Kpi label="Calls today" value={today.calls} hint={`${today.answered} answered · ${today.missed} missed`} />
+      <Kpi compact label="Calls today" value={today.calls} hint={`${today.answered} answered · ${today.missed} missed`} />
       <Kpi
+        compact
         label="To call back"
         value={toCallBack}
         hint={manager ? 'Missed, across the desk' : 'Your missed calls'}
         tone={toCallBack > 0 ? 'peach' : 'plain'}
       />
       <Kpi
+        compact
         label="Waiting for someone"
         value={waiting}
         hint={
@@ -136,12 +139,14 @@ function KpiRow({ overview, manager }) {
         }
       />
       <Kpi
+        compact
         label="Handed to sales today"
         value={today.handedOver}
         hint={manager ? 'Whole desk' : 'By you'}
         tone="accent"
       />
       <Kpi
+        compact
         label="Average talk time"
         value={today.averageTalkSeconds ?? '—'}
         format={(seconds) => formatTalk(seconds) ?? '—'}
@@ -163,7 +168,7 @@ function CallTypeSwitch({ value, counts, onChange }) {
     ...Object.entries(CALL_INFO).map(([key, info]) => ({ key, label: info.label, dot: info.dot, count: counts?.[key] })),
   ]
   return (
-    <div role="radiogroup" aria-label="Call type" className="flex w-fit max-w-full flex-wrap gap-1.5">
+    <div role="radiogroup" aria-label="Call type" className="flex w-fit max-w-full flex-wrap gap-1">
       {options.map((option) => {
         const selected = value === option.key
         return (
@@ -174,7 +179,7 @@ function CallTypeSwitch({ value, counts, onChange }) {
             aria-checked={selected}
             onClick={() => onChange(option.key)}
             className={cn(
-              'inline-flex h-8 cursor-pointer items-center gap-2 rounded-full border px-3 text-[0.78125rem] font-semibold transition-colors',
+              'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] font-semibold transition-colors',
               focusRing,
               selected ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink-2 hover:border-field-line',
             )}
@@ -200,7 +205,7 @@ function DeskFilters({ filters, onChange, searchText, onSearchText, lookups, mem
       value={filters[key]}
       onChange={(event) => onChange({ [key]: event.target.value })}
       wrapperClassName="grow basis-36 sm:grow-0 xl:min-w-0 xl:flex-1 xl:basis-0"
-      className={cn('h-10 truncate pr-9 pl-3.5 text-[0.8125rem]', filters[key] && 'border-focus/60 bg-lavender/40')}
+      className={cn('h-9 truncate pr-9 pl-3.5 text-[0.8125rem]', filters[key] && 'border-focus/60 bg-lavender/40')}
     >
       <option value="">{allLabel}</option>
       {options.map((option) => (
@@ -217,7 +222,7 @@ function DeskFilters({ filters, onChange, searchText, onSearchText, lookups, mem
         placeholder="Name or full phone number"
         value={searchText}
         onChange={(event) => onSearchText(event.target.value)}
-        className="h-10 max-w-80 basis-64 gap-2 px-3.5 text-[0.8125rem] xl:max-w-none xl:min-w-0 xl:flex-[1.6] xl:basis-0 [&_input]:text-[0.8125rem]"
+        className="h-9 max-w-80 basis-64 gap-2 px-3.5 text-[0.8125rem] xl:max-w-none xl:min-w-0 xl:flex-[1.6] xl:basis-0 [&_input]:text-[0.8125rem]"
       />
       {select(
         'brand',
@@ -238,6 +243,13 @@ function DeskFilters({ filters, onChange, searchText, onSearchText, lookups, mem
           [{ value: 'none', label: 'Nobody yet' }, ...members.map((member) => ({ value: member.id, label: member.name }))],
           'Anyone',
         )}
+      <TimeRangeFilter
+        small
+        subject="time of last call"
+        value={filters.range}
+        onChange={(range) => onChange({ range })}
+        className="grow basis-44 sm:grow-0 xl:min-w-0 xl:flex-1 xl:basis-0"
+      />
     </div>
   )
 }
@@ -312,6 +324,7 @@ function useDeskFilters(defaultView) {
   const view = IVR_VIEW_INFO[params.get('view')] ? params.get('view') : defaultView
   return {
     tab: params.get('tab') === 'settings' ? 'settings' : 'calls',
+    addPeople: params.get('add') === '1',
     openLeadId: params.get('lead'),
     filters: {
       view,
@@ -320,6 +333,7 @@ function useDeskFilters(defaultView) {
       call: params.get('call') ?? '',
       department: params.get('department') ?? '',
       owner: params.get('owner') ?? '',
+      range: params.get('range') ?? '',
       page: Math.max(1, Number(params.get('page')) || 1),
     },
     update,
@@ -334,7 +348,7 @@ export function IvrDeskPage() {
   const toast = useToast()
   const queryClient = useQueryClient()
   const defaultView = 'open'
-  const { tab: requestedTab, openLeadId, filters, update } = useDeskFilters(defaultView)
+  const { tab: requestedTab, addPeople, openLeadId, filters, update } = useDeskFilters(defaultView)
   const tab = manager ? requestedTab : 'calls'
 
   const overview = useIvrOverview()
@@ -349,8 +363,12 @@ export function IvrDeskPage() {
     if (debouncedSearch !== filters.q) update({ q: debouncedSearch })
   }, [debouncedSearch]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Rounded to the minute, so rolling ranges ("last 6 hours") don't refetch on every render.
+  const { from, to } = rangeBounds(filters.range, new Date(Math.floor(now / 60_000) * 60_000))
   const list = useIvrLeads({
     view: filters.view,
+    from: from?.toISOString(),
+    to: to?.toISOString(),
     search: filters.q || undefined,
     brand: filters.brand || undefined,
     // "To call back" is missed calls and voicemail only: the call-type switch doesn't apply there.
@@ -458,12 +476,28 @@ export function IvrDeskPage() {
   const noMembers = data && members.length === 0
 
   return (
-    <div data-layout={tab === 'calls' ? 'fill' : undefined} className="flex flex-col gap-5 lg:min-h-0 lg:flex-1">
+    <div data-layout={tab === 'calls' ? 'fill' : undefined} className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
       <PageHeader
         title="IVR desk"
         eyebrow="Phone calls from the brands’ IVR lines, worked apart from Leads"
+        compact
         badge={<StatusChip overview={data} manager={manager} />}
-        actions={manager && <PageTabs value={tab} onChange={(next) => update({ tab: next === 'calls' ? '' : next })} />}
+        actions={
+          manager && (
+            <>
+              <Button
+                variant={noMembers ? 'primary' : 'secondary'}
+                size="sm"
+                className="h-9 gap-1.5"
+                onClick={() => update({ tab: 'settings', add: '1' })}
+              >
+                <UserPlusIcon size={15} />
+                Add people
+              </Button>
+              <PageTabs value={tab} onChange={(next) => update({ tab: next === 'calls' ? '' : next, add: '' })} />
+            </>
+          )
+        }
       />
 
       {overview.isError && !data && (
@@ -476,42 +510,36 @@ export function IvrDeskPage() {
       )}
 
       {tab === 'settings' && data ? (
-        <DeskSettings overview={data} />
+        <DeskSettings overview={data} startAdding={addPeople} onAddingClosed={() => update({ add: '' })} />
       ) : tab === 'settings' ? (
         <Skeleton className="h-64 rounded-card" />
       ) : (
         <>
-          {manager && noMembers && (
-            <div className="flex flex-wrap items-center gap-4 rounded-card border border-peach-ink/15 bg-peach px-5 py-4">
-              <span className="flex size-10 flex-none items-center justify-center rounded-xl bg-white/70 text-peach-ink">
-                <UsersIcon size={19} />
-              </span>
-              <p className="min-w-0 flex-1 text-[0.875rem] leading-relaxed text-ink-2">
-                <strong className="font-bold">Nobody is on the IVR desk yet.</strong> Calls wait here, and only you
-                can see them. Add the people who handle IVR calls.
-              </p>
-              <Button variant="secondary" size="sm" onClick={() => update({ tab: 'settings' })}>
-                Add people
-              </Button>
-            </div>
-          )}
-
           <KpiRow overview={data} manager={manager} />
 
-          <Card className="gap-4 px-0 pt-4 pb-3 lg:min-h-0 lg:flex-1">
-            <div className="flex flex-col gap-4 px-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+          <Card className="gap-3 px-0 pt-3 pb-3 lg:min-h-0 lg:flex-1">
+            <div className="flex flex-col gap-3 px-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <LeadViewTabs
+                  small
                   label="Call views"
                   views={views}
                   value={filters.view}
                   counts={counts}
                   onChange={(view) => update({ view: view === defaultView ? '' : view })}
                 />
-                <span className="flex items-center gap-2 text-[0.8125rem] font-medium text-muted">
-                  {updating && <Spinner size={16} className="text-accent" />}
-                  {IVR_VIEW_INFO[filters.view].hint}
-                </span>
+                <div className="flex items-center gap-2" title={IVR_VIEW_INFO[filters.view].hint}>
+                  {updating && <Spinner size={15} className="text-accent" />}
+                  {filters.view !== 'to_call_back' ? (
+                    <CallTypeSwitch
+                      value={filters.call}
+                      counts={list.data?.callCounts}
+                      onChange={(call) => update({ call })}
+                    />
+                  ) : (
+                    <span className="text-[0.78125rem] font-medium text-muted">{IVR_VIEW_INFO[filters.view].hint}</span>
+                  )}
+                </div>
               </div>
               <DeskFilters
                 filters={filters}
@@ -521,13 +549,6 @@ export function IvrDeskPage() {
                 lookups={lookups}
                 members={manager ? members : null}
               />
-              {filters.view !== 'to_call_back' && (
-                <CallTypeSwitch
-                  value={filters.call}
-                  counts={list.data?.callCounts}
-                  onChange={(call) => update({ call })}
-                />
-              )}
             </div>
 
             {list.isError ? (

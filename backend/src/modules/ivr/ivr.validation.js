@@ -14,6 +14,9 @@ export const listDeskLeadsSchema = {
     call: z.enum(Object.values(IVR_CALL_STATUSES)).optional(),
     department: z.string().trim().min(1).max(120).optional(),
     ownerId: z.union([z.literal('none'), objectId('Owner')]).optional(),
+    // Time of the caller's latest call.
+    from: z.coerce.date({ error: 'From must be a valid date' }).optional(),
+    to: z.coerce.date({ error: 'To must be a valid date' }).optional(),
   }),
 };
 

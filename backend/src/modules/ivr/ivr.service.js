@@ -292,11 +292,14 @@ const SORTS = {
   unassigned: { lastEnquiryAt: 1, _id: 1 },
 };
 
-function filterFor(actor, { view = 'open', search, brand, call, department, ownerId }) {
+function filterFor(actor, { view = 'open', search, brand, call, department, ownerId, from, to }) {
   const conditions = [viewCondition(view, actor)];
   if (search) conditions.push(searchCondition(search));
   if (brand) conditions.push({ brand });
   if (call) conditions.push({ 'lastIvrCall.status': call });
+  if (from || to) {
+    conditions.push({ 'lastIvrCall.at': { ...(from && { $gte: from }), ...(to && { $lte: to }) } });
+  }
   if (department) conditions.push({ 'campaign.name': department });
   if (ownerId) conditions.push({ assignedTo: ownerId === 'none' ? null : ownerId });
   return { $and: conditions };

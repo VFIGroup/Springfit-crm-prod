@@ -48,13 +48,23 @@ const KPI_TONES = {
   peach: { box: 'border-peach-ink/10 bg-peach text-peach-ink', label: 'text-peach-ink/80', hint: 'text-peach-ink/80' },
 }
 
-/** KPI tile: label, a big number that counts to new values, and a hint. */
-export function Kpi({ label, value, hint, format, tone = 'plain' }) {
+/** KPI tile: label, a big number that counts to new values, and a hint. `compact`: a shorter tile. */
+export function Kpi({ label, value, hint, format, tone = 'plain', compact = false }) {
   const look = KPI_TONES[tone] ?? KPI_TONES.plain
   return (
-    <div className={cn('flex min-w-0 flex-col gap-1 rounded-card border px-4.5 py-4 shadow-card', look.box)}>
+    <div
+      className={cn(
+        'flex min-w-0 flex-col rounded-card border shadow-card',
+        compact ? 'gap-0.5 px-4 py-2.5' : 'gap-1 px-4.5 py-4',
+        look.box,
+      )}
+    >
       <span className={cn('truncate text-[0.75rem] font-semibold', look.label)}>{label}</span>
-      <AnimatedNumber value={value} format={format} className="text-[1.75rem] leading-tight font-bold tracking-tight" />
+      <AnimatedNumber
+        value={value}
+        format={format}
+        className={cn('leading-tight font-bold tracking-tight', compact ? 'text-[1.375rem]' : 'text-[1.75rem]')}
+      />
       {hint && <span className={cn('truncate text-xs', look.hint)}>{hint}</span>}
     </div>
   )

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   useAddIvrMember,
   useIvrCandidates,
@@ -182,11 +182,15 @@ function MemberRow({ member, onRemove }) {
 }
 
 /** The manager's tab: how calls are shared out, and who is on the desk. */
-export function DeskSettings({ overview }) {
+export function DeskSettings({ overview, startAdding = false, onAddingClosed }) {
   const settings = useUpdateIvrSettings()
   const remove = useRemoveIvrMember()
   const toast = useToast()
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState(startAdding)
+  // "Add people" in the page header, pressed while already on this tab.
+  useEffect(() => {
+    if (startAdding) setAdding(true)
+  }, [startAdding])
   const [removing, setRemoving] = useState(null)
   const { desk } = overview
 
@@ -260,7 +264,14 @@ export function DeskSettings({ overview }) {
         )}
       </Card>
 
-      {adding && <AddMemberDialog onClose={() => setAdding(false)} />}
+      {adding && (
+        <AddMemberDialog
+          onClose={() => {
+            setAdding(false)
+            onAddingClosed?.()
+          }}
+        />
+      )}
       <ConfirmDialog
         open={Boolean(removing)}
         onClose={() => setRemoving(null)}

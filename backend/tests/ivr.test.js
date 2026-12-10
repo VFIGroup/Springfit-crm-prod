@@ -148,6 +148,19 @@ describe('IVR desk: apart from the Leads tab', () => {
     assert.equal((await superAdmin.api.get('/ivr/summary')).body.data.counts.open, 3);
   });
 
+  it('filters by when the caller last called', async () => {
+    const hour = 60 * 60 * 1000;
+    await call({ at: new Date(Date.now() - 30 * hour) });
+    await call({ at: new Date(Date.now() - 2 * hour), status: 'answered' });
+    const since = new Date(Date.now() - 24 * hour).toISOString();
+    const recent = (await superAdmin.api.get(`/ivr/leads?from=${since}`)).body.data;
+    assert.equal(recent.pagination.total, 1);
+    assert.deepEqual(recent.callCounts, { answered: 1, missed: 0, voicemail: 0 });
+    const older = (await superAdmin.api.get(`/ivr/leads?to=${since}`)).body.data;
+    assert.equal(older.leads[0].lastIvrCall.status, 'missed');
+    assert.equal((await superAdmin.api.get('/ivr/leads?from=nope')).status, 400);
+  });
+
   it('is only for the desk manager and the people on the desk', async () => {
     const outsider = await server.signedIn({ role: 'sales-exec', team: springfit, name: 'Outsider' });
     const { id } = await call();

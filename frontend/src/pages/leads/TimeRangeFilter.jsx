@@ -19,7 +19,7 @@ function toLocalInput(date) {
  * "Received" filter: presets, "last N hours/days", or a custom from–to range.
  * value / onChange use the short `range` string (see leadFormat.js).
  */
-export function TimeRangeFilter({ value, onChange, className }) {
+export function TimeRangeFilter({ value, onChange, className, subject = 'date received', small = false }) {
   const id = useId()
   const rootRef = useRef(null)
   const [open, setOpen] = useState(false)
@@ -83,9 +83,11 @@ export function TimeRangeFilter({ value, onChange, className }) {
         onClick={toggle}
         aria-expanded={open}
         aria-controls={id}
-        aria-label={`Filter by date received: ${describeRange(value)}`}
+        aria-label={`Filter by ${subject}: ${describeRange(value)}`}
+        title={`Filter by ${subject}`}
         className={cn(
-          'flex h-10 w-full cursor-pointer items-center gap-2 rounded-control border border-line bg-surface pr-3 pl-3.5 text-left text-[0.8125rem] text-ink shadow-xs transition-colors',
+          small ? 'h-9' : 'h-10',
+          'flex w-full cursor-pointer items-center gap-2 rounded-control border border-line bg-surface pr-3 pl-3.5 text-left text-[0.8125rem] text-ink shadow-xs transition-colors',
           focusRing,
           value && 'border-focus/60 bg-lavender/40',
         )}
