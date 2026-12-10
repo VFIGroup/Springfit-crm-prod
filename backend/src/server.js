@@ -9,7 +9,7 @@ import { startInboundLeadWorker, stopInboundLeadWorker } from '#modules/integrat
 import { backfillIvrCalls } from '#modules/ivr/ivr-backfill.js';
 import { getIvrDesk } from '#modules/ivr/ivr-desk.js';
 import { triggerIvrAssignment } from '#modules/ivr/ivr.service.js';
-import { triggerDistribution } from '#modules/distribution/distribution.service.js';
+import { releaseHeldNotices, triggerDistribution } from '#modules/distribution/distribution.service.js';
 import { expireStaleTransfers } from '#modules/lead/lead-transfer.service.js';
 import { ensureDefaultRoles } from '#modules/role/role.service.js';
 import { createApp } from './app.js';
@@ -78,11 +78,15 @@ async function start() {
   transferExpiry.unref();
 
   // Automatic lead distribution (does nothing while it's switched off): picks up leads that
-  // waited for office hours, for a free person, or for someone to join a team.
-  // The IVR desk's own rotation runs on the same beat (calls waiting for someone to come online).
+  // waited for a free person, or for someone to join a team. Once office hours start, it also sends
+  // the summaries of leads given out overnight. The IVR desk's own rotation runs on the same beat
+  // (calls waiting for someone to come online).
+  const releaseNotices = () =>
+    releaseHeldNotices().catch((error) => logger.error({ err: error }, 'Could not send held lead notices'));
   const distribution = setInterval(() => {
     triggerDistribution();
     triggerIvrAssignment();
+    releaseNotices();
   }, 30 * 1000);
   distribution.unref();
   triggerDistribution();

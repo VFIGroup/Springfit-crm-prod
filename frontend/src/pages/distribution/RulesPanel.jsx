@@ -249,13 +249,13 @@ export function ScheduleRules({ settings, onChangeStart }) {
         <Section
           icon={ClockIcon}
           title="Office hours"
-          description="Leads that arrive outside these hours wait and are routed when the next shift starts. India time."
+          description="Leads are routed round the clock. Outside these hours nobody is notified; each person gets one summary of their new leads when the office opens. India time."
         >
           <SwitchRow
             checked={hours.enabled}
             onChange={(enabled) => setHours({ enabled })}
-            label="Follow office hours"
-            text={hours.enabled ? 'Only during office hours' : 'Any time, 24×7'}
+            label="Quiet outside office hours"
+            text={hours.enabled ? 'Notifications only during office hours' : 'Notify any time, 24×7'}
           />
           <div className={cn('flex flex-col gap-3 transition-opacity', !hours.enabled && 'pointer-events-none opacity-45')}>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Working days">

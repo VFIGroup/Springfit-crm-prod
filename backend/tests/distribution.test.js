@@ -173,18 +173,26 @@ describe('Switching on', () => {
 });
 
 describe('Office hours', () => {
-  it('keeps night leads waiting until the next shift', async () => {
+  it('assigns night leads straight away, and sends one summary when the office opens', async () => {
+    const { Notification } = await import('#modules/notification/notification.model.js');
     clock = TUESDAY_NIGHT;
+    const before = await Notification.countDocuments({});
     const id = await newLead('springfit');
-    assert.equal(await owner(id), null);
+    const assignee = await owner(id);
+    assert.ok(assignee, 'assigned at night');
+    assert.equal(await Notification.countDocuments({}), before, 'nobody notified at night');
 
     const { data } = (await superAdmin.api.get('/distribution/overview')).body;
-    assert.equal(data.status, 'outside_hours');
+    assert.equal(data.status, 'live');
     assert.equal(new Date(data.nextShiftAt).toISOString(), WEDNESDAY_10AM.toISOString());
+    assert.equal(await service.releaseHeldNotices(), 0, 'held until the office opens');
 
     clock = WEDNESDAY_10AM;
-    await service.triggerDistribution();
-    assert.ok(await owner(id));
+    assert.equal(await service.releaseHeldNotices(), 1);
+    const summary = await Notification.findOne({ user: assignee, 'data.held': true }).lean();
+    assert.equal(summary.title, 'You got a new lead outside office hours');
+    assert.equal(String(summary.lead), String(id));
+    assert.equal(await service.releaseHeldNotices(), 0, 'sent once');
     clock = TUESDAY_MORNING;
   });
 });

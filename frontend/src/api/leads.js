@@ -7,7 +7,7 @@ import { useDistributionStatus } from './distribution'
 import { useIvrSummary } from './ivr'
 import { useUnreadCount } from './notifications'
 
-const DISTRIBUTION_BADGE = { off: 'Off', dry_run: 'Dry run', live: 'Live', outside_hours: 'Paused' }
+const DISTRIBUTION_BADGE = { off: 'Off', dry_run: 'Dry run', live: 'Live' }
 
 const LIVE_POLL_MS = 20_000
 const NAV_POLL_MS = 60_000
@@ -160,6 +160,30 @@ export function useLogCall(leadId) {
 /** body: { status, followUpAt?, junkReason?, junkNote? } */
 export function useChangeStatus(leadId) {
   return useLeadFlowMutation(leadId, 'status')
+}
+
+/** Teams the manager looks after, each with its people, their open leads and who is absent today. */
+export function useLeadTeams({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.leadTeams,
+    queryFn: ({ signal }) => api.get('/leads/teams', { signal }).then((res) => res.data.teams),
+    refetchInterval: NAV_POLL_MS,
+    enabled,
+  })
+}
+
+/** Marks someone absent for today (no new leads until tomorrow), or present again. */
+export function useSetAbsence() {
+  return useLeadMutation(({ userId, absent }) =>
+    api.patch(`/leads/people/${userId}/absence`, { absent }).then((res) => res.data.person),
+  )
+}
+
+/** Moves every open lead of a person: { userId, to: 'team' } or { userId, to: 'person', toUserId }. */
+export function useMoveLeads() {
+  return useLeadMutation(({ userId, ...body }) =>
+    api.post(`/leads/people/${userId}/move-leads`, body).then((res) => res.data),
+  )
 }
 
 /** Never cached: the full number lives only in the component that asked for it. */

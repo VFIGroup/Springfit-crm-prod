@@ -7,6 +7,7 @@ import { validate } from '#middlewares/validate.js';
 import * as leadController from './lead.controller.js';
 import {
   addNoteSchema,
+  absenceSchema,
   assignLeadsSchema,
   assigneesSchema,
   changeStatusSchema,
@@ -19,6 +20,7 @@ import {
   leadUpdatesSchema,
   listLeadsSchema,
   logCallSchema,
+  moveLeadsSchema,
   requestTransferSchema,
 } from './lead.validation.js';
 
@@ -51,6 +53,20 @@ router.post(
   requirePermission(PERMISSIONS.LEAD_ASSIGN),
   validate(assignLeadsSchema),
   leadController.assignLeads,
+);
+// Team view (managers): people and their leads, absence, moving an absent person's leads.
+router.get('/teams', leadController.teamsOverview);
+router.patch(
+  '/people/:userId/absence',
+  requirePermission(PERMISSIONS.LEAD_ASSIGN),
+  validate(absenceSchema),
+  leadController.setAbsence,
+);
+router.post(
+  '/people/:userId/move-leads',
+  requirePermission(PERMISSIONS.LEAD_ASSIGN),
+  validate(moveLeadsSchema),
+  leadController.moveLeadsFrom,
 );
 router.post(
   '/export',

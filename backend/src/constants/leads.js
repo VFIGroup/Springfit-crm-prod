@@ -28,7 +28,15 @@ export const LEAD_SOURCE_INFO = Object.freeze([
   { key: LEAD_SOURCES.META, label: 'Meta', description: 'Facebook and Instagram lead ads', tone: 'lavender' },
   { key: LEAD_SOURCES.GOOGLE, label: 'Google', description: 'Google Ads lead forms', tone: 'peach' },
   { key: LEAD_SOURCES.WEBSITE, label: 'Website', description: 'Brand website enquiry forms', tone: 'mint' },
-  { key: LEAD_SOURCES.IVR, label: 'IVR', description: 'Missed calls and IVR enquiries', tone: 'sky' },
+  // IVR calls are worked on the IVR desk. The only ones the Leads tab shows are calls the desk handed
+  // over to sales: they're ordinary leads there, labelled "Phone call" and not a filter choice.
+  {
+    key: LEAD_SOURCES.IVR,
+    label: 'Phone call',
+    description: 'Calls handed over to sales by the IVR desk',
+    tone: 'sky',
+    leadsFilter: false,
+  },
   { key: LEAD_SOURCES.MANUAL, label: 'Manual', description: 'Added by a team member', tone: 'neutral' },
 ]);
 

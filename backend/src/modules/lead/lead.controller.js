@@ -22,6 +22,7 @@ import { streamCallRecording } from '#modules/ivr/ivr-recording.js';
 import { listCalls } from '#modules/ivr/ivr.service.js';
 import { sendSuccess } from '#utils/api-response.js';
 import { getRequestInfo } from '#utils/request.js';
+import * as leadTeams from './lead-teams.service.js';
 import { isInScope } from '#utils/access-control.js';
 import { INTAKE_OUTCOMES, ingestLead } from './lead-intake.service.js';
 import {
@@ -151,6 +152,34 @@ export async function requestTransfer(req, res) {
 
 export async function listAssignees(req, res) {
   sendSuccess(res, { data: await leadService.listAssignees(req.user, req.query) });
+}
+
+/** Teams with their people and lead counts (Leads page team view). */
+export async function teamsOverview(req, res) {
+  sendSuccess(res, { data: await leadTeams.teamsOverview(req.user) });
+}
+
+export async function setAbsence(req, res) {
+  const person = await leadTeams.setAbsence(
+    req.user,
+    req.params.userId,
+    req.body.absent,
+    getRequestInfo(req),
+  );
+  sendSuccess(res, {
+    message: person.absentToday ? `${person.name} is marked absent today` : `${person.name} is back`,
+    data: { person },
+  });
+}
+
+export async function moveLeadsFrom(req, res) {
+  const result = await leadTeams.moveLeadsFrom(
+    req.user,
+    req.params.userId,
+    { to: req.body.to, toUserId: req.body.toUserId },
+    getRequestInfo(req),
+  );
+  sendSuccess(res, { message: `${result.moved} leads moved`, data: result });
 }
 
 export async function assignLeads(req, res) {

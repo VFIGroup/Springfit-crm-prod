@@ -144,10 +144,13 @@ export function LeadFilters({
         {select(
           "source",
           "Filter by source",
-          (config?.sources ?? []).map((source) => ({
-            value: source.key,
-            label: source.label,
-          })),
+          // IVR calls have their own desk: no "IVR" choice here (see LEAD_SOURCE_INFO).
+          (config?.sources ?? [])
+            .filter((source) => source.leadsFilter !== false)
+            .map((source) => ({
+              value: source.key,
+              label: source.label,
+            })),
           "All sources",
         )}
         {select(

@@ -32,6 +32,7 @@ import { LeadFilters } from "./LeadFilters";
 import { LeadViewTabs } from "./LeadViewTabs";
 import { LeadsTable } from "./LeadsTable";
 import { NewLeadsBanner } from "./NewLeadsBanner";
+import { TeamsRail } from "./TeamsRail";
 import {
   DistributionBanner,
   DistributionButton,
@@ -110,7 +111,8 @@ function useViews() {
   const ownScope = (user.role?.scope ?? "own") === "own";
   const keys = [
     !ownScope && "all",
-    can(P.LEAD_UPDATE) && "mine",
+    // Only for people who work leads themselves (in a team); a Super Admin has no leads of their own.
+    can(P.LEAD_UPDATE) && (ownScope || user.team) && "mine",
     can(P.LEAD_ASSIGN) && "unassigned",
     "followups",
     "new",
@@ -327,6 +329,14 @@ export function LeadsPage() {
 
   const viewLabel = VIEW_INFO[filters.view]?.label ?? "All leads";
 
+  // Teams rail: managers browse team → person. Picking one filters the list; views with no
+  // owner (Unassigned, History) switch back to All when a person is picked.
+  const showTeams = scope !== "own";
+  function pickFromRail({ team, owner }) {
+    const ownerless = filters.view === "unassigned" || filters.view === "history";
+    update({ team, owner, ...(owner && ownerless ? { view: "" } : {}) });
+  }
+
   return (
     // On desktop the page is exactly the screen height and only the table scrolls (see AppLayout).
     <div
@@ -366,7 +376,16 @@ export function LeadsPage() {
 
       {can(P.LEAD_DISTRIBUTION_MANAGE) && <DistributionBanner />}
 
-      <Card className="gap-4 px-0 pt-4 pb-3 lg:min-h-0 lg:flex-1">
+      <div className="flex gap-4 lg:min-h-0 lg:flex-1">
+      {showTeams && (
+        <TeamsRail
+          filters={filters}
+          onPick={pickFromRail}
+          canAssign={canAssign}
+          lookups={lookups}
+        />
+      )}
+      <Card className="min-w-0 flex-1 gap-4 px-0 pt-4 pb-3 lg:min-h-0">
         <div className="flex flex-col gap-4 px-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <LeadViewTabs
@@ -510,6 +529,7 @@ export function LeadsPage() {
           </div>
         )}
       </Card>
+      </div>
 
       <BulkActionBar
         count={selectedIds.size}

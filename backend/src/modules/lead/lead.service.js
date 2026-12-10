@@ -482,7 +482,7 @@ export async function logCall(actor, leadId, { outcome, note, ...statusInput }) 
 // Assignment
 
 /** Teams this actor may hand leads to. */
-function assignableTeamFilter(actor) {
+export function assignableTeamFilter(actor) {
   switch (actor.scope) {
     case SCOPES.ALL:
       return { isActive: true };

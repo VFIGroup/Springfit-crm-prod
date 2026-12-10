@@ -186,7 +186,7 @@ export function StartDateDialog({ mode, settings, onClose }) {
               {!data.withinOfficeHours && data.nextShiftAt && (
                 <p className="flex items-center gap-2 text-[0.8125rem] text-sun-ink">
                   <ClockIcon size={15} />
-                  It’s outside office hours: routing starts {formatShift(data.nextShiftAt)}.
+                  It’s outside office hours: leads are routed now, and people are notified {formatShift(data.nextShiftAt)}.
                 </p>
               )}
               {warnings.length > 0 && (

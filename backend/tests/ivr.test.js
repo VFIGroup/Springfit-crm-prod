@@ -148,6 +148,16 @@ describe('IVR desk: apart from the Leads tab', () => {
     assert.equal((await superAdmin.api.get('/ivr/summary')).body.data.counts.open, 3);
   });
 
+  it('leaves IVR out of the Leads tab source filter', async () => {
+    const sources = (await superAdmin.api.get('/leads/config')).body.data.sources;
+    const ivr = sources.find((source) => source.key === 'ivr');
+    assert.equal(ivr.label, 'Phone call');
+    assert.equal(ivr.leadsFilter, false);
+    assert.ok(
+      sources.filter((source) => source.leadsFilter !== false).every((source) => source.key !== 'ivr'),
+    );
+  });
+
   it('filters by when the caller last called', async () => {
     const hour = 60 * 60 * 1000;
     await call({ at: new Date(Date.now() - 30 * hour) });

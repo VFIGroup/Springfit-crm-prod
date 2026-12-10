@@ -270,3 +270,24 @@ export const exportLeadsSchema = {
     })
     .strict(),
 };
+
+/** Team view: mark someone absent today, or present again. */
+export const absenceSchema = {
+  params: z.object({ userId: objectId('Person') }),
+  body: z.object({ absent: z.boolean({ error: 'Say whether they are absent' }) }).strict(),
+};
+
+/** Move someone's open leads: all to one teammate, or shared among the teammates present. */
+export const moveLeadsSchema = {
+  params: z.object({ userId: objectId('Person') }),
+  body: z
+    .object({
+      to: z.enum(['person', 'team'], { error: 'Choose a teammate or the whole team' }),
+      toUserId: objectId('Teammate').optional(),
+    })
+    .strict()
+    .refine((body) => body.to !== 'person' || Boolean(body.toUserId), {
+      message: 'Pick the teammate to give the leads to',
+      path: ['toUserId'],
+    }),
+};

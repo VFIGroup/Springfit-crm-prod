@@ -39,6 +39,7 @@ import { ApiError } from '#utils/api-error.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
 import { DISTRIBUTION_OUTCOMES, DistributionEvent } from './distribution-event.model.js';
 import { DistributionSettings } from './distribution-settings.model.js';
+import { HeldNotice } from './held-notice.model.js';
 import { isWithinOfficeHours, nextShiftStart, startOfDayIST } from './office-hours.js';
 
 export const DISTRIBUTION_TOPIC = 'distribution';
@@ -117,13 +118,13 @@ export function toSettingsDTO(settings) {
   };
 }
 
-/** off | dry_run | live | outside_hours, and when the next shift starts. */
+/**
+ * off | dry_run | live. Leads are assigned at any hour: office hours only decide when people are
+ * notified. `nextShiftAt` is set while outside office hours (notifications are held until then).
+ */
 function statusOf(settings, now) {
   if (!settings.enabled) return { status: settings.dryRun ? 'dry_run' : 'off', nextShiftAt: null };
-  if (!isWithinOfficeHours(settings.officeHours, now)) {
-    return { status: 'outside_hours', nextShiftAt: nextShiftStart(settings.officeHours, now) };
-  }
-  return { status: 'live', nextShiftAt: null };
+  return { status: 'live', nextShiftAt: nextShiftStart(settings.officeHours, now) };
 }
 
 /** Who can be picked, per the settings. */
@@ -263,9 +264,25 @@ async function markQueued(filter, reason, team, settings, now) {
   return fresh.length;
 }
 
-/** One notification per person per cycle. */
-async function notifyReceivers(received) {
+/**
+ * One notification per person per cycle. Outside office hours nothing is sent: the leads are
+ * counted, and each person gets one summary when the office opens (releaseHeldNotices).
+ */
+async function notifyReceivers(received, settings, now) {
+  const quiet = !isWithinOfficeHours(settings.officeHours, now);
   for (const { leads, team } of received.values()) {
+    if (quiet) {
+      await HeldNotice.updateOne(
+        { user: leads[0].assignee },
+        {
+          $inc: { count: leads.length },
+          $push: { leadIds: { $each: leads.map((lead) => lead.id), $slice: 20 } },
+          $setOnInsert: { firstAt: now },
+        },
+        { upsert: true },
+      );
+      continue;
+    }
     const single = leads.length === 1;
     await notify([leads[0].assignee], {
       type: NOTIFICATION_TYPES.LEAD_ASSIGNED,
@@ -278,13 +295,39 @@ async function notifyReceivers(received) {
 }
 
 /**
+ * During office hours: sends each person one summary of the leads they were given outside office
+ * hours, then forgets them. Runs on the server's distribution timer. Each summary is claimed
+ * atomically, so it's sent once even if two passes overlap.
+ */
+export async function releaseHeldNotices({ now = distributionClock.now() } = {}) {
+  const settings = await getSettings();
+  if (!isWithinOfficeHours(settings.officeHours, now)) return 0;
+  let sent = 0;
+  for (;;) {
+    const held = await HeldNotice.findOneAndDelete({}, { sort: { firstAt: 1 } }).lean();
+    if (!held) return sent;
+    if (held.count <= 0) continue;
+    const single = held.count === 1;
+    await notify([held.user], {
+      type: NOTIFICATION_TYPES.LEAD_ASSIGNED,
+      title: single
+        ? 'You got a new lead outside office hours'
+        : `You got ${held.count} new leads outside office hours`,
+      body: single ? 'It’s in your Leads list.' : 'They’re in your Leads list.',
+      lead: single ? (held.leadIds[0] ?? null) : null,
+      data: { count: held.count, leadIds: held.leadIds.map(String), auto: true, held: true },
+    });
+    sent += 1;
+  }
+}
+
+/**
  * One pass over the waiting leads. Returns what happened; `more` means leads were left over
  * (batch full) and another pass should run.
  */
 export async function runCycle({ now = distributionClock.now() } = {}) {
   const settings = await getSettings();
   if (!settings.enabled || !settings.startFrom) return { ran: false, why: 'off' };
-  if (!isWithinOfficeHours(settings.officeHours, now)) return { ran: false, why: 'outside_hours' };
 
   const teams = await teamsByBrand();
   const base = eligibleFilter(settings.startFrom);
@@ -377,7 +420,7 @@ export async function runCycle({ now = distributionClock.now() } = {}) {
     }
     publish({ type: 'burst', count: rest.length, teams: [...perTeam.values()], at: now });
   }
-  await notifyReceivers(received);
+  await notifyReceivers(received, settings, now);
 
   if (assigned > 0 || queued > 0) publish({ type: 'cycle', assigned, queued, at: now });
   return { ran: true, assigned, queued, more };
@@ -428,10 +471,6 @@ const simulation = {
 /** Works out who would get `lead` and shows it live. Assigns nothing. */
 async function simulate(lead, settings, now) {
   const base = { type: 'lead_simulated', lead: leadLabel(lead), at: now };
-  if (!isWithinOfficeHours(settings.officeHours, now)) {
-    publish({ ...base, reason: 'outside_hours', nextShiftAt: nextShiftStart(settings.officeHours, now) });
-    return;
-  }
   const team = (await teamsByBrand()).get(lead.brand);
   if (!team) {
     publish({ ...base, reason: 'no_team' });
