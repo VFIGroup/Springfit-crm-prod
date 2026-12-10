@@ -344,8 +344,15 @@ Outgoing calls, automated campaigns (OBD) and OTP calls are ignored.
    - Event: **Call Summary** only (it has the agent and department)
    - Authentication: **API Key**, in **Header**, name `x-crm-key`, value: the account's key
 
+3. **Recordings (optional):** in the same account, **APIs & Webhook → Developer API → Calling
+   APIs → Manage → Generate credentials**, and add its Calling API token to
+   `MYOPERATOR_API_TOKENS` (`brand=token`, comma-separated; list a brand twice for two accounts).
+
 The lead shows the call status, time, talk time, who answered, the department, the number
-called, the caller's location and any call notes. MyOperator retries failed deliveries for 24
+called, the caller's location and any call notes. With a token set, answered calls and voicemail
+get a play button (IVR desk and the lead's call history). The audio stays at MyOperator: the CRM
+asks for a short-lived link when someone presses play and streams it, so the token and the link
+never reach the browser, and only people who can open the lead can listen. MyOperator retries failed deliveries for 24
 hours; a redelivered call is stored once (by call id).
 
 ## API

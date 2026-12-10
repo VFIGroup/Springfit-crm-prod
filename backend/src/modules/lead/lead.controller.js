@@ -18,6 +18,7 @@ import {
   isOnIvrDesk,
 } from '#constants/leads.js';
 import { canUseIvrDesk } from '#modules/ivr/ivr-desk.js';
+import { streamCallRecording } from '#modules/ivr/ivr-recording.js';
 import { listCalls } from '#modules/ivr/ivr.service.js';
 import { sendSuccess } from '#utils/api-response.js';
 import { getRequestInfo } from '#utils/request.js';
@@ -89,6 +90,12 @@ export async function listActivity(req, res) {
 export async function listIvrCalls(req, res) {
   const lead = await findLeadInScope(req.user, req.params.id);
   sendSuccess(res, { data: { calls: await listCalls(lead._id) } });
+}
+
+/** One call's recording, streamed from MyOperator (audio, not JSON). Same access as the calls. */
+export async function playIvrRecording(req, res) {
+  const lead = await findLeadInScope(req.user, req.params.id);
+  await streamCallRecording(res, lead, req.params.callId);
 }
 
 const CREATE_MESSAGES = {

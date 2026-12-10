@@ -78,6 +78,10 @@ export const leadIntakeInput = z.object({
 
 export const leadIdSchema = { params: idParams('Lead id') };
 
+export const ivrRecordingSchema = {
+  params: z.object({ id: objectId('Lead id'), callId: objectId('Call id') }),
+};
+
 /** Added by hand from the Leads page. The source is always "manual". */
 export const createLeadSchema = {
   body: leadIntakeInput

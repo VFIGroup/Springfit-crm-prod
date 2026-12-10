@@ -1,9 +1,12 @@
+import { useEffect } from 'react'
 import { useIvrCalls } from '../../api/ivr'
 import { Pill } from '../../components/ui/Pill'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { cn } from '../../lib/cn'
 import { formatDateTime, formatRelativeTime } from '../../lib/format'
 import { agentResult, callInfo, formatTalk } from './ivrFormat'
+import { stopRecording } from './recordingStore'
+import { RecordingPlayer } from './RecordingPlayer'
 
 function Fact({ label, children }) {
   if (!children) return null
@@ -18,6 +21,7 @@ function Fact({ label, children }) {
 /** Every call from this caller, newest first: result, talk time, who answered, who the IVR rang. */
 export function IvrCallHistory({ leadId }) {
   const calls = useIvrCalls(leadId)
+  useEffect(() => () => stopRecording(leadId), [leadId]) // closing the panel stops its recording
 
   if (calls.isPending) {
     return (
@@ -59,6 +63,7 @@ export function IvrCallHistory({ leadId }) {
               <Fact label="Number called">{call.calledNumber}</Fact>
               <Fact label="From">{call.location}</Fact>
             </div>
+            {call.hasRecording && <RecordingPlayer leadId={leadId} callId={call.id} />}
             {tried.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 text-[0.75rem]">
                 <span className="text-muted">Rang</span>

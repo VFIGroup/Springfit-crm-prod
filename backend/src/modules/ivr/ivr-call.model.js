@@ -36,6 +36,9 @@ const ivrCallSchema = new mongoose.Schema(
     calledNumber: { type: String, trim: true, maxlength: 32, default: null }, // the brand's number
     location: { type: String, trim: true, maxlength: 100, default: null },
     notes: { type: [{ type: String, maxlength: 500 }], default: [] },
+    // MyOperator's file name for the call's recording (answered calls and voicemail). The audio
+    // stays at MyOperator and is fetched when someone plays it (ivr-recording.js).
+    recordingFile: { type: String, maxlength: 255, default: null },
     // Only first-call details survive for leads from before call history (no talk time / agents).
     backfilled: { type: Boolean, default: false },
   },

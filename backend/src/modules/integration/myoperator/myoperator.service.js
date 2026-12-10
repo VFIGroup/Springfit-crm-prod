@@ -38,6 +38,12 @@ export function brandForKey(key) {
 const text = (value, max = 200) =>
   typeof value === 'string' || typeof value === 'number' ? String(value).trim().slice(0, max) : undefined;
 
+/** MyOperator's recording file name ("<hex>-v2.mp3"), or undefined. A bare name, never a path. */
+const recordingFile = (value) =>
+  typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/.test(value.trim())
+    ? value.trim()
+    : undefined;
+
 /**
  * The agent who answered (the first agent leg that was answered), the department, and every
  * agent the IVR rang, with how each attempt ended.
@@ -98,6 +104,7 @@ export async function recordMyOperatorEvent(body, headers, log = logger) {
     agent,
     agentsTried,
     department,
+    recordingFile: recordingFile(call.recording_filename),
     notes: (Array.isArray(call.comments) ? call.comments : [])
       .map((comment) => text(comment?.content, 500))
       .filter(Boolean)

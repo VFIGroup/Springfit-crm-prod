@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { ChevronRightIcon, PhoneIcon, SearchIcon } from '../../components/icons'
 import { Avatar } from '../../components/ui/Avatar'
 import { Button } from '../../components/ui/Button'
@@ -11,10 +12,12 @@ import { brandColor } from '../distribution/distributionFormat'
 import { PhoneReveal } from '../leads/PhoneReveal'
 import { formatAgo, formatDuration, minutesSince, toneFor } from '../leads/leadFormat'
 import { callInfo } from './ivrFormat'
+import { stopRecording } from './recordingStore'
+import { RecordingButton } from './RecordingPlayer'
 
 const COLUMNS = ['#', 'Caller', 'Last call', 'Brand', 'Department', 'Status', 'Handled by', 'First call']
 const GRID =
-  'grid grid-cols-[2.25rem_minmax(12rem,1.8fr)_minmax(9rem,1.2fr)_minmax(7.5rem,1fr)_minmax(6rem,0.9fr)_minmax(7.5rem,1fr)_minmax(9.5rem,1.3fr)_minmax(6.75rem,0.9fr)] items-center gap-3 px-4'
+  'grid grid-cols-[2.25rem_minmax(12rem,1.8fr)_minmax(12.5rem,1.4fr)_minmax(7.5rem,1fr)_minmax(6rem,0.9fr)_minmax(7.5rem,1fr)_minmax(9.5rem,1.3fr)_minmax(6.75rem,0.9fr)] items-center gap-3 px-4'
 
 /** Waiting for a call back: how long since their missed call. */
 function needsCallBack(lead) {
@@ -35,6 +38,7 @@ function LastCallCell({ lead, now }) {
         <span className="text-[0.75rem] whitespace-nowrap text-muted" title={formatDateTime(last.at)}>
           {formatAgo(last.at, now)}
         </span>
+        {last.recordingCallId && <RecordingButton leadId={lead.id} callId={last.recordingCallId} />}
       </span>
       {waiting && (
         <span className="flex items-center gap-1.5 text-[0.71875rem] font-semibold whitespace-nowrap text-rose-ink">
@@ -195,6 +199,7 @@ export function IvrCallsTable({
   emptyHint,
   firstSerial = 1,
 }) {
+  useEffect(() => () => stopRecording(), []) // leaving the desk stops any recording
   return (
     <div className="overflow-auto px-2 scrollbar-thin lg:min-h-48 lg:flex-1">
       <div

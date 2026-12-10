@@ -13,6 +13,7 @@ import {
   createLeadSchema,
   exportLeadsSchema,
   futureSummarySchema,
+  ivrRecordingSchema,
   leadActivitySchema,
   leadIdSchema,
   leadUpdatesSchema,
@@ -70,6 +71,7 @@ router.post(
 router.get('/:id', validate(leadIdSchema), leadController.getLead);
 router.get('/:id/activity', validate(leadActivitySchema), leadController.listActivity);
 router.get('/:id/ivr-calls', validate(leadIdSchema), leadController.listIvrCalls);
+router.get('/:id/ivr-calls/:callId/recording', validate(ivrRecordingSchema), leadController.playIvrRecording);
 router.post(
   '/:id/notes',
   requirePermission(PERMISSIONS.LEAD_UPDATE),

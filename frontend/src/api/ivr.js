@@ -38,6 +38,15 @@ export function useIvrCalls(leadId, { enabled = true } = {}) {
   })
 }
 
+/**
+ * One call's recording as an audio Blob. The server streams it from MyOperator, so the MyOperator
+ * token and link never reach the browser.
+ */
+export async function fetchIvrRecording(leadId, callId, { signal } = {}) {
+  const response = await api.get(`/leads/${leadId}/ivr-calls/${callId}/recording`, { raw: true, signal })
+  return response.blob()
+}
+
 /** People in sales a call can be handed to. */
 export function useIvrHandoverTargets({ enabled = true } = {}) {
   return useQuery({

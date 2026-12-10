@@ -114,6 +114,35 @@ const keyBrandMap = z
     return map;
   });
 
+/**
+ * "springfit=<token>, springfit=<token>, serta=<token>" -> Map { 'springfit' => [two tokens], … }.
+ * MyOperator Calling API tokens (one per account) for fetching call recordings. A brand may have
+ * several accounts; each recording is asked for with that brand's tokens in turn.
+ */
+const brandTokensMap = z
+  .string()
+  .optional()
+  .transform((value, ctx) => {
+    const map = new Map();
+    for (const pair of (value ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)) {
+      const separator = pair.indexOf('=');
+      const brand = pair.slice(0, separator).trim();
+      const token = pair.slice(separator + 1).trim();
+      if (separator < 1 || !LEAD_BRAND_KEYS.includes(brand) || !/^[A-Za-z0-9._-]{16,256}$/.test(token)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `Each entry should look like springfit=<Calling API token> (brands: ${LEAD_BRAND_KEYS.join(', ')})`,
+        });
+        return z.NEVER;
+      }
+      map.set(brand, [...(map.get(brand) ?? []), token]);
+    }
+    return map;
+  });
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -195,6 +224,9 @@ const envSchema = z
     // ---- MyOperator calls (IVR). See README "Lead sources: phone calls (MyOperator)". ----
     // brand=key for each MyOperator account; the key is sent in the webhook's x-crm-key header.
     MYOPERATOR_WEBHOOK_KEYS: keyBrandMap,
+    // brand=<Calling API token> for each MyOperator account, to play call recordings in the CRM.
+    // Empty: calls still arrive, but recordings can't be played.
+    MYOPERATOR_API_TOKENS: brandTokensMap,
 
     // ---- Meta: pages connected through Facebook Login (Admin → Integrations). ----
     // For pages the System User can't be given (owned by a portfolio we can't access): someone
@@ -403,6 +435,7 @@ export const config = Object.freeze({
   myOperator: {
     enabled: env.MYOPERATOR_WEBHOOK_KEYS.size > 0,
     keyBrands: env.MYOPERATOR_WEBHOOK_KEYS,
+    apiTokens: env.MYOPERATOR_API_TOKENS,
   },
 
   email: {

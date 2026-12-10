@@ -2,13 +2,19 @@
  * MyOperator (IVR) calls: Webhooks v2 "call.summary" events posted to /webhooks/myoperator.
  */
 import assert from 'node:assert/strict';
-import { after, before, beforeEach, describe, it } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import request from 'supertest';
 import { API, startTestServer } from './helpers.js';
 
 const URL_ = `${API}/webhooks/myoperator`;
 const AMORE_KEY = 'a'.repeat(40);
 const SERTA_KEY = 'b'.repeat(40);
+// Amore has two MyOperator accounts: the recording is in the second one.
+const OTHER_ACCOUNT_TOKEN = 'o'.repeat(32);
+const AMORE_TOKEN = 't'.repeat(32);
+const RECORDING = '7b8aff8e25f29185454c0692961dab47-v2.mp3';
+const AUDIO_URL = 'https://recordings.example/amore/7b8aff8e.mp3';
+const AUDIO = Buffer.from('ID3-fake-mp3-bytes');
 
 let server;
 let Lead;
@@ -25,6 +31,7 @@ function summary({
   number = '9876543210',
   eventType = 'call.summary',
   id,
+  recording,
 } = {}) {
   const callId = id ?? `15.17761444${counter++}.2922`;
   return {
@@ -48,6 +55,7 @@ function summary({
       category,
       location: 'KA, IN',
       duration: 82,
+      ...(recording && { recording_filename: recording }),
       legs: [
         {
           leg_index: 1,
@@ -109,7 +117,10 @@ async function waitForCalls(leadId, count) {
 describe('MyOperator calls', () => {
   before(async () => {
     server = await startTestServer({
-      env: { MYOPERATOR_WEBHOOK_KEYS: `amore=${AMORE_KEY}, serta=${SERTA_KEY}` },
+      env: {
+        MYOPERATOR_WEBHOOK_KEYS: `amore=${AMORE_KEY}, serta=${SERTA_KEY}`,
+        MYOPERATOR_API_TOKENS: `amore=${OTHER_ACCOUNT_TOKEN}, amore=${AMORE_TOKEN}`,
+      },
     });
     ({ Lead } = await import('#modules/lead/lead.model.js'));
     ({ LeadActivity } = await import('#modules/lead/lead-activity.model.js'));
@@ -227,6 +238,128 @@ describe('MyOperator calls', () => {
     const updated = await Lead.findById(lead._id).lean();
     assert.equal(updated.ivrCallCount, 2);
     assert.equal(updated.lastIvrCall.status, 'missed');
+  });
+
+  describe('recordings', () => {
+    let linkRequests;
+    /** Stands in for MyOperator: the recording-link API and the recording host. */
+    function fakeMyOperator({ link = 'ok', audio = 'ok' } = {}) {
+      linkRequests = [];
+      mock.method(globalThis, 'fetch', async (input) => {
+        const url = new globalThis.URL(String(input));
+        if (url.href.startsWith('https://developers.myoperator.co/recordings/link')) {
+          linkRequests.push({ token: url.searchParams.get('token'), file: url.searchParams.get('file') });
+          if (link === 'down') return new Response('Bad gateway', { status: 502 });
+          if (
+            link === 'ok' &&
+            url.searchParams.get('token') === AMORE_TOKEN &&
+            url.searchParams.get('file') === RECORDING
+          ) {
+            return Response.json({ status: 'success', code: 200, url: AUDIO_URL });
+          }
+          return Response.json(
+            { status: 'error', code: 404, message: 'no voice file found' },
+            { status: 400 },
+          );
+        }
+        if (url.href === AUDIO_URL) {
+          if (audio !== 'ok') return new Response('Forbidden', { status: 403 });
+          return new Response(AUDIO, {
+            headers: { 'Content-Type': 'audio/mpeg', 'Content-Length': String(AUDIO.length) },
+          });
+        }
+        throw new Error(`Unexpected fetch in test: ${url.origin}`);
+      });
+    }
+    afterEach(() => mock.restoreAll());
+
+    const binary = (res, done) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => done(null, Buffer.concat(chunks)));
+    };
+
+    async function recordedCall() {
+      await send(summary({ recording: RECORDING })).expect(200);
+      const [lead] = await waitForLeads();
+      const [call] = await waitForCalls(lead._id, 1);
+      return { lead, call };
+    }
+
+    it('plays a call recording through the CRM, without showing the token or the file name', async () => {
+      const { lead, call } = await recordedCall();
+      assert.equal(call.recordingFile, RECORDING);
+      const { api } = await server.signedIn({ role: 'super-admin' });
+
+      const history = await api.get(`/leads/${lead._id}/ivr-calls`).expect(200);
+      assert.equal(history.body.data.calls[0].hasRecording, true);
+      assert.ok(!JSON.stringify(history.body).includes(RECORDING));
+      const desk = (await api.get('/ivr/leads').expect(200)).body.data.leads;
+      assert.equal(desk[0].lastIvrCall.recordingCallId, String(call._id));
+
+      fakeMyOperator();
+      const played = await api
+        .get(`/leads/${lead._id}/ivr-calls/${call._id}/recording`)
+        .buffer(true)
+        .parse(binary)
+        .expect(200);
+      assert.equal(played.headers['content-type'], 'audio/mpeg');
+      assert.equal(played.headers['cache-control'], 'private, no-store');
+      assert.deepEqual(played.body, AUDIO);
+      // Tried the first account (no such file there), then the one that has it.
+      assert.deepEqual(
+        linkRequests.map((attempt) => attempt.token),
+        [OTHER_ACCOUNT_TOKEN, AMORE_TOKEN],
+      );
+      assert.ok(linkRequests.every((attempt) => attempt.file === RECORDING));
+    });
+
+    it("only for people who can open the lead, and explains when it can't play", async () => {
+      const { lead, call } = await recordedCall();
+      const path = `/leads/${lead._id}/ivr-calls/${call._id}/recording`;
+      const { api } = await server.signedIn({ role: 'super-admin' });
+      const outsider = await server.signedIn({ role: 'sales-exec' });
+
+      fakeMyOperator();
+      assert.equal((await outsider.api.get(path)).status, 404);
+      assert.equal(linkRequests.length, 0);
+
+      mock.restoreAll();
+      fakeMyOperator({ link: 'gone' });
+      assert.equal((await api.get(path)).body.code, 'RECORDING_NOT_FOUND');
+
+      mock.restoreAll();
+      fakeMyOperator({ link: 'down' });
+      assert.equal((await api.get(path)).body.code, 'RECORDING_UNAVAILABLE');
+
+      mock.restoreAll();
+      fakeMyOperator({ audio: 'refused' });
+      assert.equal((await api.get(path)).body.code, 'RECORDING_UNAVAILABLE');
+
+      // A missed call has nothing to play.
+      await send(summary({ status: 'missed' })).expect(200);
+      const calls = await waitForCalls(lead._id, 2);
+      const missed = calls.find((stored) => stored.status === 'missed');
+      assert.equal(
+        (await api.get(`/leads/${lead._id}/ivr-calls/${missed._id}/recording`)).body.code,
+        'NO_RECORDING',
+      );
+      const history = (await api.get(`/leads/${lead._id}/ivr-calls`)).body.data.calls;
+      assert.deepEqual(history.map((item) => item.hasRecording).sort(), [false, true]);
+    });
+
+    it('shows no recording for a brand whose MyOperator token is not set', async () => {
+      await send(summary({ recording: RECORDING }), SERTA_KEY).expect(200);
+      const [lead] = await waitForLeads();
+      const [call] = await waitForCalls(lead._id, 1);
+      const { api } = await server.signedIn({ role: 'super-admin' });
+      assert.equal((await api.get(`/leads/${lead._id}/ivr-calls`)).body.data.calls[0].hasRecording, false);
+      assert.equal((await api.get('/ivr/leads')).body.data.leads[0].lastIvrCall.recordingCallId, null);
+      assert.equal(
+        (await api.get(`/leads/${lead._id}/ivr-calls/${call._id}/recording`)).body.code,
+        'RECORDINGS_NOT_CONFIGURED',
+      );
+    });
   });
 
   it('refuses a missing or wrong key', async () => {

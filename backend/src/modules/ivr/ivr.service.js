@@ -33,6 +33,7 @@ import { ApiError } from '#utils/api-error.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
 import { IVR_CALL_STATUSES, IvrCall } from './ivr-call.model.js';
 import { backfillIvrCalls } from './ivr-backfill.js';
+import { hasPlayableRecording, latestRecordings } from './ivr-recording.js';
 import { canManageIvrDesk, getIvrDesk, ivrDeskId } from './ivr-desk.js';
 
 export const IVR_TOPIC = 'ivr';
@@ -78,6 +79,7 @@ export function callFromMyOperator(data, callId) {
     calledNumber: data.calledNumber ?? null,
     location: data.location ?? null,
     notes: data.notes ?? [],
+    recordingFile: data.recordingFile ?? null,
   };
 }
 
@@ -150,6 +152,7 @@ export async function listCalls(leadId) {
     location: call.location ?? null,
     notes: call.notes ?? [],
     backfilled: call.backfilled === true,
+    hasRecording: hasPlayableRecording(call), // the file name itself stays on the server
   }));
 }
 
@@ -324,8 +327,14 @@ export async function listDeskLeads(actor, query) {
     Lead.countDocuments(filter),
     countByCallType(actor, query),
   ]);
+  const recordings = await latestRecordings(leads.map((lead) => lead._id));
   return {
-    leads: leads.map((lead) => toLeadDTO(lead, actor)),
+    leads: leads.map((lead) => {
+      const dto = toLeadDTO(lead, actor);
+      if (dto.lastIvrCall)
+        dto.lastIvrCall = { ...dto.lastIvrCall, recordingCallId: recordings.get(dto.id) ?? null };
+      return dto;
+    }),
     pagination: paginationMeta({ page, limit }, total),
     callCounts,
     serverTime: new Date(),
