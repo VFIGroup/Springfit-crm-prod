@@ -41,20 +41,21 @@
   --color-src-web: #4FB394;
 
   /* Shape */
-  --radius-control: 14px;  /* rounded-control: buttons, inputs */
-  --radius-card: 22px;     /* rounded-card: KPI cards */
-  --radius-section: 24px;  /* rounded-section: big cards */
-  --radius-panel: 28px;    /* rounded-panel: login side panels */
+  --radius-control: 0.875rem; /* rounded-control: buttons, inputs (14px at 100%) */
+  --radius-card: 1.375rem;    /* rounded-card: KPI cards (22px at 100%) */
+  --radius-section: 1.5rem;   /* rounded-section: big cards (24px at 100%) */
+  --radius-panel: 1.75rem;    /* rounded-panel: login side panels (28px at 100%) */
 
   --shadow-card: 0 1px 2px rgb(29 27 47 / 0.04), 0 10px 30px -14px rgb(29 27 47 / 0.10);
   --shadow-accent: 0 8px 20px -8px rgb(88 86 214 / 0.5);
 }
 
 @layer base {
-  /* Base size of the whole UI. Text, spacing, controls and icons are all in rem, so this one
-     value scales everything (100% = 16px). Breakpoints don't change: media queries use the
+  /* Base size of the whole UI. Text, spacing, controls, icons and corner radii are all in rem, so
+     this one value scales everything (100% = 16px). 84.375% = 13.5px, the old 93.75% made 10%
+     smaller (matches Chrome at 90% zoom). Breakpoints don't change: media queries use the
      browser's own size. */
-  html { font-size: 93.75%; }
+  html { font-size: 84.375%; }
   body { @apply bg-page text-ink font-sans antialiased; }
 }
 
