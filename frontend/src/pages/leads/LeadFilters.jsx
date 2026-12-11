@@ -6,6 +6,8 @@ import { cn } from "../../lib/cn";
 import { focusRing } from "../../lib/styles";
 import { describeRange } from "./leadFormat";
 import { TimeRangeFilter } from "./TimeRangeFilter";
+import { MultiFilter, describePicked, splitList } from "./MultiFilter";
+import { brandColor } from "../distribution/distributionFormat";
 
 function FilterChip({ label, value, onRemove }) {
   return (
@@ -56,17 +58,17 @@ export function LeadFilters({
     filters.source && {
       key: "source",
       label: "Source",
-      value: lookups.source(filters.source).label,
+      value: describePicked(splitList(filters.source), (key) => lookups.source(key).label),
     },
     filters.brand && {
       key: "brand",
       label: "Brand",
-      value: lookups.brand(filters.brand),
+      value: describePicked(splitList(filters.brand), lookups.brand),
     },
     filters.status && {
       key: "status",
       label: "Status",
-      value: lookups.status(filters.status).label,
+      value: describePicked(splitList(filters.status), (key) => lookups.status(key).label),
     },
     filters.owner && {
       key: "owner",
@@ -125,6 +127,18 @@ export function LeadFilters({
     </Select>
   );
 
+  // Source, brand and status: tick one or several.
+  const multi = (key, label, options, allLabel, basis = "basis-36") => (
+    <MultiFilter
+      label={label}
+      value={filters[key] ?? ""}
+      onChange={(value) => onChange({ [key]: value })}
+      options={options}
+      allLabel={allLabel}
+      className={cn("grow sm:grow-0 xl:min-w-0 xl:flex-1 xl:basis-0", basis)}
+    />
+  );
+
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
@@ -141,35 +155,30 @@ export function LeadFilters({
             </kbd>
           }
         />
-        {select(
+        {multi(
           "source",
           "Filter by source",
           // IVR calls have their own desk: no "IVR" choice here (see LEAD_SOURCE_INFO).
           (config?.sources ?? [])
             .filter((source) => source.leadsFilter !== false)
-            .map((source) => ({
-              value: source.key,
-              label: source.label,
-            })),
+            .map((source) => ({ value: source.key, label: source.label })),
           "All sources",
         )}
-        {select(
+        {multi(
           "brand",
           "Filter by brand",
           (config?.brands ?? []).map((brand) => ({
             value: brand.key,
             label: brand.label,
+            color: brandColor(brand.key),
           })),
           "All brands",
           "basis-40",
         )}
-        {select(
+        {multi(
           "status",
           "Filter by status",
-          (config?.statuses ?? []).map((status) => ({
-            value: status.key,
-            label: status.label,
-          })),
+          (config?.statuses ?? []).map((status) => ({ value: status.key, label: status.label })),
           "All statuses",
         )}
         {owners &&

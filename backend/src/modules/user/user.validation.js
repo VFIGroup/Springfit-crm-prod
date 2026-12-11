@@ -55,6 +55,8 @@ export const createUserSchema = {
     roleId: objectId('Role'),
     teamId: objectId('Team').optional(),
     regionId: objectId('Region').optional(),
+    // Email them a "set your password" link (when email is set up). On unless turned off.
+    sendWelcome: z.boolean().optional(),
   }),
 };
 

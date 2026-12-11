@@ -58,6 +58,24 @@ describe('Sales exec visibility', () => {
   });
 });
 
+describe('Filtering by several values', () => {
+  it('source, brand and status take one value or a comma list', async () => {
+    const meta = await leadFor(exec, { brand: 'serta', source: 'meta' });
+    const google = await leadFor(exec, { brand: 'durfi', source: 'google' });
+    const website = await leadFor(exec, { brand: 'amore', source: 'website' });
+    const ids = async (query) =>
+      (await exec.api.get(`/leads?limit=100&${query}`)).body.data.leads.map((lead) => lead.id);
+
+    const both = await ids('source=meta,google');
+    assert.ok(both.includes(meta.id) && both.includes(google.id) && !both.includes(website.id));
+    const one = await ids('brand=amore');
+    assert.ok(one.includes(website.id) && !one.includes(meta.id));
+    const brands = await ids('brand=serta,amore&source=meta,website');
+    assert.ok(brands.includes(meta.id) && brands.includes(website.id) && !brands.includes(google.id));
+    assert.equal((await exec.api.get('/leads?source=meta,nope')).status, 400);
+  });
+});
+
 describe('Logging calls', () => {
   it('counts attempts and keeps the status when none is given', async () => {
     const { id } = await leadFor(exec);

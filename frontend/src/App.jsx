@@ -14,6 +14,7 @@ import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { ComingSoonPage } from './pages/ComingSoonPage'
 import { DashboardPage } from './pages/dashboard/DashboardPage'
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
+import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { LeadsPage } from './pages/leads/LeadsPage'
 import { DistributionStudioPage } from './pages/distribution/DistributionStudioPage'
 import { IvrDeskPage } from './pages/ivr/IvrDeskPage'
@@ -31,6 +32,8 @@ function App() {
       {/* Signed out */}
       <Route path="/login" element={<GuestOnly><LoginPage /></GuestOnly>} />
       <Route path="/forgot-password" element={<GuestOnly><ForgotPasswordPage /></GuestOnly>} />
+      {/* From an email (welcome or reset). Not guest-only: the link works whoever is signed in here. */}
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
 
       {/* Signed in */}
       <Route path="/change-password" element={<RequireAuth><ChangePasswordPage /></RequireAuth>} />

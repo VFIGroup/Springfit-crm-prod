@@ -1,11 +1,12 @@
 import { useId, useState } from 'react'
 import { useRegions, useTeams } from '../../../api/org'
 import { useRoles } from '../../../api/roles'
-import { useCreateUser } from '../../../api/users'
+import { useCreateUser, useEmailEnabled } from '../../../api/users'
 import { useAuth } from '../../../auth/useAuth'
 import { useToast } from '../../../components/toast/useToast'
 import { Alert } from '../../../components/ui/Alert'
 import { Button } from '../../../components/ui/Button'
+import { Checkbox } from '../../../components/ui/Checkbox'
 import { Dialog } from '../../../components/ui/Dialog'
 import { generateTemporaryPassword } from '../../../lib/password'
 import { CredentialsPanel } from './CredentialsPanel'
@@ -24,6 +25,8 @@ export function AddUserDialog({ onClose }) {
   const teams = useTeams()
   const regions = useRegions()
   const createUser = useCreateUser()
+  const emailEnabled = useEmailEnabled()
+  const [sendWelcome, setSendWelcome] = useState(true)
 
   const [values, setValues] = useState(() => userFormValues())
   const [password, setPassword] = useState(() => generateTemporaryPassword())
@@ -63,9 +66,15 @@ export function AddUserDialog({ onClose }) {
 
     setErrors(NO_ERRORS)
     try {
-      const user = await createUser.mutateAsync(createUserPayload(values, password))
-      setCreated({ user, password })
-      toast.success(`${user.name} added`, `${user.role.name} · can sign in now`)
+      const { user, welcomeEmail } = await createUser.mutateAsync({
+        ...createUserPayload(values, password),
+        sendWelcome: emailEnabled && sendWelcome,
+      })
+      setCreated({ user, password, welcomeEmail })
+      toast.success(
+        `${user.name} added`,
+        welcomeEmail === 'sent' ? 'Welcome email sent' : `${user.role.name} · can sign in now`,
+      )
     } catch (error) {
       setErrors(userFormErrors(error))
     }
@@ -116,6 +125,7 @@ export function AddUserDialog({ onClose }) {
           name={created.user.name}
           email={created.user.email}
           password={created.password}
+          welcomeEmail={created.welcomeEmail}
         />
       ) : (
         <form id={formId} onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
@@ -145,6 +155,22 @@ export function AddUserDialog({ onClose }) {
             }}
             error={errors.fieldErrors.password}
           />
+
+          {emailEnabled && (
+            <label className="flex cursor-pointer items-start gap-3 rounded-control border border-line px-4 py-3">
+              <Checkbox
+                checked={sendWelcome}
+                onChange={(event) => setSendWelcome(event.target.checked)}
+                className="mt-0.5"
+              />
+              <span className="flex flex-col gap-0.5">
+                <span className="text-[0.875rem] font-semibold">Email them a welcome link</span>
+                <span className="text-[0.78125rem] leading-snug text-muted">
+                  A one-time link to set their own password (no password is emailed). The temporary password still works.
+                </span>
+              </span>
+            </label>
+          )}
         </form>
       )}
     </Dialog>

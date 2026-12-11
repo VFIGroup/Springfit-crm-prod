@@ -2,9 +2,9 @@ import { useId, useState } from 'react'
 import { useAuditTrail } from '../../../api/audit'
 import { useRegions, useTeams } from '../../../api/org'
 import { useRoles } from '../../../api/roles'
-import { useUpdateUser, useUser } from '../../../api/users'
+import { useEmailEnabled, useSendWelcomeEmail, useUpdateUser, useUser } from '../../../api/users'
 import { useAuth } from '../../../auth/useAuth'
-import { KeyIcon, PencilIcon, UserOffIcon, UsersIcon } from '../../../components/icons'
+import { KeyIcon, MailIcon, PencilIcon, UserOffIcon, UsersIcon } from '../../../components/icons'
 import { useToast } from '../../../components/toast/useToast'
 import { Alert } from '../../../components/ui/Alert'
 import { Avatar } from '../../../components/ui/Avatar'
@@ -174,6 +174,8 @@ export function UserDrawer({ userId, onClose }) {
   const userQuery = useUser(userId)
   const roles = useRoles()
   const updateUser = useUpdateUser()
+  const emailEnabled = useEmailEnabled()
+  const sendWelcome = useSendWelcomeEmail()
 
   const [mode, setMode] = useState('view')
   const [dialog, setDialog] = useState(null) // 'reset' | 'status'
@@ -183,6 +185,15 @@ export function UserDrawer({ userId, onClose }) {
   const role = roles.data?.find((candidate) => candidate.id === user?.role?.id)
   const isSelf = user?.id === me.id
   const canManage = can(P.USER_MANAGE) && !isSelf && Boolean(role) && canGrant(role)
+
+  async function sendWelcomeEmail() {
+    try {
+      const res = await sendWelcome.mutateAsync(user.id)
+      toast.success('Welcome email sent', res.message ?? `To ${user.email}`)
+    } catch (error) {
+      toast.error('Couldn’t send the email', error.message)
+    }
+  }
 
   async function toggleActive() {
     setStatusError('')
@@ -286,6 +297,18 @@ export function UserDrawer({ userId, onClose }) {
                     <KeyIcon size={18} />
                     Reset password
                   </Button>
+                  {emailEnabled && user.isActive && (
+                    <Button
+                      variant="secondary"
+                      onClick={sendWelcomeEmail}
+                      loading={sendWelcome.isPending}
+                      className="justify-start sm:col-span-2"
+                    >
+                      <MailIcon size={18} />
+                      Send welcome email
+                      <span className="ml-auto text-[0.75rem] font-normal text-muted">Link to set their password</span>
+                    </Button>
+                  )}
                   <Button
                     variant="secondary"
                     onClick={() => {

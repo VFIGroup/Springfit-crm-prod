@@ -1,4 +1,5 @@
-import { CheckIcon } from '../../../components/icons'
+import { CheckIcon, MailIcon } from '../../../components/icons'
+import { cn } from '../../../lib/cn'
 import { CopyButton } from '../../../components/ui/CopyButton'
 
 function CredentialRow({ label, value, mono = false }) {
@@ -19,7 +20,13 @@ function CredentialRow({ label, value, mono = false }) {
  * Shown after creating a user or resetting a password: the sign-in details for the admin to
  * pass on, plus a ready-to-send message.
  */
-export function CredentialsPanel({ heading, name, email, password }) {
+const EMAIL_NOTES = {
+  sent: { tone: 'bg-mint text-mint-ink', text: (first) => `We emailed ${first} a link to set their own password. You can still share the temporary password below.` },
+  failed: { tone: 'bg-rose text-rose-ink', text: () => 'The welcome email couldn’t be sent. Share the details below, or send it again from their profile.' },
+}
+
+/** `welcomeEmail`: what happened to the welcome email ('sent' / 'failed'; anything else shows nothing). */
+export function CredentialsPanel({ heading, name, email, password, welcomeEmail }) {
   const signInUrl = `${window.location.origin}/login`
   const firstName = name.split(' ')[0]
   const message = [
@@ -46,6 +53,13 @@ export function CredentialsPanel({ heading, name, email, password }) {
           </p>
         </div>
       </div>
+
+      {EMAIL_NOTES[welcomeEmail] && (
+        <p className={cn('flex items-start gap-2.5 rounded-control px-4 py-3 text-[0.8125rem] leading-relaxed', EMAIL_NOTES[welcomeEmail].tone)}>
+          <MailIcon size={16} className="mt-0.5 flex-none" />
+          {EMAIL_NOTES[welcomeEmail].text(firstName)}
+        </p>
+      )}
 
       <div className="rounded-control border border-line bg-surface">
         <CredentialRow label="Sign-in page" value={signInUrl} />

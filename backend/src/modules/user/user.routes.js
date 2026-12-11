@@ -38,5 +38,6 @@ router.post(
   validate(resetUserPasswordSchema),
   userController.resetUserPassword,
 );
+router.post('/:id/welcome-email', canManageUsers, validate(userIdSchema), userController.sendWelcome);
 
 export default router;

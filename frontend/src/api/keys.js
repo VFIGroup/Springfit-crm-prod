@@ -44,6 +44,8 @@ export const queryKeys = {
   ivrAgents: ['ivr', 'agents'],
   ivrCalls: (leadId) => ['leads', 'ivr-calls', leadId],
   metaIntegration: ['integrations', 'meta'],
+  emailIntegration: ['integrations', 'email'],
+  authOptions: ['auth', 'options'],
   metaLoginSession: (id) => ['integrations', 'meta', 'login', id],
 }
 

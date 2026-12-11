@@ -27,12 +27,20 @@ export async function getUser(req, res) {
 }
 
 export async function createUser(req, res) {
-  const user = await userService.createUser(req.user, req.body, getRequestInfo(req));
+  const { user, welcomeEmail } = await userService.createUser(req.user, req.body, getRequestInfo(req));
   sendSuccess(res, {
     statusCode: 201,
-    message: 'User created. Share their email and temporary password with them.',
-    data: { user },
+    message:
+      welcomeEmail === 'sent'
+        ? 'User created. We emailed them a link to set their password.'
+        : 'User created. Share their email and temporary password with them.',
+    data: { user, welcomeEmail },
   });
+}
+
+export async function sendWelcome(req, res) {
+  const { email } = await userService.sendWelcome(req.user, req.params.id, getRequestInfo(req));
+  sendSuccess(res, { message: `Welcome email sent to ${email}` });
 }
 
 export async function updateUser(req, res) {

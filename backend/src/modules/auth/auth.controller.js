@@ -6,6 +6,8 @@
 import { sendSuccess } from '#utils/api-response.js';
 import { getRequestInfo } from '#utils/request.js';
 import { clearRefreshTokenCookie, getRefreshTokenCookie, setRefreshTokenCookie } from './auth.cookies.js';
+import { config } from '#config/env.js';
+import { emailService } from '#services/email/email.service.js';
 import * as authService from './auth.service.js';
 
 /** Sets the refresh cookie and returns what the client gets: { user, permissions, accessToken }. */
@@ -39,6 +41,12 @@ export async function logoutAllDevices(req, res) {
   await authService.logoutAllDevices(req.user, getRequestInfo(req));
   clearRefreshTokenCookie(res);
   sendSuccess(res, { message: 'Logged out from all devices' });
+}
+
+export function options(_req, res) {
+  // Outside production, emails are printed to the server console, so the flow can be tried.
+  const passwordResetByEmail = emailService.status().enabled || !config.isProduction;
+  sendSuccess(res, { data: { passwordResetByEmail } });
 }
 
 export async function forgotPassword(req, res) {

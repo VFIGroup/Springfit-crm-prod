@@ -5,4 +5,7 @@ const link = (path, token) => `${config.clientUrl}${path}?token=${encodeURICompo
 /** Links to frontend pages that are sent in emails. Those pages POST the token back to the API. */
 export const frontendLinks = {
   resetPassword: (token) => link('/reset-password', token),
+  // Same page and token kind as a reset; `welcome` only changes its wording.
+  setPassword: (token) => `${link('/reset-password', token)}&welcome=1`,
+  signIn: () => `${config.clientUrl}/login`,
 };

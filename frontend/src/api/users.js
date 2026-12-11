@@ -22,7 +22,8 @@ export function useUser(id) {
 export function useCreateUser() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (body) => api.post('/users', body).then((res) => res.data.user),
+    // Resolves to { user, welcomeEmail: 'sent' | 'off' | 'failed' | 'not_asked' }.
+    mutationFn: (body) => api.post('/users', body).then((res) => res.data),
     onSuccess: () => invalidatePeopleData(queryClient),
   })
 }
@@ -43,4 +44,23 @@ export function useResetUserPassword() {
       api.post(`/users/${id}/reset-password`, { adminPassword, password }),
     onSuccess: () => invalidatePeopleData(queryClient),
   })
+}
+
+/** Emails a person a fresh "set your password" link (any earlier link stops working). */
+export function useSendWelcomeEmail() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id) => api.post(`/users/${id}/welcome-email`),
+    onSuccess: () => invalidatePeopleData(queryClient),
+  })
+}
+
+/** Whether account emails go out (AWS SES is set up). Public, cached for a while. */
+export function useEmailEnabled() {
+  const query = useQuery({
+    queryKey: queryKeys.authOptions,
+    queryFn: ({ signal }) => api.get('/auth/options', { signal }).then((res) => res.data),
+    staleTime: 5 * 60 * 1000,
+  })
+  return query.data?.passwordResetByEmail === true
 }

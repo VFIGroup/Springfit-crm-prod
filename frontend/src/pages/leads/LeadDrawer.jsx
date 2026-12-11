@@ -32,6 +32,7 @@ import { LeadProgress } from './LeadProgress'
 import { PhoneReveal } from './PhoneReveal'
 import { TransferLeadDialog } from './TransferLeadDialog'
 import { IvrCallHistory } from '../ivr/IvrCallHistory'
+import { brandColor } from '../distribution/distributionFormat'
 import { toneFor } from './leadFormat'
 
 function Section({ title, action, children, className }) {
@@ -46,11 +47,11 @@ function Section({ title, action, children, className }) {
   )
 }
 
-function DetailRow({ label, children }) {
+function Fact({ label, children, wide = false }) {
   return (
-    <div className="flex flex-col gap-0.5 border-t border-line-soft py-2.5 first:border-t-0 sm:flex-row sm:gap-4">
-      <dt className="w-28 flex-none text-[0.8125rem] text-muted">{label}</dt>
-      <dd className="min-w-0 text-[0.84375rem] font-medium wrap-break-word text-ink">{children}</dd>
+    <div className={cn('flex min-w-0 flex-col gap-0.5 rounded-xl bg-page px-3.5 py-2.5', wide && 'sm:col-span-2')}>
+      <dt className="text-[0.6875rem] font-semibold text-muted">{label}</dt>
+      <dd className="text-[0.84375rem] font-semibold wrap-break-word text-ink">{children}</dd>
     </div>
   )
 }
@@ -384,75 +385,96 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
 
       {lead && (
         <div className="flex flex-col gap-7">
-          <div className="flex flex-wrap items-center gap-2">
-            <Pill tone={status.tone}>{status.label}</Pill>
-            <Pill tone={source.tone}>{source.label}</Pill>
-            <Pill tone="plain" className="border border-line">
-              {lookups.brand(lead.brand)}
-            </Pill>
-            {lead.enquiryCount > 1 && (
-              <Pill tone="sky" className="gap-1">
-                <RefreshIcon size={12} strokeWidth={2.4} />
-                Enquired {lead.enquiryCount} times
-              </Pill>
-            )}
-            {lead.isHistory && (
-              <Pill tone="neutral" className="gap-1">
-                <ClockIcon size={12} strokeWidth={2.4} />
-                History
-              </Pill>
-            )}
-          </div>
-          {lead.isHistory && (
-            <p className="-mt-4 text-[0.78125rem] text-muted">
-              An older lead from before the CRM went live. It moves to the active list when the person enquires
-              again or it's given to someone.
-            </p>
-          )}
+          {/* Summary: who, how to reach them, who owns them */}
+          <div
+            className="flex flex-col overflow-hidden rounded-section border border-line"
+            style={{ background: `linear-gradient(135deg, ${brandColor(lead.brand)}1F, transparent 55%)` }}
+          >
+            <div className="flex flex-col gap-4 p-4">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Pill tone={status.tone}>{status.label}</Pill>
+                <Pill tone={source.tone}>{source.label}</Pill>
+                <Pill tone="plain" className="gap-1.5 border border-line bg-surface">
+                  <span className="size-2 rounded-full" style={{ background: brandColor(lead.brand) }} />
+                  {lookups.brand(lead.brand)}
+                </Pill>
+                {lead.ivrHandover === 'picked_up' && <Pill tone="rose">Missed IVR</Pill>}
+                {lead.enquiryCount > 1 && (
+                  <Pill tone="sky" className="gap-1">
+                    <RefreshIcon size={12} strokeWidth={2.4} />
+                    Enquired {lead.enquiryCount} times
+                  </Pill>
+                )}
+                {lead.isHistory && (
+                  <Pill tone="neutral" className="gap-1">
+                    <ClockIcon size={12} strokeWidth={2.4} />
+                    History
+                  </Pill>
+                )}
+              </div>
+              {lead.isHistory && (
+                <p className="-mt-2 text-[0.78125rem] text-muted">
+                  An older lead from before the CRM went live. It moves to the active list when the person enquires
+                  again or it's given to someone.
+                </p>
+              )}
 
-          <Section title="Progress">
-            <LeadProgress lead={lead} lookups={lookups} />
-          </Section>
-
-          {ivrCalls > 0 && (
-            <Section title={ivrCalls === 1 ? 'Call' : `Calls · ${ivrCalls}`}>
-              <IvrCallHistory leadId={lead.id} />
-            </Section>
-          )}
-
-          {/* Contact */}
-          <Section title="Contact">
-            <div className="flex flex-col gap-3.5 rounded-control border border-line bg-linear-to-br from-surface to-page/60 p-4">
-              <PhoneReveal lead={lead} />
-              <div className="flex flex-wrap gap-x-6 gap-y-2 text-[0.84375rem] text-ink-2">
-                <span className="inline-flex min-w-0 items-center gap-2">
-                  <MailIcon size={16} className="flex-none text-muted" />
-                  {lead.email ? (
-                    lead.contactMasked ? (
-                      <span className="truncate">{lead.email}</span>
+              <div className="flex flex-col gap-3 rounded-control bg-surface/85 p-3.5 shadow-[0_1px_2px_rgba(29,27,47,0.04)]">
+                <PhoneReveal lead={lead} />
+                <div className="flex flex-wrap gap-x-5 gap-y-2 text-[0.8125rem] text-ink-2">
+                  <span className="inline-flex min-w-0 items-center gap-2">
+                    <MailIcon size={15} className="flex-none text-muted" />
+                    {lead.email ? (
+                      lead.contactMasked ? (
+                        <span className="truncate">{lead.email}</span>
+                      ) : (
+                        <a href={`mailto:${lead.email}`} className="truncate text-accent hover:underline">
+                          {lead.email}
+                        </a>
+                      )
                     ) : (
-                      <a href={`mailto:${lead.email}`} className="truncate text-accent hover:underline">
-                        {lead.email}
-                      </a>
-                    )
-                  ) : (
-                    <span className="text-muted">No email</span>
-                  )}
-                </span>
-                <span className="inline-flex items-center gap-2">
-                  <MapPinIcon size={16} className="flex-none text-muted" />
-                  {[lead.city, lead.pincode].filter(Boolean).join(' · ') || <span className="text-muted">No location</span>}
-                </span>
+                      <span className="text-muted">No email</span>
+                    )}
+                  </span>
+                  <span className="inline-flex items-center gap-2">
+                    <MapPinIcon size={15} className="flex-none text-muted" />
+                    {[lead.city, lead.pincode].filter(Boolean).join(' · ') || <span className="text-muted">No location</span>}
+                  </span>
+                </div>
               </div>
             </div>
-          </Section>
 
-          {/* Owner */}
-          <Section
-            title="Owner"
-            action={
-              (canAssign || canTransfer || deskActions) && (
-                <div className="flex gap-2">
+            {/* Owner */}
+            <div className="flex flex-wrap items-center gap-3 border-t border-line bg-surface/70 px-4 py-3">
+              {lead.assignedTo ? (
+                <>
+                  <Avatar name={lead.assignedTo.name} tone={toneFor(lead.assignedTo.id)} size="sm" />
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-[0.84375rem] font-semibold">{lead.assignedTo.name}</span>
+                    <span className="truncate text-[0.71875rem] text-muted">
+                      {[lead.team?.name, lead.region?.name].filter(Boolean).join(' · ') || 'No team'}
+                      {lead.assignedAt && ` · assigned ${formatRelativeTime(lead.assignedAt)}`}
+                      {lead.assignedBy && ` by ${lead.assignedBy.name}`}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="flex size-8.5 flex-none items-center justify-center rounded-full border border-dashed border-field-line bg-surface text-muted">
+                    <UsersIcon size={16} />
+                  </span>
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <span className="text-[0.84375rem] font-semibold">
+                      {lead.team ? `${lead.team.name} queue` : 'Unassigned'}
+                    </span>
+                    <span className="text-[0.71875rem] text-muted">
+                      {lead.team ? 'Waiting for a team member to be assigned' : 'In the central queue, waiting to be assigned'}
+                    </span>
+                  </div>
+                </>
+              )}
+              {(canAssign || canTransfer || deskActions) && (
+                <div className="flex flex-none gap-1.5">
                   {deskActions?.(lead)}
                   {canTransfer && (
                     <Button
@@ -472,67 +494,73 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
                     </Button>
                   )}
                 </div>
-              )
-            }
-          >
-            {pendingTransfer && (
-              <PendingTransferBanner transfer={pendingTransfer} isSender={pendingTransfer.from?.id === user?.id} />
-            )}
-            {lead.handedOverAt && (
-              <p className="flex items-center gap-2 text-[0.78125rem] text-muted">
-                <PhoneIcon size={14} className="flex-none text-sky-ink" />
-                From the IVR desk · handed over {formatRelativeTime(lead.handedOverAt)}
-                {lead.handedOverBy && ` by ${lead.handedOverBy.name}`}
-              </p>
-            )}
-            <div className="flex items-center gap-3 rounded-control border border-line px-4 py-3.5">
-              {lead.assignedTo ? (
-                <>
-                  <Avatar name={lead.assignedTo.name} tone={toneFor(lead.assignedTo.id)} />
-                  <div className="flex min-w-0 flex-col gap-0.5">
-                    <span className="font-semibold">{lead.assignedTo.name}</span>
-                    <span className="text-xs text-muted">
-                      {[lead.team?.name, lead.region?.name].filter(Boolean).join(' · ') || 'No team'}
-                      {lead.assignedAt && ` · assigned ${formatRelativeTime(lead.assignedAt)}`}
-                      {lead.assignedBy && ` by ${lead.assignedBy.name}`}
-                    </span>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <span className="flex size-9 items-center justify-center rounded-full border border-dashed border-field-line text-muted">
-                    <UsersIcon size={17} />
-                  </span>
-                  <div className="flex flex-col gap-0.5">
-                    <span className="font-semibold">{lead.team ? `${lead.team.name} queue` : 'Unassigned'}</span>
-                    <span className="text-xs text-muted">
-                      {lead.team ? 'Waiting for a team member to be assigned' : 'In the central queue, waiting to be assigned'}
-                    </span>
-                  </div>
-                </>
               )}
             </div>
+          </div>
+
+          {(pendingTransfer || lead.handedOverAt) && (
+            <div className="-mt-4 flex flex-col gap-2.5">
+              {pendingTransfer && (
+                <PendingTransferBanner transfer={pendingTransfer} isSender={pendingTransfer.from?.id === user?.id} />
+              )}
+              {lead.handedOverAt && (
+                <p className="flex items-center gap-2 px-1 text-[0.78125rem] text-muted">
+                  <PhoneIcon size={14} className="flex-none text-sky-ink" />
+                  {lead.ivrHandover === 'answered'
+                    ? 'Answered the IVR call'
+                    : lead.ivrHandover === 'picked_up'
+                      ? 'Picked up from the Missed IVR list'
+                      : 'From the IVR desk'}
+                  {' · '}
+                  {formatRelativeTime(lead.handedOverAt)}
+                  {lead.handedOverBy && ` by ${lead.handedOverBy.name}`}
+                </p>
+              )}
+            </div>
+          )}
+
+          <Section title="Progress">
+            <LeadProgress lead={lead} lookups={lookups} />
           </Section>
 
-          {/* Enquiry */}
+          {ivrCalls > 0 && (
+            <Section title={ivrCalls === 1 ? 'Call' : `Calls · ${ivrCalls}`}>
+              <IvrCallHistory leadId={lead.id} />
+            </Section>
+          )}
+
+          {/* Enquiry: what they asked for, where it came from, their form answers */}
           <Section title="Enquiry">
-            <dl className="flex flex-col rounded-control border border-line px-4">
-              <DetailRow label="Interest">{lead.interest || dash}</DetailRow>
-              <DetailRow label="Campaign">{campaign.name || dash}</DetailRow>
-              {campaign.adSetName && <DetailRow label="Ad set">{campaign.adSetName}</DetailRow>}
-              {campaign.adName && <DetailRow label="Ad">{campaign.adName}</DetailRow>}
-              {campaign.formName && <DetailRow label="Form">{campaign.formName}</DetailRow>}
-              {lead.createdBy && <DetailRow label="Added by">{lead.createdBy.name}</DetailRow>}
+            {lead.interest && (
+              <div className="flex items-start gap-3 rounded-control border border-line px-4 py-3">
+                <span className="flex size-8 flex-none items-center justify-center rounded-lg bg-lavender text-lavender-ink">
+                  <TagIcon size={15} />
+                </span>
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-[0.6875rem] font-semibold text-muted">Interested in</span>
+                  <span className="text-[0.90625rem] font-semibold wrap-break-word text-ink">{lead.interest}</span>
+                </div>
+              </div>
+            )}
+            <dl className="grid gap-2 sm:grid-cols-2">
+              {!lead.interest && <Fact label="Interested in">{dash}</Fact>}
+              <Fact label="Campaign">{campaign.name || dash}</Fact>
+              {campaign.formName && <Fact label="Form">{campaign.formName}</Fact>}
+              {campaign.adSetName && <Fact label="Ad set">{campaign.adSetName}</Fact>}
+              {campaign.adName && <Fact label="Ad">{campaign.adName}</Fact>}
+              {lead.createdBy && <Fact label="Added by">{lead.createdBy.name}</Fact>}
             </dl>
             {/* An IVR lead's answers are its first call, already in Calls above. */}
             {lead.formAnswers?.length > 0 && !(lead.source === 'ivr' && ivrCalls > 0) && (
-              <div className="grid gap-2 sm:grid-cols-2">
-                {lead.formAnswers.map((item, index) => (
-                  <div key={index} className="flex flex-col gap-0.5 rounded-xl bg-page px-3.5 py-2.5">
-                    <span className="text-[0.71875rem] font-semibold text-muted">{item.question}</span>
-                    <span className="text-[0.84375rem] font-semibold text-ink">{item.answer || '—'}</span>
-                  </div>
-                ))}
+              <div className="flex flex-col gap-2 rounded-control border border-line p-3">
+                <span className="px-0.5 text-[0.71875rem] font-bold text-ink-3">Their answers</span>
+                <dl className="grid gap-2 sm:grid-cols-2">
+                  {lead.formAnswers.map((item, index) => (
+                    <Fact key={index} label={item.question} wide={(item.answer ?? '').length > 40}>
+                      {item.answer || dash}
+                    </Fact>
+                  ))}
+                </dl>
               </div>
             )}
           </Section>

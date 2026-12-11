@@ -1,4 +1,5 @@
 import { CalendarIcon, PhoneIcon, RefreshIcon } from '../../components/icons'
+import { splitList } from './MultiFilter'
 import { Avatar } from '../../components/ui/Avatar'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
@@ -39,6 +40,10 @@ function StatTile({ label, value, hint, className, valueClass }) {
 }
 
 function FutureSummary({ summary, lookups, brandFilter, onBrand }) {
+  // Brand chips tick on and off, like the Brand filter (several can be picked).
+  const picked = splitList(brandFilter)
+  const toggleBrand = (brand) =>
+    onBrand((picked.includes(brand) ? picked.filter((item) => item !== brand) : [...picked, brand]).join(','))
   return (
     <div className="flex flex-col gap-3 px-5">
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
@@ -60,11 +65,11 @@ function FutureSummary({ summary, lookups, brandFilter, onBrand }) {
             <button
               key={item.brand}
               type="button"
-              onClick={() => onBrand(brandFilter === item.brand ? '' : item.brand)}
+              onClick={() => toggleBrand(item.brand)}
               className={cn(
                 'cursor-pointer rounded-full border px-3 py-1 text-[0.78125rem] font-semibold transition-colors',
                 focusRing,
-                brandFilter === item.brand
+                picked.includes(item.brand)
                   ? 'border-focus bg-accent-tint text-accent'
                   : 'border-line text-ink-2 hover:border-field-line hover:text-ink',
               )}

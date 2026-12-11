@@ -5,14 +5,19 @@
  *  3. Not yourself: role, team, status and password resets on your own account must come from
  *     someone else (use "change password" for your own password).
  */
+import { config } from '#config/env.js';
+import { logger } from '#config/logger.js';
 import { SCOPES } from '#constants/scopes.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { diffChanges, recordAudit } from '#modules/audit/audit.service.js';
+import { TOKEN_TYPES } from '#modules/auth/one-time-token.model.js';
+import { issueToken, revokeTokens } from '#modules/auth/one-time-token.service.js';
 import { revokeAllSessions } from '#modules/auth/session.service.js';
 import { Region } from '#modules/org/region.model.js';
 import { Team } from '#modules/org/team.model.js';
 import { getCachedRole } from '#modules/role/role.cache.js';
 import { getAssignableRole } from '#modules/role/role.service.js';
+import { emailService } from '#services/email/email.service.js';
 import { canGrantRole, isInScope, scopeFilter } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
@@ -170,11 +175,30 @@ export async function listUsers(actor, { page, limit, roleId, teamId, regionId, 
 }
 
 /**
+ * Emails a person their sign-in email and a one-time "set your password" link (never a password).
+ * Returns 'sent', 'off' (email isn't set up) or 'failed'. A failure never undoes the account.
+ */
+async function sendWelcomeEmail(user, actor) {
+  if (!emailService.status().enabled && config.isProduction) return 'off';
+  const token = await issueToken(user._id, TOKEN_TYPES.PASSWORD_RESET, config.auth.accountSetupTtlMs);
+  try {
+    const sent = await emailService.sendWelcome(user, token, { invitedBy: actor.name ?? 'Your admin' });
+    return sent === false ? 'off' : 'sent';
+  } catch (error) {
+    logger.error({ err: error, userId: String(user._id) }, 'Failed to send welcome email');
+    await revokeTokens(user._id, TOKEN_TYPES.PASSWORD_RESET);
+    return 'failed';
+  }
+}
+
+/**
  * Creates an account with a temporary password chosen by the admin. The admin shares the
- * email and password with the user, who must set their own password at first sign-in.
+ * email and password with the user, who must set their own password at first sign-in. With
+ * `sendWelcome` (the default) they also get an email with a link to set their password.
+ * Returns { user, welcomeEmail: 'sent' | 'off' | 'failed' | 'not_asked' }.
  */
 export async function createUser(actor, input, requestInfo) {
-  const { name, email, phone, title, password, roleId, teamId, regionId } = input;
+  const { name, email, phone, title, password, roleId, teamId, regionId, sendWelcome = true } = input;
 
   if (await User.exists({ email })) throw emailTaken();
   const role = await getAssignableRole(actor, roleId);
@@ -201,7 +225,34 @@ export async function createUser(actor, input, requestInfo) {
     requestInfo,
   });
 
-  return user.populate(USER_PUBLIC_POPULATE);
+  const welcomeEmail = sendWelcome ? await sendWelcomeEmail(user, actor) : 'not_asked';
+  return { user: await user.populate(USER_PUBLIC_POPULATE), welcomeEmail };
+}
+
+/**
+ * Sends (again) the welcome email with a fresh "set your password" link, e.g. for people
+ * imported before email was set up. Any earlier link stops working.
+ */
+export async function sendWelcome(actor, userId, requestInfo) {
+  const user = await findUserInScope(actor, userId);
+  await assertCanManage(actor, user);
+  if (!user.isActive) {
+    throw ApiError.badRequest('This account is deactivated', { code: 'USER_INACTIVE' });
+  }
+  if (!emailService.status().enabled && config.isProduction) {
+    throw ApiError.badRequest('Email isn’t set up yet', { code: 'EMAIL_OFF' });
+  }
+  const result = await sendWelcomeEmail(user, actor);
+  if (result === 'failed') {
+    throw new ApiError(502, 'Couldn’t send the email. Try again in a minute.', { code: 'EMAIL_FAILED' });
+  }
+  await recordAudit({
+    actor,
+    action: AUDIT_ACTIONS.USER_WELCOME_EMAIL,
+    target: { type: 'user', id: user._id },
+    requestInfo,
+  });
+  return { email: user.email };
 }
 
 export async function updateUser(actor, userId, updates, requestInfo) {
@@ -282,4 +333,8 @@ export async function resetUserPassword(actor, userId, { adminPassword, password
     target: { type: 'user', id: user._id },
     requestInfo,
   });
+  // Let them know (without the password), so a reset they didn't expect doesn't go unnoticed.
+  emailService
+    .sendPasswordResetByAdmin(user, { adminName: admin.name })
+    .catch((error) => logger.error({ err: error }, 'Failed to send password-reset notice'));
 }

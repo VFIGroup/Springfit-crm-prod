@@ -69,3 +69,19 @@ export const useImportMetaPage = () =>
 
 export const useDisconnectMetaPage = () =>
   useMetaMutation((pageId) => api.delete(`/integrations/meta/pages/${pageId}`))
+
+/** Account emails (AWS SES): whether sending is set up, the service and the From address. */
+export function useEmailIntegration({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.emailIntegration,
+    queryFn: ({ signal }) => api.get('/integrations/email', { signal }).then((res) => res.data.email),
+    enabled,
+  })
+}
+
+/** Sends a test email to the signed-in admin. Resolves to the address it went to. */
+export function useSendTestEmail() {
+  return useMutation({
+    mutationFn: () => api.post('/integrations/email/test').then((res) => res.data.to),
+  })
+}

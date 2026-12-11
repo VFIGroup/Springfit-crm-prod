@@ -1,0 +1,75 @@
+import { useEmailIntegration, useSendTestEmail } from '../../../api/integrations'
+import { MailIcon } from '../../../components/icons'
+import { useToast } from '../../../components/toast/useToast'
+import { Button } from '../../../components/ui/Button'
+import { Card, CardHeader } from '../../../components/ui/Card'
+import { Pill } from '../../../components/ui/Pill'
+import { Skeleton } from '../../../components/ui/Skeleton'
+
+/**
+ * Account emails (welcome links, forgot password, password changed), sent through AWS SES.
+ * Credentials live only in the server settings; this card shows the status and sends a test.
+ */
+export function EmailCard() {
+  const toast = useToast()
+  const status = useEmailIntegration()
+  const sendTest = useSendTestEmail()
+  const email = status.data
+
+  async function test() {
+    try {
+      const to = await sendTest.mutateAsync()
+      toast.success('Test email sent', `Check ${to} (and spam, the first time).`)
+    } catch (error) {
+      toast.error('Test email failed', error.message)
+    }
+  }
+
+  return (
+    <Card className="gap-4">
+      <CardHeader
+        title="Email"
+        subtitle="Welcome links for new people, forgot password and password-changed emails."
+        action={
+          email?.enabled && (
+            <Button variant="secondary" onClick={test} loading={sendTest.isPending} className="gap-2">
+              <MailIcon size={17} />
+              Send me a test email
+            </Button>
+          )
+        }
+      />
+      {status.isPending ? (
+        <Skeleton className="h-14 w-full rounded-control" />
+      ) : status.isError ? (
+        <p className="text-[0.8125rem] text-rose-ink">Couldn’t load the email status: {status.error.message}</p>
+      ) : email.enabled ? (
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-control border border-line px-4 py-3 text-[0.84375rem]">
+          <Pill tone="mint">On</Pill>
+          <span>
+            <span className="text-muted">Sent with </span>
+            <span className="font-semibold">{email.provider}</span>
+          </span>
+          <span className="min-w-0">
+            <span className="text-muted">From </span>
+            <span className="font-semibold break-all">{email.from}</span>
+          </span>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2 rounded-control border border-dashed border-field-line px-4 py-3.5 text-[0.84375rem] leading-relaxed text-ink-2">
+          <div className="flex items-center gap-2">
+            <Pill tone="neutral">Off</Pill>
+            <span className="font-semibold">No emails are sent yet.</span>
+          </div>
+          <p className="text-muted">
+            Set up AWS SES: verify the sending domain, ask AWS for production access, create SMTP credentials, then
+            add <span className="font-mono text-[0.78125rem]">SMTP_HOST</span>,{' '}
+            <span className="font-mono text-[0.78125rem]">SMTP_USER</span> and{' '}
+            <span className="font-mono text-[0.78125rem]">SMTP_PASS</span> to the server settings and restart. Until
+            then, admins reset passwords from Users.
+          </p>
+        </div>
+      )}
+    </Card>
+  )
+}

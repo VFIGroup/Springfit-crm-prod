@@ -5,6 +5,7 @@ export const AUDIT_ACTIONS = Object.freeze({
   USER_CREATE: 'user.create',
   USER_UPDATE: 'user.update',
   USER_PASSWORD_RESET: 'user.password_reset',
+  USER_WELCOME_EMAIL: 'user.welcome_email',
 
   ROLE_CREATE: 'role.create',
   ROLE_UPDATE: 'role.update',

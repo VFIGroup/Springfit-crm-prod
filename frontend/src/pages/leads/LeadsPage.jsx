@@ -34,10 +34,7 @@ import { LeadsTable } from "./LeadsTable";
 import { NewLeadsBanner } from "./NewLeadsBanner";
 import { MissedIvrList } from "./MissedIvrList";
 import { SearchField } from "../../components/SearchField";
-import {
-  DistributionBanner,
-  DistributionButton,
-} from "../distribution/DistributionEntry";
+import { DistributionButton } from "../distribution/DistributionEntry";
 import {
   formatCount,
   formatDuration,
@@ -381,8 +378,6 @@ export function LeadsPage() {
           </>
         }
       />
-
-      {can(P.LEAD_DISTRIBUTION_MANAGE) && <DistributionBanner />}
 
       {/* Managers browse by team → person under Leads in the sidebar (TeamsNav). */}
       <div className="flex gap-4 lg:min-h-0 lg:flex-1">

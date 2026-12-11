@@ -100,13 +100,27 @@ export const createLeadSchema = {
 
 const dateParam = (label) => z.coerce.date({ error: `${label} must be a valid date` }).optional();
 
+/**
+ * One or more of a fixed set: "meta" or "meta,google" in a query string, or an array in a body.
+ * Empty means no filter.
+ */
+const oneOrMore = (values) =>
+  z
+    .union([z.string(), z.array(z.string())])
+    .transform((value) =>
+      (Array.isArray(value) ? value : value.split(',')).map((item) => item.trim()).filter(Boolean),
+    )
+    .pipe(z.array(z.enum(values)).max(values.length))
+    .transform((list) => (list.length > 0 ? [...new Set(list)] : undefined))
+    .optional();
+
 /** Filters shared by the list and the export. */
 const leadFilterFields = {
   view: z.enum(Object.values(LEAD_VIEWS)).default(LEAD_VIEWS.ALL),
   search: z.string().trim().max(100).optional(),
-  source: z.enum(Object.values(LEAD_SOURCES)).optional(),
-  brand: z.enum(LEAD_BRAND_KEYS).optional(),
-  status: z.enum(Object.values(LEAD_STATUSES)).optional(),
+  source: oneOrMore(Object.values(LEAD_SOURCES)),
+  brand: oneOrMore(LEAD_BRAND_KEYS),
+  status: oneOrMore(Object.values(LEAD_STATUSES)),
   // IVR leads only: call result and MyOperator department.
   call: z.enum(IVR_CALL_RESULTS.map((result) => result.key)).optional(),
   department: z.string().trim().min(1).max(100).optional(),

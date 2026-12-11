@@ -22,6 +22,8 @@ router.use((_req, res, next) => {
 router.post('/login', loginLimiter, validate(loginSchema), authController.login);
 router.post('/refresh', authController.refresh);
 router.post('/logout', authController.logout);
+// Whether the "forgot password" email works, so the page can offer it or say to ask an admin.
+router.get('/options', authController.options);
 // Email-based reset: works once SMTP is configured.
 router.post('/forgot-password', emailLimiter, validate(forgotPasswordSchema), authController.forgotPassword);
 router.post('/reset-password', authLimiter, validate(resetPasswordSchema), authController.resetPassword);

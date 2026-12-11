@@ -1,20 +1,27 @@
 /**
  * Email templates. Each returns { subject, text, html }.
  * Always escape user-provided values (like names) before putting them in HTML.
+ * Inline styles and tables only: email clients ignore <style> blocks and modern CSS.
  */
 import { escapeHtml } from '#utils/string.js';
 
-const APP_NAME = 'SpringFit CRM';
+const APP_NAME = 'VFI CRM';
+const ACCENT = '#5856D6';
+const INK = '#1D1B2F';
+const MUTED = '#6B6A80';
 
 function layout(title, bodyHtml) {
   return `<!doctype html>
 <html>
-  <body style="margin:0;padding:24px;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#1f2937;">
-    <table role="presentation" width="100%" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;padding:32px;">
-      <tr><td>
-        <h2 style="margin:0 0 16px;">${escapeHtml(title)}</h2>
-        ${bodyHtml}
-        <p style="margin-top:32px;font-size:12px;color:#6b7280;">${APP_NAME}</p>
+  <body style="margin:0;padding:32px 16px;background:#F6F6FB;font-family:-apple-system,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;color:${INK};">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;">
+      <tr><td style="padding:0 8px 16px;font-size:15px;font-weight:700;letter-spacing:0.02em;color:${ACCENT};">${APP_NAME}</td></tr>
+      <tr><td style="background:#FFFFFF;border:1px solid #EEEEF4;border-radius:16px;padding:32px;">
+        <h1 style="margin:0 0 16px;font-size:20px;line-height:1.3;color:${INK};">${escapeHtml(title)}</h1>
+        <div style="font-size:15px;line-height:1.6;color:#3F3E55;">${bodyHtml}</div>
+      </td></tr>
+      <tr><td style="padding:16px 8px 0;font-size:12px;line-height:1.5;color:${MUTED};">
+        VFI Group · This is an automatic email from ${APP_NAME}. Please don't reply to it.
       </td></tr>
     </table>
   </body>
@@ -23,10 +30,12 @@ function layout(title, bodyHtml) {
 
 function button(link, label) {
   return `<p style="margin:24px 0;">
-    <a href="${escapeHtml(link)}" style="background:#2563eb;color:#ffffff;padding:12px 20px;border-radius:6px;text-decoration:none;display:inline-block;">${escapeHtml(label)}</a>
+    <a href="${escapeHtml(link)}" style="background:${ACCENT};color:#FFFFFF;padding:12px 22px;border-radius:10px;text-decoration:none;font-weight:600;display:inline-block;">${escapeHtml(label)}</a>
   </p>
-  <p style="font-size:13px;color:#6b7280;">Or paste this link into your browser:<br>${escapeHtml(link)}</p>`;
+  <p style="font-size:13px;color:${MUTED};">Or paste this link into your browser:<br><span style="word-break:break-all;">${escapeHtml(link)}</span></p>`;
 }
+
+const hours = (ms) => Math.round(ms / (60 * 60 * 1000));
 
 export function passwordResetTemplate({ name, link, expiresInMinutes }) {
   return {
@@ -51,6 +60,57 @@ export function passwordChangedTemplate({ name }) {
       `<p>Hi ${escapeHtml(name)},</p>
        <p>Your password was just changed and all devices were signed out.</p>
        <p><strong>If this wasn't you</strong>, reset your password immediately and contact your administrator.</p>`,
+    ),
+  };
+}
+
+/** A new account. Never carries the temporary password: the admin shares that themselves. */
+export function welcomeTemplate({ name, email, invitedBy, setupLink, signInLink, expiresInMs }) {
+  const valid = hours(expiresInMs);
+  return {
+    subject: `Welcome to ${APP_NAME}`,
+    text: `Hi ${name},\n\n${invitedBy} has created your ${APP_NAME} account.\n\nYour sign-in email: ${email}\n\nChoose your password with this link (it works once, for ${valid} hours):\n${setupLink}\n\nAfter that, sign in at ${signInLink}\n\nIf your admin gave you a temporary password, you can use that instead; you'll be asked to choose your own.`,
+    html: layout(
+      `Welcome to ${APP_NAME}`,
+      `<p>Hi ${escapeHtml(name)},</p>
+       <p>${escapeHtml(invitedBy)} has created your ${APP_NAME} account.</p>
+       <p style="margin:16px 0;padding:12px 16px;background:#F6F6FB;border-radius:10px;">
+         Your sign-in email<br><strong style="color:${INK};">${escapeHtml(email)}</strong>
+       </p>
+       <p>Choose your password to get started:</p>
+       ${button(setupLink, 'Set your password')}
+       <p>The link works once, for ${valid} hours. After that, sign in at
+         <a href="${escapeHtml(signInLink)}" style="color:${ACCENT};">${escapeHtml(signInLink)}</a>.</p>
+       <p style="font-size:13px;color:${MUTED};">If your admin gave you a temporary password, you can use that instead; you'll be asked to choose your own.</p>`,
+    ),
+  };
+}
+
+/** An admin set a new temporary password for this person (they don't get the password by email). */
+export function passwordResetByAdminTemplate({ name, adminName, signInLink }) {
+  return {
+    subject: `Your ${APP_NAME} password was reset`,
+    text: `Hi ${name},\n\n${adminName} reset your ${APP_NAME} password and signed you out on all devices. Ask them for your temporary password, then sign in at ${signInLink} and choose your own.\n\nIf you didn't expect this, contact your administrator.`,
+    html: layout(
+      'Your password was reset',
+      `<p>Hi ${escapeHtml(name)},</p>
+       <p>${escapeHtml(adminName)} reset your password and signed you out on all devices.</p>
+       <p>Ask them for your temporary password, then sign in and choose your own.</p>
+       ${button(signInLink, `Sign in to ${APP_NAME}`)}
+       <p style="font-size:13px;color:${MUTED};">If you didn't expect this, contact your administrator.</p>`,
+    ),
+  };
+}
+
+/** Admin → Integrations → Email: checks that sending works end to end. */
+export function testEmailTemplate({ name }) {
+  return {
+    subject: `${APP_NAME} test email`,
+    text: `Hi ${name},\n\nThis is a test email from ${APP_NAME}. If you're reading it, email sending works.`,
+    html: layout(
+      'Email is working',
+      `<p>Hi ${escapeHtml(name)},</p>
+       <p>This is a test email from ${APP_NAME}. If you're reading it, email sending works.</p>`,
     ),
   };
 }

@@ -6,8 +6,9 @@ import { Router } from 'express';
 import { PERMISSIONS } from '#constants/permissions.js';
 import { authenticate } from '#middlewares/authenticate.js';
 import { requirePermission } from '#middlewares/authorize.js';
-import { authLimiter } from '#middlewares/rate-limiter.js';
+import { authLimiter, emailLimiter } from '#middlewares/rate-limiter.js';
 import { validate } from '#middlewares/validate.js';
+import * as emailSettings from './email/email-settings.controller.js';
 import * as metaPages from './meta/meta-pages.controller.js';
 import {
   connectPagesSchema,
@@ -20,6 +21,10 @@ import {
 const router = Router();
 
 router.use(authenticate, requirePermission(PERMISSIONS.INTEGRATION_MANAGE));
+
+// Account emails (AWS SES over SMTP): status, and a test email to yourself.
+router.get('/email', emailSettings.getStatus);
+router.post('/email/test', emailLimiter, emailSettings.sendTest);
 
 router.get('/meta', metaPages.getIntegration);
 router.post('/meta/login', authLimiter, metaPages.startLogin);

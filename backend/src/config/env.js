@@ -168,6 +168,8 @@ const envSchema = z
 
     BCRYPT_SALT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
     PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().positive().default(15),
+    // The "set your password" link in a new person's welcome email.
+    ACCOUNT_SETUP_TTL_HOURS: z.coerce.number().int().positive().max(168).default(72),
 
     // Encrypts lead phone numbers and emails at rest. 32+ random bytes, base64-encoded.
     // Losing it makes stored contact details unreadable: keep it in your secrets manager.
@@ -195,7 +197,7 @@ const envSchema = z
     COOKIE_SAME_SITE: z.enum(['strict', 'lax', 'none']).default('strict'),
     COOKIE_DOMAIN: z.string().optional(),
 
-    EMAIL_FROM: z.string().default('SpringFit CRM <no-reply@springfit.local>'),
+    EMAIL_FROM: z.string().default('VFI CRM <no-reply@vfigroup.org>'),
     SMTP_HOST: z.string().optional(),
     SMTP_PORT: z.coerce.number().int().positive().default(587),
     SMTP_SECURE: booleanString,
@@ -313,8 +315,8 @@ const envSchema = z
       });
     }
 
-    // SMTP is optional, even in production: accounts are managed by admins, so email is only
-    // used for the optional "forgot password" link. Without it those emails are skipped.
+    // SMTP is optional, even in production: accounts are managed by admins, so email only carries
+    // account emails (welcome, forgot password, password changed). Without it they're skipped.
     if (env.NODE_ENV !== 'production') return;
     if (env.BCRYPT_SALT_ROUNDS < 10) {
       ctx.addIssue({
@@ -369,6 +371,7 @@ export const config = Object.freeze({
     sessionTtlMs: env.SESSION_TTL_HOURS * 60 * 60 * 1000,
     bcryptSaltRounds: env.BCRYPT_SALT_ROUNDS,
     passwordResetTtlMs: env.PASSWORD_RESET_TTL_MINUTES * 60 * 1000,
+    accountSetupTtlMs: env.ACCOUNT_SETUP_TTL_HOURS * 60 * 60 * 1000,
   },
 
   leads: {

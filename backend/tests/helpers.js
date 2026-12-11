@@ -69,6 +69,14 @@ export async function startTestServer({ env = {} } = {}) {
   mock.method(emailService, 'sendPasswordChanged', async (user) => {
     outbox.push({ type: 'password-changed', to: user.email });
   });
+  mock.method(emailService, 'sendWelcome', async (user, token, { invitedBy }) => {
+    outbox.push({ type: 'welcome', to: user.email, token, invitedBy });
+    return true;
+  });
+  mock.method(emailService, 'sendPasswordResetByAdmin', async (user, { adminName }) => {
+    outbox.push({ type: 'reset-by-admin', to: user.email, adminName });
+    return true;
+  });
 
   await connectDatabase(mongod.getUri());
   await ensureDefaultRoles();

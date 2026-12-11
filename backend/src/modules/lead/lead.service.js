@@ -114,9 +114,12 @@ export function buildLeadFilter(actor, filters) {
   if (!searchingAll) conditions.push(viewCondition(actor, filters.view));
   if (filters.leadIds?.length) conditions.push({ _id: { $in: filters.leadIds } });
   if (filters.search) conditions.push(searchCondition(filters.search));
-  if (filters.source) conditions.push({ source: filters.source });
-  if (filters.brand) conditions.push({ brand: filters.brand });
-  if (filters.status) conditions.push({ status: filters.status });
+  for (const field of ['source', 'brand', 'status']) {
+    const picked = filters[field];
+    if (!picked?.length) continue;
+    // One value, or several (any of them).
+    conditions.push({ [field]: Array.isArray(picked) ? { $in: picked } : picked });
+  }
   if (filters.call) {
     const result = IVR_CALL_RESULTS.find((item) => item.key === filters.call);
     conditions.push({ source: LEAD_SOURCES.IVR, 'campaign.formName': result.formName });

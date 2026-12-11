@@ -34,7 +34,7 @@ function NavCount({ count, value }) {
   return <span className="ml-auto text-xs font-semibold text-muted">{value}</span>
 }
 
-function NavItem({ item, collapsed, onNavigate, counts, noTooltip = false, className }) {
+function NavItem({ item, collapsed, onNavigate, onClick, counts, noTooltip = false, className }) {
   const Icon = item.icon
   const { triggerProps, tooltip } = useSideTooltip(collapsed && !noTooltip)
   const countValue = item.count ? (counts[item.count.key] ?? 0) : 0
@@ -46,7 +46,7 @@ function NavItem({ item, collapsed, onNavigate, counts, noTooltip = false, class
   return (
     <NavLink
       to={item.path}
-      onClick={onNavigate}
+      onClick={onClick ?? onNavigate}
       {...triggerProps}
       className={({ isActive }) =>
         cn(
@@ -152,7 +152,23 @@ function LeadsGroup({ item, collapsed, onNavigate, counts }) {
   return (
     <div className="flex flex-col">
       <div className="relative flex items-center">
-        <NavItem item={item} collapsed={false} onNavigate={onNavigate} counts={counts} className="flex-1 pr-10" />
+        <NavItem
+          item={item}
+          collapsed={false}
+          onNavigate={onNavigate}
+          counts={counts}
+          className="flex-1 pr-10"
+          // Already on Leads: clicking it again opens or closes the teams, and keeps the filters.
+          onClick={(event) => {
+            if (onLeads) {
+              event.preventDefault()
+              setOpen(!open)
+            } else {
+              setOpen(true)
+              onNavigate?.()
+            }
+          }}
+        />
         <button
           type="button"
           onClick={() => setOpen(!open)}

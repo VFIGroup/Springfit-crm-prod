@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import request from 'supertest';
-import { API, PASSWORD, startTestServer, uniqueEmail } from './helpers.js';
+import { API, PASSWORD, startTestServer, uniqueEmail, waitFor } from './helpers.js';
 
 const TEMP_PASSWORD = 'TempPass123';
 
@@ -180,6 +180,11 @@ describe('Admin password reset', () => {
       action: 'user.password_reset',
     });
     assert.ok(log);
+    // They're told by email, without the password.
+    const notice = await waitFor(() =>
+      server.outbox.find((mail) => mail.type === 'reset-by-admin' && mail.to === caller.user.email),
+    );
+    assert.equal(notice.adminName, 'Asha Admin');
   });
 
   it("can't be used on yourself or on someone with more access", async () => {
@@ -322,5 +327,67 @@ describe('Changing a user', () => {
   it('only roles with audit.view can read the audit log', async () => {
     const caller = await server.signedIn({ team: teamA });
     assert.equal((await caller.api.get('/audit-logs')).status, 403);
+  });
+});
+
+describe('Welcome emails', () => {
+  it('a new person gets a "set your password" link that works once', async () => {
+    const body = newUserBody();
+    const res = await admin.api.post('/users', body);
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.welcomeEmail, 'sent');
+
+    const mail = server.outbox.find((item) => item.type === 'welcome' && item.to === body.email);
+    assert.ok(mail?.token);
+    assert.equal(mail.invitedBy, 'Asha Admin');
+
+    const set = await request(server.app)
+      .post(`${API}/auth/reset-password`)
+      .send({ token: mail.token, password: 'MyOwnPass789' });
+    assert.equal(set.status, 200);
+    const { res: loginRes } = await server.login(body.email, 'MyOwnPass789');
+    assert.equal(loginRes.status, 200);
+    assert.equal(loginRes.body.data.user.mustChangePassword, false);
+
+    const again = await request(server.app)
+      .post(`${API}/auth/reset-password`)
+      .send({ token: mail.token, password: 'Another123' });
+    assert.equal(again.status, 400);
+  });
+
+  it('can be skipped, and sent again later with a fresh link', async () => {
+    const body = newUserBody();
+    const res = await admin.api.post('/users', { ...body, sendWelcome: false });
+    assert.equal(res.body.data.welcomeEmail, 'not_asked');
+    assert.ok(!server.outbox.some((item) => item.type === 'welcome' && item.to === body.email));
+
+    const id = res.body.data.user.id;
+    assert.equal((await admin.api.post(`/users/${id}/welcome-email`)).status, 200);
+    assert.equal((await admin.api.post(`/users/${id}/welcome-email`)).status, 200);
+    const links = server.outbox.filter((item) => item.type === 'welcome' && item.to === body.email);
+    assert.equal(links.length, 2);
+
+    // Only the newest link works.
+    const old = await request(server.app)
+      .post(`${API}/auth/reset-password`)
+      .send({ token: links[0].token, password: 'MyOwnPass789' });
+    assert.equal(old.status, 400);
+
+    const exec = await server.signedIn({ team: teamA });
+    assert.equal((await exec.api.post(`/users/${id}/welcome-email`)).status, 403);
+    const log = await server.models.AuditLog.findOne({ targetId: id, action: 'user.welcome_email' });
+    assert.ok(log);
+  });
+
+  it('the sign-in pages know whether forgot-password emails work', async () => {
+    const res = await request(server.app).get(`${API}/auth/options`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.passwordResetByEmail, true);
+
+    const status = await superAdmin.api.get('/integrations/email');
+    assert.equal(status.status, 200);
+    assert.equal(status.body.data.email.enabled, false);
+    assert.equal((await superAdmin.api.post('/integrations/email/test')).body.code, 'EMAIL_OFF');
+    assert.equal((await admin.api.get('/integrations/email')).status, 403);
   });
 });
