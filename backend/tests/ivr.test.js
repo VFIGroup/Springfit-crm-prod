@@ -9,6 +9,7 @@ let server;
 let Lead;
 let LeadActivity;
 let IvrCall;
+let IvrAgent;
 let Notification;
 let DistributionSettings;
 let ingestLead;
@@ -25,7 +26,14 @@ let callCounter = 0;
 const nextPhone = () => `+91 96${String(++phoneCounter).padStart(8, '0')}`;
 
 /** A MyOperator call arriving (the same steps as processMyOperatorCall). */
-async function call({ phone = nextPhone(), brand = 'springfit', status = 'missed', at = new Date() } = {}) {
+async function call({
+  phone = nextPhone(),
+  brand = 'springfit',
+  status = 'missed',
+  at = new Date(),
+  answeredBy = null,
+  agentInfo = null,
+} = {}) {
   const callId = `myoperator:test-${++callCounter}`;
   const result = await ingestLead(
     {
@@ -48,6 +56,8 @@ async function call({ phone = nextPhone(), brand = 'springfit', status = 'missed
       duration: status === 'answered' ? 65 : null,
       agentsTried: [{ name: 'Agent One', result: 'not_answered' }],
       department: 'Sales',
+      answeredBy,
+      agentInfo,
     },
   );
   await ivr.ivrIdle();
@@ -71,6 +81,7 @@ async function resetDesk() {
     Lead.deleteMany({}),
     LeadActivity.deleteMany({}),
     IvrCall.deleteMany({}),
+    IvrAgent.deleteMany({}),
     Notification.deleteMany({}),
     server.models.User.updateMany({ team: desk._id }, { $set: { team: null } }),
     server.models.Team.updateOne({ _id: desk._id }, { $set: { autoAssign: true, onlineOnly: false } }),
@@ -83,6 +94,7 @@ before(async () => {
   ({ Lead } = await import('#modules/lead/lead.model.js'));
   ({ LeadActivity } = await import('#modules/lead/lead-activity.model.js'));
   ({ IvrCall } = await import('#modules/ivr/ivr-call.model.js'));
+  ({ IvrAgent } = await import('#modules/ivr/ivr-agent.model.js'));
   ({ Notification } = await import('#modules/notification/notification.model.js'));
   ({ DistributionSettings } = await import('#modules/distribution/distribution-settings.model.js'));
   ({ ingestLead } = await import('#modules/lead/lead-intake.service.js'));
@@ -552,5 +564,117 @@ describe('IVR desk: IVR leads from before the desk', () => {
     const lead = await leadOf(id);
     assert.equal(lead.ivrCallCount, 1);
     assert.equal(lead.lastIvrCall.status, 'answered');
+  });
+});
+
+describe('IVR: answered calls go to the person who answered', () => {
+  it('gives an answered call to the CRM person with the agent’s email', async () => {
+    const khushnuma = await server.signedIn({
+      role: 'sales-exec',
+      team: springfit,
+      name: 'Khushnuma Springfit',
+      email: 'khushnuma.agent@example.com',
+    });
+    const { id } = await call({
+      status: 'answered',
+      answeredBy: 'Khushnuma',
+      agentInfo: { uuid: 'agent-k', email: 'Khushnuma.Agent@example.com', contact: '+919800000001' },
+    });
+    const lead = await leadOf(id);
+    assert.equal(String(lead.assignedTo), String(khushnuma.user._id));
+    assert.ok(lead.handedOverAt, 'off the desk');
+    assert.equal(lead.ivrHandover, 'answered');
+
+    const mine = (await khushnuma.api.get('/leads?view=mine')).body.data.leads;
+    assert.deepEqual(
+      mine.map((item) => item.id),
+      [id],
+    );
+    const note = await Notification.findOne({ user: khushnuma.user._id, 'data.answered': true }).lean();
+    assert.match(note.body, /You answered this call/);
+    const handedOver = await LeadActivity.findOne({ lead: id, type: 'handed_over' }).lean();
+    assert.equal(handedOver.data.via, 'ivr_answered');
+    assert.equal(handedOver.data.agent, 'Khushnuma');
+  });
+
+  it('keeps calls of an agent nobody is linked to on the desk, and gives them out once linked', async () => {
+    const laxmi = await server.signedIn({ role: 'sales-exec', team: springfit, name: 'Laxmi Durfi' });
+    const { id } = await call({ status: 'answered', answeredBy: 'Laxmi', agentInfo: { uuid: 'agent-l' } });
+    assert.equal(await owner(id), '', 'nobody matched yet');
+
+    const { agents, people } = (await superAdmin.api.get('/ivr/agents')).body.data;
+    const agent = agents.find((item) => item.name === 'Laxmi');
+    assert.equal(agent.user, null);
+    assert.equal(agent.waiting, 1);
+    assert.deepEqual(
+      agent.suggestions.map((item) => item.name),
+      ['Laxmi Durfi'],
+    );
+    assert.ok(people.some((person) => person.id === String(laxmi.user._id)));
+
+    assert.equal(
+      (await springfitPeople[0].api.patch(`/ivr/agents/${agent.id}`, { userId: null })).status,
+      403,
+    );
+    const linked = await superAdmin.api.patch(`/ivr/agents/${agent.id}`, { userId: String(laxmi.user._id) });
+    assert.equal(linked.status, 200, JSON.stringify(linked.body));
+    assert.equal(linked.body.data.agent.given, 1);
+    assert.equal(await owner(id), String(laxmi.user._id));
+
+    // Her next answered call goes to her straight away.
+    const next = await call({ status: 'answered', answeredBy: 'Laxmi', agentInfo: { uuid: 'agent-l' } });
+    assert.equal(await owner(next.id), String(laxmi.user._id));
+  });
+
+  it('rebuilds agents from calls stored before agents were kept', async () => {
+    const { id } = await call({ status: 'answered', answeredBy: 'Rekha' });
+    await IvrCall.updateMany({}, { $set: { agent: null } });
+    await IvrAgent.deleteMany({});
+    const { agents } = (await superAdmin.api.get('/ivr/agents')).body.data;
+    const rekha = agents.find((item) => item.name === 'Rekha');
+    assert.equal(rekha.answered, 1);
+    assert.equal(rekha.waiting, 1);
+    const stored = await IvrCall.findOne({ lead: id }).lean();
+    assert.equal(String(stored.agent), rekha.id);
+  });
+});
+
+describe('IVR: Missed IVR list for sales teams', () => {
+  it('shows a salesperson the missed calls of their brand, to pick up as their own', async () => {
+    const [ravi, sana] = springfitPeople;
+    const missed = await call({ status: 'missed' });
+    await call({ status: 'missed', brand: 'serta' });
+
+    const list = (await ravi.api.get('/leads/missed-ivr')).body.data;
+    assert.equal(list.brand, 'springfit');
+    assert.deepEqual(
+      list.leads.map((lead) => lead.id),
+      [missed.id],
+      'only their brand',
+    );
+    assert.equal((await ravi.api.get('/leads/summary')).body.data.missedIvr, 1);
+    assert.equal((await ravi.api.get('/leads')).body.data.leads.length, 0, 'not in their leads yet');
+
+    const picked = await ravi.api.post(`/leads/${missed.id}/pick-up`);
+    assert.equal(picked.status, 200, JSON.stringify(picked.body));
+    assert.equal(picked.body.data.lead.assignedTo.id, String(ravi.user._id));
+    assert.equal(picked.body.data.lead.ivrHandover, 'picked_up');
+    assert.equal((await ravi.api.get('/leads/missed-ivr')).body.data.leads.length, 0, 'gone from the list');
+    assert.equal((await ravi.api.get('/leads?view=mine')).body.data.leads[0].id, missed.id);
+
+    const late = await sana.api.post(`/leads/${missed.id}/pick-up`);
+    assert.equal(late.status, 409);
+    assert.equal(late.body.code, 'ALREADY_TAKEN');
+    const activity = await LeadActivity.findOne({ lead: missed.id, type: 'handed_over' }).lean();
+    assert.equal(activity.data.via, 'ivr_pickup');
+  });
+
+  it('is only for people in a brand team, and only for calls nobody has', async () => {
+    const loner = await server.signedIn({ role: 'sales-exec', name: 'Lone Ranger' });
+    const missed = await call({ status: 'missed' });
+    assert.equal((await loner.api.get('/leads/summary')).body.data.missedIvr, null);
+    assert.equal((await loner.api.post(`/leads/${missed.id}/pick-up`)).status, 403);
+    const serta = await call({ status: 'missed', brand: 'serta' });
+    assert.equal((await springfitPeople[0].api.post(`/leads/${serta.id}/pick-up`)).status, 404);
   });
 });

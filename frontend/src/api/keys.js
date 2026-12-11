@@ -41,7 +41,7 @@ export const queryKeys = {
   ivrSummary: ['ivr', 'summary'],
   ivrLeads: (filters) => ['ivr', 'leads', filters],
   ivrHandoverTargets: ['ivr', 'handover-targets'],
-  ivrCandidates: ['ivr', 'candidates'],
+  ivrAgents: ['ivr', 'agents'],
   ivrCalls: (leadId) => ['leads', 'ivr-calls', leadId],
   metaIntegration: ['integrations', 'meta'],
   metaLoginSession: (id) => ['integrations', 'meta', 'login', id],

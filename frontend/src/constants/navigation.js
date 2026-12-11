@@ -34,6 +34,8 @@ export const NAV_SECTIONS = [
         icon: UsersIcon,
         permissions: ['lead.view'],
         count: { key: 'newLeads', style: 'pill' },
+        // Managers get their teams and people under Leads (pages/leads/TeamsNav.jsx).
+        subnav: 'teams',
       },
       {
         label: 'IVR desk',

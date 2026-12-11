@@ -25,6 +25,7 @@ import { IvrCall } from '#modules/ivr/ivr-call.model.js';
 import { Lead } from '#modules/lead/lead.model.js';
 import {
   assignFromPool,
+  isAbsentToday,
   leadWorkerRoleIds,
   loadTeamPool,
   openLeadCounts,
@@ -544,7 +545,7 @@ async function describeTeam(team, settings, assignedToday) {
   const [members, workerRoles, pool] = await Promise.all([
     User.find({ team: team._id, isActive: true })
       .sort({ name: 1 })
-      .select('name title role inRotation distributionWeight lastAutoAssignedAt')
+      .select('name title role inRotation absentOn distributionWeight lastAutoAssignedAt')
       .populate('role', 'name')
       .lean(),
     leadWorkerRoleIds(),
@@ -581,6 +582,7 @@ async function describeTeam(team, settings, assignedToday) {
         role: member.role ? { id: idOf(member.role), name: member.role.name } : null,
         canTakeLeads: Boolean(member.role && workers.has(String(member.role._id))),
         inRotation: member.inRotation !== false,
+        absentToday: isAbsentToday(member, new Date()),
         online: isOnline(member._id),
         weight: member.distributionWeight ?? 1,
         open: open.get(id) ?? 0,

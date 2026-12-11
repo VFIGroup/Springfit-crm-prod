@@ -20,6 +20,11 @@ export const listDeskLeadsSchema = {
   }),
 };
 
+export const linkAgentSchema = {
+  params: idParams('Agent id'),
+  body: z.object({ userId: objectId('Person').nullable() }).strict(),
+};
+
 export const assignDeskLeadSchema = {
   params: idParams('Lead id'),
   body: z

@@ -19,7 +19,7 @@ import {
 } from '#constants/leads.js';
 import { canUseIvrDesk } from '#modules/ivr/ivr-desk.js';
 import { streamCallRecording } from '#modules/ivr/ivr-recording.js';
-import { listCalls } from '#modules/ivr/ivr.service.js';
+import { listCalls, listMissedCalls, missedCallCount, pickUpMissedCall } from '#modules/ivr/ivr.service.js';
 import { sendSuccess } from '#utils/api-response.js';
 import { getRequestInfo } from '#utils/request.js';
 import * as leadTeams from './lead-teams.service.js';
@@ -68,7 +68,24 @@ export async function listLeads(req, res) {
 }
 
 export async function getSummary(req, res) {
-  sendSuccess(res, { data: await leadService.getSummary(req.user) });
+  const [summary, missedIvr] = await Promise.all([
+    leadService.getSummary(req.user),
+    missedCallCount(req.user),
+  ]);
+  sendSuccess(res, { data: { ...summary, missedIvr } });
+}
+
+/** Missed IVR calls of the person's brand team, waiting to be picked up. */
+export async function listMissedIvr(req, res) {
+  sendSuccess(res, { data: await listMissedCalls(req.user, req.query) });
+}
+
+export async function pickUpMissedIvr(req, res) {
+  const lead = await pickUpMissedCall(req.user, req.params.id);
+  sendSuccess(res, {
+    message: 'The call is yours',
+    data: { lead: await leadService.getLead(req.user, lead._id) },
+  });
 }
 
 export async function getFutureSummary(req, res) {

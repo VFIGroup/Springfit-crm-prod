@@ -289,7 +289,7 @@ describe('Transfer requests', () => {
     const closed = await leadOwnedBy(ravi);
     const t2 = (await ravi.api.post(`/leads/${closed}/transfers`, { toUserId: String(sana.user._id) })).body
       .data.transfer;
-    await ravi.api.post(`/leads/${closed}/status`, { status: 'sale' });
+    await ravi.api.post(`/leads/${closed}/status`, { note: 'Spoke to them', status: 'sale' });
     assert.equal((await LeadTransfer.findById(t2.id)).cancelReason, 'closed');
   });
 

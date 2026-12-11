@@ -1,11 +1,13 @@
-import { NavLink } from 'react-router'
+import { useEffect, useRef, useState } from 'react'
+import { NavLink, useLocation } from 'react-router'
 import { useAuth } from '../auth/useAuth'
 import { NAV_SECTIONS } from '../constants/navigation'
 import { cn } from '../lib/cn'
 import { focusRing } from '../lib/styles'
 import { useNavCounts } from '../api/leads'
 import { BrandMark } from './BrandMark'
-import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from './icons'
+import { TeamsTree, useShowLeadTeams } from '../pages/leads/TeamsNav'
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon } from './icons'
 import { Eyebrow } from './ui/Card'
 import { Pill } from './ui/Pill'
 import { UserMenu } from './UserMenu'
@@ -32,9 +34,9 @@ function NavCount({ count, value }) {
   return <span className="ml-auto text-xs font-semibold text-muted">{value}</span>
 }
 
-function NavItem({ item, collapsed, onNavigate, counts }) {
+function NavItem({ item, collapsed, onNavigate, counts, noTooltip = false, className }) {
   const Icon = item.icon
-  const { triggerProps, tooltip } = useSideTooltip(collapsed)
+  const { triggerProps, tooltip } = useSideTooltip(collapsed && !noTooltip)
   const countValue = item.count ? (counts[item.count.key] ?? 0) : 0
   const isPillCount = item.count?.style === 'pill'
   const tooltipLabel = countValue
@@ -53,6 +55,7 @@ function NavItem({ item, collapsed, onNavigate, counts }) {
           focusRing,
           'focus-visible:outline-offset-0',
           isActive && 'bg-accent-tint font-semibold text-accent hover:bg-accent-tint hover:text-accent',
+          className,
         )
       }
     >
@@ -73,6 +76,101 @@ function NavItem({ item, collapsed, onNavigate, counts }) {
   )
 }
 
+const FLYOUT_CLOSE_MS = 220
+
+/** Leads with the manager's teams under it: a tree when the sidebar is open, a pop-out when collapsed. */
+function LeadsGroup({ item, collapsed, onNavigate, counts }) {
+  const { pathname } = useLocation()
+  const onLeads = pathname === '/leads'
+  const [open, setOpen] = useState(onLeads)
+  const [flyout, setFlyout] = useState(null) // { top, left } beside the icon
+  const busy = useRef(false)
+  const timer = useRef(null)
+  const anchor = useRef(null)
+
+  useEffect(() => {
+    if (onLeads) setOpen(true)
+  }, [onLeads])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  useEffect(() => {
+    if (!collapsed) setFlyout(null)
+  }, [collapsed])
+
+  function showFlyout() {
+    clearTimeout(timer.current)
+    const box = anchor.current.getBoundingClientRect()
+    setFlyout({ top: Math.max(12, Math.min(box.top - 8, window.innerHeight - 420)), left: box.right + 12 })
+  }
+  function hideFlyout() {
+    clearTimeout(timer.current)
+    timer.current = setTimeout(function close() {
+      if (busy.current) timer.current = setTimeout(close, FLYOUT_CLOSE_MS)
+      else setFlyout(null)
+    }, FLYOUT_CLOSE_MS)
+  }
+
+  if (collapsed) {
+    return (
+      <div ref={anchor} onMouseEnter={showFlyout} onMouseLeave={hideFlyout} onFocus={showFlyout}>
+        <NavItem item={item} collapsed onNavigate={onNavigate} counts={counts} noTooltip />
+        {flyout && (
+          <div
+            role="dialog"
+            aria-label="Leads by team"
+            style={{ top: flyout.top, left: flyout.left }}
+            onMouseEnter={() => clearTimeout(timer.current)}
+            onMouseLeave={hideFlyout}
+            onKeyDown={(event) => event.key === 'Escape' && setFlyout(null)}
+            className="fixed z-40 flex max-h-[min(36rem,calc(100vh-1.5rem))] w-72 flex-col rounded-2xl border border-line bg-surface p-2 shadow-card motion-safe:animate-rise"
+          >
+            <NavLink
+              to="/leads"
+              onClick={onNavigate}
+              className={cn(
+                'flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-bold text-ink hover:bg-page',
+                focusRing,
+              )}
+            >
+              Leads
+              <NavCount count={item.count} value={counts[item.count?.key] ?? 0} />
+            </NavLink>
+            <div className="my-1.5 h-px bg-line" aria-hidden="true" />
+            <div className="min-h-0 overflow-y-auto px-0.5 scrollbar-thin">
+              <TeamsTree
+                onNavigate={onNavigate}
+                onBusyChange={(value) => {
+                  busy.current = value
+                }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-col">
+      <div className="relative flex items-center">
+        <NavItem item={item} collapsed={false} onNavigate={onNavigate} counts={counts} className="flex-1 pr-10" />
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          aria-label={open ? 'Hide teams' : 'Show teams'}
+          className={cn(
+            'absolute right-1.5 flex size-7 cursor-pointer items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface hover:text-ink',
+            focusRing,
+          )}
+        >
+          <ChevronDownIcon size={15} className={cn('transition-transform', !open && '-rotate-90')} />
+        </button>
+      </div>
+      {open && <TeamsTree onNavigate={onNavigate} className="mt-1 mb-2 ml-3 border-l border-line pl-2" />}
+    </div>
+  )
+}
+
 /**
  * App sidebar. The logo stays at the top and the signed-in user at the bottom; the menu
  * between them scrolls on its own, so any number of tabs fits on any screen height.
@@ -86,6 +184,7 @@ function NavItem({ item, collapsed, onNavigate, counts }) {
 export function Sidebar({ collapsed = false, onToggleCollapse, onNavigate, onClose, className }) {
   const { canAny } = useAuth()
   const counts = useNavCounts()
+  const showTeams = useShowLeadTeams()
 
   const sections = NAV_SECTIONS.map((section) => ({
     ...section,
@@ -147,9 +246,13 @@ export function Sidebar({ collapsed = false, onToggleCollapse, onNavigate, onClo
                     <Eyebrow className={cn('px-3 pb-2', index > 0 && 'pt-5')}>{section.title}</Eyebrow>
                   )}
               {collapsed && section.title && <span className="sr-only">{section.title}</span>}
-              {section.items.map((item) => (
-                <NavItem key={item.path} item={item} collapsed={collapsed} onNavigate={onNavigate} counts={counts} />
-              ))}
+              {section.items.map((item) =>
+                item.subnav === 'teams' && showTeams ? (
+                  <LeadsGroup key={item.path} item={item} collapsed={collapsed} onNavigate={onNavigate} counts={counts} />
+                ) : (
+                  <NavItem key={item.path} item={item} collapsed={collapsed} onNavigate={onNavigate} counts={counts} />
+                ),
+              )}
             </div>
           ))}
         </nav>

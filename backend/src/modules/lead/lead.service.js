@@ -382,6 +382,13 @@ function statusUpdate(actor, lead, { status, followUpAt, junkReason, junkNote },
   return { set, data };
 }
 
+/** Every status change needs remarks: why it changed, for whoever picks the lead up next. */
+function requireRemarks(change, note) {
+  if (change && !note) {
+    throw ApiError.badRequest('Write remarks to change the status', { code: 'REMARKS_REQUIRED' });
+  }
+}
+
 /** Saves the change if the lead is still as we read it; a reopened duplicate gets a clear error. */
 async function saveFlowUpdate(lead, update) {
   try {
@@ -418,6 +425,7 @@ export async function changeStatus(actor, leadId, input) {
   const now = new Date();
   const change = statusUpdate(actor, lead, input, now);
   if (!change) return getLead(actor, lead._id);
+  requireRemarks(change, input.note);
 
   await saveFlowUpdate(lead, { $set: change.set });
   if (!change.set.isOpen) await cancelPendingTransfers([lead._id], TRANSFER_CANCEL_REASONS.CLOSED, actor.id);
@@ -425,7 +433,7 @@ export async function changeStatus(actor, leadId, input) {
     lead: lead._id,
     type: LEAD_ACTIVITY_TYPES.STATUS_CHANGED,
     actor: actor.id,
-    data: change.data,
+    data: { ...change.data, note: input.note },
   });
   return getLead(actor, lead._id);
 }
@@ -443,6 +451,7 @@ export async function logCall(actor, leadId, { outcome, note, ...statusInput }) 
   }
   const now = new Date();
   const change = statusUpdate(actor, lead, statusInput, now);
+  requireRemarks(change, note);
   const attempt = (lead.callAttempts ?? 0) + 1;
 
   await saveFlowUpdate(lead, {

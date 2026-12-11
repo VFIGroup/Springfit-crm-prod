@@ -22,11 +22,12 @@ export function useLeadConfig() {
 }
 
 /** Paginated, filtered list. Keeps showing the previous page while the next one loads. */
-export function useLeads(filters) {
+export function useLeads(filters, { enabled = true } = {}) {
   return useQuery({
     queryKey: queryKeys.leadList(filters),
     queryFn: ({ signal }) => api.get('/leads', { query: filters, signal }).then((res) => res.data),
     placeholderData: keepPreviousData,
+    enabled,
   })
 }
 
@@ -184,6 +185,22 @@ export function useMoveLeads() {
   return useLeadMutation(({ userId, ...body }) =>
     api.post(`/leads/people/${userId}/move-leads`, body).then((res) => res.data),
   )
+}
+
+/** Missed IVR calls of the signed-in person's brand team, waiting to be picked up. */
+export function useMissedIvr(query, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: ['leads', 'missed-ivr', query],
+    queryFn: ({ signal }) => api.get('/leads/missed-ivr', { query, signal }).then((res) => res.data),
+    placeholderData: keepPreviousData,
+    refetchInterval: LIVE_POLL_MS,
+    enabled,
+  })
+}
+
+/** Picks up a missed call: it becomes the signed-in person's lead. */
+export function usePickUpMissedIvr() {
+  return useLeadMutation((leadId) => api.post(`/leads/${leadId}/pick-up`).then((res) => res.data.lead))
 }
 
 /** Never cached: the full number lives only in the component that asked for it. */

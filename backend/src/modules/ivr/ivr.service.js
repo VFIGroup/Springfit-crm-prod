@@ -10,6 +10,10 @@
  *   over to sales: to a brand team's rotation (automatic distribution, or Leads → Unassigned
  *   while that is off) or to a named person. Then it is an ordinary Leads-tab lead.
  * - A call from someone whose lead is already with sales joins that lead, and its owner is told.
+ * - An answered call goes straight to the CRM person who answered it (the MyOperator agent linked
+ *   to them, see ivr-agents.js): it leaves the desk as their lead.
+ * - Missed calls nobody has wait in the Missed IVR list of the brand's sales team, where a
+ *   salesperson picks one up as their own lead.
  */
 import { logger } from '#config/logger.js';
 import { LEAD_BRANDS, LEAD_DESKS, LEAD_SOURCES, isOnIvrDesk, onIvrDesk } from '#constants/leads.js';
@@ -32,6 +36,15 @@ import { User } from '#modules/user/user.model.js';
 import { ApiError } from '#utils/api-error.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
 import { IVR_CALL_STATUSES, IvrCall } from './ivr-call.model.js';
+import { IvrAgent } from './ivr-agent.model.js';
+import {
+  linkablePerson,
+  listAgents,
+  listLinkablePeople,
+  personForAgent,
+  recordAgent,
+  syncAgentsFromHistory,
+} from './ivr-agents.js';
 import { backfillIvrCalls } from './ivr-backfill.js';
 import { hasPlayableRecording, latestRecordings } from './ivr-recording.js';
 import { canManageIvrDesk, getIvrDesk, ivrDeskId } from './ivr-desk.js';
@@ -41,6 +54,7 @@ const DESK = onIvrDesk();
 const OPEN_DESK = { ...DESK, isOpen: true };
 const BATCH_SIZE = 200;
 const VIA = { ROTATION: 'ivr_desk', TAKEN: 'ivr_take', ASSIGNED: 'ivr_assign' };
+export const HANDOVERS = Object.freeze({ ANSWERED: 'answered', PICKED_UP: 'picked_up', DESK: 'desk' });
 const CALL_BACK_STATUSES = [IVR_CALL_STATUSES.MISSED, IVR_CALL_STATUSES.VOICEMAIL];
 const CALL_LABELS = { answered: 'Answered call', missed: 'Missed call', voicemail: 'Voicemail' };
 
@@ -74,6 +88,7 @@ export function callFromMyOperator(data, callId) {
     endedAt: validDate(data.endedAt),
     duration: Number.isFinite(data.duration) ? data.duration : null,
     answeredBy: data.agent ?? null,
+    agentInfo: data.agentInfo ?? null, // not stored on the call: identifies the agent (ivr-agents.js)
     agentsTried: (data.agentsTried ?? []).slice(0, 20),
     department: data.department ?? null,
     calledNumber: data.calledNumber ?? null,
@@ -106,8 +121,14 @@ export async function afterIvrCall(result, call) {
     .lean();
   if (!lead) return;
 
+  const { agentInfo, ...fields } = call;
+  const answered = call.status === IVR_CALL_STATUSES.ANSWERED && call.answeredBy;
+  if (await IvrCall.exists({ callId: call.callId })) return; // a retried webhook
+  const agent = answered
+    ? await recordAgent({ name: call.answeredBy, ...agentInfo }, { brands: [lead.brand], at: call.startedAt })
+    : null;
   try {
-    await IvrCall.create({ ...call, lead: lead._id, brand: lead.brand });
+    await IvrCall.create({ ...fields, agent: agent?._id ?? null, lead: lead._id, brand: lead.brand });
   } catch (error) {
     if (error.code === 11000) return; // this call is already stored
     throw error;
@@ -123,6 +144,16 @@ export async function afterIvrCall(result, call) {
     onDesk: isOnIvrDesk(lead),
     assignee: lead.assignedTo ? idOf(lead.assignedTo) : null,
   });
+
+  // Answered on the desk: the person who answered gets it as their lead.
+  if (agent && isOnIvrDesk(lead) && lead.isOpen) {
+    const person = await personForAgent(agent);
+    if (person) {
+      await giveToAnswerer(lead._id, person.user, agent.name);
+      if (person.newlyMatched) await handOverAnsweredLeads(agent._id, person.user);
+      return;
+    }
+  }
 
   if (lead.assignedTo && repeat) {
     await notify([lead.assignedTo], {
@@ -185,6 +216,8 @@ export async function runIvrCycle({ now = new Date() } = {}) {
   await backfillIvrCalls({ onlyMissing: true, limit: BATCH_SIZE }).catch((error) =>
     logger.error({ err: error }, 'IVR call history backfill failed'),
   );
+  // Agents behind calls stored before agents were kept, so they can be linked to people.
+  await syncAgentsFromHistory().catch((error) => logger.error({ err: error }, 'IVR agent sync failed'));
   const desk = await getIvrDesk();
   if (!desk.autoAssign || !desk.isActive) return { assigned: 0, more: false };
 
@@ -593,44 +626,11 @@ export async function handOver(actor, leadId, { to, userId, note }) {
     }
   }
 
-  const set = {
-    handedOverAt: now, // this is what takes it off the desk
-    handedOverBy: actor.id,
-    queuedReason: null,
-    lastActivityAt: now,
-    ...(target
-      ? {
-          assignedTo: target._id,
-          team: target.team?._id ?? null,
-          region: target.region ?? null,
-          assignedAt: now,
-          assignedBy: actor.id,
-        }
-      : { assignedTo: null, team: null, region: null, assignedAt: null, assignedBy: null }),
-  };
-  const updated = await Lead.findOneAndUpdate(
-    { _id: lead._id, ...OPEN_DESK },
-    { $set: set },
-    { returnDocument: 'after' },
-  );
+  const updated = await moveOffDesk(lead._id, { target, actorId: actor.id, origin: HANDOVERS.DESK, now });
   if (!updated)
     throw ApiError.conflict('This call changed just now. Reload and try again.', { code: 'LEAD_CHANGED' });
 
-  const activities = [
-    {
-      lead: lead._id,
-      type: LEAD_ACTIVITY_TYPES.HANDED_OVER,
-      actor: actor.id,
-      data: target
-        ? {
-            to: {
-              user: { id: idOf(target), name: target.name },
-              team: target.team ? { id: idOf(target.team), name: target.team.name } : null,
-            },
-          }
-        : { to: { rotation: true, brand: lead.brand } },
-    },
-  ];
+  const activities = [handoverActivity(lead._id, target, actor.id, { brand: lead.brand })];
   if (note)
     activities.push({
       lead: lead._id,
@@ -658,6 +658,211 @@ export async function handOver(actor, leadId, { to, userId, note }) {
     to: target ? { id: idOf(target), name: target.name } : { rotation: true },
   });
   return updated;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Leaving the desk: shared by hand-over, the person who answered, and Missed IVR pick-ups
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Takes an open desk lead off the desk, to `target` (a person: { _id, team, region }) or, with no
+ * target, to the brand's rotation. Atomic: returns null if the lead left the desk (or no longer
+ * matches `guard`) meanwhile.
+ */
+async function moveOffDesk(leadId, { target, actorId = null, origin, guard = {}, now = new Date() }) {
+  const set = {
+    handedOverAt: now, // this is what takes it off the desk
+    handedOverBy: actorId,
+    ivrHandover: origin,
+    queuedReason: null,
+    lastActivityAt: now,
+    ...(target
+      ? {
+          assignedTo: target._id,
+          team: target.team?._id ?? target.team ?? null,
+          region: target.region ?? null,
+          assignedAt: now,
+          assignedBy: actorId,
+        }
+      : { assignedTo: null, team: null, region: null, assignedAt: null, assignedBy: null }),
+  };
+  return Lead.findOneAndUpdate(
+    { _id: leadId, ...OPEN_DESK, ...guard },
+    { $set: set },
+    { returnDocument: 'after' },
+  );
+}
+
+/** The timeline entry for a lead leaving the desk. */
+function handoverActivity(leadId, target, actorId, { brand, via, agent } = {}) {
+  return {
+    lead: leadId,
+    type: LEAD_ACTIVITY_TYPES.HANDED_OVER,
+    actor: actorId,
+    data: {
+      ...(target
+        ? {
+            to: {
+              user: { id: idOf(target), name: target.name },
+              team: target.team?.name ? { id: idOf(target.team), name: target.team.name } : null,
+            },
+          }
+        : { to: { rotation: true, brand } }),
+      ...(via && { via }),
+      ...(agent && { agent }),
+    },
+  };
+}
+
+/** An answered desk call goes to the CRM person who answered it. */
+async function giveToAnswerer(leadId, person, agentName) {
+  const lead = await moveOffDesk(leadId, { target: person, origin: HANDOVERS.ANSWERED });
+  if (!lead) return null;
+  await LeadActivity.create(
+    handoverActivity(lead._id, person, null, { via: 'ivr_answered', agent: agentName }),
+  );
+  await notify([person._id], {
+    type: NOTIFICATION_TYPES.LEAD_ASSIGNED,
+    title: `IVR lead for you: ${lead.name}`,
+    body: `You answered this call · ${brandLabel(lead.brand)}`,
+    lead: lead._id,
+    data: { handedOver: true, answered: true },
+  });
+  publish({ type: 'handed_over', lead: leadLabel(lead), to: { id: idOf(person), name: person.name } });
+  return lead;
+}
+
+/** Open desk leads nobody has, whose latest answered call this agent answered. */
+async function answeredLeadIds(agentId) {
+  const leadIds = await IvrCall.distinct('lead', { agent: agentId, status: IVR_CALL_STATUSES.ANSWERED });
+  if (leadIds.length === 0) return [];
+  const open = await Lead.find({ _id: { $in: leadIds }, ...OPEN_DESK, assignedTo: null })
+    .select('_id')
+    .lean();
+  if (open.length === 0) return [];
+  const latest = await IvrCall.aggregate([
+    { $match: { lead: { $in: open.map((lead) => lead._id) }, status: IVR_CALL_STATUSES.ANSWERED } },
+    { $sort: { startedAt: -1 } },
+    { $group: { _id: '$lead', agent: { $first: '$agent' } } },
+  ]);
+  return latest.filter((row) => sameId(row.agent, agentId)).map((row) => row._id);
+}
+
+/** Gives the agent's waiting answered calls to the person they are. Returns how many. */
+async function handOverAnsweredLeads(agentId, person) {
+  const agent = await IvrAgent.findById(agentId).select('name').lean();
+  let given = 0;
+  for (const leadId of await answeredLeadIds(agentId)) {
+    if (await giveToAnswerer(leadId, person, agent?.name)) given += 1;
+  }
+  return given;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Agents (manager): who answers calls, and who they are in the CRM
+// ---------------------------------------------------------------------------------------------
+
+export async function getAgents() {
+  await syncAgentsFromHistory();
+  const [agents, people] = await Promise.all([
+    listAgents({ waitingFor: async (agentId) => (await answeredLeadIds(agentId)).length }),
+    listLinkablePeople(),
+  ]);
+  return { agents, people };
+}
+
+/** Links an agent to a CRM person (or unlinks, userId null); their waiting answered calls go to them. */
+export async function linkAgent(actor, agentId, userId, requestInfo) {
+  const agent = await IvrAgent.findById(agentId).lean();
+  if (!agent) throw ApiError.notFound('Agent not found');
+  const person = userId ? await linkablePerson(userId) : null;
+  if (userId && !person) {
+    throw ApiError.badRequest('Pick an active person who can work leads.', { code: 'INVALID_PERSON' });
+  }
+  await IvrAgent.updateOne(
+    { _id: agent._id },
+    {
+      $set: person
+        ? { user: person._id, matchedBy: 'manual', linkedBy: actor.id, linkedAt: new Date() }
+        : { user: null, matchedBy: null, linkedBy: actor.id, linkedAt: new Date() },
+    },
+  );
+  await audit(actor, { ivrAgent: agent.name, linkedTo: person?.name ?? null }, requestInfo);
+  const given = person ? await handOverAnsweredLeads(agent._id, person) : 0;
+  publish({ type: 'desk_changed' });
+  return {
+    id: idOf(agent),
+    name: agent.name,
+    user: person ? { id: idOf(person), name: person.name } : null,
+    given,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Missed IVR (salespeople): missed calls of their brand, picked up as their own leads
+// ---------------------------------------------------------------------------------------------
+
+/** The brand whose missed calls this person sees (their team's), or null. */
+async function missedCallBrand(actor) {
+  if (!actor.teamId) return null;
+  const team = await Team.findById(actor.teamId).select('brand kind').lean();
+  return team?.brand ?? null;
+}
+
+const missedCondition = (brand) => ({ ...OPEN_DESK, assignedTo: null, brand });
+
+/** How many missed calls wait for this person's team, or null if they have no brand team. */
+export async function missedCallCount(actor) {
+  const brand = await missedCallBrand(actor);
+  return brand ? Lead.countDocuments(missedCondition(brand)) : null;
+}
+
+export async function listMissedCalls(actor, { page, limit, search }) {
+  const brand = await missedCallBrand(actor);
+  if (!brand) return { leads: [], pagination: paginationMeta({ page, limit }, 0), brand: null };
+  const filter = { $and: [missedCondition(brand), ...(search ? [searchCondition(search)] : [])] };
+  const [leads, total] = await Promise.all([
+    Lead.find(filter)
+      .sort({ 'lastIvrCall.at': -1, _id: -1 })
+      .skip(skipFor({ page, limit }))
+      .limit(limit)
+      .lean(),
+    Lead.countDocuments(filter),
+  ]);
+  return {
+    leads: leads.map((lead) => toLeadDTO(lead, actor)),
+    pagination: paginationMeta({ page, limit }, total),
+    brand,
+  };
+}
+
+/** A salesperson picks up a missed call of their brand: it becomes their lead. */
+export async function pickUpMissedCall(actor, leadId) {
+  const brand = await missedCallBrand(actor);
+  if (!brand) {
+    throw ApiError.forbidden('Only people in a brand team can pick up missed calls.', {
+      code: 'NO_BRAND_TEAM',
+    });
+  }
+  const person = await User.findById(actor.id).select('name team region').populate('team', 'name').lean();
+  const lead = await moveOffDesk(leadId, {
+    target: person,
+    actorId: actor.id,
+    origin: HANDOVERS.PICKED_UP,
+    guard: { assignedTo: null, brand },
+  });
+  if (!lead) {
+    const current = await Lead.findById(leadId).select('source brand handedOverAt isOpen assignedTo').lean();
+    if (!current || current.source !== LEAD_SOURCES.IVR || current.brand !== brand) {
+      throw ApiError.notFound('This call isn’t in your team’s missed calls.');
+    }
+    throw isOnIvrDesk(current) && current.isOpen && !current.assignedTo
+      ? ApiError.conflict('This call changed just now. Reload and try again.', { code: 'LEAD_CHANGED' })
+      : ApiError.conflict('Someone else picked this call up just now.', { code: 'ALREADY_TAKEN' });
+  }
+  await LeadActivity.create(handoverActivity(lead._id, person, actor.id, { via: 'ivr_pickup' }));
+  publish({ type: 'handed_over', lead: leadLabel(lead), to: { id: idOf(person), name: person.name } });
+  return lead;
 }
 
 // ---------------------------------------------------------------------------------------------

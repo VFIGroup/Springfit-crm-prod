@@ -16,6 +16,7 @@ import {
 import { cn } from '../../lib/cn'
 import { focusRing } from '../../lib/styles'
 import { brandColor, formatShift, SOURCE_INFO } from './distributionFormat'
+import { TeamPeek } from './TeamPeek'
 
 const MAX_FLYING = 10 // more than this at once: skip the flight, just flash the target
 const PARK_MS = { live: 3500, dry_run: 2500 } // how long a lead waits at the router for a decision
@@ -169,11 +170,13 @@ function TeamCard({ card, nodeRef }) {
   const color = brandColor(brand.key)
   const next = participating ? team?.members.find((member) => member.isNext) : null
   return (
+    <TeamPeek team={team} brand={brand.key}>
     <div
       ref={nodeRef}
       className={cn(
-        'relative z-10 flex items-center gap-3 rounded-2xl border px-3.5 py-3 backdrop-blur-sm transition-opacity',
+        'relative z-10 flex items-center gap-3 rounded-2xl border px-3.5 py-3 backdrop-blur-sm transition-[opacity,background-color,border-color]',
         participating ? 'border-white/[0.08] bg-white/[0.05]' : 'border-dashed border-white/[0.08] bg-white/[0.02] opacity-55',
+        team && 'group-hover:border-white/20 group-hover:bg-white/[0.09] group-hover:opacity-100 group-aria-expanded:border-white/25 group-aria-expanded:bg-white/[0.1]',
       )}
     >
       <span
@@ -192,6 +195,7 @@ function TeamCard({ card, nodeRef }) {
         <span className="text-[0.625rem] font-semibold tracking-wide text-white/35 uppercase">today</span>
       </span>
     </div>
+    </TeamPeek>
   )
 }
 

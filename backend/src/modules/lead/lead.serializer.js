@@ -66,6 +66,7 @@ export function toLeadDTO(lead, viewer, { detail = false } = {}) {
     desk: isOnIvrDesk(lead) ? LEAD_DESKS.IVR : null,
     handedOverAt: lead.handedOverAt ?? null,
     handedOverBy: ref(lead.handedOverBy),
+    ivrHandover: lead.ivrHandover ?? null,
     ivrCallCount: lead.ivrCallCount ?? 0,
     lastIvrCall: lead.lastIvrCall?.at ? { status: lead.lastIvrCall.status, at: lead.lastIvrCall.at } : null,
     createdAt: lead.createdAt,

@@ -87,6 +87,9 @@ const leadSchema = new mongoose.Schema(
     // IVR leads stay on the IVR desk until handed over to sales (see onIvrDesk in constants/leads.js).
     handedOverAt: { type: Date, default: null },
     handedOverBy: { type: ObjectId, ref: 'User', default: null },
+    // How it left the desk: given to the person who answered the call, picked up by a salesperson
+    // from their team's Missed IVR list, or handed over by the desk.
+    ivrHandover: { type: String, enum: ['answered', 'picked_up', 'desk', null], default: null },
     // IVR calls from this person (each one is an IvrCall): how many, and the latest one.
     ivrCallCount: { type: Number, default: 0, min: 0 },
     lastIvrCall: {

@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api'
-import { invalidatePeopleData, queryKeys } from './keys'
+import { queryKeys } from './keys'
 
 /** Today's numbers, the desk's settings and its people. The live stream refreshes it. */
 export function useIvrOverview() {
@@ -56,24 +56,22 @@ export function useIvrHandoverTargets({ enabled = true } = {}) {
   })
 }
 
-/** People who could join the desk (manager). */
-export function useIvrCandidates({ enabled = true } = {}) {
+/** MyOperator agents and the CRM person each one is, plus the people they can be linked to (manager). */
+export function useIvrAgents() {
   return useQuery({
-    queryKey: queryKeys.ivrCandidates,
-    queryFn: ({ signal }) => api.get('/ivr/candidates', { signal }).then((res) => res.data.people),
-    enabled,
+    queryKey: queryKeys.ivrAgents,
+    queryFn: ({ signal }) => api.get('/ivr/agents', { signal }).then((res) => res.data),
   })
 }
 
 /** Refreshes the desk and every lead list after a call changes hands. */
-function useDeskMutation(mutationFn, { people = false } = {}) {
+function useDeskMutation(mutationFn) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn,
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.ivr })
       queryClient.invalidateQueries({ queryKey: queryKeys.leads })
-      if (people) invalidatePeopleData(queryClient)
     },
   })
 }
@@ -92,25 +90,9 @@ export function useHandOver() {
   )
 }
 
-export function useUpdateIvrSettings() {
-  return useDeskMutation((changes) => api.patch('/ivr/settings', changes).then((res) => res.data.settings))
-}
-
-export function useAddIvrMember() {
-  return useDeskMutation((userId) => api.post('/ivr/members', { userId }).then((res) => res.data.member), {
-    people: true,
-  })
-}
-
-export function useUpdateIvrMember() {
-  return useDeskMutation(
-    ({ userId, ...changes }) => api.patch(`/ivr/members/${userId}`, changes).then((res) => res.data.member),
-    { people: true },
+/** Links an agent to a CRM person ({ agentId, userId }), or unlinks (userId null). */
+export function useLinkIvrAgent() {
+  return useDeskMutation(({ agentId, userId }) =>
+    api.patch(`/ivr/agents/${agentId}`, { userId }).then((res) => ({ ...res.data.agent, message: res.message })),
   )
-}
-
-export function useRemoveIvrMember() {
-  return useDeskMutation((userId) => api.delete(`/ivr/members/${userId}`).then((res) => res.data.member), {
-    people: true,
-  })
 }

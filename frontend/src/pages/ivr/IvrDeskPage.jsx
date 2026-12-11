@@ -28,7 +28,7 @@ import { LeadDrawer } from '../leads/LeadDrawer'
 import { LeadViewTabs } from '../leads/LeadViewTabs'
 import { rangeBounds, useLeadLookups, useNow } from '../leads/leadFormat'
 import { TimeRangeFilter } from '../leads/TimeRangeFilter'
-import { DeskSettings } from './DeskSettings'
+import { AgentLinks } from './AgentLinks'
 import { HandoverDialog } from './HandoverDialog'
 import { IvrCallsTable } from './IvrCallsTable'
 import { CALL_INFO, IVR_VIEW_INFO, formatTalk } from './ivrFormat'
@@ -52,7 +52,7 @@ function StatusChip({ overview, manager }) {
     return (
       <span className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 text-[0.78125rem] font-semibold text-ink-2">
         <UsersIcon size={14} className="text-accent" />
-        {desk.members.length === 0 ? 'Nobody on the desk yet' : `${desk.online} of ${desk.members.length} taking calls`}
+        Answered calls go to who answered · missed calls to the sales teams
       </span>
     )
   }
@@ -81,7 +81,7 @@ function StatusChip({ overview, manager }) {
 function PageTabs({ value, onChange }) {
   const tabs = [
     { key: 'calls', label: 'Calls' },
-    { key: 'settings', label: 'Desk settings' },
+    { key: 'agents', label: 'IVR agents' },
   ]
   return (
     <div role="tablist" className="flex gap-1 rounded-control border border-line bg-surface p-1 shadow-xs">
@@ -115,7 +115,7 @@ function KpiRow({ overview, manager }) {
       </div>
     )
   }
-  const { today, toCallBack, waiting, desk } = overview
+  const { today, toCallBack, waiting } = overview
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
       <Kpi compact label="Calls today" value={today.calls} hint={`${today.answered} answered · ${today.missed} missed`} />
@@ -133,9 +133,7 @@ function KpiRow({ overview, manager }) {
         hint={
           waiting === 0
             ? 'Every call has someone'
-            : desk.autoAssign
-              ? 'Go out as people come online'
-              : 'Take them from Unassigned'
+            : 'In the sales teams’ Missed IVR lists'
         }
       />
       <Kpi
@@ -323,8 +321,7 @@ function useDeskFilters(defaultView) {
   const [params, update] = useUrlParams({ keepPage: ['lead'] })
   const view = IVR_VIEW_INFO[params.get('view')] ? params.get('view') : defaultView
   return {
-    tab: params.get('tab') === 'settings' ? 'settings' : 'calls',
-    addPeople: params.get('add') === '1',
+    tab: params.get('tab') === 'agents' ? 'agents' : 'calls',
     openLeadId: params.get('lead'),
     filters: {
       view,
@@ -348,7 +345,7 @@ export function IvrDeskPage() {
   const toast = useToast()
   const queryClient = useQueryClient()
   const defaultView = 'open'
-  const { tab: requestedTab, addPeople, openLeadId, filters, update } = useDeskFilters(defaultView)
+  const { tab: requestedTab, openLeadId, filters, update } = useDeskFilters(defaultView)
   const tab = manager ? requestedTab : 'calls'
 
   const overview = useIvrOverview()
@@ -473,8 +470,6 @@ export function IvrDeskPage() {
     )
   }
 
-  const noMembers = data && members.length === 0
-
   return (
     <div data-layout={tab === 'calls' ? 'fill' : undefined} className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
       <PageHeader
@@ -482,22 +477,7 @@ export function IvrDeskPage() {
         eyebrow="Phone calls from the brands’ IVR lines, worked apart from Leads"
         compact
         badge={<StatusChip overview={data} manager={manager} />}
-        actions={
-          manager && (
-            <>
-              <Button
-                variant={noMembers ? 'primary' : 'secondary'}
-                size="sm"
-                className="h-9 gap-1.5"
-                onClick={() => update({ tab: 'settings', add: '1' })}
-              >
-                <UserPlusIcon size={15} />
-                Add people
-              </Button>
-              <PageTabs value={tab} onChange={(next) => update({ tab: next === 'calls' ? '' : next, add: '' })} />
-            </>
-          )
-        }
+        actions={manager && <PageTabs value={tab} onChange={(next) => update({ tab: next === 'calls' ? '' : next })} />}
       />
 
       {overview.isError && !data && (
@@ -509,10 +489,8 @@ export function IvrDeskPage() {
         </Alert>
       )}
 
-      {tab === 'settings' && data ? (
-        <DeskSettings overview={data} startAdding={addPeople} onAddingClosed={() => update({ add: '' })} />
-      ) : tab === 'settings' ? (
-        <Skeleton className="h-64 rounded-card" />
+      {tab === 'agents' ? (
+        <AgentLinks />
       ) : (
         <>
           <KpiRow overview={data} manager={manager} />

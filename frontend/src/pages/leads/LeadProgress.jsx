@@ -127,12 +127,11 @@ function UpdateLeadDialog({ lead, mode, lookups, onClose }) {
     if (target?.needsDate && !followUpAt) return setError('Choose when to call back.')
     if (target?.needsReason && !junkReason) return setError('Choose why this lead is junk.')
     if (target?.needsReason && junkReason === 'other' && !junkNote.trim()) return setError('Write a short reason.')
+    if (target && !note.trim()) return setError('Write remarks to change the status.')
 
     const body = {}
-    if (mode === 'call') {
-      body.outcome = outcome
-      if (note.trim()) body.note = note.trim()
-    }
+    if (mode === 'call') body.outcome = outcome
+    if (note.trim()) body.note = note.trim()
     if (target) {
       body.status = status
       if (target.needsDate) body.followUpAt = new Date(followUpAt).toISOString()
@@ -247,20 +246,30 @@ function UpdateLeadDialog({ lead, mode, lookups, onClose }) {
           </>
         )}
 
-        {mode === 'call' && (
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={`${formId}-note`}>Note (optional)</Label>
-            <Textarea
-              id={`${formId}-note`}
-              rows={2}
-              value={note}
-              maxLength={config?.limits.note}
-              onChange={(event) => setNote(event.target.value)}
-              placeholder="What they said, size or budget, best time to call…"
-              className="min-h-18"
-            />
-          </div>
-        )}
+        {/* Remarks: required whenever the status changes, so everyone can see why. */}
+        <div className="flex flex-col gap-2">
+          <Label htmlFor={`${formId}-note`}>
+            Remarks{' '}
+            {target ? (
+              <span className="font-normal text-rose-ink">(required to change the status)</span>
+            ) : (
+              <span className="font-normal text-muted">(optional)</span>
+            )}
+          </Label>
+          <Textarea
+            id={`${formId}-note`}
+            rows={2}
+            value={note}
+            maxLength={config?.limits.note}
+            onChange={(event) => {
+              setNote(event.target.value)
+              setError('')
+            }}
+            placeholder="What they said, size or budget, best time to call…"
+            className="min-h-18"
+            aria-required={Boolean(target)}
+          />
+        </div>
 
         {error && (
           <p role="alert" className="text-[0.8125rem] font-medium text-rose-ink">

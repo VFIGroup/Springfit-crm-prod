@@ -21,6 +21,8 @@ import {
   listLeadsSchema,
   logCallSchema,
   moveLeadsSchema,
+  missedIvrSchema,
+  pickUpSchema,
   requestTransferSchema,
 } from './lead.validation.js';
 
@@ -56,6 +58,8 @@ router.post(
 );
 // Team view (managers): people and their leads, absence, moving an absent person's leads.
 router.get('/teams', leadController.teamsOverview);
+// Missed IVR: missed calls of the person's brand team, picked up as their own leads.
+router.get('/missed-ivr', validate(missedIvrSchema), leadController.listMissedIvr);
 router.patch(
   '/people/:userId/absence',
   requirePermission(PERMISSIONS.LEAD_ASSIGN),
@@ -85,6 +89,12 @@ router.post(
 );
 
 router.get('/:id', validate(leadIdSchema), leadController.getLead);
+router.post(
+  '/:id/pick-up',
+  requirePermission(PERMISSIONS.LEAD_UPDATE),
+  validate(pickUpSchema),
+  leadController.pickUpMissedIvr,
+);
 router.get('/:id/activity', validate(leadActivitySchema), leadController.listActivity);
 router.get('/:id/ivr-calls', validate(leadIdSchema), leadController.listIvrCalls);
 router.get('/:id/ivr-calls/:callId/recording', validate(ivrRecordingSchema), leadController.playIvrRecording);

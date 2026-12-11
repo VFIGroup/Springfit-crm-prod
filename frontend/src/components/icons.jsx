@@ -451,3 +451,11 @@ export function FlaskIcon(props) {
     </Icon>
   )
 }
+
+export function MoreIcon(props) {
+  return (
+    <Icon strokeWidth={2.6} {...props}>
+      <path d="M6 12h.01M12 12h.01M18 12h.01" />
+    </Icon>
+  )
+}

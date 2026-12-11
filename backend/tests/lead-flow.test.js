@@ -97,10 +97,19 @@ describe('Logging calls', () => {
     });
     assert.equal(past.body.code, 'FOLLOW_UP_DATE_PAST');
 
+    const noRemarks = await exec.api.post(`/leads/${id}/calls`, {
+      outcome: 'connected',
+      status: 'follow_up',
+      followUpAt: inHours(3),
+    });
+    assert.equal(noRemarks.status, 400);
+    assert.equal(noRemarks.body.code, 'REMARKS_REQUIRED', 'changing the status needs remarks');
+
     const res = await exec.api.post(`/leads/${id}/calls`, {
       outcome: 'connected',
       status: 'follow_up',
       followUpAt: inHours(3),
+      note: 'Call after Diwali',
     });
     assert.equal(res.status, 200);
     assert.equal(res.body.data.lead.status, 'follow_up');
@@ -111,7 +120,12 @@ describe('Logging calls', () => {
     assert.equal(changed.data.to, 'follow_up');
 
     // Moving on to Interested clears the callback date.
-    const interested = await exec.api.post(`/leads/${id}/status`, { status: 'interested' });
+    const bare = await exec.api.post(`/leads/${id}/status`, { status: 'interested' });
+    assert.equal(bare.body.code, 'REMARKS_REQUIRED');
+    const interested = await exec.api.post(`/leads/${id}/status`, {
+      note: 'Spoke to them',
+      status: 'interested',
+    });
     assert.equal(interested.body.data.lead.status, 'interested');
     assert.equal(interested.body.data.lead.nextFollowUpAt, null);
   });
@@ -123,7 +137,10 @@ describe('Logging calls', () => {
       { $unset: { callAttempts: '' } },
     );
 
-    const status = await exec.api.post(`/leads/${id}/status`, { status: 'interested' });
+    const status = await exec.api.post(`/leads/${id}/status`, {
+      note: 'Spoke to them',
+      status: 'interested',
+    });
     assert.equal(status.status, 200);
     assert.equal(status.body.data.lead.status, 'interested');
 
@@ -134,8 +151,8 @@ describe('Logging calls', () => {
 
   it("won't move a lead back to Fresh", async () => {
     const { id } = await leadFor(exec);
-    await exec.api.post(`/leads/${id}/status`, { status: 'interested' });
-    const res = await exec.api.post(`/leads/${id}/status`, { status: 'new' });
+    await exec.api.post(`/leads/${id}/status`, { note: 'Spoke to them', status: 'interested' });
+    const res = await exec.api.post(`/leads/${id}/status`, { note: 'Spoke to them', status: 'new' });
     assert.equal(res.status, 400);
     assert.equal(res.body.code, 'INVALID_STATUS');
   });
@@ -145,14 +162,24 @@ describe('Closing leads', () => {
   it('needs a reason for Junk, and a note for "Other"', async () => {
     const { id } = await leadFor(exec);
     assert.equal(
-      (await exec.api.post(`/leads/${id}/status`, { status: 'junk' })).body.code,
+      (await exec.api.post(`/leads/${id}/status`, { note: 'Spoke to them', status: 'junk' })).body.code,
       'JUNK_REASON_REQUIRED',
     );
     assert.equal(
-      (await exec.api.post(`/leads/${id}/status`, { status: 'junk', junkReason: 'other' })).body.code,
+      (
+        await exec.api.post(`/leads/${id}/status`, {
+          note: 'Spoke to them',
+          status: 'junk',
+          junkReason: 'other',
+        })
+      ).body.code,
       'JUNK_NOTE_REQUIRED',
     );
-    const res = await exec.api.post(`/leads/${id}/status`, { status: 'junk', junkReason: 'budget_issue' });
+    const res = await exec.api.post(`/leads/${id}/status`, {
+      note: 'Spoke to them',
+      status: 'junk',
+      junkReason: 'budget_issue',
+    });
     assert.equal(res.status, 200);
     assert.equal(res.body.data.lead.isOpen, false);
     assert.equal(res.body.data.lead.junkReason, 'budget_issue');
@@ -161,9 +188,12 @@ describe('Closing leads', () => {
 
   it('closed leads are final for sales execs; a manager can reopen them', async () => {
     const { id } = await leadFor(exec);
-    await exec.api.post(`/leads/${id}/status`, { status: 'sale' });
+    await exec.api.post(`/leads/${id}/status`, { note: 'Spoke to them', status: 'sale' });
 
-    const reopen = await exec.api.post(`/leads/${id}/status`, { status: 'interested' });
+    const reopen = await exec.api.post(`/leads/${id}/status`, {
+      note: 'Spoke to them',
+      status: 'interested',
+    });
     assert.equal(reopen.status, 403);
     assert.equal(reopen.body.code, 'LEAD_CLOSED');
     assert.equal(
@@ -171,7 +201,10 @@ describe('Closing leads', () => {
       'LEAD_CLOSED',
     );
 
-    const byAdmin = await admin.api.post(`/leads/${id}/status`, { status: 'interested' });
+    const byAdmin = await admin.api.post(`/leads/${id}/status`, {
+      note: 'Spoke to them',
+      status: 'interested',
+    });
     assert.equal(byAdmin.status, 200);
     assert.equal(byAdmin.body.data.lead.isOpen, true);
     assert.equal(byAdmin.body.data.lead.closedAt, null);
@@ -179,10 +212,10 @@ describe('Closing leads', () => {
 
   it("a new enquiry after a Sale starts a new lead, so the old one can't be reopened next to it", async () => {
     const { id, phone } = await leadFor(exec);
-    await exec.api.post(`/leads/${id}/status`, { status: 'sale' });
+    await exec.api.post(`/leads/${id}/status`, { note: 'Spoke to them', status: 'sale' });
     await leadFor(null, { phone });
 
-    const res = await admin.api.post(`/leads/${id}/status`, { status: 'interested' });
+    const res = await admin.api.post(`/leads/${id}/status`, { note: 'Spoke to them', status: 'interested' });
     assert.equal(res.status, 409);
     assert.equal(res.body.code, 'OPEN_LEAD_EXISTS');
   });
@@ -192,8 +225,16 @@ describe('Follow-ups and re-enquiries', () => {
   it('the Follow-ups view lists callbacks due today or overdue', async () => {
     const due = await leadFor(exec);
     const later = await leadFor(exec);
-    await exec.api.post(`/leads/${due.id}/status`, { status: 'follow_up', followUpAt: inHours(1) });
-    await exec.api.post(`/leads/${later.id}/status`, { status: 'future', followUpAt: inHours(24 * 30) });
+    await exec.api.post(`/leads/${due.id}/status`, {
+      note: 'Spoke to them',
+      status: 'follow_up',
+      followUpAt: inHours(1),
+    });
+    await exec.api.post(`/leads/${later.id}/status`, {
+      note: 'Spoke to them',
+      status: 'future',
+      followUpAt: inHours(24 * 30),
+    });
     // Pretend the callback time has passed.
     await Lead.updateOne({ _id: due.id }, { nextFollowUpAt: new Date(Date.now() - 60_000) });
 
@@ -205,7 +246,11 @@ describe('Follow-ups and re-enquiries', () => {
 
   it('a waiting lead whose person enquires again moves to Re-enquired', async () => {
     const { id, phone } = await leadFor(exec);
-    await exec.api.post(`/leads/${id}/status`, { status: 'future', followUpAt: inHours(24 * 10) });
+    await exec.api.post(`/leads/${id}/status`, {
+      note: 'Spoke to them',
+      status: 'future',
+      followUpAt: inHours(24 * 10),
+    });
     await leadFor(null, { phone, source: 'website' });
 
     const lead = await Lead.findById(id).lean();
@@ -216,7 +261,7 @@ describe('Follow-ups and re-enquiries', () => {
 
   it('an Interested lead keeps its status when the person enquires again', async () => {
     const { id, phone } = await leadFor(exec);
-    await exec.api.post(`/leads/${id}/status`, { status: 'interested' });
+    await exec.api.post(`/leads/${id}/status`, { note: 'Spoke to them', status: 'interested' });
     await leadFor(null, { phone });
     assert.equal((await Lead.findById(id).lean()).status, 'interested');
   });
@@ -266,9 +311,21 @@ describe('Future tab', () => {
     const soon = await leadFor(owner);
     const later = await leadFor(owner, { brand: 'serta' });
     const overdue = await leadFor(owner);
-    await owner.api.post(`/leads/${later.id}/status`, { status: 'future', followUpAt: inHours(24 * 60) });
-    await owner.api.post(`/leads/${soon.id}/status`, { status: 'future', followUpAt: inHours(24 * 3) });
-    await owner.api.post(`/leads/${overdue.id}/status`, { status: 'future', followUpAt: inHours(2) });
+    await owner.api.post(`/leads/${later.id}/status`, {
+      note: 'Spoke to them',
+      status: 'future',
+      followUpAt: inHours(24 * 60),
+    });
+    await owner.api.post(`/leads/${soon.id}/status`, {
+      note: 'Spoke to them',
+      status: 'future',
+      followUpAt: inHours(24 * 3),
+    });
+    await owner.api.post(`/leads/${overdue.id}/status`, {
+      note: 'Spoke to them',
+      status: 'future',
+      followUpAt: inHours(2),
+    });
     await Lead.updateOne({ _id: overdue.id }, { nextFollowUpAt: new Date(Date.now() - 60_000) });
 
     const list = await owner.api.get('/leads?view=future');

@@ -139,6 +139,18 @@ function describeActivity(activity, lookups) {
     case 'transfer_expired':
       return { title: `Transfer to ${data.to?.name} expired`, detail: 'No answer within 48 hours' }
     case 'handed_over':
+      if (data.via === 'ivr_answered') {
+        return {
+          title: `Given to ${data.to?.user?.name}`,
+          detail: [`Answered the IVR call${data.agent ? ` (as ${data.agent})` : ''}`, data.to?.team?.name].filter(Boolean).join(' · '),
+        }
+      }
+      if (data.via === 'ivr_pickup') {
+        return {
+          title: `Picked up by ${data.to?.user?.name}`,
+          detail: ['From the Missed IVR list', data.to?.team?.name].filter(Boolean).join(' · '),
+        }
+      }
       return data.to?.user
         ? {
             title: `Handed over to ${data.to.user.name}`,
@@ -163,6 +175,7 @@ function describeActivity(activity, lookups) {
       return {
         title: `${lookups.status(data.from).label} → ${lookups.status(data.to).label}`,
         detail: detail.join(' · ') || (activity.actor ? '' : 'They enquired again'),
+        note: data.note,
       }
     }
     default:

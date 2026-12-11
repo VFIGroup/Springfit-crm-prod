@@ -32,7 +32,8 @@ import { LeadFilters } from "./LeadFilters";
 import { LeadViewTabs } from "./LeadViewTabs";
 import { LeadsTable } from "./LeadsTable";
 import { NewLeadsBanner } from "./NewLeadsBanner";
-import { TeamsRail } from "./TeamsRail";
+import { MissedIvrList } from "./MissedIvrList";
+import { SearchField } from "../../components/SearchField";
 import {
   DistributionBanner,
   DistributionButton,
@@ -97,6 +98,11 @@ const VIEW_INFO = {
     hint: "Enquired again in the last 7 days",
     empty: "Nobody has enquired again recently.",
   },
+  missed_ivr: {
+    label: "Missed IVR",
+    hint: "Missed calls to your brand’s IVR. Pick one up to make it your lead",
+    empty: "No missed calls waiting.",
+  },
   history: {
     label: "History",
     hint: "Older leads from before the CRM went live",
@@ -106,7 +112,7 @@ const VIEW_INFO = {
 };
 
 /** Which view tabs this person gets, and which one opens by default. */
-function useViews() {
+function useViews({ missedIvr = false } = {}) {
   const { can, user } = useAuth();
   const ownScope = (user.role?.scope ?? "own") === "own";
   const keys = [
@@ -118,6 +124,8 @@ function useViews() {
     "new",
     "reenquired",
     "future",
+    // Missed calls of the person's brand team (only for people in a brand team).
+    missedIvr && can(P.LEAD_UPDATE) && "missed_ivr",
     // History leads are never someone's own (giving one to a person makes it active).
     !ownScope && "history",
   ].filter(Boolean);
@@ -205,8 +213,12 @@ export function LeadsPage() {
   const queryClient = useQueryClient();
   const lookups = useLeadLookups();
   const now = useNow();
-  const { views, defaultView } = useViews();
+  const summary = useLeadSummary();
+  const { views, defaultView } = useViews({
+    missedIvr: summary.data?.missedIvr != null,
+  });
   const { filters, openLeadId, update } = useLeadFilters(defaultView);
+  const missedView = filters.view === "missed_ivr";
 
   const canAssign = can(P.LEAD_ASSIGN);
   const canExport = can(P.LEAD_EXPORT);
@@ -239,16 +251,20 @@ export function LeadsPage() {
   // ---- Data ----
   // A new object each render is fine: React Query compares query keys by value.
   const apiFilters = apiFiltersFrom(filters);
-  const listQuery = useLeads({
-    ...apiFilters,
-    page: filters.page,
-    limit: filters.size,
-  });
-  const summary = useLeadSummary();
+  const listQuery = useLeads(
+    {
+      ...apiFilters,
+      page: filters.page,
+      limit: filters.size,
+    },
+    { enabled: !missedView },
+  );
   // History has no "new leads arrived" banner: imported leads are old, not new arrivals.
   const updates = useLeadUpdates(
     apiFilters,
-    filters.view === "history" ? null : listQuery.data?.serverTime,
+    filters.view === "history" || missedView
+      ? null
+      : listQuery.data?.serverTime,
   );
   const owners = useAssignees("", { enabled: canAssign });
   const teams = useTeams();
@@ -329,14 +345,6 @@ export function LeadsPage() {
 
   const viewLabel = VIEW_INFO[filters.view]?.label ?? "All leads";
 
-  // Teams rail: managers browse team → person. Picking one filters the list; views with no
-  // owner (Unassigned, History) switch back to All when a person is picked.
-  const showTeams = scope !== "own";
-  function pickFromRail({ team, owner }) {
-    const ownerless = filters.view === "unassigned" || filters.view === "history";
-    update({ team, owner, ...(owner && ownerless ? { view: "" } : {}) });
-  }
-
   return (
     // On desktop the page is exactly the screen height and only the table scrolls (see AppLayout).
     <div
@@ -376,29 +384,31 @@ export function LeadsPage() {
 
       {can(P.LEAD_DISTRIBUTION_MANAGE) && <DistributionBanner />}
 
+      {/* Managers browse by team → person under Leads in the sidebar (TeamsNav). */}
       <div className="flex gap-4 lg:min-h-0 lg:flex-1">
-      {showTeams && (
-        <TeamsRail
-          filters={filters}
-          onPick={pickFromRail}
-          canAssign={canAssign}
-          lookups={lookups}
-        />
-      )}
       <Card className="min-w-0 flex-1 gap-4 px-0 pt-4 pb-3 lg:min-h-0">
         <div className="flex flex-col gap-4 px-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <LeadViewTabs
               views={views}
               value={filters.view}
-              counts={summary.data?.views}
+              counts={
+                summary.data && {
+                  ...summary.data.views,
+                  missed_ivr: { count: summary.data.missedIvr ?? 0 },
+                }
+              }
               onChange={(view) =>
                 update({ view: view === defaultView ? "" : view, sort: "" })
               }
             />
             <div className="flex items-center gap-3">
               {updating && <Spinner size={18} className="text-accent" />}
-              {dateSorted ? (
+              {missedView ? (
+                <span className="text-[0.8125rem] font-medium text-muted">
+                  Latest call first
+                </span>
+              ) : dateSorted ? (
                 <span className="text-[0.8125rem] font-medium text-muted">
                   Soonest callback first
                 </span>
@@ -417,6 +427,16 @@ export function LeadsPage() {
             </div>
           </div>
 
+          {missedView ? (
+            <SearchField
+              ref={searchRef}
+              label="Search missed calls"
+              placeholder="Full phone number or name"
+              value={searchText}
+              onChange={(event) => setSearchText(event.target.value)}
+              className="max-w-sm"
+            />
+          ) : (
           <LeadFilters
             filters={filters}
             onChange={update}
@@ -427,6 +447,7 @@ export function LeadsPage() {
             owners={canAssign ? owners.data?.users : null}
             teams={teamOptions}
           />
+          )}
         </div>
 
         <NewLeadsBanner
@@ -435,7 +456,22 @@ export function LeadsPage() {
           onShow={showNewLeads}
         />
 
-        {listQuery.isError ? (
+        {missedView ? (
+          <MissedIvrList
+            page={filters.page}
+            size={filters.size}
+            search={filters.q}
+            now={now}
+            onPage={(page) => update({ page })}
+            onPicked={(lead) =>
+              update({
+                view: defaultView === "mine" ? "" : "mine",
+                lead: lead.id,
+                q: "",
+              })
+            }
+          />
+        ) : listQuery.isError ? (
           <EmptyState
             icon={AlertIcon}
             tone="rose"
@@ -487,7 +523,7 @@ export function LeadsPage() {
           />
         )}
 
-        {pagination && pagination.total > 0 && (
+        {!missedView && pagination && pagination.total > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft px-5 pt-3">
             <div className="min-w-0 flex-1">
               <Pagination

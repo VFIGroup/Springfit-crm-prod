@@ -37,6 +37,18 @@ export async function handOver(req, res) {
   });
 }
 
+export async function getAgents(_req, res) {
+  sendSuccess(res, { data: await ivrService.getAgents() });
+}
+
+export async function linkAgent(req, res) {
+  const agent = await ivrService.linkAgent(req.user, req.params.id, req.body.userId, getRequestInfo(req));
+  const message = agent.user
+    ? `${agent.name} is ${agent.user.name}${agent.given ? ` · ${agent.given} answered calls given to them` : ''}`
+    : `${agent.name} unlinked`;
+  sendSuccess(res, { message, data: { agent } });
+}
+
 export async function handoverTargets(_req, res) {
   sendSuccess(res, { data: { people: await ivrService.listHandoverTargets() } });
 }

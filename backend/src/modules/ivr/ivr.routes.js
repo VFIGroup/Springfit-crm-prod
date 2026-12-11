@@ -8,6 +8,7 @@ import {
   addMemberSchema,
   assignDeskLeadSchema,
   handOverSchema,
+  linkAgentSchema,
   listDeskLeadsSchema,
   removeMemberSchema,
   updateDeskSettingsSchema,
@@ -38,6 +39,9 @@ router.post('/leads/:id/handover', validate(handOverSchema), controller.handOver
 // Running the desk
 router.patch('/settings', manager, validate(updateDeskSettingsSchema), controller.updateSettings);
 router.get('/candidates', manager, controller.listCandidates);
+// MyOperator agents and the CRM person each one is (answered calls go to that person).
+router.get('/agents', manager, controller.getAgents);
+router.patch('/agents/:id', manager, validate(linkAgentSchema), controller.linkAgent);
 router.post('/members', manager, validate(addMemberSchema), controller.addMember);
 router.patch('/members/:userId', manager, validate(updateMemberSchema), controller.updateMember);
 router.delete('/members/:userId', manager, validate(removeMemberSchema), controller.removeMember);

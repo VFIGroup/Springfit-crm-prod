@@ -188,7 +188,13 @@ function LeadRow({
       </div>
 
       <div role="cell" className="flex min-w-0 flex-col items-start gap-1">
-        <Pill tone={source.tone}>{source.label}</Pill>
+        {lead.ivrHandover === 'picked_up' ? (
+          <Pill tone="rose" title="A missed IVR call picked up from the team’s Missed IVR list">
+            Missed IVR
+          </Pill>
+        ) : (
+          <Pill tone={source.tone}>{source.label}</Pill>
+        )}
         {campaignLine && (
           <span className="max-w-full truncate text-[0.71875rem] text-muted" title={campaignLine}>
             {campaignLine}

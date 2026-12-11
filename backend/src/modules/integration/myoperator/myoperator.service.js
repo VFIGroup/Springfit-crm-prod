@@ -58,7 +58,16 @@ function whoAnswered(legs) {
     .map((leg) => ({ name: text(leg.agent?.name, 100), result: text(leg.result ?? leg.dial_status, 40) }))
     .filter((attempt) => attempt.name)
     .slice(0, 20);
-  return { agent: text(answered?.agent?.name), department: text(department), agentsTried };
+  // Who answered, so the CRM can give the lead to them (matched by email/phone, or linked by hand).
+  const who = answered?.agent;
+  const agentInfo = who
+    ? {
+        uuid: text(who.uuid ?? who.id, 64),
+        email: text(who.email, 254)?.toLowerCase(),
+        contact: text(who.contact ?? who.contact_number, 32),
+      }
+    : undefined;
+  return { agent: text(who?.name), agentInfo, department: text(department), agentsTried };
 }
 
 /**
@@ -91,7 +100,7 @@ export async function recordMyOperatorEvent(body, headers, log = logger) {
     return { queued: false, ignored };
   }
 
-  const { agent, department, agentsTried } = whoAnswered(call.legs);
+  const { agent, agentInfo, department, agentsTried } = whoAnswered(call.legs);
   const data = {
     callerNumber,
     status: text(call.status, 20),
@@ -102,6 +111,7 @@ export async function recordMyOperatorEvent(body, headers, log = logger) {
     location: text(call.location, 100),
     calledNumber: text(call.did ?? event.system_identifier, 32),
     agent,
+    agentInfo,
     agentsTried,
     department,
     recordingFile: recordingFile(call.recording_filename),

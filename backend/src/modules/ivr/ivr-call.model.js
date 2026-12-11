@@ -27,6 +27,8 @@ const ivrCallSchema = new mongoose.Schema(
     endedAt: { type: Date, default: null },
     duration: { type: Number, default: null, min: 0 }, // talk time, seconds
     answeredBy: { type: String, trim: true, maxlength: 120, default: null },
+    // The MyOperator agent who answered (see ivr-agent.model.js), linked to a CRM person there.
+    agent: { type: ObjectId, ref: 'IvrAgent', default: null },
     // Every agent the call rang, in order: { name, result } (answered, not_answered, busy…).
     agentsTried: {
       type: [{ _id: false, name: { type: String, maxlength: 120 }, result: { type: String, maxlength: 40 } }],
@@ -48,5 +50,6 @@ const ivrCallSchema = new mongoose.Schema(
 ivrCallSchema.index({ callId: 1 }, { unique: true });
 ivrCallSchema.index({ lead: 1, startedAt: -1 });
 ivrCallSchema.index({ startedAt: -1 });
+ivrCallSchema.index({ agent: 1, status: 1, startedAt: -1 });
 
 export const IvrCall = mongoose.model('IvrCall', ivrCallSchema);

@@ -181,9 +181,27 @@ const statusFields = {
     .transform((value) => value || undefined),
 };
 
+export const missedIvrSchema = {
+  query: z.object({
+    ...paginationQuery,
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    search: z.string().trim().max(100).optional(),
+  }),
+};
+
+export const pickUpSchema = { params: idParams('Lead id') };
+
+// Remarks: required whenever the status changes (checked in the service, which knows if it does).
+const remarkField = z
+  .string({ error: 'Remarks must be text' })
+  .trim()
+  .max(LEAD_LIMITS.note, `Remarks can be at most ${LEAD_LIMITS.note} characters`)
+  .optional()
+  .transform((value) => value || undefined);
+
 export const changeStatusSchema = {
   params: idParams('Lead id'),
-  body: z.object(statusFields).strict(),
+  body: z.object({ ...statusFields, note: remarkField }).strict(),
 };
 
 export const logCallSchema = {
