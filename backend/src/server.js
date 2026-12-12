@@ -109,6 +109,9 @@ async function start() {
     if (isShuttingDown) return;
     isShuttingDown = true;
     logger.info({ reason }, 'Shutting down gracefully…');
+    // A deliberate stop (deploy, restart) isn't a crash; crashes skip this. Saved first, because
+    // open live streams can keep server.close() waiting until the forced exit below.
+    const stopped = exitCode === 0 ? markServerStopped().catch(() => {}) : Promise.resolve();
 
     setTimeout(() => {
       logger.error('Shutdown timed out, forcing exit');
@@ -119,8 +122,7 @@ async function start() {
       try {
         await stopGoogleAdsReader();
         await stopInboundLeadWorker();
-        // A deliberate stop (deploy, restart) isn't a crash; crashes skip this.
-        if (exitCode === 0) await markServerStopped().catch(() => {});
+        await stopped;
         await disconnectDatabase();
       } finally {
         process.exit(exitCode);
