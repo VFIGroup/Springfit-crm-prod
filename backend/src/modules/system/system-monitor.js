@@ -275,15 +275,18 @@ export async function runSystemChecks(now = new Date(), { problems } = {}) {
 }
 
 // ---- Server start/stop and the database connection ----
+// Production only: a local copy shares the same database, and must never mark the live server as
+// running or stopped, or run the checks (and email admins) itself.
 
 /** On start: if the last run didn't stop cleanly, the server crashed or was killed; say so. */
 export async function markServerStarted(now = new Date()) {
+  if (!config.isProduction) return;
   const before = await ServerState.findOneAndUpdate(
     { key: 'server' },
     { $set: { running: true, startedAt: now } },
     { upsert: true },
   ).lean();
-  if (before?.running && config.isProduction) {
+  if (before?.running) {
     await emailAdmins({
       heading: 'CRM alert: the server restarted after an unexpected stop',
       lines: [
@@ -298,6 +301,7 @@ export async function markServerStarted(now = new Date()) {
 
 /** On a clean shutdown (deploys, restarts): next start shouldn't report a crash. */
 export async function markServerStopped(now = new Date()) {
+  if (!config.isProduction) return;
   await ServerState.updateOne({ key: 'server' }, { $set: { running: false, stoppedAt: now } });
 }
 
@@ -338,6 +342,7 @@ export function watchDatabase() {
 
 /** Starts the 5-minute checks. */
 export function startSystemMonitor() {
+  if (!config.isProduction) return;
   watchDatabase();
   alertRecipients().catch(() => {});
   const run = () => runSystemChecks().catch((error) => logger.error({ err: error }, 'System checks failed'));
