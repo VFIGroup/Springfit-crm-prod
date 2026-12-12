@@ -77,6 +77,10 @@ export async function startTestServer({ env = {} } = {}) {
     outbox.push({ type: 'notice', to: user.email, ...notice });
     return true;
   });
+  mock.method(emailService, 'sendFollowUpReminder', async (user, reminder) => {
+    outbox.push({ type: 'follow-ups', to: user.email, ...reminder });
+    return true;
+  });
   mock.method(emailService, 'sendPasswordChangeCode', async (user, code) => {
     outbox.push({ type: 'change-code', to: user.email, code });
     return true;

@@ -10,6 +10,7 @@ import { backfillIvrCalls } from '#modules/ivr/ivr-backfill.js';
 import { getIvrDesk } from '#modules/ivr/ivr-desk.js';
 import { triggerIvrAssignment } from '#modules/ivr/ivr.service.js';
 import { releaseHeldNotices, triggerDistribution } from '#modules/distribution/distribution.service.js';
+import { startFollowUpReminders } from '#modules/lead/follow-up-reminder.js';
 import { expireStaleTransfers } from '#modules/lead/lead-transfer.service.js';
 import { ensureDefaultRoles } from '#modules/role/role.service.js';
 import { markServerStarted, markServerStopped, startSystemMonitor } from '#modules/system/system-monitor.js';
@@ -72,6 +73,9 @@ async function start() {
   // Emails Super Admins when something breaks (integrations, lead queue, database, crashes).
   markServerStarted().catch((error) => logger.error({ err: error }, 'Could not record server start'));
   startSystemMonitor();
+
+  // 9 am IST: everyone with callbacks due today (or overdue) gets the list by email.
+  startFollowUpReminders();
 
   // Expire unanswered transfer requests (and tell the senders) even when nobody is looking.
   const transferExpiry = setInterval(

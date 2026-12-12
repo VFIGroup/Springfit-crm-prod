@@ -10,6 +10,7 @@ import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { frontendLinks } from '#utils/frontend-links.js';
 import {
+  followUpReminderTemplate,
   noticeTemplate,
   passwordChangeCodeTemplate,
   passwordChangedTemplate,
@@ -133,6 +134,12 @@ export const emailService = {
   sendNotice(user, notice) {
     if (!canReceiveEmail(user?.email)) return Promise.resolve(false);
     return sendMail({ to: user.email, ...noticeTemplate({ name: user.name, ...notice }) });
+  },
+
+  /** The morning list of callbacks due (follow-up-reminder.js). Skips people who can't receive email. */
+  sendFollowUpReminder(user, reminder) {
+    if (!canReceiveEmail(user?.email)) return Promise.resolve(false);
+    return sendMail({ to: user.email, ...followUpReminderTemplate({ name: user.name, ...reminder }) });
   },
 
   sendTest(user) {

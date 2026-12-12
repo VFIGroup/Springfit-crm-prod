@@ -157,3 +157,49 @@ export function testEmailTemplate({ name }) {
     ),
   };
 }
+
+function followUpTable(title, rows) {
+  const cell = 'padding:9px 10px;border-bottom:1px solid #EEEEF4;font-size:14px;vertical-align:top;';
+  const head = `padding:0 10px 6px;font-size:11px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:${MUTED};text-align:left;`;
+  return `<p style="margin:20px 0 8px;font-weight:600;color:${INK};">${escapeHtml(title)}</p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
+      <tr><th style="${head}width:84px;">When</th><th style="${head}">Lead</th><th style="${head}">Status</th><th style="${head}text-align:right;">Calls</th></tr>
+      ${rows
+        .map(
+          (row) => `<tr>
+        <td style="${cell}white-space:nowrap;color:${row.overdue ? '#B42318' : INK};font-weight:600;">${escapeHtml(row.when)}</td>
+        <td style="${cell}"><a href="${escapeHtml(row.link)}" style="color:${ACCENT};font-weight:600;text-decoration:none;">${escapeHtml(row.name)}</a><br><span style="font-size:12px;color:${MUTED};">${escapeHtml(row.brand)}</span></td>
+        <td style="${cell}color:#3F3E55;">${escapeHtml(row.status)}</td>
+        <td style="${cell}text-align:right;color:#3F3E55;">${escapeHtml(String(row.calls))}</td>
+      </tr>`,
+        )
+        .join('')}
+    </table>`;
+}
+
+const followUpText = (title, rows) =>
+  rows.length
+    ? `\n${title}\n${rows.map((row) => `- ${row.when} · ${row.name} (${row.brand}) · ${row.status} · ${row.calls} calls · ${row.link}`).join('\n')}\n`
+    : '';
+
+/**
+ * The morning reminder of a person's callbacks. Rows: { when, overdue, name, brand, status, calls,
+ * link }. Lead names only: phone numbers stay in the CRM.
+ */
+export function followUpReminderTemplate({ name, heading, today = [], overdue = [], more = 0, link }) {
+  const intro = 'Here are the leads to call back. Open one to see the number and log the call.';
+  const moreLine = more > 0 ? `…and ${more} more in the CRM.` : '';
+  return {
+    subject: heading,
+    text: `Hi ${name},\n\n${intro}\n${followUpText('Today', today)}${followUpText('Overdue', overdue)}${moreLine ? `\n${moreLine}\n` : ''}\nOpen my follow-ups: ${link}\n`,
+    html: layout(
+      heading,
+      `<p>Hi ${escapeHtml(name)},</p>
+       <p>${escapeHtml(intro)}</p>
+       ${today.length ? followUpTable('Today', today) : ''}
+       ${overdue.length ? followUpTable('Overdue', overdue) : ''}
+       ${moreLine ? `<p style="font-size:13px;color:${MUTED};">${escapeHtml(moreLine)}</p>` : ''}
+       ${button(link, 'Open my follow-ups')}`,
+    ),
+  };
+}
