@@ -71,6 +71,11 @@ before(async () => {
   await lead('uncalled2', { campaign: { formName: 'Hotel lead form 22-06' }, ...withRavi });
   await lead('called', { campaign: HOTEL, ...withRavi, callAttempts: 1 });
   await lead('older', { campaign: HOTEL, lastEnquiryAt: new Date('2026-12-05T06:00:00Z') });
+  await lead('olderInSalesQueue', {
+    campaign: HOTEL,
+    team: salesTeam._id,
+    lastEnquiryAt: new Date('2026-12-09T18:00:00Z'),
+  });
   await lead('newer', { campaign: HOTEL });
   await lead('history', {
     campaign: HOTEL,
@@ -89,8 +94,8 @@ describe('Hotel leads setup script', () => {
   it('dry run: shows what it would do and changes nothing', async () => {
     const { stdout } = await script();
     assert.match(stdout, /Dry run/);
-    assert.match(stdout, /Mark Hotel\s+7 leads/);
-    assert.match(stdout, /Team queue\s+1 older/);
+    assert.match(stdout, /Mark Hotel\s+8 leads/);
+    assert.match(stdout, /Team queue\s+2 older/);
     assert.match(stdout, /Round robin\s+2 uncalled/);
     assert.match(stdout, /In rotation:\s+2 people/);
     assert.equal((await server.models.Team.findById(hotelTeam._id).lean()).leadType, 'retail');
@@ -121,6 +126,13 @@ describe('Hotel leads setup script', () => {
     const older = await load('older');
     assert.equal(older.assignedTo, null);
     assert.equal(String(older.team), String(hotelTeam._id), 'older ones wait in the team queue');
+    const fromSales = await load('olderInSalesQueue');
+    assert.equal(fromSales.assignedTo, null);
+    assert.equal(
+      String(fromSales.team),
+      String(hotelTeam._id),
+      "older ones in another team's queue move too",
+    );
 
     const newer = await load('newer');
     assert.equal(newer.team, null, 'left for distribution');
@@ -136,11 +148,17 @@ describe('Hotel leads setup script', () => {
     assert.equal((await load('serta')).leadType, 'hotel');
     assert.equal((await load('serta')).team, null);
 
-    assert.ok(await server.models.AuditLog.exists({ action: 'team.update' }));
+    assert.equal(await server.models.AuditLog.countDocuments({ action: 'team.update' }), 1);
     assert.equal(await server.models.AuditLog.countDocuments({ action: 'lead.bulk_assign' }), 2);
   });
 
   it('is safe to run again', async () => {
+    await script('--apply');
+    assert.equal(
+      await server.models.AuditLog.countDocuments({ action: 'team.update' }),
+      1,
+      'team not switched twice',
+    );
     const { stdout } = await script();
     assert.match(stdout, /Mark Hotel\s+0 leads/);
     assert.match(stdout, /Team queue\s+0 older/);

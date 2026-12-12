@@ -7,7 +7,8 @@
  * 1. The team takes its brand's hotel leads (lead type Hotel, auto-assign on).
  * 2. Leads from hotel campaigns are marked Hotel (History ones too: they stay in History).
  * 3. Older waiting hotel leads of that brand (from before distribution's start date, which
- *    distribution never takes) go to the team's queue, unassigned, to be handed out from there.
+ *    distribution never takes), unassigned or in another team's queue, go to the team's queue,
+ *    to be handed out from there.
  * 4. Hotel leads of that brand that are with someone outside the team and nobody has called yet
  *    move to the team by round robin. Leads someone has started working stay with them.
  *
@@ -80,11 +81,11 @@ async function main() {
   const brand = team.brand;
   const toTag = { ...fromHotelCampaign, leadType: { $ne: LEAD_TYPES.HOTEL } };
   const hotelOfBrand = { $or: [{ leadType: LEAD_TYPES.HOTEL }, fromHotelCampaign], brand };
-  // Waiting, never given to a team, and too old for distribution (see eligibleFilter).
+  // Waiting (no owner, no team or another team's queue) and too old for distribution (see eligibleFilter).
   const olderWaiting = {
     $and: [
       hotelOfBrand,
-      { isOpen: true, isHistory: false, assignedTo: null, team: null },
+      { isOpen: true, isHistory: false, assignedTo: null, team: { $ne: team._id } },
       notOnIvrDesk(),
       ...(startFrom
         ? [
@@ -129,26 +130,29 @@ async function main() {
     return;
   }
 
-  // 1. The team. Distribution (on the server) uses it from its next run.
+  // 1. The team (unless already done). Distribution (on the server) uses it from its next run.
   const before = { leadType: team.leadType ?? LEAD_TYPES.RETAIL, autoAssign: Boolean(team.autoAssign) };
-  team.set({ leadType: LEAD_TYPES.HOTEL, autoAssign: true });
-  await team.save();
-  await recordAudit({
-    actor,
-    action: AUDIT_ACTIONS.TEAM_UPDATE,
-    target: { type: 'team', id: team._id },
-    changes: diffChanges(before, { leadType: team.leadType, autoAssign: team.autoAssign }),
-    requestInfo: REQUEST_INFO,
-  });
+  const changes = diffChanges(before, { leadType: LEAD_TYPES.HOTEL, autoAssign: true });
+  if (Object.keys(changes).length > 0) {
+    team.set({ leadType: LEAD_TYPES.HOTEL, autoAssign: true });
+    await team.save();
+    await recordAudit({
+      actor,
+      action: AUDIT_ACTIONS.TEAM_UPDATE,
+      target: { type: 'team', id: team._id },
+      changes,
+      requestInfo: REQUEST_INFO,
+    });
+  }
 
   // 2. Lead types.
   const tagged = await Lead.updateMany(toTag, { $set: { leadType: LEAD_TYPES.HOTEL } });
 
   // 3. Older waiting ones to the team's queue (the same as "Assign to team" when nobody's free).
-  const older = await Lead.find(olderWaiting).select('_id').lean();
+  const older = await Lead.find(olderWaiting).select('_id team').populate('team', 'name').lean();
   const now = new Date();
   const queued = await Lead.updateMany(
-    { _id: { $in: older.map((lead) => lead._id) }, assignedTo: null, team: null },
+    { _id: { $in: older.map((lead) => lead._id) }, assignedTo: null, team: { $ne: team._id } },
     {
       $set: {
         team: team._id,
@@ -166,7 +170,7 @@ async function main() {
         type: LEAD_ACTIVITY_TYPES.ASSIGNED,
         actor: actor.id,
         data: {
-          from: { user: null, team: null },
+          from: { user: null, team: lead.team ? { id: String(lead.team._id), name: lead.team.name } : null },
           to: { user: null, team: { id: String(team._id), name: team.name } },
         },
       })),
@@ -191,7 +195,7 @@ async function main() {
       : null;
 
   console.log(
-    `  Done: team switched, ${tagged.modifiedCount} marked Hotel, ${queued.modifiedCount} to the team queue,`,
+    `  Done: team ${Object.keys(changes).length > 0 ? 'switched' : 'already set'}, ${tagged.modifiedCount} marked Hotel, ${queued.modifiedCount} to the team queue,`,
   );
   console.log(
     `        ${moved?.assigned ?? 0} moved (${moved ? moved.assigned - moved.toTeamQueue : 0} to people, ${moved?.toTeamQueue ?? 0} to the queue).\n`,
