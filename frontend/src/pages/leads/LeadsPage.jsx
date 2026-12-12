@@ -463,7 +463,8 @@ export function LeadsPage() {
               placeholder="Full phone number or name"
               value={searchText}
               onChange={(event) => setSearchText(event.target.value)}
-              className="max-w-sm"
+              // In this column layout the shared flex-basis would set the height, not the width.
+              className="h-10 w-full max-w-sm grow-0 basis-auto gap-2 px-3.5 [&_input]:text-[0.8125rem]"
             />
           ) : (
           <LeadFilters
