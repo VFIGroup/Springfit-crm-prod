@@ -51,7 +51,7 @@ function StatusChip({ overview, manager }) {
     if (!manager) return null
     return (
       <span className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 text-[0.78125rem] font-semibold text-ink-2">
-        <UsersIcon size={14} className="text-accent" />
+        <UsersIcon size={14} className="text-accent-ink" />
         Answered calls go to who answered · missed calls to the sales teams
       </span>
     )
@@ -179,7 +179,7 @@ function CallTypeSwitch({ value, counts, onChange }) {
             className={cn(
               'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] font-semibold transition-colors',
               focusRing,
-              selected ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink-2 hover:border-field-line',
+              selected ? 'border-ink bg-ink text-surface' : 'border-line bg-surface text-ink-2 hover:border-field-line',
             )}
           >
             {option.dot && <span className={cn('size-2 rounded-full', option.dot)} aria-hidden="true" />}
@@ -507,7 +507,7 @@ export function IvrDeskPage() {
                   onChange={(view) => update({ view: view === defaultView ? '' : view })}
                 />
                 <div className="flex items-center gap-2" title={IVR_VIEW_INFO[filters.view].hint}>
-                  {updating && <Spinner size={15} className="text-accent" />}
+                  {updating && <Spinner size={15} className="text-accent-ink" />}
                   {filters.view !== 'to_call_back' ? (
                     <CallTypeSwitch
                       value={filters.call}

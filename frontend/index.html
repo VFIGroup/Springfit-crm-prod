@@ -6,6 +6,18 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>VFI CRM</title>
+    <!-- The saved colour theme, before anything paints (no flash of Light). See src/theme. -->
+    <script>
+      (function () {
+        var modes = { light: 'light', paper: 'light', dark: 'dark', dim: 'dark', midnight: 'dark', black: 'dark' }
+        var theme = 'light'
+        try { theme = localStorage.getItem('vfi-theme') || 'light' } catch (e) {}
+        if (theme === 'system') theme = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+        if (!modes[theme]) theme = 'light'
+        document.documentElement.dataset.theme = theme
+        document.documentElement.dataset.mode = modes[theme]
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

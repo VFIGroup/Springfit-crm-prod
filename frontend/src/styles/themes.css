@@ -1,0 +1,266 @@
+/*
+ * Colour themes. Each block redefines the colour tokens from index.css (@theme); every Tailwind
+ * colour class reads those variables, so the whole app follows. `data-theme` is set on <html> by
+ * the theme engine (src/theme), or on any wrapper to pin part of a page (the Login page is
+ * always Light). `npm run check:themes` checks every text/background pair here for readability:
+ * run it after changing a value.
+ *
+ * Token roles (light value = what the app has always used):
+ *   page / surface / field ........ backgrounds;  line / line-soft / field-line ... borders
+ *   ink / ink-2 / ink-3 / muted ... text, strongest to weakest
+ *   accent ........................ fills behind white text (buttons, selected chips)
+ *   accent-ink .................... accent as text and icons
+ *   <tone> + <tone>-ink ........... soft badge background + its text
+ *   <tone>-solid .................. solid fill behind white text (danger button, counts)
+ *   night + night-ink ............. dark chrome that stays dark (tooltips, bulk bar)
+ *   scrim ......................... backdrop behind dialogs (used with opacity)
+ */
+
+[data-theme='light'] {
+  color-scheme: light;
+  --color-page: #F6F6FB;
+  --color-surface: #FFFFFF;
+  --color-line: #EEEEF4;
+  --color-line-soft: #F1F1F6;
+  --color-ink: #1D1B2F;
+  --color-ink-2: #3F3E55;
+  --color-ink-3: #5F5E75;
+  --color-muted: #6B6A80;
+  --color-accent: #5856D6;
+  --color-accent-hover: #4442B8;
+  --color-accent-tint: #5856D617;
+  --color-accent-ink: #5856D6;
+  --color-field: #F8F8FB;
+  --color-field-line: #E6E6EF;
+  --color-focus: #8C8AF0;
+  --color-focus-ring: #E6E5FB;
+  --color-lavender: #EEEDFC;  --color-lavender-ink: #4B49C8;  --color-lavender-solid: #4B49C8;
+  --color-sky: #E7F1FC;       --color-sky-ink: #2563A8;       --color-sky-solid: #2563A8;
+  --color-peach: #FDEFE6;     --color-peach-ink: #A0501A;     --color-peach-solid: #A0501A;
+  --color-mint: #E4F5EE;      --color-mint-ink: #1F7A5C;      --color-mint-solid: #1F7A5C;
+  --color-rose: #FCEBEF;      --color-rose-ink: #B4294F;      --color-rose-solid: #B4294F;
+  --color-neutral: #F1F1F6;   --color-neutral-ink: #3F3E55;   --color-neutral-solid: #3F3E55;
+  --color-sun: #FFF6DB;       --color-sun-ink: #8A5A00;       --color-sun-solid: #8A5A00;
+  --color-src-meta: #6E6BE8;
+  --color-src-google: #F5B68A;
+  --color-src-web: #4FB394;
+  --color-night: #1D1B2F;
+  --color-night-ink: #FFFFFF;
+  --color-scrim: #1D1B2F;
+  --color-logo: #2B3A8C;
+  --color-chart-1: #4B5BA0;
+  --color-chart-2: #C0874E;
+  --shadow-card: 0 1px 2px rgb(29 27 47 / 0.04), 0 10px 30px -14px rgb(29 27 47 / 0.10);
+  --shadow-accent: 0 8px 20px -8px rgb(88 86 214 / 0.5);
+}
+
+/* Warm cream paper: softer than white for long days. */
+[data-theme='paper'] {
+  color-scheme: light;
+  --color-page: #F4EFE6;
+  --color-surface: #FFFCF6;
+  --color-line: #E8E0D1;
+  --color-line-soft: #EFE8DB;
+  --color-ink: #2A2318;
+  --color-ink-2: #463D30;
+  --color-ink-3: #5E5444;
+  --color-muted: #6C6151;
+  --color-accent: #5552CF;
+  --color-accent-hover: #4240B4;
+  --color-accent-tint: #5856D61A;
+  --color-accent-ink: #4E4BC6;
+  --color-field: #FAF6EE;
+  --color-field-line: #E0D6C4;
+  --color-focus: #7C7AE6;
+  --color-focus-ring: #E6E3F5;
+  --color-lavender: #EDEAF7;  --color-lavender-ink: #4744B8;  --color-lavender-solid: #4B49C8;
+  --color-sky: #E6EEF5;       --color-sky-ink: #235C99;       --color-sky-solid: #2563A8;
+  --color-peach: #FAE9DA;     --color-peach-ink: #934816;     --color-peach-solid: #A0501A;
+  --color-mint: #E2F0E6;      --color-mint-ink: #1C6F53;      --color-mint-solid: #1F7A5C;
+  --color-rose: #F8E5E4;      --color-rose-ink: #A82549;      --color-rose-solid: #B4294F;
+  --color-neutral: #EEE7DA;   --color-neutral-ink: #463D30;   --color-neutral-solid: #4E4537;
+  --color-sun: #FBF0CF;       --color-sun-ink: #7E5200;       --color-sun-solid: #8A5A00;
+  --color-src-meta: #6E6BE8;
+  --color-src-google: #E8A271;
+  --color-src-web: #4FB394;
+  --color-night: #2A2318;
+  --color-night-ink: #FFFFFF;
+  --color-scrim: #2A2318;
+  --color-logo: #2B3A8C;
+  --color-chart-1: #4B5BA0;
+  --color-chart-2: #B57A42;
+  --shadow-card: 0 1px 2px rgb(60 45 20 / 0.05), 0 10px 30px -14px rgb(60 45 20 / 0.14);
+  --shadow-accent: 0 8px 20px -8px rgb(85 82 207 / 0.45);
+}
+
+/* Neutral charcoal with the indigo accent. */
+[data-theme='dark'] {
+  color-scheme: dark;
+  --color-page: #0E0F14;
+  --color-surface: #16171E;
+  --color-line: #272934;
+  --color-line-soft: #1E2028;
+  --color-ink: #ECECF3;
+  --color-ink-2: #C9C9D7;
+  --color-ink-3: #AAAABD;
+  --color-muted: #9292A8;
+  --color-accent: #5755D9;
+  --color-accent-hover: #4947C4;
+  --color-accent-tint: #7B79F026;
+  --color-accent-ink: #ABAAFF;
+  --color-field: #1B1C24;
+  --color-field-line: #30323F;
+  --color-focus: #8C8AF0;
+  --color-focus-ring: #8C8AF040;
+  --color-lavender: #252442;  --color-lavender-ink: #BDBCFF;  --color-lavender-solid: #5755D6;
+  --color-sky: #15283B;       --color-sky-ink: #93C6F6;       --color-sky-solid: #2563A8;
+  --color-peach: #3A2517;     --color-peach-ink: #F3B68C;     --color-peach-solid: #A0501A;
+  --color-mint: #12302A;      --color-mint-ink: #82D9B7;      --color-mint-solid: #1F7A5C;
+  --color-rose: #3B1B26;      --color-rose-ink: #F6A7BB;      --color-rose-solid: #B4294F;
+  --color-neutral: #23242E;   --color-neutral-ink: #C9C9D7;   --color-neutral-solid: #4A4A5E;
+  --color-sun: #352A10;       --color-sun-ink: #F2CD70;       --color-sun-solid: #8A5A00;
+  --color-src-meta: #8A88F0;
+  --color-src-google: #F5B68A;
+  --color-src-web: #5CC4A2;
+  --color-night: #2B2C38;
+  --color-night-ink: #F5F5FA;
+  --color-scrim: #000000;
+  --color-logo: #BCC3F7;
+  --color-chart-1: #8C9BE6;
+  --color-chart-2: #D9A36B;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 10px 30px -14px rgb(0 0 0 / 0.65);
+  --shadow-accent: 0 8px 20px -8px rgb(0 0 0 / 0.6);
+}
+
+/* Low-glare slate grey (like GitHub's "dimmed"). */
+[data-theme='dim'] {
+  color-scheme: dark;
+  --color-page: #1C2128;
+  --color-surface: #22272E;
+  --color-line: #373E47;
+  --color-line-soft: #2D333B;
+  --color-ink: #D7E1EB;
+  --color-ink-2: #B8C4D0;
+  --color-ink-3: #A2AEBB;
+  --color-muted: #94A0AD;
+  --color-accent: #3A74CF;
+  --color-accent-hover: #3367B8;
+  --color-accent-tint: #539BF526;
+  --color-accent-ink: #79B8FF;
+  --color-field: #2A3038;
+  --color-field-line: #444C56;
+  --color-focus: #539BF5;
+  --color-focus-ring: #539BF540;
+  --color-lavender: #2E3150;  --color-lavender-ink: #BFC3FF;  --color-lavender-solid: #5458C2;
+  --color-sky: #1F3550;       --color-sky-ink: #9CCDFF;       --color-sky-solid: #2F68C0;
+  --color-peach: #3E3027;     --color-peach-ink: #F2B88F;     --color-peach-solid: #A0501A;
+  --color-mint: #213A33;      --color-mint-ink: #92DDBC;      --color-mint-solid: #1F7A5C;
+  --color-rose: #42282F;      --color-rose-ink: #F6ABBE;      --color-rose-solid: #B4294F;
+  --color-neutral: #2D333B;   --color-neutral-ink: #B8C4D0;   --color-neutral-solid: #545D68;
+  --color-sun: #3D3420;       --color-sun-ink: #EDC968;       --color-sun-solid: #8A5A00;
+  --color-src-meta: #8F95F2;
+  --color-src-google: #F0B48A;
+  --color-src-web: #64C7A6;
+  --color-night: #3A424C;
+  --color-night-ink: #F5F8FB;
+  --color-scrim: #000000;
+  --color-logo: #B8C7F5;
+  --color-chart-1: #7FA3E8;
+  --color-chart-2: #D9A36B;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.25), 0 10px 30px -14px rgb(0 0 0 / 0.5);
+  --shadow-accent: 0 8px 20px -8px rgb(0 0 0 / 0.5);
+}
+
+/* Deep navy with VS Code's blue. */
+[data-theme='midnight'] {
+  color-scheme: dark;
+  --color-page: #0B1221;
+  --color-surface: #111A2E;
+  --color-line: #213050;
+  --color-line-soft: #18243C;
+  --color-ink: #E4EBF7;
+  --color-ink-2: #C0CBDE;
+  --color-ink-3: #A3B2CA;
+  --color-muted: #8A9AB6;
+  --color-accent: #0E70C0;
+  --color-accent-hover: #0C62A8;
+  --color-accent-tint: #3794FF29;
+  --color-accent-ink: #5CADFF;
+  --color-field: #15203A;
+  --color-field-line: #2A3A5E;
+  --color-focus: #3794FF;
+  --color-focus-ring: #3794FF40;
+  --color-lavender: #1F2250;  --color-lavender-ink: #B7B9FF;  --color-lavender-solid: #5755D6;
+  --color-sky: #0F2A4D;       --color-sky-ink: #8FCBFF;       --color-sky-solid: #0E70C0;
+  --color-peach: #33231A;     --color-peach-ink: #F5B88E;     --color-peach-solid: #A0501A;
+  --color-mint: #0F2F2D;      --color-mint-ink: #80DDBD;      --color-mint-solid: #1F7A5C;
+  --color-rose: #37192B;      --color-rose-ink: #F8A8C0;      --color-rose-solid: #B4294F;
+  --color-neutral: #1A2640;   --color-neutral-ink: #C0CBDE;   --color-neutral-solid: #3B4C6E;
+  --color-sun: #312811;       --color-sun-ink: #F0CC6A;       --color-sun-solid: #8A5A00;
+  --color-src-meta: #8C8AF5;
+  --color-src-google: #F5B68A;
+  --color-src-web: #5CCBA6;
+  --color-night: #22314F;
+  --color-night-ink: #F2F6FC;
+  --color-scrim: #000000;
+  --color-logo: #A6C8FF;
+  --color-chart-1: #6FA8F5;
+  --color-chart-2: #E0A86E;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 10px 30px -14px rgb(0 0 0 / 0.7);
+  --shadow-accent: 0 8px 20px -8px rgb(14 112 192 / 0.5);
+}
+
+/* True black, for OLED phones. */
+[data-theme='black'] {
+  color-scheme: dark;
+  --color-page: #000000;
+  --color-surface: #0C0C0F;
+  --color-line: #232328;
+  --color-line-soft: #17171B;
+  --color-ink: #F5F5F7;
+  --color-ink-2: #D4D4DC;
+  --color-ink-3: #B6B6C2;
+  --color-muted: #9C9CAA;
+  --color-accent: #5755D9;
+  --color-accent-hover: #4947C4;
+  --color-accent-tint: #7B79F02E;
+  --color-accent-ink: #B2B1FF;
+  --color-field: #131317;
+  --color-field-line: #2B2B32;
+  --color-focus: #9C9AF5;
+  --color-focus-ring: #9C9AF540;
+  --color-lavender: #1C1B35;  --color-lavender-ink: #C1C0FF;  --color-lavender-solid: #5755D6;
+  --color-sky: #0F2032;       --color-sky-ink: #98CAF8;       --color-sky-solid: #2563A8;
+  --color-peach: #2F1D11;     --color-peach-ink: #F5BA92;     --color-peach-solid: #A0501A;
+  --color-mint: #0D2721;      --color-mint-ink: #86DCBA;      --color-mint-solid: #1F7A5C;
+  --color-rose: #30131D;      --color-rose-ink: #F8ABBF;      --color-rose-solid: #B4294F;
+  --color-neutral: #1A1A20;   --color-neutral-ink: #D4D4DC;   --color-neutral-solid: #4A4A5A;
+  --color-sun: #2C230B;       --color-sun-ink: #F4D176;       --color-sun-solid: #8A5A00;
+  --color-src-meta: #8A88F0;
+  --color-src-google: #F5B68A;
+  --color-src-web: #5CC4A2;
+  --color-night: #26262E;
+  --color-night-ink: #FFFFFF;
+  --color-scrim: #000000;
+  --color-logo: #BCC3F7;
+  --color-chart-1: #8C9BE6;
+  --color-chart-2: #D9A36B;
+  --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.02), 0 10px 30px -14px rgb(0 0 0 / 0.8);
+  --shadow-accent: 0 8px 20px -8px rgb(0 0 0 / 0.7);
+}
+
+/* ---- Switching theme: the new theme spreads out in a circle (see src/theme/applyTheme.js) ---- */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  z-index: 2;
+}
+
+/* For browsers without view transitions: switch in one frame, without each element fading. */
+.theme-switching,
+.theme-switching * {
+  transition: none !important;
+}

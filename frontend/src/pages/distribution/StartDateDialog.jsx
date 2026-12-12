@@ -116,7 +116,7 @@ export function StartDateDialog({ mode, settings, onClose }) {
                   onClick={() => setMoment(item.value)}
                   className={cn(
                     'h-8 cursor-pointer rounded-full border px-3 text-[0.78125rem] font-semibold transition-colors',
-                    selected ? 'border-accent bg-accent-tint text-accent' : 'border-line bg-surface text-ink-3 hover:text-ink',
+                    selected ? 'border-accent bg-accent-tint text-accent-ink' : 'border-line bg-surface text-ink-3 hover:text-ink',
                     focusRing,
                   )}
                 >

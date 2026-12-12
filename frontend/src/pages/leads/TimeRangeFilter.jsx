@@ -114,7 +114,7 @@ export function TimeRangeFilter({ value, onChange, className, subject = 'date re
                     'cursor-pointer rounded-full border px-3 py-1 text-[0.78125rem] font-semibold transition-colors',
                     focusRing,
                     value === range.key
-                      ? 'border-focus bg-accent-tint text-accent'
+                      ? 'border-focus bg-accent-tint text-accent-ink'
                       : 'border-line text-ink-2 hover:border-field-line hover:text-ink',
                   )}
                 >

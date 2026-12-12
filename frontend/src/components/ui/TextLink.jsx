@@ -5,7 +5,7 @@ import { cn } from '../../lib/cn'
 export function TextLink({ className, ...props }) {
   return (
     <Link
-      className={cn('font-semibold text-accent transition-colors hover:text-accent-hover', className)}
+      className={cn('font-semibold text-accent-ink transition-colors hover:text-accent-hover', className)}
       {...props}
     />
   )

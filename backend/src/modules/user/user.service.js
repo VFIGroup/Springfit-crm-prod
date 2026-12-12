@@ -131,7 +131,7 @@ export async function getUserById(userId) {
   return user;
 }
 
-/** Only fields allowed by `updateMeSchema` (name, phone) ever reach here. */
+/** Only fields allowed by `updateMeSchema` (name, phone, theme) ever reach here. */
 export async function updateProfile(userId, updates) {
   const user = await User.findByIdAndUpdate(
     userId,

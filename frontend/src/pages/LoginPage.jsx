@@ -90,7 +90,8 @@ export function LoginPage() {
   const { formError, fieldErrors } = errors
 
   return (
-    <div className="flex min-h-screen bg-page p-3 sm:p-4">
+    // Always the Light theme: the brand artwork is drawn for it.
+    <div data-theme="light" data-mode="light" className="flex min-h-screen bg-page p-3 sm:p-4">
       <title>VFI CRM · Sign in</title>
 
       <div className="relative grid w-full grid-cols-1 overflow-hidden rounded-panel bg-surface shadow-card lg:grid-cols-[1fr_minmax(28rem,0.9fr)]">
@@ -179,7 +180,7 @@ export function LoginPage() {
 
               <Link
                 to="/forgot-password"
-                className="self-center rounded-md px-2 py-1 text-sm text-muted transition-colors hover:text-accent"
+                className="self-center rounded-md px-2 py-1 text-sm text-muted transition-colors hover:text-accent-ink"
               >
                 Forgot password?
               </Link>

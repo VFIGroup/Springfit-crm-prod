@@ -11,7 +11,8 @@ import { BrandMark } from '../components/BrandMark'
  */
 export function AuthLayout({ title, headline, description, aside, children }) {
   return (
-    <div className="flex min-h-screen flex-wrap gap-4 bg-page p-4">
+    // Sign-in screens stay in the Light theme, whatever theme the app is in.
+    <div data-theme="light" data-mode="light" className="flex min-h-screen flex-wrap gap-4 bg-page p-4">
       {title && <title>{title}</title>}
       <section className="relative flex grow basis-130 flex-col justify-between gap-10 overflow-hidden rounded-panel bg-accent-tint px-6 py-7 md:px-13 md:py-11">
         <div aria-hidden="true" className="absolute -top-35 -right-35 size-105 rounded-full bg-surface/50" />

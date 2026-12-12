@@ -128,7 +128,7 @@ export function TransferLeadDialog({ lead, onClose }) {
                       selected ? 'border-accent bg-accent' : 'border-field-line',
                     )}
                   >
-                    {selected && <span className="size-2 rounded-full bg-white" />}
+                    {selected && <span className="size-2 rounded-full bg-white" />} {/* theme-ok: on the accent fill */}
                   </span>
                 </button>
               )

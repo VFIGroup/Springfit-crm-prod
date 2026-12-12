@@ -34,7 +34,7 @@ function Toast({ toast, onDismiss }) {
               onDismiss(toast.id)
             }}
             className={cn(
-              'mt-1.5 w-fit cursor-pointer rounded-lg bg-accent-tint px-3 py-1 text-[0.78125rem] font-semibold text-accent transition-colors hover:bg-lavender',
+              'mt-1.5 w-fit cursor-pointer rounded-lg bg-accent-tint px-3 py-1 text-[0.78125rem] font-semibold text-accent-ink transition-colors hover:bg-lavender',
               focusRing,
             )}
           >

@@ -54,7 +54,7 @@ export function MobileMenu({ open, onClose }) {
       <div
         aria-hidden="true"
         onClick={onClose}
-        className={cn('absolute inset-0 bg-ink/40 transition-opacity duration-200', open ? 'opacity-100' : 'opacity-0')}
+        className={cn('absolute inset-0 bg-scrim/40 transition-opacity dark:bg-scrim/60 duration-200', open ? 'opacity-100' : 'opacity-0')}
       />
       <div
         ref={panelRef}

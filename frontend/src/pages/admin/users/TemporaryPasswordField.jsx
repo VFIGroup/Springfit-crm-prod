@@ -34,7 +34,7 @@ export function TemporaryPasswordField({ id, value, onChange, error }) {
           aria-label="Generate a new password"
           title="Generate a new password"
           className={cn(
-            'absolute top-0.75 right-0.75 flex size-11 cursor-pointer items-center justify-center rounded-[11px] text-muted transition-colors hover:bg-page hover:text-accent',
+            'absolute top-0.75 right-0.75 flex size-11 cursor-pointer items-center justify-center rounded-[11px] text-muted transition-colors hover:bg-page hover:text-accent-ink',
             focusRing,
           )}
         >

@@ -23,8 +23,8 @@ export function NewLeadsBanner({ count, capped, onShow }) {
         )}
       >
         <span className="relative flex size-2">
-          <span className="absolute inset-0 rounded-full bg-white motion-safe:animate-ping-soft" />
-          <span className="relative size-2 rounded-full bg-white" />
+          <span className="absolute inset-0 rounded-full bg-white motion-safe:animate-ping-soft" /> {/* theme-ok: on the accent pill */}
+          <span className="relative size-2 rounded-full bg-white" /> {/* theme-ok */}
         </span>
         {label}
         <span className="flex items-center gap-0.5 text-white/85 group-hover:text-white">

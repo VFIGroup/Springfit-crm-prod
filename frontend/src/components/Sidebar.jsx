@@ -30,7 +30,7 @@ function NavCount({ count, value }) {
         tone={count.tone ?? 'peach'}
         size="sm"
         // `solid`: a dark chip that stands out (unread notifications)
-        className={cn('ml-auto px-2.25 py-0.75', count.solid && 'bg-peach-ink text-white')}
+        className={cn('ml-auto px-2.25 py-0.75', count.solid && 'bg-peach-solid text-white')}
       >
         {value} {count.suffix ?? 'new'}
       </Pill>
@@ -59,7 +59,7 @@ function NavItem({ item, collapsed, onNavigate, onClick, counts, noTooltip = fal
           collapsed ? 'justify-center' : 'px-3',
           focusRing,
           'focus-visible:outline-offset-0',
-          isActive && 'bg-accent-tint font-semibold text-accent hover:bg-accent-tint hover:text-accent',
+          isActive && 'bg-accent-tint font-semibold text-accent-ink hover:bg-accent-tint hover:text-accent-ink',
           className,
         )
       }

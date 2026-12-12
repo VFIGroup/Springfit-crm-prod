@@ -9,13 +9,16 @@ import {
   YAxis,
 } from 'recharts'
 
-/** Muted series colours, checked with the dataviz palette validator (light surface: all pass). */
+/**
+ * Muted series colours, checked with the dataviz palette validator (light surface: all pass).
+ * Theme tokens, so the charts follow the colour theme (lighter series on dark themes).
+ */
 export const CHART = {
-  primary: '#4B5BA0',
-  secondary: '#C0874E',
-  grid: '#EEEEF4',
-  axis: '#6B6A80',
-  ink: '#1D1B2F',
+  primary: 'var(--color-chart-1)',
+  secondary: 'var(--color-chart-2)',
+  grid: 'var(--color-line)',
+  axis: 'var(--color-muted)',
+  ink: 'var(--color-ink)',
 }
 
 const SERIES = [
@@ -133,7 +136,7 @@ export function BreakdownChart({ rows, empty = 'Nothing to show yet.' }) {
             width={104}
             tickLine={false}
             axisLine={false}
-            tick={{ fill: '#3F3E55', fontSize: 12 }}
+            tick={{ fill: 'var(--color-ink-2)', fontSize: 12 }}
           />
           <Tooltip cursor={{ fill: 'rgba(75, 91, 160, 0.05)' }} content={<CountTooltip />} />
           <Bar

@@ -60,7 +60,7 @@ export function ActivityLog({ overview, lookups, embedded = false }) {
             </option>
           ))}
         </Select>
-        {query.isFetching && !query.isPending && <Spinner size={18} className="text-accent" />}
+        {query.isFetching && !query.isPending && <Spinner size={18} className="text-accent-ink" />}
         <span className="ml-auto text-xs text-muted">Kept for 30 days</span>
       </div>
 
@@ -105,7 +105,7 @@ export function ActivityLog({ overview, lookups, embedded = false }) {
                     <span className="flex items-center gap-2">
                       <span className={`size-2 flex-none rounded-full ${sourceStyle(event.source).dot}`} title={lookups.source(event.source).label} />
                       {event.lead ? (
-                        <Link to={`/leads?lead=${event.lead.id}`} className="font-semibold text-ink hover:text-accent hover:underline">
+                        <Link to={`/leads?lead=${event.lead.id}`} className="font-semibold text-ink hover:text-accent-ink hover:underline">
                           {event.lead.name}
                         </Link>
                       ) : (

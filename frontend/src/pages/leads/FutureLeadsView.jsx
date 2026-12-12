@@ -70,7 +70,7 @@ function FutureSummary({ summary, lookups, brandFilter, onBrand }) {
                 'cursor-pointer rounded-full border px-3 py-1 text-[0.78125rem] font-semibold transition-colors',
                 focusRing,
                 picked.includes(item.brand)
-                  ? 'border-focus bg-accent-tint text-accent'
+                  ? 'border-focus bg-accent-tint text-accent-ink'
                   : 'border-line text-ink-2 hover:border-field-line hover:text-ink',
               )}
             >

@@ -42,7 +42,7 @@ function toneFor(id = '') {
 }
 
 const iconButton = cn(
-  'flex size-9 flex-none cursor-pointer items-center justify-center rounded-xl text-muted transition-colors hover:bg-page hover:text-accent',
+  'flex size-9 flex-none cursor-pointer items-center justify-center rounded-xl text-muted transition-colors hover:bg-page hover:text-accent-ink',
   focusRing,
 )
 

@@ -6,7 +6,9 @@ import { cn } from '../lib/cn'
 import { formatRelativeTime } from '../lib/format'
 import { focusRing } from '../lib/styles'
 import { useConfirm } from './confirm/useConfirm'
-import { ChartIcon, ChevronRightIcon, KeyIcon, LockIcon, LogoutIcon, MailIcon, ShieldIcon } from './icons'
+import { SYSTEM_THEME, THEMES } from '../theme/themes'
+import { useTheme } from '../theme/useTheme'
+import { ChartIcon, CheckIcon, ChevronRightIcon, KeyIcon, LockIcon, LogoutIcon, MailIcon, ShieldIcon } from './icons'
 import { useToast } from './toast/useToast'
 import { Alert } from './ui/Alert'
 import { Avatar } from './ui/Avatar'
@@ -82,7 +84,7 @@ function ActionRow({ icon: Icon, title, hint, onClick, tone = 'accent' }) {
       <span
         className={cn(
           'flex size-9 flex-none items-center justify-center rounded-xl',
-          tone === 'rose' ? 'bg-rose text-rose-ink' : 'bg-accent-tint text-accent',
+          tone === 'rose' ? 'bg-rose text-rose-ink' : 'bg-accent-tint text-accent-ink',
         )}
       >
         <Icon size={17} />
@@ -93,6 +95,96 @@ function ActionRow({ icon: Icon, title, hint, onClick, tone = 'accent' }) {
       </span>
       <ChevronRightIcon size={16} className="flex-none text-muted transition-transform group-hover:translate-x-0.5" />
     </button>
+  )
+}
+
+/** A tiny screen drawn in theme `id` (its colours apply inside the data-theme wrapper). */
+function ThemePreview({ id, className, style }) {
+  return (
+    <span
+      data-theme={id}
+      aria-hidden="true"
+      style={style}
+      className={cn('flex h-16 w-full overflow-hidden rounded-xl border border-line bg-page', className)}
+    >
+      <span className="flex w-4.5 flex-none flex-col items-center gap-1 border-r border-line bg-surface pt-2">
+        <span className="size-2 rounded-sm bg-accent" />
+        <span className="h-1 w-2.5 rounded-full bg-line" />
+        <span className="h-1 w-2.5 rounded-full bg-line" />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-1.5 p-1.5">
+        <span className="flex flex-col gap-1 rounded-md border border-line bg-surface p-1.5 shadow-card">
+          <span className="h-1.5 w-3/4 rounded-full bg-ink" /> {/* theme-ok: text line */}
+          <span className="h-1 w-1/2 rounded-full bg-muted" />
+        </span>
+        <span className="flex gap-1">
+          <span className="h-2 w-6 rounded-full bg-accent" />
+          <span className="h-2 w-4 rounded-full bg-mint-ink" />
+          <span className="h-2 w-3 rounded-full bg-rose-solid" />
+        </span>
+      </span>
+    </span>
+  )
+}
+
+/** Theme cards: clicking one spreads the theme out from where you clicked. */
+function AppearancePicker() {
+  const { theme, setTheme } = useTheme()
+  const options = [SYSTEM_THEME, ...THEMES]
+
+  function pick(event, id) {
+    const box = event.currentTarget.getBoundingClientRect()
+    // A keyboard press has no pointer position: start from the card's centre.
+    const fromPointer = event.clientX || event.clientY
+    setTheme(id, {
+      x: fromPointer ? event.clientX : box.left + box.width / 2,
+      y: fromPointer ? event.clientY : box.top + box.height / 2,
+    })
+  }
+
+  return (
+    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4" role="group" aria-label="Colour theme">
+      {options.map((option) => {
+        const selected = theme === option.id
+        return (
+          <button
+            key={option.id}
+            type="button"
+            aria-pressed={selected}
+            onClick={(event) => pick(event, option.id)}
+            className={cn(
+              'flex cursor-pointer flex-col gap-2 rounded-2xl border p-1.5 text-left transition-colors',
+              selected ? 'border-accent bg-accent-tint' : 'border-line hover:border-field-line hover:bg-page',
+              focusRing,
+            )}
+          >
+            {option.id === 'system' ? (
+              <span className="relative block">
+                <ThemePreview id="light" />
+                <ThemePreview
+                  id="dark"
+                  className="absolute inset-0"
+                  style={{ clipPath: 'polygon(100% 0, 100% 100%, 0 100%)' }}
+                />
+              </span>
+            ) : (
+              <ThemePreview id={option.id} />
+            )}
+            <span className="flex items-start justify-between gap-1.5 px-1 pb-0.5">
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate text-[0.8125rem] font-semibold">{option.name}</span>
+                <span className="truncate text-[0.6875rem] text-muted">{option.description}</span>
+              </span>
+              {selected && (
+                <span className="mt-0.5 flex size-4.5 flex-none items-center justify-center rounded-full bg-accent text-white">
+                  <CheckIcon size={11} />
+                </span>
+              )}
+            </span>
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
@@ -285,6 +377,11 @@ export function AccountDialog({ open, onClose, onNavigate }) {
         <section className="flex flex-col gap-3">
           <Eyebrow>Profile</Eyebrow>
           <ProfileForm user={user} onBusyChange={setBusy} onDirtyChange={setDirty} />
+        </section>
+
+        <section className="flex flex-col gap-3">
+          <Eyebrow>Appearance</Eyebrow>
+          <AppearancePicker />
         </section>
 
         <section className="flex flex-col gap-3">

@@ -70,7 +70,7 @@ function OwnerCell({ lead, canAssign, onAssign }) {
             }}
             aria-label={`Assign ${lead.name}`}
             className={cn(
-              'inline-flex cursor-pointer items-center gap-1 rounded text-[0.75rem] font-semibold text-accent hover:text-accent-hover',
+              'inline-flex cursor-pointer items-center gap-1 rounded text-[0.75rem] font-semibold text-accent-ink hover:text-accent-hover',
               focusRing,
             )}
           >
@@ -244,7 +244,7 @@ function LeadRow({
         </div>
         <ChevronRightIcon
           size={16}
-          className="flex-none text-muted opacity-0 transition-all group-hover:translate-x-0.5 group-hover:text-accent group-hover:opacity-100"
+          className="flex-none text-muted opacity-0 transition-all group-hover:translate-x-0.5 group-hover:text-accent-ink group-hover:opacity-100"
         />
       </div>
     </div>

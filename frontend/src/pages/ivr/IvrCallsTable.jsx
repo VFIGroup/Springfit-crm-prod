@@ -154,7 +154,7 @@ function CallRow({ lead, serial, lookups, now, onOpen, onTake, taking, fresh, ac
         </div>
         <ChevronRightIcon
           size={16}
-          className="flex-none text-muted opacity-0 transition-all group-hover:translate-x-0.5 group-hover:text-accent group-hover:opacity-100"
+          className="flex-none text-muted opacity-0 transition-all group-hover:translate-x-0.5 group-hover:text-accent-ink group-hover:opacity-100"
         />
       </div>
     </div>

@@ -35,7 +35,7 @@ export function useSideTooltip(enabled) {
         <span
           aria-hidden="true"
           style={position}
-          className="pointer-events-none fixed z-50 -translate-y-1/2 rounded-lg bg-ink px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-white shadow-card"
+          className="pointer-events-none fixed z-50 -translate-y-1/2 rounded-lg bg-night px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-night-ink shadow-card"
         >
           {label}
         </span>

@@ -13,7 +13,7 @@ export function FocusBanner() {
   return (
     <section className="flex flex-wrap items-center justify-between gap-5 rounded-section bg-accent-tint px-6.5 py-5.5">
       <div className="flex grow basis-90 flex-col gap-1.5">
-        <span className="text-[0.71875rem] font-bold tracking-widest text-accent uppercase">Today’s focus</span>
+        <span className="text-[0.71875rem] font-bold tracking-widest text-accent-ink uppercase">Today’s focus</span>
         <h2 className="text-[1.3125rem] font-bold tracking-[-0.015em]">
           {waitingLeads} new leads are waiting for their first call
         </h2>

@@ -64,7 +64,7 @@ function ChoiceChips({ label, options, value, onChange, tone = 'accent' }) {
                 selected
                   ? tone === 'rose'
                     ? 'border-rose-ink bg-rose text-rose-ink'
-                    : 'border-focus bg-accent-tint text-accent'
+                    : 'border-focus bg-accent-tint text-accent-ink'
                   : 'border-line bg-surface text-ink-2 hover:border-field-line hover:text-ink',
               )}
             >

@@ -62,7 +62,7 @@ export function LeadViewTabs({ views, value, counts, onChange, label = 'Lead vie
               <span
                 className={cn(
                   'rounded-full px-2 py-0.5 text-[0.71875rem] font-bold tabular-nums transition-colors',
-                  selected ? view.badgeTone ?? 'bg-accent-tint text-accent' : 'bg-line-soft text-muted',
+                  selected ? view.badgeTone ?? 'bg-accent-tint text-accent-ink' : 'bg-line-soft text-muted',
                 )}
               >
                 {formatCount(count.count, count.capped)}

@@ -101,10 +101,10 @@ function HeaderControls({ overview, busy, onToggle, onDryRun }) {
 }
 
 const BANNER_LOOK = {
-  off: { icon: LockIcon, box: 'border-peach-ink/15 bg-peach', tile: 'bg-white/70 text-peach-ink' },
-  dry_run: { icon: FlaskIcon, box: 'border-sky-ink/15 bg-sky', tile: 'bg-white/70 text-sky-ink' },
-  live: { icon: BoltIcon, box: 'border-mint-ink/15 bg-mint', tile: 'bg-white/70 text-mint-ink' },
-  outside_hours: { icon: ClockIcon, box: 'border-sun-ink/15 bg-sun', tile: 'bg-white/70 text-sun-ink' },
+  off: { icon: LockIcon, box: 'border-peach-ink/15 bg-peach', tile: 'bg-surface/70 text-peach-ink' },
+  dry_run: { icon: FlaskIcon, box: 'border-sky-ink/15 bg-sky', tile: 'bg-surface/70 text-sky-ink' },
+  live: { icon: BoltIcon, box: 'border-mint-ink/15 bg-mint', tile: 'bg-surface/70 text-mint-ink' },
+  outside_hours: { icon: ClockIcon, box: 'border-sun-ink/15 bg-sun', tile: 'bg-surface/70 text-sun-ink' },
 }
 
 function bannerText({ status, settings, nextShiftAt }) {
@@ -516,7 +516,7 @@ export function DistributionStudioPage() {
           >
             <ChevronLeftIcon size={16} /> Leads
           </Link>
-          <span className="text-[0.6875rem] font-bold tracking-[0.14em] text-accent uppercase">Super admin only</span>
+          <span className="text-[0.6875rem] font-bold tracking-[0.14em] text-accent-ink uppercase">Super admin only</span>
           <h1 className="text-3xl font-bold tracking-tight">Lead distribution</h1>
         </div>
         {data && <HeaderControls overview={data} busy={update.isPending} onToggle={toggle} onDryRun={setDryRun} />}

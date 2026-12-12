@@ -437,7 +437,7 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
                       lead.contactMasked ? (
                         <span className="truncate">{lead.email}</span>
                       ) : (
-                        <a href={`mailto:${lead.email}`} className="truncate text-accent hover:underline">
+                        <a href={`mailto:${lead.email}`} className="truncate text-accent-ink hover:underline">
                           {lead.email}
                         </a>
                       )

@@ -194,7 +194,7 @@ export function AssignmentRules({ settings }) {
                     focusRing,
                   )}
                 >
-                  <span className={cn('text-[0.84375rem] font-bold', selected ? 'text-accent' : 'text-ink')}>{option.label}</span>
+                  <span className={cn('text-[0.84375rem] font-bold', selected ? 'text-accent-ink' : 'text-ink')}>{option.label}</span>
                   <span className="text-xs leading-snug text-muted">{option.hint}</span>
                 </button>
               )

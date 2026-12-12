@@ -24,7 +24,7 @@ function PlayToggle({ status, small = false, onClick }) {
       className={cn(
         'grid flex-none cursor-pointer place-items-center rounded-full transition-colors',
         small ? 'size-7' : 'size-9',
-        playing ? 'bg-accent text-white' : 'bg-accent-tint text-accent hover:bg-accent hover:text-white',
+        playing ? 'bg-accent text-white' : 'bg-accent-tint text-accent-ink hover:bg-accent hover:text-white',
         focusRing,
       )}
     >

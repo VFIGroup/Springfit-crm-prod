@@ -124,7 +124,7 @@ function UserRow({ user, isSelf, onOpen }) {
       <div role="cell" className="text-muted" title={formatDateTime(user.lastLoginAt) ?? undefined}>
         {formatRelativeTime(user.lastLoginAt) ?? 'Never'}
       </div>
-      <div role="cell" className="flex justify-end text-muted transition-colors group-hover:text-accent">
+      <div role="cell" className="flex justify-end text-muted transition-colors group-hover:text-accent-ink">
         <ChevronRightIcon size={18} />
       </div>
     </div>
@@ -215,7 +215,7 @@ export function UsersPage() {
           )}
 
           <div className="ml-auto flex items-center gap-3">
-            {updating && <Spinner size={18} className="text-accent" />}
+            {updating && <Spinner size={18} className="text-accent-ink" />}
             {can(P.USER_MANAGE) && (
               <Button onClick={() => setAddOpen(true)} className="gap-2">
                 <PlusIcon size={18} />

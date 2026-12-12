@@ -18,7 +18,7 @@ export function NotificationsButton() {
     >
       <BellIcon />
       {unread > 0 && (
-        <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-src-google px-1.5 text-[0.6875rem] font-bold text-white tabular-nums ring-2 ring-surface">
+        <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-peach-solid px-1.5 text-[0.6875rem] font-bold text-white tabular-nums ring-2 ring-surface">
           {unread > 99 ? '99+' : unread}
         </span>
       )}

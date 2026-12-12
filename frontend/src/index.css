@@ -1,6 +1,10 @@
 /* VFI CRM theme for Tailwind CSS v4. Use this as your main CSS file. */
 @import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap");
 @import "tailwindcss";
+@import "./styles/themes.css";
+
+/* Dark-only tweaks (rare: prefer theme tokens). `data-mode` is set with the theme (src/theme). */
+@custom-variant dark (&:where([data-mode="dark"], [data-mode="dark"] *));
 
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
@@ -19,6 +23,7 @@
   --color-accent: #5856D6;
   --color-accent-hover: #4442B8;
   --color-accent-tint: #5856D617; /* active nav, Call/Assign buttons, focus banner */
+  --color-accent-ink: #5856D6;    /* accent as text and icons (lighter in dark themes) */
 
   /* Inputs */
   --color-field: #F8F8FB;
@@ -35,10 +40,27 @@
   --color-neutral: #F1F1F6;   --color-neutral-ink: #3F3E55;  /* Lost, neutral */
   --color-sun: #FFF6DB;       --color-sun-ink: #8A5A00;      /* warning badge */
 
+  /* Solid fills behind white text (danger button, counts): bg-<name>-solid text-white */
+  --color-lavender-solid: #4B49C8;
+  --color-sky-solid: #2563A8;
+  --color-peach-solid: #A0501A;
+  --color-mint-solid: #1F7A5C;
+  --color-rose-solid: #B4294F;
+  --color-neutral-solid: #3F3E55;
+  --color-sun-solid: #8A5A00;
+
+  /* Dark chrome that stays dark in every theme (tooltips, bulk bar): bg-night text-night-ink */
+  --color-night: #1D1B2F;
+  --color-night-ink: #FFFFFF;
+  --color-scrim: #1D1B2F;  /* dialog backdrop, used with opacity */
+  --color-logo: #2B3A8C;   /* VFI wordmark */
+
   /* Chart */
   --color-src-meta: #6E6BE8;
   --color-src-google: #F5B68A;
   --color-src-web: #4FB394;
+  --color-chart-1: #4B5BA0;  /* profile charts */
+  --color-chart-2: #C0874E;
 
   /* Shape */
   --radius-control: 0.875rem; /* rounded-control: buttons, inputs (14px at 100%) */

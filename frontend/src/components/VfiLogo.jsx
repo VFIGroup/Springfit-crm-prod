@@ -1,7 +1,7 @@
 import { cn } from '../lib/cn'
 
-/** VFI Group navy, taken from the company logo. */
-export const VFI_NAVY = '#2B3A8C'
+/** VFI Group navy (#2B3A8C, from the company logo); a pale periwinkle in dark themes (--color-logo). */
+export const VFI_NAVY = 'var(--color-logo)'
 
 // Eight chevrons around the centre, each pointing inwards. Each arm leaves the tip at 22.5° to the
 // chevron's axis, so it runs parallel to the facing arm of the next chevron, as in the logo.

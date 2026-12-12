@@ -23,7 +23,7 @@ export function Switch({ checked, onChange, disabled, label, size = 'md', classN
       <span
         aria-hidden="true"
         className={cn(
-          'absolute left-0.5 rounded-full bg-white shadow-sm transition-transform duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none',
+          'absolute left-0.5 rounded-full bg-white shadow-sm transition-transform duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none', // theme-ok: on the track
           large ? 'size-7' : 'size-5',
           checked && (large ? 'translate-x-6' : 'translate-x-4.5'),
         )}

@@ -107,7 +107,7 @@ export function PersonSwitcher({ currentId, period }) {
                         <span
                           className={cn(
                             'flex size-7 items-center justify-center rounded-full text-[0.625rem] font-bold',
-                            current ? 'bg-[#4B5BA0] text-white' : 'bg-[#EEF0F6] text-[#4B5BA0]',
+                            current ? 'bg-chart-1 text-surface' : 'bg-neutral text-chart-1',
                           )}
                         >
                           {getInitials(person.name)}

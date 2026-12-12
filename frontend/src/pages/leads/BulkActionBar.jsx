@@ -14,13 +14,13 @@ export function BulkActionBar({ count, onAssign, onClear }) {
       <div
         role="region"
         aria-label="Actions for selected leads"
-        className="pointer-events-auto flex items-center gap-2 rounded-full border border-line bg-ink py-1.5 pr-1.5 pl-5 text-white shadow-[0_18px_40px_-12px_rgb(29_27_47/0.55)] transition duration-200 ease-out starting:translate-y-4 starting:opacity-0"
+        className="pointer-events-auto flex items-center gap-2 rounded-full border border-line bg-night py-1.5 pr-1.5 pl-5 text-night-ink shadow-[0_18px_40px_-12px_rgb(29_27_47/0.55)] transition duration-200 ease-out starting:translate-y-4 starting:opacity-0"
       >
         <span className="pr-2 text-[0.84375rem] font-semibold whitespace-nowrap tabular-nums" aria-live="polite">
           {count} selected
         </span>
         {onAssign && (
-          <Button size="sm" onClick={onAssign} className="h-9 gap-2 rounded-full bg-white text-ink shadow-none hover:bg-white/90">
+          <Button size="sm" onClick={onAssign} className="h-9 gap-2 rounded-full bg-night-ink text-night shadow-none hover:bg-night-ink/90">
             <UserPlusIcon size={16} />
             Assign
           </Button>
@@ -30,7 +30,7 @@ export function BulkActionBar({ count, onAssign, onClear }) {
           onClick={onClear}
           aria-label="Clear selection"
           className={cn(
-            'flex size-9 cursor-pointer items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white',
+            'flex size-9 cursor-pointer items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white', // theme-ok: sits on the night bar
             focusRing,
           )}
         >

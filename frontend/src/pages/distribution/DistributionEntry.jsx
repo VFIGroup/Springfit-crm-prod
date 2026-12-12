@@ -20,7 +20,7 @@ export function DistributionButton() {
     <Link
       to="/distribution"
       className={cn(
-        'inline-flex h-11 items-center gap-2.5 rounded-control bg-ink px-4 text-sm font-semibold text-white shadow-card transition-colors hover:bg-ink-2',
+        'inline-flex h-11 items-center gap-2.5 rounded-control bg-night px-4 text-sm font-semibold text-night-ink shadow-card transition-colors hover:bg-night/90',
         focusRing,
       )}
     >

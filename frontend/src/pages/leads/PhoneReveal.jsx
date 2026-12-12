@@ -34,7 +34,7 @@ function acknowledge() {
 /** Ring that empties over 30 seconds while a revealed number is on screen. */
 function CountdownRing() {
   return (
-    <svg viewBox="0 0 22 22" className="size-4.5 -rotate-90 text-accent" aria-hidden="true">
+    <svg viewBox="0 0 22 22" className="size-4.5 -rotate-90 text-accent-ink" aria-hidden="true">
       <circle cx="11" cy="11" r="9" fill="none" stroke="currentColor" strokeOpacity="0.15" strokeWidth="2.5" />
       <circle
         cx="11"
@@ -52,7 +52,7 @@ function CountdownRing() {
 }
 
 const iconButton = cn(
-  'flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg text-muted transition-colors hover:bg-accent-tint hover:text-accent disabled:cursor-wait disabled:opacity-60',
+  'flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg text-muted transition-colors hover:bg-accent-tint hover:text-accent-ink disabled:cursor-wait disabled:opacity-60',
   focusRing,
 )
 
@@ -195,7 +195,7 @@ export function PhoneReveal({ lead, variant = 'card' }) {
           onClick={requestReveal}
           disabled={reveal.isPending}
           className={cn(
-            'inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl bg-accent-tint px-3.5 text-[0.8125rem] font-semibold text-accent transition-colors hover:bg-lavender disabled:cursor-wait disabled:opacity-60',
+            'inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl bg-accent-tint px-3.5 text-[0.8125rem] font-semibold text-accent-ink transition-colors hover:bg-lavender disabled:cursor-wait disabled:opacity-60',
             focusRing,
           )}
         >

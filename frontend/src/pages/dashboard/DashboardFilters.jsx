@@ -18,7 +18,7 @@ export function BrandFilter({ value, onChange }) {
               'h-11 cursor-pointer rounded-full border px-4.5 text-[0.84375rem] font-semibold transition-colors',
               focusRing,
               selected
-                ? 'border-accent/33 bg-accent-tint text-accent'
+                ? 'border-accent/33 bg-accent-tint text-accent-ink'
                 : 'border-line bg-surface text-ink-2 hover:bg-page',
             )}
           >

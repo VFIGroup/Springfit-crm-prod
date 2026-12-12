@@ -82,11 +82,14 @@ export function AuthProvider({ children }) {
     [applySession],
   )
 
-  /** Saves the signed-in person's own name / phone; the new details show everywhere at once. */
-  const updateProfile = useCallback(async (changes) => {
+  /**
+   * Saves the signed-in person's own name / phone / theme; the new details show everywhere at once.
+   * `quiet`: nothing other screens show changed (the theme), so don't reload their data.
+   */
+  const updateProfile = useCallback(async (changes, { quiet = false } = {}) => {
     const { data } = await api.patch('/users/me', changes)
     setSession((current) => (current.user ? { ...current, user: { ...current.user, ...data.user } } : current))
-    queryClient.invalidateQueries() // lists and profiles that show their name
+    if (!quiet) queryClient.invalidateQueries() // lists and profiles that show their name
     return data.user
   }, [])
 

@@ -36,7 +36,7 @@ function MethodPicker({ team, onChange, disabled }) {
                 focusRing,
               )}
             >
-              <span className={cn('text-[0.8125rem] font-bold', selected ? 'text-accent' : 'text-ink')}>
+              <span className={cn('text-[0.8125rem] font-bold', selected ? 'text-accent-ink' : 'text-ink')}>
                 {method.label}
               </span>
               <span className="text-[0.71875rem] leading-snug text-muted">{method.hint}</span>
@@ -172,7 +172,7 @@ function TeamCard({ team, brandLabel }) {
           title="Nobody in this team yet"
           description="Add people on the Teams page. Until then, this brand’s leads wait in the queue."
           action={
-            <Link to="/admin/teams" className="text-[0.84375rem] font-semibold text-accent hover:underline">
+            <Link to="/admin/teams" className="text-[0.84375rem] font-semibold text-accent-ink hover:underline">
               Open Teams
             </Link>
           }
@@ -299,7 +299,7 @@ export function TeamsPanel({ overview, brandLabel }) {
           title="No brand teams yet"
           description="Create a team with a brand on the Teams page, then add people to it."
           action={
-            <Link to="/admin/teams" className="inline-flex items-center gap-1.5 text-[0.84375rem] font-semibold text-accent hover:underline">
+            <Link to="/admin/teams" className="inline-flex items-center gap-1.5 text-[0.84375rem] font-semibold text-accent-ink hover:underline">
               <UserPlusIcon size={16} /> Open Teams
             </Link>
           }

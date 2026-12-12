@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { atLeastOneField, idParams, objectId, paginationQuery, requiredString } from '#utils/validation.js';
+import { THEME_IDS } from '#constants/themes.js';
 import { USER_STATUSES } from './user.model.js';
 
 // ---- Reusable field rules (also used by the auth module and the CLI) ----
@@ -56,6 +57,7 @@ export const updateMeSchema = {
     z.object({
       name: nameField.optional(),
       phone: mobileField.optional(),
+      theme: z.enum(THEME_IDS, { error: 'Unknown theme' }).optional(),
     }),
   ),
 };

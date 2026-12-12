@@ -432,7 +432,7 @@ export function LeadsPage() {
               }
             />
             <div className="flex items-center gap-3">
-              {updating && <Spinner size={18} className="text-accent" />}
+              {updating && <Spinner size={18} className="text-accent-ink" />}
               {missedView ? (
                 <span className="text-[0.8125rem] font-medium text-muted">
                   Latest call first

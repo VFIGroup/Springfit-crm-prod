@@ -65,7 +65,7 @@ export function AppLayout() {
       <a
         href="#main-content"
         onClick={skipToContent}
-        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-control focus:bg-surface focus:px-4 focus:py-3 focus:font-semibold focus:text-accent focus:shadow-card"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-control focus:bg-surface focus:px-4 focus:py-3 focus:font-semibold focus:text-accent-ink focus:shadow-card"
       >
         Skip to content
       </a>

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { THEME_IDS } from '#constants/themes.js';
 import { toJSONOptions } from '#utils/mongoose.js';
 import { hashPassword, verifyPassword } from '#utils/password.js';
 
@@ -36,6 +37,8 @@ const userSchema = new mongoose.Schema(
     // Copied from the team when the user has one, so region-scoped queries need a single filter.
     region: { type: ObjectId, ref: 'Region', default: null, index: true },
     isActive: { type: Boolean, default: true },
+    // Colour theme they picked (follows them to every device). null = the device's own choice.
+    theme: { type: String, enum: [...THEME_IDS, null], default: null },
     // Round robin: whether this person gets their team's automatic leads (off = paused, e.g. on
     // leave), and when they last got one (the person who waited longest goes next).
     inRotation: { type: Boolean, default: true },

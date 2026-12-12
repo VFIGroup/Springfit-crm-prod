@@ -101,7 +101,7 @@ export function PersonFilter({ label, value, onChange, people, allLabel, grouped
           <div role="listbox" aria-label={label} className="flex max-h-80 flex-col overflow-y-auto p-1.5 scrollbar-thin">
             <button type="button" role="option" aria-selected={!value} onClick={() => pick('')} className={cn(row, 'font-semibold')}>
               <span className="min-w-0 flex-1 truncate">{allLabel}</span>
-              {!value && <CheckIcon size={14} strokeWidth={2.6} className="text-accent" />}
+              {!value && <CheckIcon size={14} strokeWidth={2.6} className="text-accent-ink" />}
             </button>
             <div className="mx-2 my-1 h-px bg-line-soft" aria-hidden="true" />
             {empty && <p className="px-2.5 py-3 text-[0.8125rem] text-muted">Nobody matches “{query}”.</p>}
@@ -129,7 +129,7 @@ export function PersonFilter({ label, value, onChange, people, allLabel, grouped
                         className={cn(row, selected ? 'font-semibold text-ink' : 'text-ink-2')}
                       >
                         <span className="min-w-0 flex-1 truncate">{nameOf(person)}</span>
-                        {selected && <CheckIcon size={14} strokeWidth={2.6} className="text-accent" />}
+                        {selected && <CheckIcon size={14} strokeWidth={2.6} className="text-accent-ink" />}
                       </button>
                     )
                   })}

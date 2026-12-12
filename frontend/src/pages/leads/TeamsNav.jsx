@@ -182,14 +182,14 @@ function PersonRow({ person, selected, canAssign, onSelect, onMove, onMenu }) {
           <span
             className={cn(
               'truncate text-[0.75rem] font-semibold',
-              selected ? 'text-accent' : 'text-ink-2',
+              selected ? 'text-accent-ink' : 'text-ink-2',
             )}
           >
             {person.name}
           </span>
           <span className="truncate text-[0.625rem] text-muted">{sub}</span>
         </span>
-        <span className={cn('flex-none text-[0.75rem] font-bold tabular-nums', selected ? 'text-accent' : 'text-ink-3')}>
+        <span className={cn('flex-none text-[0.75rem] font-bold tabular-nums', selected ? 'text-accent-ink' : 'text-ink-3')}>
           {person.open}
         </span>
       </button>
@@ -241,7 +241,7 @@ function TeamRow({ team, selection, canAssign, onPick, onMove, onMenu }) {
         <span
           className={cn(
             'min-w-0 flex-1 truncate text-[0.78125rem]',
-            teamSelected ? 'font-bold text-accent' : holdsSelection ? 'font-bold text-ink' : 'font-semibold text-ink-2',
+            teamSelected ? 'font-bold text-accent-ink' : holdsSelection ? 'font-bold text-ink' : 'font-semibold text-ink-2',
           )}
         >
           {team.name}
@@ -251,7 +251,7 @@ function TeamRow({ team, selection, canAssign, onPick, onMove, onMenu }) {
             {team.waiting}
           </span>
         )}
-        <span className={cn('flex-none text-[0.75rem] font-bold tabular-nums', teamSelected ? 'text-accent' : 'text-ink-3')}>
+        <span className={cn('flex-none text-[0.75rem] font-bold tabular-nums', teamSelected ? 'text-accent-ink' : 'text-ink-3')}>
           {team.open}
         </span>
         <ChevronDownIcon
@@ -335,10 +335,10 @@ export function TeamsTree({ onNavigate, onBusyChange, className }) {
                 <span aria-hidden="true" className="absolute top-1.5 bottom-1.5 -left-0.5 w-[3px] rounded-full bg-accent" />
               )}
               <span className="size-2 flex-none rounded-full bg-ink-3" aria-hidden="true" />
-              <span className={cn('flex-1 text-[0.78125rem]', allSelected ? 'font-bold text-accent' : 'font-semibold text-ink-2')}>
+              <span className={cn('flex-1 text-[0.78125rem]', allSelected ? 'font-bold text-accent-ink' : 'font-semibold text-ink-2')}>
                 All teams
               </span>
-              <span className={cn('text-[0.75rem] font-bold tabular-nums', allSelected ? 'text-accent' : 'text-ink-3')}>
+              <span className={cn('text-[0.75rem] font-bold tabular-nums', allSelected ? 'text-accent-ink' : 'text-ink-3')}>
                 {list.reduce((sum, team) => sum + team.open, 0)}
               </span>
               <span className="w-[13px] flex-none" aria-hidden="true" />

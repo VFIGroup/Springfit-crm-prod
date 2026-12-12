@@ -95,7 +95,7 @@ export function Dialog({
       className={cn(
         'overflow-hidden rounded-section border border-line bg-surface p-0 text-ink shadow-card outline-none',
         'transition duration-200 ease-out',
-        'backdrop:bg-ink/35 backdrop:backdrop-blur-[2px]',
+        'backdrop:bg-scrim/35 backdrop:backdrop-blur-[2px] dark:backdrop:bg-scrim/60',
         PLACEMENTS[placement],
         SIZES[size],
         className,

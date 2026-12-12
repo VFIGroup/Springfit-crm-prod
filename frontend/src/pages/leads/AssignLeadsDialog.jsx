@@ -15,7 +15,7 @@ import { focusRing } from '../../lib/styles'
 import { brandColor } from '../distribution/distributionFormat'
 import { toneFor } from './leadFormat'
 
-const teamColor = (team) => (team?.brand ? brandColor(team.brand) : '#9A99B0')
+const teamColor = (team) => (team?.brand ? brandColor(team.brand) : 'var(--color-muted)')
 const firstName = (name = '') => name.trim().split(/\s+/)[0] || name
 
 function Tick({ on, multi }) {
@@ -228,7 +228,7 @@ export function AssignLeadsDialog({ leads, onClose, onDone }) {
                 className={cn(
                   'flex h-8 flex-none cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[0.75rem] font-semibold whitespace-nowrap transition-colors',
                   focusRing,
-                  teamFilter === team.id ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-ink-2 hover:bg-page',
+                  teamFilter === team.id ? 'border-ink bg-ink text-surface' : 'border-line bg-surface text-ink-2 hover:bg-page',
                 )}
               >
                 {team.id && <span className="size-1.5 rounded-full" style={{ background: teamColor(team) }} />}
@@ -261,7 +261,7 @@ export function AssignLeadsDialog({ leads, onClose, onDone }) {
                     <span className="size-2 rounded-full" style={{ background: teamColor(team) }} />
                     <span className="text-[0.75rem] font-bold text-ink">{team.name}</span>
                     {leadTeamIds.has(team.id) && (
-                      <span className="rounded-md bg-accent-tint px-1.5 py-0.5 text-[0.625rem] font-bold text-accent">
+                      <span className="rounded-md bg-accent-tint px-1.5 py-0.5 text-[0.625rem] font-bold text-accent-ink">
                         {multi ? 'Their team' : 'Lead’s team'}
                       </span>
                     )}

@@ -147,7 +147,7 @@ function ProfileHeader({ data }) {
       <div className="flex flex-col gap-6 p-5 sm:flex-row sm:items-center sm:p-7">
         {/* Profile picture. Initials until photos are added (person.avatarUrl). */}
         <div className="relative flex-none self-center sm:self-auto" title="Profile photos are coming soon">
-          <div className="flex size-28 items-center justify-center overflow-hidden rounded-full border border-line bg-[#EEF0F6] text-[2rem] font-semibold tracking-wide text-[#4B5BA0]">
+          <div className="flex size-28 items-center justify-center overflow-hidden rounded-full border border-line bg-neutral text-[2rem] font-semibold tracking-wide text-chart-1">
             {person?.avatarUrl ? (
               <img src={person.avatarUrl} alt={person.name} className="size-full object-cover" />
             ) : person ? (

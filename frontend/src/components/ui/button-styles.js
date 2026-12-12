@@ -4,8 +4,8 @@ import { focusRing } from '../../lib/styles'
 const VARIANTS = {
   primary: 'bg-accent text-white shadow-accent hover:bg-accent-hover',
   secondary: 'border border-field-line bg-surface text-ink hover:bg-page',
-  soft: 'bg-accent-tint text-accent',
-  danger: 'bg-rose-ink text-white hover:bg-rose-ink/90',
+  soft: 'bg-accent-tint text-accent-ink',
+  danger: 'bg-rose-solid text-white hover:bg-rose-solid/90',
   ghost: 'text-ink-2 hover:bg-page hover:text-ink',
 }
 

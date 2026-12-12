@@ -5,6 +5,7 @@ import { BrowserRouter } from 'react-router'
 import { AuthProvider } from './auth/AuthProvider'
 import { ConfirmProvider } from './components/confirm/ConfirmProvider'
 import { ToastProvider } from './components/toast/ToastProvider'
+import { ThemeProvider } from './theme/ThemeProvider'
 import './index.css'
 import { queryClient } from './lib/queryClient'
 import App from './App.jsx'
@@ -16,7 +17,9 @@ createRoot(document.getElementById('root')).render(
         <ToastProvider>
           <ConfirmProvider>
             <AuthProvider>
-              <App />
+              <ThemeProvider>
+                <App />
+              </ThemeProvider>
             </AuthProvider>
           </ConfirmProvider>
         </ToastProvider>

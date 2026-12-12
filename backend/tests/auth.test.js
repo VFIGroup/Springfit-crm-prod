@@ -191,6 +191,22 @@ describe('Protected routes', () => {
   });
 });
 
+describe('Colour theme', () => {
+  it('saves the theme on the account, so it comes back on any device', async () => {
+    const { api, refreshCookie } = await server.signedIn();
+    const saved = await api.patch('/users/me', { theme: 'midnight' });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.data.user.theme, 'midnight');
+
+    // A new session (another device) gets it with the signed-in user.
+    const res = await refresh(refreshCookie);
+    assert.equal(res.body.data.user.theme, 'midnight');
+
+    assert.equal((await api.patch('/users/me', { theme: 'neon' })).status, 400);
+    assert.equal((await api.patch('/users/me', { theme: 'system' })).status, 200);
+  });
+});
+
 describe('Refresh tokens and logout', () => {
   it('rotates the refresh token on every use and returns the session again', async () => {
     const { refreshCookie, user } = await server.signedIn();

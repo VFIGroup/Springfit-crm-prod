@@ -36,7 +36,7 @@ function RoleCard({ role, isMine, onOpen }) {
       </div>
 
       <div className="flex flex-1 flex-col gap-1">
-        <span className="text-base font-bold transition-colors group-hover:text-accent">{role.name}</span>
+        <span className="text-base font-bold transition-colors group-hover:text-accent-ink">{role.name}</span>
         <span className="line-clamp-2 text-[0.8125rem] leading-relaxed text-muted">
           {role.description || 'No description'}
         </span>
