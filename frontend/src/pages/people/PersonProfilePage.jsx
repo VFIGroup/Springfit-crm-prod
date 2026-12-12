@@ -74,7 +74,17 @@ export function PersonProfilePage() {
           </div>
           <PeriodSwitch
             value={period.key}
-            onChange={(key) => setParams(key === 'week' ? {} : { period: key }, { replace: true })}
+            onChange={(key) =>
+              setParams(
+                (current) => {
+                  const next = new URLSearchParams(current)
+                  if (key === 'week') next.delete('period')
+                  else next.set('period', key)
+                  return next
+                },
+                { replace: true },
+              )
+            }
           />
         </div>
         <PeriodTotals data={data} />

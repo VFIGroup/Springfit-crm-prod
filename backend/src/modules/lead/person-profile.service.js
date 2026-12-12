@@ -16,8 +16,9 @@ import { User } from '#modules/user/user.model.js';
 import { scopeFilter } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
 import { LEAD_ACTIVITY_TYPES, LeadActivity } from './lead-activity.model.js';
-import { leadScopeFilter } from './lead.access.js';
+import { LEAD_LIST_POPULATE, leadScopeFilter } from './lead.access.js';
 import { Lead } from './lead.model.js';
+import { toLeadDTO } from './lead.serializer.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const IST_OFFSET_MS = 330 * 60 * 1000;
@@ -184,18 +185,6 @@ async function totals(scope, userId, from, to) {
   };
 }
 
-const leadRow = (lead) => ({
-  id: idOf(lead),
-  name: lead.name,
-  brand: lead.brand,
-  source: lead.source,
-  status: lead.status,
-  nextFollowUpAt: lead.nextFollowUpAt ?? null,
-  lastCallAt: lead.lastCallAt ?? null,
-  callAttempts: lead.callAttempts ?? 0,
-  receivedAt: lead.receivedAt ?? null,
-});
-
 function describeActivity(activity) {
   const data = activity.data ?? {};
   switch (activity.type) {
@@ -218,6 +207,8 @@ export async function personProfile(actor, userId, { period = 'week' } = {}, now
   const personId = person._id;
   // Cast once: aggregate() does not turn the scope's string ids into ObjectIds.
   const scope = Lead.find().cast(Lead, leadScopeFilter(actor));
+  // Same shape as the Leads list, so the profile shows them in the same table.
+  const toLead = (lead) => toLeadDTO(lead, actor);
   const mine = (extra) => ({ $and: [scope, { assignedTo: personId }, extra] });
 
   const today = startOfDayIST(now);
@@ -255,7 +246,7 @@ export async function personProfile(actor, userId, { period = 'week' } = {}, now
     Lead.find(mine({ isOpen: true, nextFollowUpAt: { $ne: null, $lt: tomorrow } }))
       .sort({ nextFollowUpAt: 1 })
       .limit(LIST_LIMIT)
-      .select('name brand source status nextFollowUpAt lastCallAt callAttempts receivedAt')
+      .populate(LEAD_LIST_POPULATE)
       .lean(),
     totals(scope, personId, from, now),
     totals(scope, personId, previousFrom, from),
@@ -281,7 +272,7 @@ export async function personProfile(actor, userId, { period = 'week' } = {}, now
   const handledIds = [...new Set(todayActivity.map((activity) => idOf(activity.lead)))];
   const recentLeadIds = [...new Set(recent.map((activity) => idOf(activity.lead)))];
   const visible = await Lead.find({ $and: [scope, { _id: { $in: [...handledIds, ...recentLeadIds] } }] })
-    .select('name brand source status nextFollowUpAt lastCallAt callAttempts receivedAt')
+    .populate(LEAD_LIST_POPULATE)
     .lean();
   const visibleById = new Map(visible.map((lead) => [idOf(lead), lead]));
 
@@ -347,8 +338,8 @@ export async function personProfile(actor, userId, { period = 'week' } = {}, now
         .map((id) => visibleById.get(id))
         .filter(Boolean)
         .slice(0, LIST_LIMIT)
-        .map(leadRow),
-      dueToday: dueToday.map(leadRow),
+        .map(toLead),
+      dueToday: dueToday.map(toLead),
     },
     activity: recent
       .filter((activity) => visibleById.has(idOf(activity.lead)))
