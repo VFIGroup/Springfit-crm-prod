@@ -16,7 +16,6 @@
 import { PERMISSIONS } from '#constants/permissions.js';
 import { Role } from '#modules/role/role.model.js';
 import { User } from '#modules/user/user.model.js';
-import { startOfDayIST } from '#modules/distribution/office-hours.js';
 import { LEAD_ACTIVITY_TYPES, LeadActivity } from './lead-activity.model.js';
 import { Lead } from './lead.model.js';
 
@@ -30,20 +29,15 @@ export async function leadWorkerRoleIds() {
   return roles.map((role) => role._id);
 }
 
-/** Filter for the people in a team's rotation (not those marked absent today). */
-export async function rotationFilter(teamId, now = new Date()) {
+/** Filter for the people in a team's rotation. */
+export async function rotationFilter(teamId) {
   return {
     team: teamId,
     isActive: true,
     inRotation: true,
-    absentOn: { $ne: startOfDayIST(now) },
     role: { $in: await leadWorkerRoleIds() },
   };
 }
-
-/** Whether this user was marked absent for today (IST). */
-export const isAbsentToday = (user, now = new Date()) =>
-  Boolean(user?.absentOn) && new Date(user.absentOn).getTime() === startOfDayIST(now).getTime();
 
 /** { "<userId>": number of open leads } */
 export async function openLeadCounts(userIds) {

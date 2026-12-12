@@ -6,6 +6,7 @@ import { cn } from "../../lib/cn";
 import { focusRing } from "../../lib/styles";
 import { describeRange } from "./leadFormat";
 import { TimeRangeFilter } from "./TimeRangeFilter";
+import { PersonFilter } from "./PersonFilter";
 import { MultiFilter, describePicked, splitList } from "./MultiFilter";
 import { brandColor } from "../distribution/distributionFormat";
 
@@ -103,6 +104,11 @@ export function LeadFilters({
 
   // Compact controls: on wide screens all filters share one line (each takes an equal share and
   // truncates its text); on narrower screens they wrap.
+  const renderOption = (option) => (
+    <option key={option.value} value={option.value}>
+      {option.label}
+    </option>
+  );
   const select = (key, label, options, allLabel, basis = "basis-36") => (
     <Select
       variant="filter"
@@ -119,11 +125,7 @@ export function LeadFilters({
       )}
     >
       <option value="">{allLabel}</option>
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
+      {options.map(renderOption)}
     </Select>
   );
 
@@ -181,17 +183,17 @@ export function LeadFilters({
           (config?.statuses ?? []).map((status) => ({ value: status.key, label: status.label })),
           "All statuses",
         )}
-        {owners &&
-          select(
-            "owner",
-            "Filter by owner",
-            owners.map((owner) => ({
-              value: owner.id,
-              label: owner.isSelf ? `${owner.name} (you)` : owner.name,
-            })),
-            "Any owner",
-            "basis-40",
-          )}
+        {owners && (
+          <PersonFilter
+            label="Filter by owner"
+            value={filters.owner ?? ""}
+            onChange={(owner) => onChange({ owner })}
+            people={owners}
+            grouped={!filters.team}
+            allLabel={filters.team ? "Anyone in this team" : "Any owner"}
+            className="grow basis-40 sm:grow-0 xl:min-w-0 xl:flex-1 xl:basis-0"
+          />
+        )}
         {teams &&
           select(
             "team",

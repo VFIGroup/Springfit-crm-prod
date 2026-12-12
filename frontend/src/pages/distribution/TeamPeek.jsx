@@ -12,7 +12,6 @@ const CLOSE_DELAY = 160
 const GAP = 8
 
 function memberStatus(member) {
-  if (member.absentToday) return { text: 'Absent today', tone: 'text-[#F5B68A]' }
   if (!member.canTakeLeads) return { text: 'Doesn’t take leads', tone: 'text-white/40' }
   if (!member.inRotation) return { text: 'Paused', tone: 'text-white/40' }
   if (member.atCap) return { text: 'At lead limit', tone: 'text-[#F5B68A]' }
@@ -117,7 +116,7 @@ function Panel({ team, color, anchor, onEnter, onLeave, onClose }) {
                     )}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className={cn('truncate text-[0.78125rem] font-semibold', member.absentToday && 'text-white/55')}>
+                    <span className="truncate text-[0.78125rem] font-semibold">
                       {member.name}
                     </span>
                     <span className={cn('truncate text-[0.65625rem]', status.tone)}>{status.text}</span>

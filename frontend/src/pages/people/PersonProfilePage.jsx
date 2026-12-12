@@ -115,7 +115,6 @@ export function PersonProfilePage() {
 
 function personStatus(person) {
   if (!person.isActive) return { label: 'Account switched off', dot: 'bg-rose-ink' }
-  if (person.absentToday) return { label: 'Absent today', dot: 'bg-peach-ink' }
   if (person.online) return { label: 'Online', dot: 'bg-mint-ink' }
   return { label: 'Offline', dot: 'bg-muted' }
 }

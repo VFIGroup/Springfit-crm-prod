@@ -420,3 +420,82 @@ describe('Person profile', () => {
     assert.equal((await tara.api.get(`/leads/people/${tara.user._id}/profile?period=decade`)).status, 400);
   });
 });
+
+describe('Assigning to sales people only', () => {
+  it('lists sales people from every team with their team, and never admins or people without a team', async () => {
+    const serta = await server.models.Team.create({
+      name: 'Serta Sales Test',
+      brand: 'serta',
+      autoAssign: false,
+    });
+    await server.signedIn({ role: 'sales-exec', team: serta, name: 'Seema Serta' });
+    const res = await admin.api.get('/leads/assignees');
+    assert.equal(res.status, 200);
+    const names = res.body.data.users.map((person) => person.name);
+    assert.ok(names.includes('Ravi') && names.includes('Seema Serta'));
+    assert.ok(!names.includes('Asha Admin'), 'admin is not a sales person');
+    assert.ok(!names.includes('Olu Outside'), 'people without a team are not listed');
+    const seema = res.body.data.users.find((person) => person.name === 'Seema Serta');
+    assert.equal(seema.team.name, 'Serta Sales Test');
+    assert.equal(seema.team.brand, 'serta');
+  });
+
+  it('refuses to give leads to someone outside a sales team', async () => {
+    const leadId = await leadOwnedBy(ravi);
+    for (const person of [admin, outsider]) {
+      const res = await admin.api.post('/leads/assign', { leadIds: [leadId], assigneeId: person.user._id });
+      assert.equal(res.status, 400);
+      assert.equal(res.body.code, 'INVALID_ASSIGNEE');
+    }
+  });
+
+  it('splits leads equally between people from different teams', async () => {
+    const durfi = await server.models.Team.create({
+      name: 'Durfi Sales Test',
+      brand: 'durfi',
+      autoAssign: false,
+    });
+    const dev = await server.signedIn({ role: 'sales-exec', team: durfi, name: 'Dev Durfi' });
+    const leadIds = [];
+    for (let i = 0; i < 7; i += 1) leadIds.push(await leadOwnedBy(tara));
+    const people = [ravi, sana, dev];
+    const res = await admin.api.post('/leads/assign', {
+      leadIds,
+      distributeTo: people.map((p) => p.user._id),
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.assigned, 7);
+    const counts = await Promise.all(
+      people.map((p) => Lead.countDocuments({ _id: { $in: leadIds }, assignedTo: p.user._id })),
+    );
+    assert.deepEqual([...counts].sort(), [2, 2, 3]);
+    // Each lead moves to its new owner's team.
+    assert.equal(
+      await Lead.countDocuments({ _id: { $in: leadIds }, assignedTo: dev.user._id, team: durfi._id }),
+      counts[2],
+    );
+  });
+});
+
+describe('Lead counts for one team or person', () => {
+  it('counts only the picked team / person when asked', async () => {
+    const all = (await admin.api.get('/leads/summary')).body.data.views.all.count;
+    const teamOnly = (await admin.api.get(`/leads/summary?teamId=${team._id}`)).body.data.views.all.count;
+    const raviOnly = (await admin.api.get(`/leads/summary?ownerId=${ravi.user._id}`)).body.data.views.all
+      .count;
+    assert.ok(teamOnly <= all && raviOnly <= teamOnly);
+    assert.equal(
+      teamOnly,
+      await Lead.countDocuments({ team: team._id, isHistory: { $ne: true }, source: { $ne: 'ivr' } }),
+    );
+    assert.equal(
+      raviOnly,
+      await Lead.countDocuments({
+        assignedTo: ravi.user._id,
+        isHistory: { $ne: true },
+        source: { $ne: 'ivr' },
+      }),
+    );
+    assert.equal((await admin.api.get('/leads/summary?teamId=nope')).status, 400);
+  });
+});

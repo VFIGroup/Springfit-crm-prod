@@ -52,10 +52,10 @@
 
 @layer base {
   /* Base size of the whole UI. Text, spacing, controls, icons and corner radii are all in rem, so
-     this one value scales everything (100% = 16px). 84.375% = 13.5px, the old 93.75% made 10%
-     smaller (matches Chrome at 90% zoom). Breakpoints don't change: media queries use the
-     browser's own size. */
-  html { font-size: 84.375%; }
+     this one value scales everything (100% = 16px). 92.8125% = 14.85px: the earlier 84.375% made
+     10% larger (it looked right at 110% browser zoom). Breakpoints don't change: media queries use
+     the browser's own size. */
+  html { font-size: 92.8125%; }
   body { @apply bg-page text-ink font-sans antialiased; }
 }
 

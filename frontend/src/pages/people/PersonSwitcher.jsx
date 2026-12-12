@@ -121,7 +121,7 @@ export function PersonSwitcher({ currentId, period }) {
                           {person.name}
                         </span>
                         <span className="truncate text-[0.6875rem] text-muted">
-                          {person.absentToday ? 'Absent today' : `${person.open} open lead${person.open === 1 ? '' : 's'}`}
+                          {`${person.open} open lead${person.open === 1 ? '' : 's'}`}
                         </span>
                       </span>
                     </button>

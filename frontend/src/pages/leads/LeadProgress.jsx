@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { useChangeStatus, useLogCall } from '../../api/leads'
 import { useAuth } from '../../auth/useAuth'
-import { AlertIcon, ClockIcon, PhoneIcon, RefreshIcon } from '../../components/icons'
+import { AlertIcon, ClockIcon, PhoneIcon, RefreshIcon, TagIcon } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
@@ -318,13 +318,24 @@ export function LeadProgress({ lead, lookups }) {
               <PhoneIcon size={15} />
               Log call
             </Button>
-            <Button size="sm" variant="secondary" onClick={() => setMode('status')}>
+            <Button
+              size="sm"
+              variant="soft"
+              className="gap-1.5 ring-1 ring-accent/25 hover:bg-accent hover:text-white"
+              onClick={() => setMode('status')}
+            >
+              <TagIcon size={15} />
               Change status
             </Button>
           </div>
         )}
         {canUpdate && canReopen && (
-          <Button size="sm" variant="secondary" className="gap-1.5" onClick={() => setMode('status')}>
+          <Button
+            size="sm"
+            variant="soft"
+            className="gap-1.5 ring-1 ring-accent/25 hover:bg-accent hover:text-white"
+            onClick={() => setMode('status')}
+          >
             <RefreshIcon size={15} />
             Reopen
           </Button>

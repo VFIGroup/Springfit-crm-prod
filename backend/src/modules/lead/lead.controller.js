@@ -70,7 +70,7 @@ export async function listLeads(req, res) {
 
 export async function getSummary(req, res) {
   const [summary, missedIvr] = await Promise.all([
-    leadService.getSummary(req.user),
+    leadService.getSummary(req.user, req.query),
     missedCallCount(req.user),
   ]);
   sendSuccess(res, { data: { ...summary, missedIvr } });
@@ -179,19 +179,6 @@ export async function teamsOverview(req, res) {
 
 export async function personProfile(req, res) {
   sendSuccess(res, { data: await buildPersonProfile(req.user, req.params.userId, req.query) });
-}
-
-export async function setAbsence(req, res) {
-  const person = await leadTeams.setAbsence(
-    req.user,
-    req.params.userId,
-    req.body.absent,
-    getRequestInfo(req),
-  );
-  sendSuccess(res, {
-    message: person.absentToday ? `${person.name} is marked absent today` : `${person.name} is back`,
-    data: { person },
-  });
 }
 
 export async function moveLeadsFrom(req, res) {

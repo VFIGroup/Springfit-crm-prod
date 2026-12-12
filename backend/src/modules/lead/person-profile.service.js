@@ -18,7 +18,6 @@ import { ApiError } from '#utils/api-error.js';
 import { LEAD_ACTIVITY_TYPES, LeadActivity } from './lead-activity.model.js';
 import { leadScopeFilter } from './lead.access.js';
 import { Lead } from './lead.model.js';
-import { isAbsentToday } from './round-robin.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const IST_OFFSET_MS = 330 * 60 * 1000;
@@ -76,7 +75,7 @@ async function findPerson(actor, userId) {
   const user = await User.findOne(
     self ? { _id: userId } : { $and: [{ _id: userId }, scopeFilter(actor, { ownerField: '_id' })] },
   )
-    .select('name title email role team region isActive inRotation absentOn lastLoginAt createdAt')
+    .select('name title email role team region isActive inRotation lastLoginAt createdAt')
     .populate([
       { path: 'role', select: 'name' },
       { path: 'team', select: 'name brand kind' },
@@ -306,7 +305,6 @@ export async function personProfile(actor, userId, { period = 'week' } = {}, now
       region: person.region ? { id: idOf(person.region), name: person.region.name } : null,
       isActive: person.isActive !== false,
       online: isOnline(personId),
-      absentToday: isAbsentToday(person, now),
       inRotation: person.inRotation !== false,
       lastLoginAt: person.lastLoginAt ?? null,
       joinedAt: person.createdAt ?? null,

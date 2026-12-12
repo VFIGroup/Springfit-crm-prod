@@ -478,7 +478,7 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
                   {deskActions?.(lead)}
                   {canTransfer && (
                     <Button
-                      variant={canAssign ? 'ghost' : 'soft'}
+                      variant={canAssign && !lead.assignedTo ? 'ghost' : 'soft'}
                       size="sm"
                       className="h-8 gap-1.5 rounded-lg"
                       onClick={() => setTransferOpen(true)}
@@ -487,10 +487,10 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
                       Transfer
                     </Button>
                   )}
-                  {canAssign && (
+                  {canAssign && !lead.assignedTo && (
                     <Button variant="soft" size="sm" className="h-8 gap-1.5 rounded-lg" onClick={() => onAssign(lead)}>
                       <UserPlusIcon size={15} />
-                      {lead.assignedTo ? 'Reassign' : 'Assign'}
+                      Assign
                     </Button>
                   )}
                 </div>

@@ -1,4 +1,4 @@
-import { CloseIcon, DownloadIcon, UserPlusIcon } from '../../components/icons'
+import { CloseIcon, UserPlusIcon } from '../../components/icons'
 import { Button } from '../../components/ui/Button'
 import { cn } from '../../lib/cn'
 import { focusRing } from '../../lib/styles'
@@ -7,7 +7,7 @@ import { focusRing } from '../../lib/styles'
  * Floating bar for actions on the selected rows. Slides up from the bottom when something is
  * selected and stays clear of the toasts' corner.
  */
-export function BulkActionBar({ count, onAssign, onExport, onClear }) {
+export function BulkActionBar({ count, onAssign, onClear }) {
   if (count === 0) return null
   return (
     <div className="pointer-events-none fixed inset-x-3 bottom-4 z-40 flex justify-center lg:left-64">
@@ -23,17 +23,6 @@ export function BulkActionBar({ count, onAssign, onExport, onClear }) {
           <Button size="sm" onClick={onAssign} className="h-9 gap-2 rounded-full bg-white text-ink shadow-none hover:bg-white/90">
             <UserPlusIcon size={16} />
             Assign
-          </Button>
-        )}
-        {onExport && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={onExport}
-            className="h-9 gap-2 rounded-full text-white hover:bg-white/10 hover:text-white"
-          >
-            <DownloadIcon size={16} />
-            Export
           </Button>
         )}
         <button

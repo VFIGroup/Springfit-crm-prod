@@ -1,14 +1,12 @@
 /**
  * The Leads page's team view, for managers: each team with its people and how many leads each
- * one holds; marking someone absent for the day; and moving an absent person's open leads to
- * their teammates (all to one person, or shared among those present).
+ * one holds, and moving one person's open leads to their teammates (all to one person, or shared
+ * among those taking leads). When someone is away, an admin moves their leads by hand.
  *
  * Moving reuses assignLeads, so it is scoped, logged on every lead's timeline, audited, and the
  * receivers are notified exactly as for a hand-made assignment.
  */
 import { LEAD_STATUSES } from '#constants/leads.js';
-import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
-import { recordAudit } from '#modules/audit/audit.service.js';
 import { startOfDayIST } from '#modules/distribution/office-hours.js';
 import { isOnline } from '#modules/notification/presence.js';
 import { TEAM_KINDS, Team } from '#modules/org/team.model.js';
@@ -18,7 +16,7 @@ import { ApiError } from '#utils/api-error.js';
 import { leadScopeFilter } from './lead.access.js';
 import { Lead } from './lead.model.js';
 import { assignableTeamFilter, assignLeads } from './lead.service.js';
-import { isAbsentToday, leadWorkerRoleIds, rotationFilter } from './round-robin.service.js';
+import { leadWorkerRoleIds, rotationFilter } from './round-robin.service.js';
 
 const USER_SCOPE_FIELDS = { ownerField: '_id' };
 const MOVE_CHUNK = 100; // assignLeads' limit per call
@@ -44,7 +42,7 @@ export async function teamsOverview(actor, now = new Date()) {
     role: { $in: await leadWorkerRoleIds() },
   })
     .sort({ name: 1 })
-    .select('name title team inRotation absentOn')
+    .select('name title team inRotation')
     .lean();
 
   const endOfToday = new Date(startOfDayIST(now).getTime() + DAY_MS);
@@ -92,7 +90,6 @@ export async function teamsOverview(actor, now = new Date()) {
             open: row.open ?? 0,
             fresh: row.fresh ?? 0,
             dueToday: row.dueToday ?? 0,
-            absentToday: isAbsentToday(member, now),
             inRotation: member.inRotation !== false,
             online: isOnline(member._id),
           };
@@ -104,7 +101,6 @@ export async function teamsOverview(actor, now = new Date()) {
         region: team.region ? { id: idOf(team.region), name: team.region.name } : null,
         open: people.reduce((sum, person) => sum + person.open, 0),
         waiting: waiting.get(idOf(team)) ?? 0,
-        absentToday: people.filter((person) => person.absentToday).length,
         people,
       };
     }),
@@ -116,7 +112,7 @@ async function teamPerson(actor, userId) {
   const user = await User.findOne({
     $and: [{ _id: userId, isActive: true, team: { $ne: null } }, scopeFilter(actor, USER_SCOPE_FIELDS)],
   })
-    .select('name team absentOn')
+    .select('name team')
     .populate('team', 'name kind')
     .lean();
   if (!user || user.team?.kind === TEAM_KINDS.IVR_DESK) {
@@ -133,31 +129,11 @@ const openLeadIds = async (actor, userId) =>
       .lean()
   ).map((lead) => lead._id);
 
-/** Marks someone absent for today (no new leads today; back tomorrow), or present again. */
-export async function setAbsence(actor, userId, absent, requestInfo, now = new Date()) {
-  const person = await teamPerson(actor, userId);
-  const absentOn = absent ? startOfDayIST(now) : null;
-  await User.updateOne({ _id: person._id }, { $set: { absentOn, absentBy: absent ? actor.id : null } });
-  await recordAudit({
-    actor,
-    action: AUDIT_ACTIONS.USER_UPDATE,
-    target: { type: 'user', id: person._id },
-    changes: { absentToday: absent },
-    requestInfo,
-  });
-  return {
-    id: idOf(person),
-    name: person.name,
-    absentToday: absent,
-    openLeads: (await openLeadIds(actor, person._id)).length,
-  };
-}
-
 /**
  * Moves every open lead of `userId` to a teammate (`to: 'person'`, with `toUserId`) or shares them
- * evenly among the teammates who are present and taking leads (`to: 'team'`).
+ * evenly among the teammates taking leads (`to: 'team'`).
  */
-export async function moveLeadsFrom(actor, userId, { to, toUserId }, requestInfo, now = new Date()) {
+export async function moveLeadsFrom(actor, userId, { to, toUserId }, requestInfo) {
   const person = await teamPerson(actor, userId);
   let target;
   if (to === 'person') {
@@ -170,28 +146,25 @@ export async function moveLeadsFrom(actor, userId, { to, toUserId }, requestInfo
       isActive: true,
       role: { $in: await leadWorkerRoleIds() },
     })
-      .select('name absentOn')
+      .select('name')
       .lean();
     if (!teammate) {
       throw ApiError.badRequest(`Choose someone in ${person.team.name}`, { code: 'INVALID_ASSIGNEE' });
     }
-    if (isAbsentToday(teammate, now)) {
-      throw ApiError.badRequest(`${teammate.name} is absent today too`, { code: 'ASSIGNEE_ABSENT' });
-    }
     target = { assigneeId: teammate._id, names: [teammate.name] };
   } else {
-    const present = await User.find({
-      ...(await rotationFilter(person.team._id, now)),
+    const sharers = await User.find({
+      ...(await rotationFilter(person.team._id)),
       _id: { $ne: person._id },
     })
       .select('name')
       .lean();
-    if (present.length === 0) {
-      throw ApiError.badRequest(`Nobody else in ${person.team.name} is present and taking leads`, {
+    if (sharers.length === 0) {
+      throw ApiError.badRequest(`Nobody else in ${person.team.name} is taking leads`, {
         code: 'NO_TEAMMATES',
       });
     }
-    const people = present.slice(0, MAX_SHARE);
+    const people = sharers.slice(0, MAX_SHARE);
     target =
       people.length === 1
         ? { assigneeId: people[0]._id, names: [people[0].name] }

@@ -277,7 +277,7 @@ export const assignLeadsSchema = {
       distributeTo: z
         .array(objectId('Assignee'))
         .min(2, 'Choose at least two people to share the leads between')
-        .max(50, 'Choose at most 50 people')
+        .max(100, 'Choose at most 100 people')
         .transform((ids) => [...new Set(ids)])
         .optional(),
     })
@@ -303,10 +303,9 @@ export const exportLeadsSchema = {
     .strict(),
 };
 
-/** Team view: mark someone absent today, or present again. */
-export const absenceSchema = {
-  params: z.object({ userId: objectId('Person') }),
-  body: z.object({ absent: z.boolean({ error: 'Say whether they are absent' }) }).strict(),
+/** View counts, optionally for one team or person (the Leads page's sidebar selection). */
+export const summarySchema = {
+  query: z.object({ teamId: objectId('Team').optional(), ownerId: objectId('Owner').optional() }),
 };
 
 /** A person's profile page, for the last week, month or year. */
@@ -315,7 +314,7 @@ export const personProfileSchema = {
   query: z.object({ period: z.enum(['week', 'month', 'year']).default('week') }),
 };
 
-/** Move someone's open leads: all to one teammate, or shared among the teammates present. */
+/** Move someone's open leads: all to one teammate, or shared among the teammates taking leads. */
 export const moveLeadsSchema = {
   params: z.object({ userId: objectId('Person') }),
   body: z

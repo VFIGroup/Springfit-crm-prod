@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router'
-import { useLeadTeams, useSetAbsence } from '../../api/leads'
+import { useLeadTeams } from '../../api/leads'
 import { useAuth } from '../../auth/useAuth'
-import { ChartIcon, ChevronDownIcon, MoreIcon, TransferIcon, UserOffIcon } from '../../components/icons'
-import { useToast } from '../../components/toast/useToast'
+import { ChartIcon, ChevronDownIcon, MoreIcon, TransferIcon } from '../../components/icons'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { P } from '../../constants/permissions'
 import { cn } from '../../lib/cn'
@@ -49,11 +48,9 @@ const rowBase = cn(
   'focus-visible:outline-offset-0',
 )
 
-/** "⋯" next to a person: absent today, move their leads. Floats beside the sidebar. */
+/** "⋯" next to a person: view their profile, move their leads. Floats beside the sidebar. */
 function PersonMenu({ person, canAssign, onMove, onOpenChange }) {
   const navigate = useNavigate()
-  const toast = useToast()
-  const setAbsence = useSetAbsence()
   const button = useRef(null)
   const menu = useRef(null)
   const [spot, setSpot] = useState(null)
@@ -86,21 +83,6 @@ function PersonMenu({ person, canAssign, onMove, onOpenChange }) {
     const box = button.current.getBoundingClientRect()
     const left = Math.min(box.right + 8, window.innerWidth - 216)
     setSpot({ left, top: Math.min(box.top - 6, window.innerHeight - 160) })
-  }
-
-  async function toggleAbsent() {
-    setSpot(null)
-    const absent = !person.absentToday
-    try {
-      await setAbsence.mutateAsync({ userId: person.id, absent })
-      toast.success(
-        absent ? `${person.name} is absent today` : `${person.name} is back`,
-        absent ? 'No new leads for them until tomorrow.' : 'They get new leads again.',
-      )
-      if (absent && person.open > 0) onMove({ justMarkedAbsent: true })
-    } catch (err) {
-      toast.error('Couldn’t change that', err.message)
-    }
   }
 
   const item = cn(
@@ -147,25 +129,19 @@ function PersonMenu({ person, canAssign, onMove, onOpenChange }) {
               View profile
             </button>
             {canAssign && (
-            <>
-            <button type="button" role="menuitem" className={item} disabled={setAbsence.isPending} onClick={toggleAbsent}>
-              <UserOffIcon size={15} className="text-muted" />
-              {person.absentToday ? 'Mark present' : 'Absent today'}
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className={item}
-              disabled={person.open === 0}
-              onClick={() => {
-                setSpot(null)
-                onMove({ justMarkedAbsent: false })
-              }}
-            >
-              <TransferIcon size={15} className="text-muted" />
-              Move leads{person.open > 0 ? ` (${person.open})` : ''}
-            </button>
-            </>
+              <button
+                type="button"
+                role="menuitem"
+                className={item}
+                disabled={person.open === 0}
+                onClick={() => {
+                  setSpot(null)
+                  onMove()
+                }}
+              >
+                <TransferIcon size={15} className="text-muted" />
+                Move leads{person.open > 0 ? ` (${person.open})` : ''}
+              </button>
             )}
           </div>,
           document.body,
@@ -175,9 +151,8 @@ function PersonMenu({ person, canAssign, onMove, onOpenChange }) {
 }
 
 function PersonRow({ person, selected, canAssign, onSelect, onMove, onMenu }) {
-  const sub = person.absentToday
-    ? 'Absent today'
-    : person.dueToday > 0
+  const sub =
+    person.dueToday > 0
       ? `${person.dueToday} due today`
       : person.fresh > 0
         ? `${person.fresh} fresh`
@@ -207,12 +182,12 @@ function PersonRow({ person, selected, canAssign, onSelect, onMove, onMenu }) {
           <span
             className={cn(
               'truncate text-[0.75rem] font-semibold',
-              selected ? 'text-accent' : person.absentToday ? 'text-muted' : 'text-ink-2',
+              selected ? 'text-accent' : 'text-ink-2',
             )}
           >
             {person.name}
           </span>
-          <span className={cn('truncate text-[0.625rem]', person.absentToday ? 'text-peach-ink' : 'text-muted')}>{sub}</span>
+          <span className="truncate text-[0.625rem] text-muted">{sub}</span>
         </span>
         <span className={cn('flex-none text-[0.75rem] font-bold tabular-nums', selected ? 'text-accent' : 'text-ink-3')}>
           {person.open}
@@ -297,7 +272,7 @@ function TeamRow({ team, selection, canAssign, onPick, onMove, onMenu }) {
                 canAssign={canAssign}
                 selected={selection.onLeads && selection.owner === person.id}
                 onSelect={() => onPick({ owner: selection.owner === person.id ? '' : person.id })}
-                onMove={(options) => onMove({ person, team, ...options })}
+                onMove={() => onMove({ person, team })}
                 onMenu={onMenu}
               />
             ))
@@ -311,13 +286,13 @@ function TeamRow({ team, selection, canAssign, onPick, onMove, onMenu }) {
 /**
  * Leads by team, under Leads in the sidebar (or in its pop-out when the sidebar is collapsed):
  * All teams, each team with its open leads and how many wait for an owner, then its people.
- * Picking one filters the Leads page. Managers can mark a person absent or move their leads (⋯).
+ * Picking one filters the Leads page. Managers can move a person's leads to teammates (⋯).
  */
 export function TeamsTree({ onNavigate, onBusyChange, className }) {
   const { can } = useAuth()
   const teams = useLeadTeams()
   const { selection, pick } = useLeadsSelection()
-  const [moving, setMoving] = useState(null) // { person, team, justMarkedAbsent }
+  const [moving, setMoving] = useState(null) // { person, team }
   const [menuOpen, setMenuOpen] = useState(false)
   const canAssign = can(P.LEAD_ASSIGN)
   const list = teams.data ?? []
@@ -387,7 +362,6 @@ export function TeamsTree({ onNavigate, onBusyChange, className }) {
         <MoveLeadsDialog
           person={movingPerson}
           team={movingTeam}
-          justMarkedAbsent={moving.justMarkedAbsent}
           onClose={() => setMoving(null)}
         />
       )}

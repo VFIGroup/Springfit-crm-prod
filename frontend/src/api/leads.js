@@ -32,10 +32,14 @@ export function useLeads(filters, { enabled = true } = {}) {
 }
 
 /** View counts and the "waiting" headline. Also feeds the sidebar badge. */
-export function useLeadSummary({ enabled = true } = {}) {
+export function useLeadSummary({ teamId, ownerId, enabled = true } = {}) {
+  const focused = Boolean(teamId || ownerId)
   return useQuery({
-    queryKey: queryKeys.leadSummary,
-    queryFn: ({ signal }) => api.get('/leads/summary', { signal }).then((res) => res.data),
+    // The nav badge uses the plain key; the Leads page adds its team / person.
+    queryKey: focused ? [...queryKeys.leadSummary, { teamId, ownerId }] : queryKeys.leadSummary,
+    queryFn: ({ signal }) =>
+      api.get('/leads/summary', { query: { teamId, ownerId }, signal }).then((res) => res.data),
+    placeholderData: focused ? keepPreviousData : undefined,
     refetchInterval: NAV_POLL_MS,
     enabled,
   })
@@ -163,7 +167,7 @@ export function useChangeStatus(leadId) {
   return useLeadFlowMutation(leadId, 'status')
 }
 
-/** Teams the manager looks after, each with its people, their open leads and who is absent today. */
+/** Teams the manager looks after, each with its people and their open leads. */
 export function useLeadTeams({ enabled = true } = {}) {
   return useQuery({
     queryKey: queryKeys.leadTeams,
@@ -183,13 +187,6 @@ export function usePersonProfile(userId, period) {
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   })
-}
-
-/** Marks someone absent for today (no new leads until tomorrow), or present again. */
-export function useSetAbsence() {
-  return useLeadMutation(({ userId, absent }) =>
-    api.patch(`/leads/people/${userId}/absence`, { absent }).then((res) => res.data.person),
-  )
 }
 
 /** Moves every open lead of a person: { userId, to: 'team' } or { userId, to: 'person', toUserId }. */

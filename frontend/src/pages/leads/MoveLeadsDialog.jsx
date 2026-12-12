@@ -44,15 +44,15 @@ function Choice({ selected, onSelect, title, hint, disabled }) {
 }
 
 /**
- * Moves every open lead of one person (usually someone absent today) to their teammates: shared
- * evenly among those present, or all to one chosen teammate. Each lead's timeline records it and
- * the receivers are notified.
+ * Moves every open lead of one person (for example someone away today) to their teammates: shared
+ * evenly among those taking leads, or all to one chosen teammate. Each lead's timeline records it
+ * and the receivers are notified.
  */
-export function MoveLeadsDialog({ person, team, onClose, justMarkedAbsent = false }) {
+export function MoveLeadsDialog({ person, team, onClose }) {
   const toast = useToast()
   const move = useMoveLeads()
-  const present = team.people.filter((member) => member.id !== person.id && !member.absentToday)
-  const sharers = present.filter((member) => member.inRotation)
+  const teammates = team.people.filter((member) => member.id !== person.id)
+  const sharers = teammates.filter((member) => member.inRotation)
   const [mode, setMode] = useState(sharers.length > 0 ? 'team' : 'person')
   const [toUserId, setToUserId] = useState(null)
   const [error, setError] = useState('')
@@ -81,17 +81,13 @@ export function MoveLeadsDialog({ person, team, onClose, justMarkedAbsent = fals
       open
       onClose={onClose}
       title={`Move ${person.name}’s leads`}
-      description={
-        justMarkedAbsent
-          ? `${person.name} is absent today and won’t get new leads. They still have ${plural(person.open, 'open lead')}.`
-          : `${plural(person.open, 'open lead')} go to people in ${team.name}. Each one is notified.`
-      }
+      description={`${plural(person.open, 'open lead')} go to people in ${team.name}. Each one is notified.`}
       size="md"
       busy={move.isPending}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={move.isPending}>
-            {justMarkedAbsent ? 'Keep them with ' + person.name : 'Cancel'}
+            Cancel
           </Button>
           <Button onClick={submit} loading={move.isPending} disabled={!ready || person.open === 0}>
             Move {plural(person.open, 'lead')}
@@ -106,17 +102,17 @@ export function MoveLeadsDialog({ person, team, onClose, justMarkedAbsent = fals
             selected={mode === 'team'}
             onSelect={() => setMode('team')}
             disabled={sharers.length === 0}
-            title="Share among teammates who are present"
+            title="Share among teammates taking leads"
             hint={
               sharers.length === 0
-                ? 'Nobody else in the team is present and taking leads today'
+                ? 'Nobody else in the team is taking leads'
                 : `Evenly between ${sharers.map((member) => member.name).join(', ')}`
             }
           />
           <Choice
             selected={mode === 'person'}
             onSelect={() => setMode('person')}
-            disabled={present.length === 0}
+            disabled={teammates.length === 0}
             title="Give them all to one teammate"
             hint="Pick who takes them over"
           />
@@ -128,7 +124,7 @@ export function MoveLeadsDialog({ person, team, onClose, justMarkedAbsent = fals
             aria-label="Teammate"
             className="-mx-1 flex max-h-[min(18rem,40dvh)] flex-col gap-1 overflow-y-auto px-1 scrollbar-thin"
           >
-            {present.map((member) => (
+            {teammates.map((member) => (
               <button
                 key={member.id}
                 type="button"

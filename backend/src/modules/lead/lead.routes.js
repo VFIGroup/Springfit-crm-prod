@@ -7,7 +7,6 @@ import { validate } from '#middlewares/validate.js';
 import * as leadController from './lead.controller.js';
 import {
   addNoteSchema,
-  absenceSchema,
   assignLeadsSchema,
   assigneesSchema,
   changeStatusSchema,
@@ -23,6 +22,7 @@ import {
   moveLeadsSchema,
   missedIvrSchema,
   personProfileSchema,
+  summarySchema,
   pickUpSchema,
   requestTransferSchema,
 } from './lead.validation.js';
@@ -41,7 +41,7 @@ router.use(authenticate, requirePermission(PERMISSIONS.LEAD_VIEW));
 
 // Fixed paths first, so they aren't read as an :id
 router.get('/config', leadController.getConfig);
-router.get('/summary', leadController.getSummary);
+router.get('/summary', validate(summarySchema), leadController.getSummary);
 router.get('/transfer-targets', requirePermission(PERMISSIONS.LEAD_TRANSFER), leadController.transferTargets);
 router.get('/future-summary', validate(futureSummarySchema), leadController.getFutureSummary);
 router.get('/updates', validate(leadUpdatesSchema), leadController.getUpdates);
@@ -57,18 +57,12 @@ router.post(
   validate(assignLeadsSchema),
   leadController.assignLeads,
 );
-// Team view (managers): people and their leads, absence, moving an absent person's leads.
+// Team view (managers): people and their leads, moving one person's leads to teammates.
 router.get('/teams', leadController.teamsOverview);
 // Missed IVR: missed calls of the person's brand team, picked up as their own leads.
 router.get('/missed-ivr', validate(missedIvrSchema), leadController.listMissedIvr);
 // One person's profile: today, pipeline and week/month/year numbers (self, or people in scope).
 router.get('/people/:userId/profile', validate(personProfileSchema), leadController.personProfile);
-router.patch(
-  '/people/:userId/absence',
-  requirePermission(PERMISSIONS.LEAD_ASSIGN),
-  validate(absenceSchema),
-  leadController.setAbsence,
-);
 router.post(
   '/people/:userId/move-leads',
   requirePermission(PERMISSIONS.LEAD_ASSIGN),

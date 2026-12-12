@@ -19,7 +19,8 @@ import { PERMISSIONS } from '#constants/permissions.js';
 import { SCOPES } from '#constants/scopes.js';
 import { AUDIT_ACTIONS, AuditLog } from '#modules/audit/audit-log.model.js';
 import { recordAudit } from '#modules/audit/audit.service.js';
-import { Team } from '#modules/org/team.model.js';
+import { isOnline } from '#modules/notification/presence.js';
+import { TEAM_KINDS, Team } from '#modules/org/team.model.js';
 import { getCachedRole } from '#modules/role/role.cache.js';
 import { User } from '#modules/user/user.model.js';
 import { hasPermission, isInScope, scopeFilter } from '#utils/access-control.js';
@@ -179,8 +180,10 @@ export async function listLeads(actor, query) {
 }
 
 /** Counts for each view tab, the sidebar badge, and the "waiting" headline. */
-export async function getSummary(actor) {
-  const scoped = (condition) => ({ $and: [leadScopeFilter(actor), condition ?? {}] });
+export async function getSummary(actor, { teamId, ownerId } = {}) {
+  // The Leads page passes the team / person picked in the sidebar, so the tab counts match the list.
+  const focus = { ...(teamId && { team: teamId }), ...(ownerId && { assignedTo: ownerId }) };
+  const scoped = (condition) => ({ $and: [leadScopeFilter(actor), focus, condition ?? {}] });
   const canAssign = hasPermission(actor, PERMISSIONS.LEAD_ASSIGN);
 
   // People who assign care about the unassigned queue; everyone else about their own new leads.
@@ -507,52 +510,80 @@ export function assignableTeamFilter(actor) {
   }
 }
 
-/** People (with open-lead counts) and teams the actor can assign leads to. */
+/** Sales teams: every active team except the IVR desk. Leads are only ever given to their members. */
+const SALES_TEAM = { isActive: true, kind: { $ne: TEAM_KINDS.IVR_DESK } };
+const MAX_ASSIGNEES = 500;
+
+/**
+ * Sales people (with open-lead counts and their team) and sales teams the actor can assign leads
+ * to. A sales person is active, has a role that can work leads, and belongs to a sales team, so
+ * admins and people without a team are never offered.
+ */
 export async function listAssignees(actor, { search, teamId }) {
+  const teamFilter = assignableTeamFilter(actor);
+  const [salesTeams, scopedTeams] = await Promise.all([
+    Team.find(SALES_TEAM).select('name brand region').populate('region', 'name').lean(),
+    teamFilter
+      ? Team.find({ ...teamFilter, ...SALES_TEAM })
+          .sort({ name: 1 })
+          .select('_id')
+          .lean()
+      : [],
+  ]);
+  const teamById = new Map(salesTeams.map((team) => [String(team._id), team]));
+
   const conditions = [
     scopeFilter(actor, USER_SCOPE_FIELDS),
-    { isActive: true, role: { $in: await leadWorkerRoleIds() } },
+    {
+      isActive: true,
+      role: { $in: await leadWorkerRoleIds() },
+      team: { $in: salesTeams.map((team) => team._id) },
+    },
   ];
   if (teamId) conditions.push({ team: teamId });
   if (search) {
     const pattern = new RegExp(escapeRegex(search), 'i');
-    conditions.push({ $or: [{ name: pattern }, { email: pattern }] });
+    const matchingTeams = salesTeams.filter((team) => pattern.test(team.name)).map((team) => team._id);
+    conditions.push({ $or: [{ name: pattern }, { email: pattern }, { team: { $in: matchingTeams } }] });
   }
 
-  const teamFilter = assignableTeamFilter(actor);
-  const [users, teams] = await Promise.all([
-    User.find({ $and: conditions })
-      .sort({ name: 1 })
-      .limit(50)
-      .select('name team region role')
-      .populate([
-        { path: 'team', select: 'name' },
-        { path: 'role', select: 'name' },
-      ])
-      .lean(),
-    teamFilter ? Team.find(teamFilter).sort({ name: 1 }).populate('region', 'name').lean() : [],
-  ]);
+  const users = await User.find({ $and: conditions })
+    .sort({ name: 1 })
+    .limit(MAX_ASSIGNEES)
+    .select('name team region role inRotation')
+    .populate({ path: 'role', select: 'name' })
+    .lean();
 
   const loads = await Lead.aggregate([
     { $match: { assignedTo: { $in: users.map((user) => user._id) }, isOpen: true } },
     { $group: { _id: '$assignedTo', count: { $sum: 1 } } },
   ]);
   const loadById = new Map(loads.map((row) => [String(row._id), row.count]));
+  const teamDTO = (team) => ({
+    id: String(team._id),
+    name: team.name,
+    brand: team.brand ?? null,
+    region: team.region ? { id: String(team.region._id), name: team.region.name } : null,
+  });
 
   return {
-    users: users.map((user) => ({
-      id: String(user._id),
-      name: user.name,
-      role: user.role?.name ?? null,
-      team: user.team ? { id: String(user.team._id), name: user.team.name } : null,
-      openLeads: loadById.get(String(user._id)) ?? 0,
-      isSelf: sameId(user._id, actor.id),
-    })),
-    teams: teams.map((team) => ({
-      id: String(team._id),
-      name: team.name,
-      region: team.region ? { id: String(team.region._id), name: team.region.name } : null,
-    })),
+    users: users.map((user) => {
+      const team = teamById.get(String(user.team));
+      return {
+        id: String(user._id),
+        name: user.name,
+        role: user.role?.name ?? null,
+        team: team ? teamDTO(team) : null,
+        openLeads: loadById.get(String(user._id)) ?? 0,
+        inRotation: user.inRotation !== false,
+        online: isOnline(user._id),
+        isSelf: sameId(user._id, actor.id),
+      };
+    }),
+    teams: scopedTeams
+      .map((team) => teamById.get(String(team._id)))
+      .filter(Boolean)
+      .map(teamDTO),
   };
 }
 
@@ -567,6 +598,15 @@ async function resolveAssignee(actor, userId) {
   if (!user || !role || !LEAD_WORKER_PERMISSIONS.every((permission) => role.permissions.has(permission))) {
     throw ApiError.badRequest(
       "That person can't be given leads (inactive, outside your scope, or can't work on leads)",
+      {
+        code: 'INVALID_ASSIGNEE',
+      },
+    );
+  }
+  // Only sales people: members of a sales team (never admins, people without a team, or the IVR desk).
+  if (!user.team || !(await Team.exists({ _id: user.team, ...SALES_TEAM }))) {
+    throw ApiError.badRequest(
+      `Leads can only go to sales people in a sales team, and ${user.name} isn't in one`,
       {
         code: 'INVALID_ASSIGNEE',
       },

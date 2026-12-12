@@ -38,8 +38,6 @@ async function leadOwnedBy(member) {
 }
 
 const openCount = (member) => Lead.countDocuments({ assignedTo: member.user._id, isOpen: true });
-const absence = (member, absent) =>
-  admin.api.patch(`/leads/people/${member.user._id}/absence`).send({ absent });
 
 before(async () => {
   server = await startTestServer();
@@ -86,7 +84,6 @@ describe('Teams overview', () => {
       ],
     );
     assert.equal(springfit.open, 3);
-    assert.equal(springfit.absentToday, 0);
     assert.ok(res.body.data.teams.some((row) => row.name === 'Serta Sales'));
   });
 
@@ -97,42 +94,24 @@ describe('Teams overview', () => {
   });
 });
 
-describe('Absent today', () => {
-  it('only managers who can assign leads can mark someone absent', async () => {
-    const res = await sana.api.patch(`/leads/people/${ravi.user._id}/absence`).send({ absent: true });
-    assert.equal(res.status, 403);
-  });
-
-  it('skips an absent person in the rotation until they are marked present', async () => {
-    const res = await absence(tara, true);
-    assert.equal(res.status, 200);
-    assert.equal(res.body.data.person.absentToday, true);
-
-    const owners = new Set();
-    for (let i = 0; i < 4; i += 1) owners.add(String((await liveLead()).assignedTo));
-    assert.ok(!owners.has(String(tara.user._id)), 'Tara gets nothing while absent');
-
+describe('No absent-today switch', () => {
+  it('has no endpoint to mark someone absent, and the team view reports no absence', async () => {
+    const res = await admin.api.patch(`/leads/people/${tara.user._id}/absence`).send({ absent: true });
+    assert.equal(res.status, 404);
     const teams = (await admin.api.get(`/leads/teams`)).body.data.teams;
     const springfit = teams.find((row) => row.name === 'Springfit Sales');
-    assert.equal(springfit.absentToday, 1);
-    assert.equal(springfit.people.find((person) => person.name === 'Tara').absentToday, true);
-
-    assert.equal((await absence(tara, false)).body.data.person.absentToday, false);
-    const back = new Set();
-    for (let i = 0; i < 3; i += 1) back.add(String((await liveLead()).assignedTo));
-    assert.ok(back.has(String(tara.user._id)), 'Tara is back in the rotation');
+    assert.equal('absentToday' in springfit, false);
+    assert.ok(springfit.people.every((person) => !('absentToday' in person)));
   });
 
-  it('is only for today', async () => {
-    const { User } = server.models;
-    await User.updateOne({ _id: tara.user._id }, { absentOn: new Date('2020-01-01T00:00:00Z') });
-    const teams = (await admin.api.get(`/leads/teams`)).body.data.teams;
-    const person = teams.flatMap((row) => row.people).find((row) => row.name === 'Tara');
-    assert.equal(person.absentToday, false);
+  it('keeps every active teammate in the rotation (an admin moves leads by hand instead)', async () => {
+    const owners = new Set();
+    for (let i = 0; i < 3; i += 1) owners.add(String((await liveLead()).assignedTo));
+    assert.deepEqual([...owners].sort(), [ravi, sana, tara].map((member) => String(member.user._id)).sort());
   });
 });
 
-describe('Moving an absent person’s leads', () => {
+describe('Moving a person’s leads', () => {
   it('moves all of them to one chosen teammate', async () => {
     await leadOwnedBy(ravi);
     const before = await openCount(ravi);
@@ -147,17 +126,18 @@ describe('Moving an absent person’s leads', () => {
     assert.equal(await openCount(sana), sanaBefore + before);
   });
 
-  it('shares them among the teammates who are present', async () => {
-    await absence(ravi, true);
+  it('shares them among the teammates taking leads, skipping anyone paused', async () => {
+    const { User } = server.models;
+    await User.updateOne({ _id: ravi.user._id }, { inRotation: false });
     for (let i = 0; i < 4; i += 1) await leadOwnedBy(sana);
     const total = await openCount(sana);
     const res = await admin.api.post(`/leads/people/${sana.user._id}/move-leads`).send({ to: 'team' });
     assert.equal(res.status, 200);
     assert.equal(res.body.data.moved, total);
-    assert.deepEqual(res.body.data.to, ['Tara'], 'Ravi is absent, so only Tara takes them');
+    assert.deepEqual(res.body.data.to, ['Tara'], 'Ravi is paused, so only Tara takes them');
     assert.equal(await openCount(ravi), 0);
     assert.equal((await openCount(tara)) >= total, true);
-    await absence(ravi, false);
+    await User.updateOne({ _id: ravi.user._id }, { inRotation: true });
   });
 
   it('splits evenly when several teammates are present', async () => {
@@ -173,16 +153,8 @@ describe('Moving an absent person’s leads', () => {
     assert.ok(Math.abs(gotRavi - gotSana) <= 1, 'shared evenly');
   });
 
-  it('refuses a teammate who is absent, or someone from another team', async () => {
+  it('refuses someone from another team', async () => {
     await leadOwnedBy(ravi);
-    await absence(sana, true);
-    const absent = await admin.api
-      .post(`/leads/people/${ravi.user._id}/move-leads`)
-      .send({ to: 'person', toUserId: String(sana.user._id) });
-    assert.equal(absent.status, 400);
-    assert.equal(absent.body.error?.code ?? absent.body.code, 'ASSIGNEE_ABSENT');
-    await absence(sana, false);
-
     const outsider = await admin.api
       .post(`/leads/people/${ravi.user._id}/move-leads`)
       .send({ to: 'person', toUserId: String(otherTeamPerson.user._id) });

@@ -39,10 +39,6 @@ const userSchema = new mongoose.Schema(
     // Round robin: whether this person gets their team's automatic leads (off = paused, e.g. on
     // leave), and when they last got one (the person who waited longest goes next).
     inRotation: { type: Boolean, default: true },
-    // Marked absent for one day (midnight IST of that day): no new leads that day, and a manager can
-    // move their open leads to teammates. Clears itself the next day.
-    absentOn: { type: Date, default: null },
-    absentBy: { type: ObjectId, ref: 'User', default: null },
     lastAutoAssignedAt: { type: Date, default: null },
     // Distribution: share of leads in a "weighted" team (2 = twice as many as weight 1).
     distributionWeight: { type: Number, min: 1, max: 5, default: 1 },

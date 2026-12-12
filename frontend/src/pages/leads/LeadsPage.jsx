@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router";
 import {
   useAssignees,
   useFutureSummary,
@@ -210,7 +211,13 @@ export function LeadsPage() {
   const queryClient = useQueryClient();
   const lookups = useLeadLookups();
   const now = useNow();
-  const summary = useLeadSummary();
+  // Tab counts follow the team / person picked, like the list below them. (Read from the URL
+  // here: the filters below need the summary to pick the default view.)
+  const [searchParams] = useSearchParams();
+  const summary = useLeadSummary({
+    teamId: searchParams.get("team") || undefined,
+    ownerId: searchParams.get("owner") || undefined,
+  });
   const { views, defaultView } = useViews({
     missedIvr: summary.data?.missedIvr != null,
   });
@@ -274,6 +281,33 @@ export function LeadsPage() {
   // These views are always ordered by callback date (the server ignores the sort).
   const dateSorted = isFuture || filters.view === "followups";
   const futureSummary = useFutureSummary(apiFilters, { enabled: isFuture });
+
+  // Owner filter: on a team, only that team's people; on All teams, everyone (grouped by team).
+  const ownerOptions = useMemo(() => {
+    if (!canAssign) return null;
+    const people = owners.data?.users ?? [];
+    return filters.team
+      ? people.filter((person) => person.team?.id === filters.team)
+      : people;
+  }, [canAssign, owners.data, filters.team]);
+
+  // Team and owner never contradict: picking a team drops an owner who isn't in it, and picking
+  // an owner selects their team (so the sidebar highlights them, as when picked there).
+  const updateFilters = (changes) => {
+    const people = owners.data?.users ?? [];
+    if (changes.team && filters.owner && !("owner" in changes)) {
+      const owner = people.find((person) => person.id === filters.owner);
+      if (owner && owner.team?.id !== changes.team)
+        return update({ ...changes, owner: "" });
+    }
+    if (changes.owner && !("team" in changes) && teamOptions) {
+      const owner = people.find((person) => person.id === changes.owner);
+      const teamId = owner?.team?.id;
+      if (teamId && teamId !== filters.team && teamOptions.some((team) => team.id === teamId))
+        return update({ ...changes, team: teamId });
+    }
+    return update(changes);
+  };
 
   const teamOptions = useMemo(() => {
     if (scope === "all") return teams.data ?? [];
@@ -434,12 +468,12 @@ export function LeadsPage() {
           ) : (
           <LeadFilters
             filters={filters}
-            onChange={update}
+            onChange={updateFilters}
             searchText={searchText}
             onSearchTextChange={setSearchText}
             searchRef={searchRef}
             lookups={lookups}
-            owners={canAssign ? owners.data?.users : null}
+            owners={ownerOptions}
             teams={teamOptions}
           />
           )}
@@ -500,7 +534,7 @@ export function LeadsPage() {
             updating={updating}
             lookups={lookups}
             now={now}
-            selectable={canAssign || canExport}
+            selectable={canAssign}
             selectedIds={selectedIds}
             onToggle={toggle}
             onToggleAll={toggleAll}
@@ -567,11 +601,6 @@ export function LeadsPage() {
         onAssign={
           canAssign
             ? () => setDialog({ type: "assign", leads: selectedLeads })
-            : null
-        }
-        onExport={
-          canExport
-            ? () => setDialog({ type: "export", leadIds: [...selectedIds] })
             : null
         }
         onClear={clearSelection}
