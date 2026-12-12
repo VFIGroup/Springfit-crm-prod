@@ -15,9 +15,11 @@ import { USER_PUBLIC_POPULATE, User } from '#modules/user/user.model.js';
 import { emailService } from '#services/email/email.service.js';
 import { ApiError } from '#utils/api-error.js';
 import { signAccessToken } from '#utils/jwt.js';
+import { maskEmail } from '#utils/mask.js';
 import { simulatePasswordCheck } from '#utils/password.js';
 import { TOKEN_TYPES } from './one-time-token.model.js';
 import * as oneTimeTokenService from './one-time-token.service.js';
+import { getSecuritySettings } from './security-settings.model.js';
 import * as sessionService from './session.service.js';
 
 /** Run a task without making the user wait for it. Failures are logged, not thrown. */
@@ -168,9 +170,45 @@ export async function resetPassword({ token, password }, requestInfo) {
  * Changes the password (including replacing a temporary one), signs out every other device,
  * and keeps this device signed in the same way it was before.
  */
+const CODE_TTL_MINUTES = 10;
+
+/** Whether a password change needs an emailed code right now (switched on, and email works). */
+async function changeNeedsCode() {
+  const { passwordChangeCode } = await getSecuritySettings();
+  return passwordChangeCode && emailService.status().enabled;
+}
+
+/**
+ * Emails the signed-in person a 6-digit code to confirm a password change.
+ * Returns the masked address it went to.
+ */
+export async function sendPasswordChangeCode(actor) {
+  if (!(await changeNeedsCode())) {
+    throw ApiError.badRequest('Password changes don’t need a code', { code: 'CODE_NOT_NEEDED' });
+  }
+  const user = await User.findById(actor.id);
+  if (!user) throw ApiError.notFound('User not found');
+
+  const code = await oneTimeTokenService.issueCode(
+    user._id,
+    TOKEN_TYPES.PASSWORD_CHANGE_CODE,
+    CODE_TTL_MINUTES * 60 * 1000,
+  );
+  try {
+    await emailService.sendPasswordChangeCode(user, code, { expiresInMinutes: CODE_TTL_MINUTES });
+  } catch (error) {
+    logger.error({ err: error, userId: String(user._id) }, 'Failed to send password-change code');
+    await oneTimeTokenService.revokeTokens(user._id, TOKEN_TYPES.PASSWORD_CHANGE_CODE);
+    throw new ApiError(502, 'We couldn’t email your code. Ask your admin to check your email address.', {
+      code: 'EMAIL_FAILED',
+    });
+  }
+  return { sentTo: maskEmail(user.email), expiresInMinutes: CODE_TTL_MINUTES };
+}
+
 export async function changePassword(
   actor,
-  { currentPassword, newPassword },
+  { currentPassword, newPassword, code },
   requestInfo,
   currentRefreshToken,
 ) {
@@ -180,6 +218,16 @@ export async function changePassword(
   if (!(await user.isPasswordCorrect(currentPassword))) {
     // 400 rather than 401: the session is fine, the input is wrong.
     throw ApiError.badRequest('Current password is incorrect', { code: 'INVALID_CURRENT_PASSWORD' });
+  }
+
+  // When switched on: the emailed code proves they can read their work email too.
+  if (await changeNeedsCode()) {
+    if (!code) throw ApiError.badRequest('Enter the code we emailed you', { code: 'CODE_REQUIRED' });
+    const result = await oneTimeTokenService.checkCode(user._id, TOKEN_TYPES.PASSWORD_CHANGE_CODE, code);
+    if (result === 'wrong') throw ApiError.badRequest('That code isn’t right', { code: 'CODE_WRONG' });
+    if (result === 'expired') {
+      throw ApiError.badRequest('This code has expired. Send a new one.', { code: 'CODE_EXPIRED' });
+    }
   }
 
   const persistent = await sessionService.isPersistentSession(currentRefreshToken);

@@ -173,6 +173,18 @@ export function useLeadTeams({ enabled = true } = {}) {
   })
 }
 
+/** One person's profile page: today, pipeline and week/month/year numbers. */
+export function usePersonProfile(userId, period) {
+  return useQuery({
+    queryKey: queryKeys.personProfile(userId, period),
+    queryFn: ({ signal }) =>
+      api.get(`/leads/people/${userId}/profile`, { query: { period }, signal }).then((res) => res.data),
+    enabled: Boolean(userId),
+    placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
+  })
+}
+
 /** Marks someone absent for today (no new leads until tomorrow), or present again. */
 export function useSetAbsence() {
   return useLeadMutation(({ userId, absent }) =>

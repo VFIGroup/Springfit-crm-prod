@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useAuth } from '../auth/useAuth'
 import { Alert } from '../components/ui/Alert'
@@ -6,7 +7,10 @@ import { Button } from '../components/ui/Button'
 import { ButtonLink } from '../components/ui/ButtonLink'
 import { FormField } from '../components/ui/FormField'
 import { PasswordInput } from '../components/ui/PasswordInput'
+import { Input } from '../components/ui/Input'
+import { queryKeys } from '../api/keys'
 import { AuthLayout } from '../layouts/AuthLayout'
+import { api } from '../lib/api'
 import { fieldA11y, formErrorsFrom } from '../lib/forms'
 
 const PASSWORD_RULES = 'At least 8 characters, with at least one letter and one number.'
@@ -20,9 +24,39 @@ export function ChangePasswordPage() {
   const navigate = useNavigate()
   const isTemporary = user.mustChangePassword
 
-  const [values, setValues] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' })
+  const [values, setValues] = useState({ currentPassword: '', newPassword: '', confirmPassword: '', code: '' })
   const [errors, setErrors] = useState({ formError: '', fieldErrors: {} })
   const [submitting, setSubmitting] = useState(false)
+  // When switched on (Admin → Integrations → Email), the change also needs a code sent by email.
+  const options = useQuery({
+    queryKey: queryKeys.authOptions,
+    queryFn: ({ signal }) => api.get('/auth/options', { signal }).then((res) => res.data),
+    staleTime: 60 * 1000,
+  })
+  const needsCode = options.data?.passwordChangeCode === true
+  const [codeSent, setCodeSent] = useState(null) // { sentTo }
+  const [resendIn, setResendIn] = useState(0)
+  const [sending, setSending] = useState(false)
+
+  useEffect(() => {
+    if (resendIn <= 0) return undefined
+    const timer = setTimeout(() => setResendIn((left) => left - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [resendIn])
+
+  async function sendCode() {
+    setSending(true)
+    try {
+      const { data } = await api.post('/auth/change-password/code')
+      setCodeSent({ sentTo: data.sentTo })
+      setResendIn(30)
+      setErrors({ formError: '', fieldErrors: {} })
+    } catch (error) {
+      setErrors({ formError: error.message, fieldErrors: {} })
+    } finally {
+      setSending(false)
+    }
+  }
 
   const update = (field) => (event) => setValues((current) => ({ ...current, [field]: event.target.value }))
 
@@ -33,16 +67,32 @@ export function ChangePasswordPage() {
       return
     }
 
+    // First step when a code is needed: check the fields, then email the code.
+    if (needsCode && !codeSent) {
+      await sendCode()
+      return
+    }
+    if (needsCode && !/^\d{6}$/.test(values.code.trim())) {
+      setErrors({ formError: '', fieldErrors: { code: 'Enter the 6-digit code from the email.' } })
+      return
+    }
+
     setSubmitting(true)
     setErrors({ formError: '', fieldErrors: {} })
     try {
-      await changePassword({ currentPassword: values.currentPassword, newPassword: values.newPassword })
+      await changePassword({
+        currentPassword: values.currentPassword,
+        newPassword: values.newPassword,
+        code: needsCode ? values.code.trim() : undefined,
+      })
       navigate('/dashboard', { replace: true })
     } catch (error) {
       setErrors(
         error.code === 'INVALID_CURRENT_PASSWORD'
           ? { formError: '', fieldErrors: { currentPassword: error.message } }
-          : formErrorsFrom(error),
+          : ['CODE_WRONG', 'CODE_EXPIRED', 'CODE_REQUIRED'].includes(error.code)
+            ? { formError: '', fieldErrors: { code: error.message } }
+            : formErrorsFrom(error),
       )
       setSubmitting(false)
     }
@@ -106,8 +156,49 @@ export function ChangePasswordPage() {
           />
         </FormField>
 
-        <Button type="submit" size="lg" loading={submitting} className="w-full font-bold">
-          {submitting ? 'Saving…' : 'Save password'}
+        {needsCode && codeSent && (
+          <FormField
+            id="code"
+            label="Code from your email"
+            error={fieldErrors.code}
+            hint={`We sent a 6-digit code to ${codeSent.sentTo}. It works for 10 minutes.`}
+          >
+            <div className="flex gap-2">
+              <Input
+                id="code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder="••••••"
+                value={values.code}
+                onChange={(event) =>
+                  setValues((current) => ({ ...current, code: event.target.value.replace(/\D/g, '') }))
+                }
+                autoFocus
+                className="font-mono text-lg tracking-[0.4em]"
+                {...fieldA11y('code', fieldErrors.code, { hasHint: true })}
+              />
+              <Button
+                variant="secondary"
+                onClick={sendCode}
+                loading={sending}
+                disabled={resendIn > 0}
+                className="flex-none whitespace-nowrap"
+              >
+                {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend'}
+              </Button>
+            </div>
+          </FormField>
+        )}
+
+        <Button type="submit" size="lg" loading={submitting || sending} className="w-full font-bold">
+          {submitting
+            ? 'Saving…'
+            : sending
+              ? 'Sending code…'
+              : needsCode && !codeSent
+                ? 'Email me a code'
+                : 'Save password'}
         </Button>
 
         {isTemporary ? (

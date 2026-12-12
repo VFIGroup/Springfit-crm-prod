@@ -64,6 +64,14 @@ export const authLimiter = createLimiter({
   message: 'Too many attempts. Please try again in 15 minutes.',
 });
 
+/** Emailed sign-in codes: per person (the office shares one IP), a handful per 15 minutes. */
+export const codeLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: 5,
+  message: 'Too many codes asked for. Please try again in 15 minutes.',
+  keyGenerator: (req) => `user:${req.user.id}`,
+});
+
 /** Endpoints that send emails: keep low to prevent spamming someone's inbox. */
 export const emailLimiter = createLimiter({
   windowMs: 60 * MINUTE,

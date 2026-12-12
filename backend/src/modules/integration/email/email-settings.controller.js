@@ -1,12 +1,50 @@
 /** Admin → Integrations → Email: is sending set up, and does it work? */
+import { z } from 'zod';
 import { logger } from '#config/logger.js';
+import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
+import { recordAudit } from '#modules/audit/audit.service.js';
+import { SecuritySettings, getSecuritySettings } from '#modules/auth/security-settings.model.js';
 import { User } from '#modules/user/user.model.js';
 import { emailService } from '#services/email/email.service.js';
 import { ApiError } from '#utils/api-error.js';
 import { sendSuccess } from '#utils/api-response.js';
+import { getRequestInfo } from '#utils/request.js';
 
-export function getStatus(_req, res) {
-  sendSuccess(res, { data: { email: emailService.status() } });
+export async function getStatus(_req, res) {
+  sendSuccess(res, { data: { email: emailService.status(), security: await getSecuritySettings() } });
+}
+
+export const updateSecuritySchema = {
+  body: z.object({ passwordChangeCode: z.boolean() }).strict(),
+};
+
+/** Turns the emailed code for password changes on or off. Only on when email works. */
+export async function updateSecurity(req, res) {
+  const { passwordChangeCode } = req.body;
+  if (passwordChangeCode && !emailService.status().enabled) {
+    throw ApiError.badRequest('Set up email first: nobody could receive their code.', { code: 'EMAIL_OFF' });
+  }
+  const before = await getSecuritySettings();
+  await SecuritySettings.updateOne(
+    { key: 'security' },
+    { $set: { passwordChangeCode, updatedBy: req.user.id } },
+    { upsert: true },
+  );
+  if (before.passwordChangeCode !== passwordChangeCode) {
+    await recordAudit({
+      actor: req.user,
+      action: AUDIT_ACTIONS.SECURITY_SETTINGS_UPDATE,
+      target: { type: 'settings', id: null },
+      changes: { passwordChangeCode: { from: before.passwordChangeCode, to: passwordChangeCode } },
+      requestInfo: getRequestInfo(req),
+    });
+  }
+  sendSuccess(res, {
+    message: passwordChangeCode
+      ? 'Password changes now need a code sent by email'
+      : 'Password changes no longer need an emailed code',
+    data: { security: await getSecuritySettings() },
+  });
 }
 
 /** Sends a test email to the signed-in admin's own address (never to anyone else). */

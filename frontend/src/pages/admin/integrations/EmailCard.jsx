@@ -1,10 +1,11 @@
-import { useEmailIntegration, useSendTestEmail } from '../../../api/integrations'
+import { useEmailIntegration, useSendTestEmail, useUpdateEmailSecurity } from '../../../api/integrations'
 import { MailIcon } from '../../../components/icons'
 import { useToast } from '../../../components/toast/useToast'
 import { Button } from '../../../components/ui/Button'
 import { Card, CardHeader } from '../../../components/ui/Card'
 import { Pill } from '../../../components/ui/Pill'
 import { Skeleton } from '../../../components/ui/Skeleton'
+import { Switch } from '../../../components/ui/Switch'
 
 /**
  * Account emails (welcome links, forgot password, password changed), sent through AWS SES.
@@ -14,7 +15,18 @@ export function EmailCard() {
   const toast = useToast()
   const status = useEmailIntegration()
   const sendTest = useSendTestEmail()
-  const email = status.data
+  const updateSecurity = useUpdateEmailSecurity()
+  const email = status.data?.email
+  const codeOn = Boolean(status.data?.security?.passwordChangeCode)
+
+  async function toggleCode(next) {
+    try {
+      const res = await updateSecurity.mutateAsync({ passwordChangeCode: next })
+      toast.success(res.message)
+    } catch (error) {
+      toast.error('Couldn’t change that', error.message)
+    }
+  }
 
   async function test() {
     try {
@@ -44,6 +56,7 @@ export function EmailCard() {
       ) : status.isError ? (
         <p className="text-[0.8125rem] text-rose-ink">Couldn’t load the email status: {status.error.message}</p>
       ) : email.enabled ? (
+        <>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-control border border-line px-4 py-3 text-[0.84375rem]">
           <Pill tone="mint">On</Pill>
           <span>
@@ -55,6 +68,23 @@ export function EmailCard() {
             <span className="font-semibold break-all">{email.from}</span>
           </span>
         </div>
+        <div className="flex items-start justify-between gap-4 rounded-control border border-line px-4 py-3">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[0.875rem] font-semibold">Email code to change password</span>
+            <span className="text-[0.78125rem] leading-snug text-muted">
+              Everyone gets a 6-digit code by email before their password changes, including the first
+              change after a temporary password. Turn on once AWS has approved production access and everyone’s
+              email address in Users is real, or people won’t get their code.
+            </span>
+          </div>
+          <Switch
+            checked={codeOn}
+            onChange={toggleCode}
+            disabled={updateSecurity.isPending}
+            label="Email code to change password"
+          />
+        </div>
+        </>
       ) : (
         <div className="flex flex-col gap-2 rounded-control border border-dashed border-field-line px-4 py-3.5 text-[0.84375rem] leading-relaxed text-ink-2">
           <div className="flex items-center gap-2">

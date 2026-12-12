@@ -21,6 +21,7 @@ import { IvrDeskPage } from './pages/ivr/IvrDeskPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotificationsPage } from './pages/notifications/NotificationsPage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { PersonProfilePage } from './pages/people/PersonProfilePage'
 
 const BUILT_PATHS = new Set(['/dashboard', '/leads', '/ivr', '/distribution', '/notifications', '/admin'])
 
@@ -54,6 +55,10 @@ function App() {
         />
         <Route path="/leads/distribution" element={<Navigate to="/distribution" replace />} />
         <Route path="/notifications" element={<NotificationsPage />} />
+        <Route
+          path="/people/:userId"
+          element={<RequirePermission anyOf={[P.LEAD_VIEW]}><PersonProfilePage /></RequirePermission>}
+        />
 
         <Route
           path="/admin"

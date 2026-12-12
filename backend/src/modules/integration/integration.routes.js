@@ -25,6 +25,7 @@ router.use(authenticate, requirePermission(PERMISSIONS.INTEGRATION_MANAGE));
 // Account emails (AWS SES over SMTP): status, and a test email to yourself.
 router.get('/email', emailSettings.getStatus);
 router.post('/email/test', emailLimiter, emailSettings.sendTest);
+router.patch('/email/security', validate(emailSettings.updateSecuritySchema), emailSettings.updateSecurity);
 
 router.get('/meta', metaPages.getIntegration);
 router.post('/meta/login', authLimiter, metaPages.startLogin);

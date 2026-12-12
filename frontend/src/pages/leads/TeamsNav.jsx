@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router'
 import { useLeadTeams, useSetAbsence } from '../../api/leads'
 import { useAuth } from '../../auth/useAuth'
-import { ChevronDownIcon, MoreIcon, TransferIcon, UserOffIcon } from '../../components/icons'
+import { ChartIcon, ChevronDownIcon, MoreIcon, TransferIcon, UserOffIcon } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { P } from '../../constants/permissions'
@@ -50,7 +50,8 @@ const rowBase = cn(
 )
 
 /** "⋯" next to a person: absent today, move their leads. Floats beside the sidebar. */
-function PersonMenu({ person, onMove, onOpenChange }) {
+function PersonMenu({ person, canAssign, onMove, onOpenChange }) {
+  const navigate = useNavigate()
   const toast = useToast()
   const setAbsence = useSetAbsence()
   const button = useRef(null)
@@ -84,7 +85,7 @@ function PersonMenu({ person, onMove, onOpenChange }) {
     if (spot) return setSpot(null)
     const box = button.current.getBoundingClientRect()
     const left = Math.min(box.right + 8, window.innerWidth - 216)
-    setSpot({ left, top: Math.min(box.top - 6, window.innerHeight - 110) })
+    setSpot({ left, top: Math.min(box.top - 6, window.innerHeight - 160) })
   }
 
   async function toggleAbsent() {
@@ -133,6 +134,20 @@ function PersonMenu({ person, onMove, onOpenChange }) {
             className="fixed z-50 flex w-52 flex-col rounded-xl border border-line bg-surface p-1 shadow-card motion-safe:animate-rise"
           >
             <p className="truncate px-2.5 pt-1.5 pb-1 text-[0.6875rem] font-semibold text-muted">{person.name}</p>
+            <button
+              type="button"
+              role="menuitem"
+              className={item}
+              onClick={() => {
+                setSpot(null)
+                navigate(`/people/${person.id}`)
+              }}
+            >
+              <ChartIcon size={15} className="text-muted" />
+              View profile
+            </button>
+            {canAssign && (
+            <>
             <button type="button" role="menuitem" className={item} disabled={setAbsence.isPending} onClick={toggleAbsent}>
               <UserOffIcon size={15} className="text-muted" />
               {person.absentToday ? 'Mark present' : 'Absent today'}
@@ -150,6 +165,8 @@ function PersonMenu({ person, onMove, onOpenChange }) {
               <TransferIcon size={15} className="text-muted" />
               Move leads{person.open > 0 ? ` (${person.open})` : ''}
             </button>
+            </>
+            )}
           </div>,
           document.body,
         )}
@@ -201,7 +218,7 @@ function PersonRow({ person, selected, canAssign, onSelect, onMove, onMenu }) {
           {person.open}
         </span>
       </button>
-      {canAssign && <PersonMenu person={person} onMove={onMove} onOpenChange={onMenu} />}
+      <PersonMenu person={person} canAssign={canAssign} onMove={onMove} onOpenChange={onMenu} />
     </li>
   )
 }

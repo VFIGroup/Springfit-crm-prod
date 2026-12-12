@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '#middlewares/authenticate.js';
-import { authLimiter, emailLimiter, loginLimiter } from '#middlewares/rate-limiter.js';
+import { authLimiter, codeLimiter, emailLimiter, loginLimiter } from '#middlewares/rate-limiter.js';
 import { validate } from '#middlewares/validate.js';
 import * as authController from './auth.controller.js';
 import {
@@ -30,6 +30,8 @@ router.post('/reset-password', authLimiter, validate(resetPasswordSchema), authC
 
 // Logged-in users
 router.post('/logout-all', authenticate, authController.logoutAllDevices);
+// Emails a 6-digit code that the change below then needs (when that's switched on).
+router.post('/change-password/code', authenticate, codeLimiter, authController.sendPasswordChangeCode);
 router.patch(
   '/change-password',
   authLimiter,

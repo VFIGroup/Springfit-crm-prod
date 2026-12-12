@@ -102,6 +102,49 @@ export function passwordResetByAdminTemplate({ name, adminName, signInLink }) {
   };
 }
 
+/**
+ * A short notice with one button (transfer requests, system alerts). `lines` are plain-text
+ * paragraphs; `items` an optional bullet list. Never put phone numbers or customer emails here.
+ */
+export function noticeTemplate({ name, heading, lines = [], items = [], buttonLabel, link, footnote }) {
+  const greeting = name ? `Hi ${name},` : 'Hi,';
+  const textItems = items.length ? `\n${items.map((item) => `- ${item}`).join('\n')}\n` : '';
+  return {
+    subject: heading,
+    text: `${greeting}\n\n${lines.join('\n\n')}\n${textItems}${link ? `\n${buttonLabel}: ${link}\n` : ''}${footnote ? `\n${footnote}` : ''}`,
+    html: layout(
+      heading,
+      `<p>${escapeHtml(greeting)}</p>
+       ${lines.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}
+       ${
+         items.length
+           ? `<ul style="margin:12px 0;padding-left:20px;">${items
+               .map((item) => `<li style="margin:6px 0;">${escapeHtml(item)}</li>`)
+               .join('')}</ul>`
+           : ''
+       }
+       ${link ? button(link, buttonLabel) : ''}
+       ${footnote ? `<p style="font-size:13px;color:${MUTED};">${escapeHtml(footnote)}</p>` : ''}`,
+    ),
+  };
+}
+
+/** The code that confirms a password change. */
+export function passwordChangeCodeTemplate({ name, code, expiresInMinutes }) {
+  return {
+    subject: `${code} is your ${APP_NAME} code`,
+    text: `Hi ${name},\n\nYour code to change your ${APP_NAME} password is: ${code}\n\nIt works for ${expiresInMinutes} minutes. If you aren't changing your password, someone may know your current one: change it and tell your administrator.`,
+    html: layout(
+      'Confirm your password change',
+      `<p>Hi ${escapeHtml(name)},</p>
+       <p>Enter this code to change your password:</p>
+       <p style="margin:20px 0;font-size:30px;font-weight:700;letter-spacing:8px;color:${INK};">${escapeHtml(code)}</p>
+       <p>It works for ${expiresInMinutes} minutes. Never share it with anyone.</p>
+       <p style="font-size:13px;color:${MUTED};">If you aren't changing your password, someone may know your current one: change it and tell your administrator.</p>`,
+    ),
+  };
+}
+
 /** Admin → Integrations → Email: checks that sending works end to end. */
 export function testEmailTemplate({ name }) {
   return {

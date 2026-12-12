@@ -309,6 +309,12 @@ export const absenceSchema = {
   body: z.object({ absent: z.boolean({ error: 'Say whether they are absent' }) }).strict(),
 };
 
+/** A person's profile page, for the last week, month or year. */
+export const personProfileSchema = {
+  params: z.object({ userId: objectId('Person') }),
+  query: z.object({ period: z.enum(['week', 'month', 'year']).default('week') }),
+};
+
 /** Move someone's open leads: all to one teammate, or shared among the teammates present. */
 export const moveLeadsSchema = {
   params: z.object({ userId: objectId('Person') }),

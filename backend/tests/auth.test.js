@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it, mock } from 'node:test';
 import request from 'supertest';
 import {
   API,
@@ -333,6 +333,83 @@ describe('Change password', () => {
     });
     assert.equal(res.status, 200);
     assert.match(getRefreshCookieHeader(res), /Max-Age=604800/);
+  });
+});
+
+describe('Emailed code for password changes', () => {
+  it('when switched on, a change needs the code from the email, which works once', async (t) => {
+    const { emailService } = await import('#services/email/email.service.js');
+    // Pretend SES is set up for this test only.
+    const status = mock.method(emailService, 'status', () => ({
+      enabled: true,
+      provider: 'AWS SES',
+      from: 'x',
+    }));
+    t.after(() => status.mock.restore());
+
+    const superAdmin = await server.signedIn({ role: 'super-admin' });
+    const toggle = await superAdmin.api.patch('/integrations/email/security', { passwordChangeCode: true });
+    t.after(() => server.models.AuditLog.db.collection('securitysettings').deleteMany({}));
+    assert.equal(toggle.status, 200);
+    assert.equal((await request(app).get(`${API}/auth/options`)).body.data.passwordChangeCode, true);
+
+    // A person on a temporary password can still ask for the code.
+    const person = await server.signedIn({ mustChangePassword: true });
+    const body = { currentPassword: PASSWORD, newPassword: 'CodedPass123' };
+    assert.equal((await person.api.patch('/auth/change-password', body)).body.code, 'CODE_REQUIRED');
+
+    const sent = await person.api.post('/auth/change-password/code');
+    assert.equal(sent.status, 200);
+    assert.match(sent.body.data.sentTo, /•••@/);
+    const mail = server.outbox.findLast(
+      (item) => item.type === 'change-code' && item.to === person.user.email,
+    );
+    assert.match(mail.code, /^\d{6}$/);
+    assert.equal((await person.api.post('/auth/change-password/code')).body.code, 'CODE_RECENTLY_SENT');
+
+    const wrong = mail.code === '000000' ? '111111' : '000000';
+    assert.equal(
+      (await person.api.patch('/auth/change-password', { ...body, code: wrong })).body.code,
+      'CODE_WRONG',
+    );
+    const ok = await person.api.patch('/auth/change-password', { ...body, code: mail.code });
+    assert.equal(ok.status, 200);
+    assert.equal((await server.login(person.user.email, 'CodedPass123')).res.status, 200);
+  });
+
+  it('a code dies after five wrong tries, and is off unless switched on', async (t) => {
+    const { emailService } = await import('#services/email/email.service.js');
+    const status = mock.method(emailService, 'status', () => ({
+      enabled: true,
+      provider: 'AWS SES',
+      from: 'x',
+    }));
+    t.after(() => status.mock.restore());
+    const superAdmin = await server.signedIn({ role: 'super-admin' });
+    await superAdmin.api.patch('/integrations/email/security', { passwordChangeCode: true });
+
+    const person = await server.signedIn();
+    await person.api.post('/auth/change-password/code');
+    const mail = server.outbox.findLast(
+      (item) => item.type === 'change-code' && item.to === person.user.email,
+    );
+    const wrong = mail.code === '000000' ? '111111' : '000000';
+    const body = { currentPassword: PASSWORD, newPassword: 'CodedPass123' };
+    for (let i = 0; i < 5; i += 1) await person.api.patch('/auth/change-password', { ...body, code: wrong });
+    assert.equal(
+      (await person.api.patch('/auth/change-password', { ...body, code: mail.code })).body.code,
+      'CODE_EXPIRED',
+    );
+
+    await superAdmin.api.patch('/integrations/email/security', { passwordChangeCode: false });
+    assert.equal((await person.api.post('/auth/change-password/code')).body.code, 'CODE_NOT_NEEDED');
+    assert.equal((await person.api.patch('/auth/change-password', body)).status, 200);
+  });
+
+  it("can't be switched on while email isn't set up", async () => {
+    const superAdmin = await server.signedIn({ role: 'super-admin' });
+    const res = await superAdmin.api.patch('/integrations/email/security', { passwordChangeCode: true });
+    assert.equal(res.body.code, 'EMAIL_OFF');
   });
 });
 

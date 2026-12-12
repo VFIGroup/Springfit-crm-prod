@@ -70,8 +70,13 @@ export function AuthProvider({ children }) {
   }, [clearSession])
 
   const changePassword = useCallback(
-    async ({ currentPassword, newPassword }) => {
-      const { data } = await api.patch('/auth/change-password', { currentPassword, newPassword })
+    // `code`: the emailed 6-digit code, when password changes need one.
+    async ({ currentPassword, newPassword, code }) => {
+      const { data } = await api.patch('/auth/change-password', {
+        currentPassword,
+        newPassword,
+        ...(code && { code }),
+      })
       applySession(data)
     },
     [applySession],

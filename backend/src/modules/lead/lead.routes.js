@@ -22,6 +22,7 @@ import {
   logCallSchema,
   moveLeadsSchema,
   missedIvrSchema,
+  personProfileSchema,
   pickUpSchema,
   requestTransferSchema,
 } from './lead.validation.js';
@@ -60,6 +61,8 @@ router.post(
 router.get('/teams', leadController.teamsOverview);
 // Missed IVR: missed calls of the person's brand team, picked up as their own leads.
 router.get('/missed-ivr', validate(missedIvrSchema), leadController.listMissedIvr);
+// One person's profile: today, pipeline and week/month/year numbers (self, or people in scope).
+router.get('/people/:userId/profile', validate(personProfileSchema), leadController.personProfile);
 router.patch(
   '/people/:userId/absence',
   requirePermission(PERMISSIONS.LEAD_ASSIGN),

@@ -10,6 +10,8 @@ import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { frontendLinks } from '#utils/frontend-links.js';
 import {
+  noticeTemplate,
+  passwordChangeCodeTemplate,
   passwordChangedTemplate,
   passwordResetByAdminTemplate,
   passwordResetTemplate,
@@ -40,6 +42,16 @@ function providerName(host) {
   if (/amazonaws\.com$/i.test(host)) return 'AWS SES';
   if (/gmail|google/i.test(host)) return 'Google';
   return host;
+}
+
+/**
+ * Placeholder addresses (e.g. superadmin@vfi.local) can't receive mail; sending to them only
+ * earns bounces, which hurt the sender's standing with AWS. Automatic emails skip them.
+ */
+export function canReceiveEmail(email) {
+  if (!email) return false;
+  const domain = String(email).split('@')[1]?.toLowerCase() ?? '';
+  return domain.includes('.') && !/\.(local|test|example|invalid|localhost)$/.test(domain);
 }
 
 /** Sends one email. Resolves to true when it went out, false when sending is off. */
@@ -105,6 +117,22 @@ export const emailService = {
       to: user.email,
       ...passwordResetByAdminTemplate({ name: user.name, adminName, signInLink: frontendLinks.signIn() }),
     });
+  },
+
+  sendPasswordChangeCode(user, code, { expiresInMinutes }) {
+    return sendMail({
+      to: user.email,
+      ...passwordChangeCodeTemplate({ name: user.name, code, expiresInMinutes }),
+    });
+  },
+
+  /**
+   * An automatic notice (transfers, alerts). Skips people who can't receive email.
+   * Resolves to true if it went out.
+   */
+  sendNotice(user, notice) {
+    if (!canReceiveEmail(user?.email)) return Promise.resolve(false);
+    return sendMail({ to: user.email, ...noticeTemplate({ name: user.name, ...notice }) });
   },
 
   sendTest(user) {

@@ -3,7 +3,8 @@ import { Link } from 'react-router'
 import { useAuth } from '../auth/useAuth'
 import { cn } from '../lib/cn'
 import { focusRing } from '../lib/styles'
-import { ChevronsUpDownIcon, KeyIcon, LogoutIcon } from './icons'
+import { ChartIcon, ChevronsUpDownIcon, KeyIcon, LogoutIcon } from './icons'
+import { P } from '../constants/permissions'
 import { Avatar } from './ui/Avatar'
 import { useSideTooltip } from './useSideTooltip'
 
@@ -16,7 +17,7 @@ const itemClass =
  * @param {boolean} collapsed  Show only the avatar (collapsed sidebar)
  */
 export function UserMenu({ collapsed = false, onNavigate }) {
-  const { user, logout } = useAuth()
+  const { user, can, logout } = useAuth()
   const [open, setOpen] = useState(false)
   const containerRef = useRef(null)
   const { triggerProps, tooltip } = useSideTooltip(collapsed)
@@ -54,6 +55,12 @@ export function UserMenu({ collapsed = false, onNavigate }) {
             collapsed ? 'left-0 w-56' : 'inset-x-0',
           )}
         >
+          {can(P.LEAD_VIEW) && (
+            <Link role="menuitem" to={`/people/${user.id}`} onClick={close} className={cn(itemClass, focusRing)}>
+              <ChartIcon size={18} />
+              My performance
+            </Link>
+          )}
           <Link role="menuitem" to="/change-password" onClick={close} className={cn(itemClass, focusRing)}>
             <KeyIcon size={18} />
             Change password

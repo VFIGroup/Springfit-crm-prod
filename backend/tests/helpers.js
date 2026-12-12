@@ -73,6 +73,14 @@ export async function startTestServer({ env = {} } = {}) {
     outbox.push({ type: 'welcome', to: user.email, token, invitedBy });
     return true;
   });
+  mock.method(emailService, 'sendNotice', async (user, notice) => {
+    outbox.push({ type: 'notice', to: user.email, ...notice });
+    return true;
+  });
+  mock.method(emailService, 'sendPasswordChangeCode', async (user, code) => {
+    outbox.push({ type: 'change-code', to: user.email, code });
+    return true;
+  });
   mock.method(emailService, 'sendPasswordResetByAdmin', async (user, { adminName }) => {
     outbox.push({ type: 'reset-by-admin', to: user.email, adminName });
     return true;

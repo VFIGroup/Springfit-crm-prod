@@ -2,11 +2,14 @@ import mongoose from 'mongoose';
 
 export const TOKEN_TYPES = Object.freeze({
   PASSWORD_RESET: 'password_reset',
+  // 6-digit code emailed when someone changes their password (if turned on).
+  PASSWORD_CHANGE_CODE: 'password_change_code',
 });
 
 /**
- * Single-use tokens sent by email (reset password).
- * Only the SHA-256 hash is stored; the raw token exists only in the email link.
+ * Single-use tokens sent by email: reset links, and short codes for changing a password.
+ * Only the SHA-256 hash is stored; the raw token exists only in the email. Codes are hashed
+ * together with the user id (two people can get the same 6 digits) and allow a few attempts.
  */
 const oneTimeTokenSchema = new mongoose.Schema(
   {
@@ -14,6 +17,7 @@ const oneTimeTokenSchema = new mongoose.Schema(
     type: { type: String, enum: Object.values(TOKEN_TYPES), required: true },
     tokenHash: { type: String, required: true, unique: true },
     expiresAt: { type: Date, required: true },
+    attempts: { type: Number, default: 0 }, // wrong guesses at a code
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 );

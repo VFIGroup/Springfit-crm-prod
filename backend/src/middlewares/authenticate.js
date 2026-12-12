@@ -11,6 +11,7 @@ import { verifyAccessToken } from '#utils/jwt.js';
  */
 const ALLOWED_WITH_TEMPORARY_PASSWORD = new Set([
   `PATCH ${API_PREFIX}/auth/change-password`,
+  `POST ${API_PREFIX}/auth/change-password/code`,
   `POST ${API_PREFIX}/auth/logout-all`,
   `GET ${API_PREFIX}/users/me`,
 ]);

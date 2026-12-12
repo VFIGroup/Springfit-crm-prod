@@ -74,7 +74,8 @@ export const useDisconnectMetaPage = () =>
 export function useEmailIntegration({ enabled = true } = {}) {
   return useQuery({
     queryKey: queryKeys.emailIntegration,
-    queryFn: ({ signal }) => api.get('/integrations/email', { signal }).then((res) => res.data.email),
+    // { email: { enabled, provider, from }, security: { passwordChangeCode } }
+    queryFn: ({ signal }) => api.get('/integrations/email', { signal }).then((res) => res.data),
     enabled,
   })
 }
@@ -83,5 +84,17 @@ export function useEmailIntegration({ enabled = true } = {}) {
 export function useSendTestEmail() {
   return useMutation({
     mutationFn: () => api.post('/integrations/email/test').then((res) => res.data.to),
+  })
+}
+
+/** Turns the emailed code for password changes on or off. */
+export function useUpdateEmailSecurity() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (changes) => api.patch('/integrations/email/security', changes),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.emailIntegration })
+      queryClient.invalidateQueries({ queryKey: queryKeys.authOptions })
+    },
   })
 }

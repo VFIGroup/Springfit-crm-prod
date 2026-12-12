@@ -45,5 +45,7 @@ const leadActivitySchema = new mongoose.Schema(
 );
 
 leadActivitySchema.index({ lead: 1, createdAt: -1 });
+// A person's own work (their profile page).
+leadActivitySchema.index({ actor: 1, createdAt: -1 });
 
 export const LeadActivity = mongoose.model('LeadActivity', leadActivitySchema);

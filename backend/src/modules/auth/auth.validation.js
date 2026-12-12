@@ -30,6 +30,12 @@ export const changePasswordSchema = {
     .object({
       currentPassword: existingPassword('Current password'),
       newPassword: passwordField,
+      // The emailed code, when password changes need one (Admin → Integrations → Email).
+      code: z
+        .string()
+        .trim()
+        .regex(/^\d{6}$/, 'Enter the 6-digit code')
+        .optional(),
     })
     .refine((body) => body.currentPassword !== body.newPassword, {
       message: 'New password must be different from the current password',

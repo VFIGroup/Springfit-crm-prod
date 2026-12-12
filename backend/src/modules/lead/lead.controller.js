@@ -23,6 +23,7 @@ import { listCalls, listMissedCalls, missedCallCount, pickUpMissedCall } from '#
 import { sendSuccess } from '#utils/api-response.js';
 import { getRequestInfo } from '#utils/request.js';
 import * as leadTeams from './lead-teams.service.js';
+import { personProfile as buildPersonProfile } from './person-profile.service.js';
 import { isInScope } from '#utils/access-control.js';
 import { INTAKE_OUTCOMES, ingestLead } from './lead-intake.service.js';
 import {
@@ -174,6 +175,10 @@ export async function listAssignees(req, res) {
 /** Teams with their people and lead counts (Leads page team view). */
 export async function teamsOverview(req, res) {
   sendSuccess(res, { data: await leadTeams.teamsOverview(req.user) });
+}
+
+export async function personProfile(req, res) {
+  sendSuccess(res, { data: await buildPersonProfile(req.user, req.params.userId, req.query) });
 }
 
 export async function setAbsence(req, res) {

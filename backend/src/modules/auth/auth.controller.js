@@ -9,6 +9,7 @@ import { clearRefreshTokenCookie, getRefreshTokenCookie, setRefreshTokenCookie }
 import { config } from '#config/env.js';
 import { emailService } from '#services/email/email.service.js';
 import * as authService from './auth.service.js';
+import { getSecuritySettings } from './security-settings.model.js';
 
 /** Sets the refresh cookie and returns what the client gets: { user, permissions, accessToken }. */
 function startSession(res, { refreshToken, persistent, ...session }) {
@@ -43,10 +44,13 @@ export async function logoutAllDevices(req, res) {
   sendSuccess(res, { message: 'Logged out from all devices' });
 }
 
-export function options(_req, res) {
+export async function options(_req, res) {
   // Outside production, emails are printed to the server console, so the flow can be tried.
   const passwordResetByEmail = emailService.status().enabled || !config.isProduction;
-  sendSuccess(res, { data: { passwordResetByEmail } });
+  const { passwordChangeCode } = await getSecuritySettings();
+  sendSuccess(res, {
+    data: { passwordResetByEmail, passwordChangeCode: passwordChangeCode && emailService.status().enabled },
+  });
 }
 
 export async function forgotPassword(req, res) {
@@ -59,6 +63,11 @@ export async function forgotPassword(req, res) {
 export async function resetPassword(req, res) {
   await authService.resetPassword(req.body, getRequestInfo(req));
   sendSuccess(res, { message: 'Password has been reset. Please log in with your new password.' });
+}
+
+export async function sendPasswordChangeCode(req, res) {
+  const data = await authService.sendPasswordChangeCode(req.user);
+  sendSuccess(res, { message: `We emailed a code to ${data.sentTo}`, data });
 }
 
 export async function changePassword(req, res) {

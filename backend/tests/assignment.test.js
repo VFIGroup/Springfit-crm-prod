@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { API, startTestServer } from './helpers.js';
+import { API, startTestServer, waitFor } from './helpers.js';
 
 let server;
 let Lead;
@@ -221,6 +221,21 @@ describe('Transfer requests', () => {
     assert.equal((await sana.api.post(`/transfers/${transferId}/accept`)).body.code, 'TRANSFER_NOT_PENDING');
     // Sana's request notification is marked read once answered.
     assert.ok((await Notification.findOne({ user: sana.user._id, transfer: transferId })).readAt);
+
+    // Both steps also went by email: the request to Sana, the acceptance to Ravi.
+    const asked = await waitFor(() =>
+      server.outbox.find(
+        (mail) =>
+          mail.type === 'notice' && mail.to === sana.user.email && /wants to transfer/.test(mail.heading),
+      ),
+    );
+    assert.match(asked.link, /\/notifications$/);
+    const done = await waitFor(() =>
+      server.outbox.find(
+        (mail) => mail.type === 'notice' && mail.to === ravi.user.email && /accepted/.test(mail.heading),
+      ),
+    );
+    assert.match(done.link, new RegExp(`lead=${leadId}`));
   });
 
   it('only the owner can ask, only for teammates, one request at a time', async () => {
@@ -363,5 +378,45 @@ describe('Notifications inbox', () => {
       controller.abort();
       http.close();
     }
+  });
+});
+
+describe('Person profile', () => {
+  it('shows today, the pipeline and the period numbers for one person', async () => {
+    const leadId = await leadOwnedBy(tara);
+    await leadOwnedBy(tara);
+    assert.equal(
+      (await tara.api.post(`/leads/${leadId}/calls`, { outcome: 'busy', note: 'Busy, call later' })).status,
+      200,
+    );
+    await tara.api.post(`/leads/${leadId}/status`, { status: 'sale', note: 'Bought a mattress' });
+
+    const res = await tara.api.get(`/leads/people/${tara.user._id}/profile?period=month`);
+    assert.equal(res.status, 200);
+    const profile = res.body.data;
+    assert.equal(profile.person.name, 'Tara');
+    assert.equal(profile.person.isMe, true);
+    assert.equal(profile.person.avatarUrl, null);
+    assert.equal(profile.today.handled, 1);
+    assert.equal(profile.today.calls, 1);
+    assert.equal(profile.today.sales, 1);
+    assert.ok(profile.today.received >= 2);
+    assert.ok(profile.pipeline.open >= 1, JSON.stringify(profile.pipeline));
+    assert.equal(profile.period.series.length, 30);
+    assert.equal(profile.period.totals.sales, 1);
+    assert.equal(profile.period.totals.conversion, 100);
+    assert.equal(profile.lists.handledToday[0].id, leadId);
+    assert.ok(profile.activity.some((entry) => entry.kind === 'call'));
+
+    const year = (await tara.api.get(`/leads/people/${tara.user._id}/profile?period=year`)).body.data;
+    assert.equal(year.period.series.length, 12);
+    assert.equal(year.period.unit, 'month');
+  });
+
+  it('managers see their people; others only themselves', async () => {
+    assert.equal((await admin.api.get(`/leads/people/${tara.user._id}/profile`)).status, 200);
+    assert.equal((await ravi.api.get(`/leads/people/${tara.user._id}/profile`)).status, 404);
+    assert.equal((await outsider.api.get(`/leads/people/${tara.user._id}/profile`)).status, 404);
+    assert.equal((await tara.api.get(`/leads/people/${tara.user._id}/profile?period=decade`)).status, 400);
   });
 });

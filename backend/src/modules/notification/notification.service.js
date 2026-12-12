@@ -8,6 +8,7 @@ import { logger } from '#config/logger.js';
 import { ApiError } from '#utils/api-error.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
 import { publish } from './notification.bus.js';
+import { emailNotification } from './notification.email.js';
 import { Notification } from './notification.model.js';
 
 const POPULATE = [
@@ -79,6 +80,8 @@ export async function notify(userIds, payload) {
   } catch (error) {
     logger.error({ err: error, type: payload.type }, 'Could not send notification');
   }
+  // Some types (lead transfers) also go by email. In the background: the in-app one is enough to go on.
+  emailNotification(recipients, payload);
 }
 
 /** Tells the person's other open tabs that their unread count changed (after reading). */

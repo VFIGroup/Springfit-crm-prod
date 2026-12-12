@@ -12,6 +12,7 @@ import { triggerIvrAssignment } from '#modules/ivr/ivr.service.js';
 import { releaseHeldNotices, triggerDistribution } from '#modules/distribution/distribution.service.js';
 import { expireStaleTransfers } from '#modules/lead/lead-transfer.service.js';
 import { ensureDefaultRoles } from '#modules/role/role.service.js';
+import { markServerStarted, markServerStopped, startSystemMonitor } from '#modules/system/system-monitor.js';
 import { createApp } from './app.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -68,6 +69,10 @@ async function start() {
     );
   }
 
+  // Emails Super Admins when something breaks (integrations, lead queue, database, crashes).
+  markServerStarted().catch((error) => logger.error({ err: error }, 'Could not record server start'));
+  startSystemMonitor();
+
   // Expire unanswered transfer requests (and tell the senders) even when nobody is looking.
   const transferExpiry = setInterval(
     () => {
@@ -114,6 +119,8 @@ async function start() {
       try {
         await stopGoogleAdsReader();
         await stopInboundLeadWorker();
+        // A deliberate stop (deploy, restart) isn't a crash; crashes skip this.
+        if (exitCode === 0) await markServerStopped().catch(() => {});
         await disconnectDatabase();
       } finally {
         process.exit(exitCode);
