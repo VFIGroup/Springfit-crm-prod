@@ -14,6 +14,7 @@ import {
   UserPlusIcon,
   UsersIcon,
 } from '../../../components/icons'
+import { useConfirm } from '../../../components/confirm/useConfirm'
 import { useToast } from '../../../components/toast/useToast'
 import { Avatar } from '../../../components/ui/Avatar'
 import { Button } from '../../../components/ui/Button'
@@ -123,6 +124,7 @@ function NewTeamForm({ brands }) {
 
 function AddPeopleDialog({ team, onClose }) {
   const toast = useToast()
+  const confirm = useConfirm()
   const updateUser = useUpdateUser()
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState(() => new Set())
@@ -140,6 +142,17 @@ function AddPeopleDialog({ team, onClose }) {
   }
 
   async function save() {
+    const picked = candidates.filter((user) => selected.has(user.id))
+    const moving = picked.filter((user) => user.team)
+    const ok = await confirm({
+      title: `Add ${plural(selected.size, 'person', 'people')} to ${team.name}?`,
+      body: moving.length
+        ? 'Anyone already in another team moves here and stops getting that team’s leads.'
+        : 'They’ll be part of this team and can get its leads.',
+      details: moving.map((user) => `${user.name} leaves ${user.team.name}`),
+      confirmLabel: 'Add to team',
+    })
+    if (!ok) return
     setSaving(true)
     const failed = []
     for (const id of selected) {
@@ -255,6 +268,7 @@ function rotationOrder(members) {
 function AutoAssignRow({ team, brandLabel, canManageOrg, rotationSize }) {
   const updateTeam = useUpdateTeam()
   const toast = useToast()
+  const confirm = useConfirm()
 
   if (!team.brand) {
     return (
@@ -265,6 +279,17 @@ function AutoAssignRow({ team, brandLabel, canManageOrg, rotationSize }) {
   }
 
   async function toggle(next) {
+    const ok = await confirm({
+      title: next
+        ? `Give ${brandLabel(team.brand)} leads to ${team.name} automatically?`
+        : `Stop automatic leads for ${team.name}?`,
+      body: next
+        ? 'While Lead distribution is on, new leads of this brand are shared between its members in turn.'
+        : `New ${brandLabel(team.brand)} leads will wait in Unassigned until someone assigns them by hand.`,
+      confirmLabel: next ? 'Turn on' : 'Turn off',
+      tone: next ? 'primary' : 'danger',
+    })
+    if (!ok) return
     try {
       await updateTeam.mutateAsync({ id: team.id, autoAssign: next })
       toast.success(
@@ -302,6 +327,7 @@ function AutoAssignRow({ team, brandLabel, canManageOrg, rotationSize }) {
 
 function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filter }) {
   const toast = useToast()
+  const confirm = useConfirm()
   const updateTeam = useUpdateTeam()
   const updateUser = useUpdateUser()
   const [editing, setEditing] = useState(false)
@@ -320,6 +346,14 @@ function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filt
   )
 
   async function toggleRotation(member) {
+    if (member.inRotation) {
+      const ok = await confirm({
+        title: `Pause ${member.name}?`,
+        body: 'They won’t get new leads from the rotation until you resume them. Their current leads stay with them.',
+        confirmLabel: 'Pause',
+      })
+      if (!ok) return
+    }
     try {
       await updateMember.mutateAsync({ teamId: team.id, userId: member.id, inRotation: !member.inRotation })
       toast.success(
@@ -334,6 +368,16 @@ function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filt
   async function saveEdit(event) {
     event.preventDefault()
     if (name.trim().length < 2) return setError('Use at least 2 characters.')
+    if ((brand || null) !== (team.brand ?? null)) {
+      const ok = await confirm({
+        title: `Change ${team.name}’s brand?`,
+        body: brand
+          ? `From now on this team takes ${brandLabel(brand)} leads${team.brand ? ` instead of ${brandLabel(team.brand)} leads` : ''}. Leads it already has stay where they are.`
+          : 'Without a brand, this team gets no automatic leads. Leads it already has stay where they are.',
+        confirmLabel: 'Change brand',
+      })
+      if (!ok) return
+    }
     try {
       await updateTeam.mutateAsync({ id: team.id, name: name.trim(), brand: brand || null })
       setEditing(false)
@@ -344,6 +388,15 @@ function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filt
   }
 
   async function toggleActive() {
+    if (team.isActive) {
+      const ok = await confirm({
+        title: `Deactivate ${team.name}?`,
+        body: 'The team stops getting automatic leads and can’t be picked for new leads. Its people and their leads stay as they are, and you can activate it again later.',
+        confirmLabel: 'Deactivate',
+        tone: 'danger',
+      })
+      if (!ok) return
+    }
     try {
       await updateTeam.mutateAsync({ id: team.id, isActive: !team.isActive })
       toast.success(team.isActive ? `${team.name} deactivated` : `${team.name} activated`)
@@ -353,6 +406,13 @@ function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filt
   }
 
   async function remove(member) {
+    const ok = await confirm({
+      title: `Remove ${member.name} from ${team.name}?`,
+      body: 'They stop getting this team’s leads. Leads they already have stay with them.',
+      confirmLabel: 'Remove',
+      tone: 'danger',
+    })
+    if (!ok) return
     setRemovingId(member.id)
     try {
       await updateUser.mutateAsync({ id: member.id, teamId: null })

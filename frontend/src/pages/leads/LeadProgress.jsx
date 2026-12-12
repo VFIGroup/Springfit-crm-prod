@@ -3,6 +3,7 @@ import { useChangeStatus, useLogCall } from '../../api/leads'
 import { useAuth } from '../../auth/useAuth'
 import { AlertIcon, ClockIcon, PhoneIcon, RefreshIcon, TagIcon } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
+import { useConfirm } from '../../components/confirm/useConfirm'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { Input, Label } from '../../components/ui/Input'
@@ -84,6 +85,7 @@ function ChoiceChips({ label, options, value, onChange, tone = 'accent' }) {
 function UpdateLeadDialog({ lead, mode, lookups, onClose }) {
   const formId = useId()
   const toast = useToast()
+  const confirm = useConfirm()
   const config = lookups.config
   const logCall = useLogCall(lead.id)
   const changeStatus = useChangeStatus(lead.id)
@@ -139,6 +141,16 @@ function UpdateLeadDialog({ lead, mode, lookups, onClose }) {
         body.junkReason = junkReason
         if (junkNote.trim()) body.junkNote = junkNote.trim()
       }
+    }
+
+    if (target && target.isOpen === false) {
+      const ok = await confirm({
+        title: `Close ${lead.name} as ${target.label}?`,
+        body: 'The lead leaves the open lists. You can reopen it later from this panel.',
+        confirmLabel: `Close as ${target.label}`,
+        tone: status === 'junk' ? 'danger' : 'primary',
+      })
+      if (!ok) return
     }
 
     try {

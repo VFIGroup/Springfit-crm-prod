@@ -3,6 +3,7 @@ import { useCreateRole, useDeleteRole, useUpdateRole } from '../../../api/roles'
 import { useAuth } from '../../../auth/useAuth'
 import { CopyPlusIcon, LockIcon, TrashIcon } from '../../../components/icons'
 import { useToast } from '../../../components/toast/useToast'
+import { useConfirm } from '../../../components/confirm/useConfirm'
 import { Alert } from '../../../components/ui/Alert'
 import { Button } from '../../../components/ui/Button'
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog'
@@ -79,6 +80,7 @@ function GroupCheckbox({ checked, indeterminate, disabled, onChange, label }) {
 export function RoleEditorDialog({ role, template, catalog, onClose, onDuplicate }) {
   const formId = useId()
   const toast = useToast()
+  const confirm = useConfirm()
   const { user: me, permissions: myPermissions, can, canGrant } = useAuth()
   const myScope = me.role?.scope ?? 'own'
 
@@ -137,6 +139,14 @@ export function RoleEditorDialog({ role, template, catalog, onClose, onDuplicate
       permissions: [...values.permissions],
     }
     setErrors({ formError: '', fieldErrors: {} })
+    if (!isNew && (role.userCount ?? 0) > 0) {
+      const ok = await confirm({
+        title: `Save changes to ${role.name}?`,
+        body: `This changes what ${plural(role.userCount, 'person', 'people')} with this role can see and do, within a minute.`,
+        confirmLabel: 'Save role',
+      })
+      if (!ok) return
+    }
     try {
       if (isNew) {
         const created = await createRole.mutateAsync(body)

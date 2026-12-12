@@ -2,6 +2,7 @@ import { Link } from 'react-router'
 import { useStudioTeamUpdate } from '../../api/distribution'
 import { PauseIcon, PlayIcon, UserPlusIcon, UsersIcon } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
+import { useConfirm } from '../../components/confirm/useConfirm'
 import { Avatar } from '../../components/ui/Avatar'
 import { Card } from '../../components/ui/Card'
 import { EmptyState } from '../../components/ui/EmptyState'
@@ -88,13 +89,16 @@ function memberStatus(member) {
 function TeamCard({ team, brandLabel }) {
   const update = useStudioTeamUpdate()
   const toast = useToast()
+  const confirm = useConfirm()
   const ordered = [...team.members].sort(
     (a, b) => (a.position ?? 1e9) - (b.position ?? 1e9) || a.name.localeCompare(b.name),
   )
   const maxOpen = Math.max(1, ...team.members.map((member) => member.open))
   const busyFor = (userId) => update.isPending && update.variables?.userId === userId
 
-  function save(changes, done) {
+  // Asks first when `question` is given (see useConfirm), then saves.
+  async function save(changes, done, question) {
+    if (question && !(await confirm(question))) return
     update.mutate(
       { teamId: team.id, ...changes },
       {
@@ -134,6 +138,16 @@ function TeamCard({ team, brandLabel }) {
               save(
                 { autoAssign: next },
                 next ? `${team.name} now takes ${brandLabel(team.brand)} leads` : `${team.name} left out of distribution`,
+                {
+                  title: next
+                    ? `Give ${brandLabel(team.brand)} leads to ${team.name} automatically?`
+                    : `Stop automatic leads for ${team.name}?`,
+                  body: next
+                    ? 'New leads of this brand are shared between its members in turn.'
+                    : `New ${brandLabel(team.brand)} leads will wait in Unassigned until someone assigns them by hand.`,
+                  confirmLabel: next ? 'Turn on' : 'Turn off',
+                  tone: next ? 'primary' : 'danger',
+                },
               )
             }
           />
@@ -143,7 +157,13 @@ function TeamCard({ team, brandLabel }) {
       <MethodPicker
         team={team}
         disabled={update.isPending}
-        onChange={(method) => save({ distributionMethod: method }, 'Sharing method saved')}
+        onChange={(method) =>
+          save({ distributionMethod: method }, 'Sharing method saved', {
+            title: `Change how ${team.name} shares leads?`,
+            body: 'New leads for this team are shared the new way from the next lead. Leads already given out don’t move.',
+            confirmLabel: 'Change',
+          })
+        }
       />
 
       {team.members.length === 0 ? (
@@ -240,6 +260,11 @@ function TeamCard({ team, brandLabel }) {
                             save(
                               { userId: member.id, inRotation: !member.inRotation },
                               member.inRotation ? `${member.name} paused` : `${member.name} is back in the rotation`,
+                              member.inRotation && {
+                                title: `Pause ${member.name}?`,
+                                body: 'They won’t get new leads from the rotation until you resume them. Their current leads stay with them.',
+                                confirmLabel: 'Pause',
+                              },
                             )
                           }
                           className={cn(

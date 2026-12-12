@@ -17,6 +17,7 @@ import {
   XCircleIcon,
 } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
+import { useConfirm } from '../../components/confirm/useConfirm'
 import { Avatar } from '../../components/ui/Avatar'
 import { Button } from '../../components/ui/Button'
 import { Eyebrow } from '../../components/ui/Card'
@@ -298,6 +299,19 @@ function NoteComposer({ leadId, maxLength }) {
 function PendingTransferBanner({ transfer, isSender }) {
   const cancel = useCancelTransfer()
   const toast = useToast()
+  const confirm = useConfirm()
+
+  async function withdraw() {
+    const done = await confirm({
+      title: 'Withdraw this transfer request?',
+      body: `${transfer.to?.name} won’t be able to accept it any more. The lead stays with you.`,
+      confirmLabel: 'Withdraw',
+      tone: 'danger',
+      action: () => cancel.mutateAsync(transfer.id),
+    })
+    if (done) toast.success('Request withdrawn', 'The lead stays with you.')
+  }
+
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-control border border-lavender bg-lavender/40 px-4 py-3">
       <span className="flex size-8 flex-none items-center justify-center rounded-lg bg-lavender text-lavender-ink">
@@ -317,12 +331,7 @@ function PendingTransferBanner({ transfer, isSender }) {
           size="sm"
           variant="ghost"
           loading={cancel.isPending}
-          onClick={() =>
-            cancel.mutate(transfer.id, {
-              onSuccess: () => toast.success('Request withdrawn', 'The lead stays with you.'),
-              onError: (error) => toast.error('Could not withdraw', error.message),
-            })
-          }
+          onClick={withdraw}
         >
           Withdraw
         </Button>

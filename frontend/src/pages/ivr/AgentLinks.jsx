@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useIvrAgents, useLinkIvrAgent } from '../../api/ivr'
 import { AlertIcon, CheckCircleIcon, PhoneIcon } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
+import { useConfirm } from '../../components/confirm/useConfirm'
 import { Alert } from '../../components/ui/Alert'
 import { Avatar } from '../../components/ui/Avatar'
 import { Button } from '../../components/ui/Button'
@@ -19,12 +20,22 @@ const MATCHED_BY = { email: 'Same email', phone: 'Same phone', manual: 'Linked b
 
 function LinkDialog({ agent, people, onClose }) {
   const toast = useToast()
+  const confirm = useConfirm()
   const link = useLinkIvrAgent()
   const [userId, setUserId] = useState(agent.user?.id ?? agent.suggestions[0]?.id ?? null)
   const [error, setError] = useState('')
 
   async function save() {
     setError('')
+    if (agent.user && agent.user.id !== userId) {
+      const next = people?.find((person) => person.id === userId)
+      const ok = await confirm({
+        title: `Move ${agent.name} to ${next?.name ?? 'someone else'}?`,
+        body: `Calls ${agent.name} answers will go to ${next?.name ?? 'them'} instead of ${agent.user.name}. Leads ${agent.user.name} already has stay with them.`,
+        confirmLabel: 'Change link',
+      })
+      if (!ok) return
+    }
     try {
       const result = await link.mutateAsync({ agentId: agent.id, userId })
       toast.success('Linked', result.message)
@@ -71,6 +82,7 @@ function LinkDialog({ agent, people, onClose }) {
 
 function AgentRow({ agent, lookups, onLink }) {
   const toast = useToast()
+  const confirm = useConfirm()
   const link = useLinkIvrAgent()
 
   async function quickLink(person) {
@@ -83,12 +95,14 @@ function AgentRow({ agent, lookups, onLink }) {
   }
 
   async function unlink() {
-    try {
-      await link.mutateAsync({ agentId: agent.id, userId: null })
-      toast.success('Unlinked', `New calls ${agent.name} answers wait in the Missed IVR lists.`)
-    } catch (err) {
-      toast.error('Couldn’t unlink', err.message)
-    }
+    const done = await confirm({
+      title: `Unlink ${agent.name}?`,
+      body: `New calls ${agent.name} answers will wait in the Missed IVR lists instead of going to ${agent.user?.name ?? 'their CRM person'}.`,
+      confirmLabel: 'Unlink',
+      tone: 'danger',
+      action: () => link.mutateAsync({ agentId: agent.id, userId: null }),
+    })
+    if (done) toast.success('Unlinked', `New calls ${agent.name} answers wait in the Missed IVR lists.`)
   }
 
   return (

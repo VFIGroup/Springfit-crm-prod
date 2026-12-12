@@ -14,6 +14,7 @@ import { useAuth } from '../../auth/useAuth'
 import { BellIcon, CheckCircleIcon, ClockIcon, InboxIcon, TransferIcon, UserPlusIcon, XCircleIcon } from '../../components/icons'
 import { PageHeader } from '../../components/PageHeader'
 import { useToast } from '../../components/toast/useToast'
+import { useConfirm } from '../../components/confirm/useConfirm'
 import { Avatar } from '../../components/ui/Avatar'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
@@ -56,9 +57,19 @@ function useTransferAnswer() {
   const accept = useAcceptTransfer()
   const decline = useDeclineTransfer()
   const toast = useToast()
+  const confirm = useConfirm()
   const navigate = useNavigate()
 
-  const answer = (kind, transferId) => {
+  const answer = async (kind, transferId) => {
+    if (kind === 'decline') {
+      const ok = await confirm({
+        title: 'Decline this transfer?',
+        body: 'The lead stays with the person who asked, and they’re told you declined.',
+        confirmLabel: 'Decline',
+        tone: 'danger',
+      })
+      if (!ok) return
+    }
     const mutation = kind === 'accept' ? accept : decline
     mutation.mutate(transferId, {
       onSuccess: (transfer) => {
@@ -315,6 +326,19 @@ function IncomingRequest({ transfer, now, answerer }) {
 function OutgoingRequest({ transfer, now }) {
   const cancel = useCancelTransfer()
   const toast = useToast()
+  const confirm = useConfirm()
+
+  async function withdraw() {
+    const done = await confirm({
+      title: 'Withdraw this transfer request?',
+      body: `${transfer.to?.name} won’t be able to accept ${transfer.lead?.name ?? 'the lead'} any more. It stays with you.`,
+      confirmLabel: 'Withdraw',
+      tone: 'danger',
+      action: () => cancel.mutateAsync(transfer.id),
+    })
+    if (done) toast.success('Request withdrawn', `${transfer.lead?.name} stays with you.`)
+  }
+
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line bg-surface px-4 py-3.5 shadow-xs">
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -329,12 +353,7 @@ function OutgoingRequest({ transfer, now }) {
         size="sm"
         variant="ghost"
         loading={cancel.isPending}
-        onClick={() =>
-          cancel.mutate(transfer.id, {
-            onSuccess: () => toast.success('Request withdrawn', `${transfer.lead?.name} stays with you.`),
-            onError: (error) => toast.error('Could not withdraw', error.message),
-          })
-        }
+        onClick={withdraw}
       >
         Withdraw
       </Button>

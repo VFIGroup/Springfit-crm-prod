@@ -10,6 +10,7 @@ import { Alert } from '../../../components/ui/Alert'
 import { Avatar } from '../../../components/ui/Avatar'
 import { Button } from '../../../components/ui/Button'
 import { Eyebrow } from '../../../components/ui/Card'
+import { useConfirm } from '../../../components/confirm/useConfirm'
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog'
 import { Dialog } from '../../../components/ui/Dialog'
 import { EmptyState } from '../../../components/ui/EmptyState'
@@ -93,6 +94,7 @@ function ActivityList({ userId }) {
 function EditUserForm({ user, onDone }) {
   const formId = useId()
   const toast = useToast()
+  const confirm = useConfirm()
   const { canGrant } = useAuth()
   const roles = useRoles()
   const teams = useTeams()
@@ -128,6 +130,33 @@ function EditUserForm({ user, onDone }) {
     if (Object.keys(fieldErrors).length > 0) {
       setErrors({ formError: '', fieldErrors })
       return
+    }
+
+    // Role, team, region and sign-in email change what they can do and see: ask first.
+    const nameOf = (list, id, none) => (id ? (list.find((item) => item.id === id)?.name ?? 'another one') : none)
+    const details = []
+    if (values.roleId !== original.roleId) {
+      details.push(`Role: ${user.role?.name ?? 'none'} → ${role?.name ?? 'another role'}`)
+    }
+    if (values.teamId !== original.teamId) {
+      details.push(
+        `Team: ${nameOf(teams.data ?? [], original.teamId, 'no team')} → ${nameOf(teams.data ?? [], values.teamId, 'no team')}`,
+      )
+    }
+    if (values.regionId !== original.regionId) {
+      details.push(
+        `Region: ${nameOf(regions.data ?? [], original.regionId, 'no region')} → ${nameOf(regions.data ?? [], values.regionId, 'no region')}`,
+      )
+    }
+    if (changes.email) details.push(`Sign-in email: ${original.email} → ${changes.email}`)
+    if (details.length > 0) {
+      const ok = await confirm({
+        title: `Save these changes for ${user.name}?`,
+        body: 'This changes what they can see and do. It applies within a minute.',
+        details,
+        confirmLabel: 'Save changes',
+      })
+      if (!ok) return
     }
 
     try {
@@ -170,6 +199,7 @@ function EditUserForm({ user, onDone }) {
  */
 export function UserDrawer({ userId, onClose }) {
   const toast = useToast()
+  const confirm = useConfirm()
   const { user: me, can, canGrant } = useAuth()
   const userQuery = useUser(userId)
   const roles = useRoles()
@@ -187,12 +217,13 @@ export function UserDrawer({ userId, onClose }) {
   const canManage = can(P.USER_MANAGE) && !isSelf && Boolean(role) && canGrant(role)
 
   async function sendWelcomeEmail() {
-    try {
-      const res = await sendWelcome.mutateAsync(user.id)
-      toast.success('Welcome email sent', res.message ?? `To ${user.email}`)
-    } catch (error) {
-      toast.error('Couldn’t send the email', error.message)
-    }
+    const done = await confirm({
+      title: `Email ${user.name} a set-password link?`,
+      body: `A link to set their password goes to ${user.email}. It works for 72 hours.`,
+      confirmLabel: 'Send email',
+      action: () => sendWelcome.mutateAsync(user.id),
+    })
+    if (done) toast.success('Welcome email sent', done.result?.message ?? `To ${user.email}`)
   }
 
   async function toggleActive() {

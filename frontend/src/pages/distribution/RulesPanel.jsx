@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useUpdateDistributionSettings } from '../../api/distribution'
 import { CalendarIcon, ClockIcon, InboxIcon, SlidersIcon, UsersIcon } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
+import { useConfirm } from '../../components/confirm/useConfirm'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
@@ -57,12 +58,19 @@ function useSettingsForm(settings, fromSettings, toChanges, validate) {
   const [saved, setSaved] = useState(() => fromSettings(settings))
   const update = useUpdateDistributionSettings()
   const toast = useToast()
+  const confirm = useConfirm()
   const [error, setError] = useState('')
 
   async function save() {
     setError('')
     const problem = validate(form)
     if (problem) return setError(problem)
+    const ok = await confirm({
+      title: 'Save these distribution rules?',
+      body: 'Distribution uses them from the next lead, for every team.',
+      confirmLabel: 'Save rules',
+    })
+    if (!ok) return
     try {
       const next = fromSettings(await update.mutateAsync(toChanges(form)))
       setForm(next)

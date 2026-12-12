@@ -1,6 +1,7 @@
 import { useEmailIntegration, useSendTestEmail, useUpdateEmailSecurity } from '../../../api/integrations'
 import { MailIcon } from '../../../components/icons'
 import { useToast } from '../../../components/toast/useToast'
+import { useConfirm } from '../../../components/confirm/useConfirm'
 import { Button } from '../../../components/ui/Button'
 import { Card, CardHeader } from '../../../components/ui/Card'
 import { Pill } from '../../../components/ui/Pill'
@@ -13,6 +14,7 @@ import { Switch } from '../../../components/ui/Switch'
  */
 export function EmailCard() {
   const toast = useToast()
+  const confirm = useConfirm()
   const status = useEmailIntegration()
   const sendTest = useSendTestEmail()
   const updateSecurity = useUpdateEmailSecurity()
@@ -20,12 +22,16 @@ export function EmailCard() {
   const codeOn = Boolean(status.data?.security?.passwordChangeCode)
 
   async function toggleCode(next) {
-    try {
-      const res = await updateSecurity.mutateAsync({ passwordChangeCode: next })
-      toast.success(res.message)
-    } catch (error) {
-      toast.error('Couldn’t change that', error.message)
-    }
+    const done = await confirm({
+      title: next ? 'Require an emailed code to change passwords?' : 'Stop requiring an emailed code?',
+      body: next
+        ? 'Everyone who changes their password gets a 6-digit code by email first. People whose email address can’t receive mail won’t be able to change their password.'
+        : 'People can change their password with just their current password.',
+      confirmLabel: next ? 'Turn on' : 'Turn off',
+      tone: next ? 'primary' : 'danger',
+      action: () => updateSecurity.mutateAsync({ passwordChangeCode: next }),
+    })
+    if (done) toast.success(done.result?.message ?? 'Saved')
   }
 
   async function test() {

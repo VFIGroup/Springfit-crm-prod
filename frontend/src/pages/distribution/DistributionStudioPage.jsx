@@ -14,6 +14,7 @@ import {
   UsersIcon,
 } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
+import { useConfirm } from '../../components/confirm/useConfirm'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
@@ -390,6 +391,7 @@ export function DistributionStudioPage() {
   const lookups = useLeadLookups()
   const update = useUpdateDistributionSettings()
   const toast = useToast()
+  const confirm = useConfirm()
   const queryClient = useQueryClient()
   const flowRef = useRef(null)
   const [dialog, setDialog] = useState(null) // 'enable' | 'change' | 'disable' | 'log'
@@ -472,6 +474,14 @@ export function DistributionStudioPage() {
   }
 
   async function setDryRun(dryRun) {
+    const ok = await confirm({
+      title: dryRun ? 'Start a dry run?' : 'Stop the dry run?',
+      body: dryRun
+        ? 'New leads show who would get them, but nothing is assigned: they wait in Unassigned until the dry run stops.'
+        : 'Distribution goes back to assigning new leads for real.',
+      confirmLabel: dryRun ? 'Start dry run' : 'Stop dry run',
+    })
+    if (!ok) return
     try {
       await update.mutateAsync({ dryRun })
       toast.success(
