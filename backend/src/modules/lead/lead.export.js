@@ -29,6 +29,7 @@ const COLUMNS = [
   ['Phone', (lead) => lead.phone],
   ['Email', (lead) => lead.email],
   ['Brand', (lead) => BRAND_LABEL[lead.brand] ?? lead.brand],
+  ['Type', (lead) => (lead.leadType === 'hotel' ? 'Hotel' : 'Retail')],
   ['Source', (lead) => SOURCE_LABEL[lead.source] ?? lead.source],
   ['Campaign', (lead) => lead.campaign?.name],
   ['Ad set', (lead) => lead.campaign?.adSetName],

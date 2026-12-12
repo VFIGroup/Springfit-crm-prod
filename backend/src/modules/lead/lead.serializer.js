@@ -40,6 +40,7 @@ export function toLeadDTO(lead, viewer, { detail = false } = {}) {
     email: lead.emailEnc ? (full ? decryptField(lead.emailEnc) : lead.emailMasked) : null,
     contactMasked: !full,
     brand: lead.brand,
+    leadType: lead.leadType ?? 'retail',
     interest: lead.interest || '',
     city: lead.city || '',
     pincode: lead.pincode || '',

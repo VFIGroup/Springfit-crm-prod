@@ -33,7 +33,7 @@ function FilterChip({ label, value, onRemove }) {
 /**
  * Search, filters and the "active filters" chips.
  *
- * @param {object} filters   Current URL filters: { q, source, brand, status, owner, team, range }
+ * @param {object} filters   Current URL filters: { q, source, brand, type, status, owner, team, range }
  *                           (IVR call filters live on the IVR desk)
  * @param {(changes) => void} onChange
  * @param {object[]} owners  People for the Owner filter (only for people who assign leads)
@@ -66,6 +66,11 @@ export function LeadFilters({
       label: "Brand",
       value: describePicked(splitList(filters.brand), lookups.brand),
     },
+    filters.type && {
+      key: "type",
+      label: "Type",
+      value: config?.leadTypes?.find((type) => type.key === filters.type)?.label ?? (filters.type === 'hotel' ? 'Hotel' : 'Retail'),
+    },
     filters.status && {
       key: "status",
       label: "Status",
@@ -95,6 +100,7 @@ export function LeadFilters({
       q: "",
       source: "",
       brand: "",
+      type: "",
       status: "",
       owner: "",
       team: "",
@@ -176,6 +182,13 @@ export function LeadFilters({
           })),
           "All brands",
           "basis-40",
+        )}
+        {select(
+          "type",
+          "Filter by lead type",
+          (config?.leadTypes ?? []).map((type) => ({ value: type.key, label: `${type.label} leads` })),
+          "All types",
+          "basis-32",
         )}
         {multi(
           "status",

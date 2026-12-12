@@ -13,7 +13,7 @@
  * which stay out of the working views. A live enquiry from someone with a History lead brings
  * that lead back as if it had just arrived.
  */
-import { LEAD_SOURCES, LEAD_STATUSES, isOnIvrDesk } from '#constants/leads.js';
+import { LEAD_SOURCES, LEAD_STATUSES, LEAD_TYPES, isOnIvrDesk, leadTypeFor } from '#constants/leads.js';
 import { isIvrDeskMember, ivrDeskId } from '#modules/ivr/ivr-desk.js';
 import { ApiError } from '#utils/api-error.js';
 import { blindIndex, encryptField } from '#utils/field-encryption.js';
@@ -81,6 +81,11 @@ async function mergeIntoOpenLead(existing, input, refKey, actor, { history }) {
     set.emailEnc = encryptField(input.email);
     set.emailHash = emailHashFor(input.email);
     set.emailMasked = maskEmail(input.email);
+  }
+  // A hotel enquiry makes it a Hotel lead (never the other way round). Still waiting, it then goes to
+  // the brand's Hotel team; already with someone, it stays with them.
+  if (existing.leadType !== LEAD_TYPES.HOTEL && leadTypeFor(input) === LEAD_TYPES.HOTEL) {
+    set.leadType = LEAD_TYPES.HOTEL;
   }
 
   // A lead waiting for a callback (Follow up / Future) whose person enquires again moves to
@@ -205,6 +210,7 @@ export async function ingestLead(rawInput, { actor = null, placement, history = 
         emailHash: input.email ? emailHashFor(input.email) : null,
         emailMasked: input.email ? maskEmail(input.email) : null,
         brand: input.brand,
+        leadType: leadTypeFor(input),
         interest: input.interest ?? '',
         city: input.city ?? '',
         pincode: input.pincode ?? '',

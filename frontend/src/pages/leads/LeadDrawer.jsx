@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { useAddLeadNote, useLead, useLeadActivity } from '../../api/leads'
 import { useCancelTransfer } from '../../api/notifications'
 import { useAuth } from '../../auth/useAuth'
+import { HotelBadge } from '../../components/HotelBadge'
 import {
   ClockIcon,
   InboxIcon,
@@ -407,6 +408,7 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
                   <span className="size-2 rounded-full" style={{ background: brandColor(lead.brand) }} />
                   {lookups.brand(lead.brand)}
                 </Pill>
+                <HotelBadge lead={lead} />
                 {lead.ivrHandover === 'picked_up' && <Pill tone="rose">Missed IVR</Pill>}
                 {lead.enquiryCount > 1 && (
                   <Pill tone="sky" className="gap-1">

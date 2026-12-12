@@ -62,6 +62,31 @@ export const LEAD_BRANDS = Object.freeze([
 export const LEAD_BRAND_KEYS = Object.freeze(LEAD_BRANDS.map((brand) => brand.key));
 
 /**
+ * Lead type: Retail (homes, the default) or Hotel (hotels, resorts, guest houses buying in bulk).
+ * Decided when the lead arrives, from the campaign, ad set or form name (see leadTypeFor). A team
+ * can take one type: a brand's Hotel team gets that brand's hotel leads (distribution.service.js).
+ */
+export const LEAD_TYPES = Object.freeze({ RETAIL: 'retail', HOTEL: 'hotel' });
+export const LEAD_TYPE_KEYS = Object.freeze(Object.values(LEAD_TYPES));
+export const LEAD_TYPE_INFO = Object.freeze([
+  { key: LEAD_TYPES.RETAIL, label: 'Retail' },
+  { key: LEAD_TYPES.HOTEL, label: 'Hotel' },
+]);
+
+/**
+ * Names that mark a hotel enquiry, e.g. Meta "LEAD GEN| Hotel Leads" / "SPF_Hotel_Markets_…" or
+ * the website's "Bulk Hospitality" page. "Hotel-like comfort" is a mattress, not a hotel.
+ * Also used as a MongoDB regex by the backfill script (scripts/hotel-leads.js).
+ */
+export const HOTEL_NAME_PATTERN = /hotel(?![\s-]*like)|hospitality/i;
+
+/** The type of an incoming enquiry, from its campaign details. */
+export function leadTypeFor({ campaign } = {}) {
+  const names = [campaign?.name, campaign?.adSetName, campaign?.formName];
+  return names.some((name) => name && HOTEL_NAME_PATTERN.test(name)) ? LEAD_TYPES.HOTEL : LEAD_TYPES.RETAIL;
+}
+
+/**
  * The lead flow (agreed with the business, 2026-12-09):
  *
  *   Fresh lead -> call attempts (1 to 6, status updated after each call)

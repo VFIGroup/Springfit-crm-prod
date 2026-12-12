@@ -1,5 +1,6 @@
 import { CalendarIcon, PhoneIcon, RefreshIcon } from '../../components/icons'
 import { splitList } from './MultiFilter'
+import { HotelBadge } from '../../components/HotelBadge'
 import { Avatar } from '../../components/ui/Avatar'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
@@ -139,7 +140,10 @@ function FutureRow({ lead, serial, bucket, lookups, onOpen, active }) {
         </div>
 
         <div className="hidden min-w-0 flex-col gap-0.5 md:flex">
-          <span className="truncate font-medium text-ink-2">{lookups.brand(lead.brand)}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-medium text-ink-2">{lookups.brand(lead.brand)}</span>
+            <HotelBadge lead={lead} compact />
+          </span>
           <span className="truncate text-[0.75rem] text-muted" title={lead.interest || undefined}>
             {lead.interest || lead.campaign?.name || lookups.source(lead.source).label}
           </span>

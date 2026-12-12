@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import { useStudioTeamUpdate } from '../../api/distribution'
-import { PauseIcon, PlayIcon, UserPlusIcon, UsersIcon } from '../../components/icons'
+import { HotelIcon, PauseIcon, PlayIcon, UserPlusIcon, UsersIcon } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
 import { useConfirm } from '../../components/confirm/useConfirm'
 import { Avatar } from '../../components/ui/Avatar'
@@ -10,6 +10,7 @@ import { Pill } from '../../components/ui/Pill'
 import { Switch } from '../../components/ui/Switch'
 import { cn } from '../../lib/cn'
 import { formatRelativeTime, plural } from '../../lib/format'
+import { isHotel, teamLeadsLabel } from '../../lib/leadTypes'
 import { focusRing } from '../../lib/styles'
 import { toneFor } from '../leads/leadFormat'
 import { brandColor, METHODS } from './distributionFormat'
@@ -95,6 +96,7 @@ function TeamCard({ team, brandLabel }) {
   )
   const maxOpen = Math.max(1, ...team.members.map((member) => member.open))
   const busyFor = (userId) => update.isPending && update.variables?.userId === userId
+  const leads = teamLeadsLabel(team, brandLabel) // "Springfit" or "Springfit hotel"
 
   // Asks first when `question` is given (see useConfirm), then saves.
   async function save(changes, done, question) {
@@ -119,6 +121,12 @@ function TeamCard({ team, brandLabel }) {
             />
             <h3 className="text-[1.0625rem] font-bold">{team.name}</h3>
             <Pill tone="neutral">{brandLabel(team.brand)}</Pill>
+            {isHotel(team) && (
+              <Pill tone="sun" className="gap-1">
+                <HotelIcon size={12} strokeWidth={2.2} />
+                Hotel leads
+              </Pill>
+            )}
           </div>
           <span className="text-xs text-muted">
             {plural(team.rotationSize, 'person', 'people')} in rotation · {team.online} online ·{' '}
@@ -127,24 +135,24 @@ function TeamCard({ team, brandLabel }) {
         </div>
         <label className="flex items-center gap-3 rounded-control bg-page/70 px-3 py-2">
           <span className="flex flex-col">
-            <span className="text-[0.8125rem] font-semibold">Takes {brandLabel(team.brand)} leads</span>
+            <span className="text-[0.8125rem] font-semibold">Takes {leads} leads</span>
             <span className="text-[0.71875rem] text-muted">{team.autoAssign ? 'Included in distribution' : 'Left out'}</span>
           </span>
           <Switch
             checked={team.autoAssign}
             disabled={update.isPending}
-            label={`${team.name} takes ${brandLabel(team.brand)} leads`}
+            label={`${team.name} takes ${leads} leads`}
             onChange={(next) =>
               save(
                 { autoAssign: next },
-                next ? `${team.name} now takes ${brandLabel(team.brand)} leads` : `${team.name} left out of distribution`,
+                next ? `${team.name} now takes ${leads} leads` : `${team.name} left out of distribution`,
                 {
                   title: next
-                    ? `Give ${brandLabel(team.brand)} leads to ${team.name} automatically?`
+                    ? `Give ${leads} leads to ${team.name} automatically?`
                     : `Stop automatic leads for ${team.name}?`,
                   body: next
                     ? 'New leads of this brand are shared between its members in turn.'
-                    : `New ${brandLabel(team.brand)} leads will wait in Unassigned until someone assigns them by hand.`,
+                    : `New ${leads} leads will wait in Unassigned until someone assigns them by hand.`,
                   confirmLabel: next ? 'Turn on' : 'Turn off',
                   tone: next ? 'primary' : 'danger',
                 },

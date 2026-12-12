@@ -313,7 +313,7 @@ function LiveActivity({ items, connected, lookups, onOpenLog }) {
 }
 
 function TeamLoad({ overview }) {
-  const routingIds = new Set(overview.brands.map((brand) => brand.teamId).filter(Boolean))
+  const routingIds = new Set(overview.brands.flatMap((brand) => [brand.teamId, brand.hotelTeamId]).filter(Boolean))
   const teams = [...overview.teams].sort((a, b) => Number(routingIds.has(b.id)) - Number(routingIds.has(a.id)))
   const most = Math.max(1, ...teams.map((team) => team.openOnline))
   const cap = overview.settings.maxOpenPerPerson

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { LEAD_BRAND_KEYS } from '#constants/leads.js';
+import { LEAD_BRAND_KEYS, LEAD_TYPE_KEYS } from '#constants/leads.js';
 import { TEAM_DISTRIBUTION_METHODS } from './team.model.js';
 import { atLeastOneField, idParams, objectId, requiredString } from '#utils/validation.js';
 
@@ -22,11 +22,13 @@ export const listTeamsSchema = {
 };
 
 const brandField = z.enum(LEAD_BRAND_KEYS, { error: 'Choose a brand' });
+const leadTypeField = z.enum(LEAD_TYPE_KEYS, { error: 'Choose Retail or Hotel leads' });
 
 export const createTeamSchema = {
   body: z.object({
     name: nameField,
     brand: brandField.optional(),
+    leadType: leadTypeField.optional(),
     autoAssign: z.boolean().optional(),
     regionId: objectId('Region').optional(),
   }),
@@ -39,6 +41,7 @@ export const updateTeamSchema = {
       name: nameField.optional(),
       // null removes the brand
       brand: brandField.nullable().optional(),
+      leadType: leadTypeField.optional(),
       autoAssign: z.boolean().optional(),
       distributionMethod: z
         .enum(TEAM_DISTRIBUTION_METHODS, { error: 'Choose how leads are shared' })

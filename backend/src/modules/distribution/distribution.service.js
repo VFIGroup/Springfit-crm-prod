@@ -6,7 +6,8 @@
  * - Runs only inside office hours (IST). Leads arriving at night wait for the next shift.
  * - Each lead goes to its brand's team (active, auto-assign on), then to a member chosen by the
  *   team's method (see lead/round-robin.service.js): optionally only people who are online, and
- *   never people at the open-lead limit.
+ *   never people at the open-lead limit. A brand can also have a Hotel team: its hotel leads go
+ *   there instead (without one, they go to the brand's team like any other lead).
  * - Leads that can't be placed stay waiting with a reason (no_team / no_members / nobody_online /
  *   all_at_cap) and are retried every cycle.
  * - Dry run (while switched off): each new lead is "routed" in memory and shown live, but nothing
@@ -18,7 +19,7 @@
  * (e.g. a lockUntil field on the settings document) before running cycles in more than one.
  */
 import { logger } from '#config/logger.js';
-import { LEAD_BRANDS, LEAD_SOURCE_INFO, LEAD_SOURCES, notOnIvrDesk } from '#constants/leads.js';
+import { LEAD_BRANDS, LEAD_SOURCE_INFO, LEAD_SOURCES, LEAD_TYPES, notOnIvrDesk } from '#constants/leads.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { diffChanges, recordAudit } from '#modules/audit/audit.service.js';
 import { IvrCall } from '#modules/ivr/ivr-call.model.js';
@@ -213,14 +214,45 @@ export const eligibleFilter = (startFrom) => ({
   $or: [{ lastEnquiryAt: { $gte: startFrom } }, { handedOverAt: { $gte: startFrom } }],
 });
 
-/** The team that takes each brand's leads: the oldest active team with auto-assign on. */
-async function teamsByBrand() {
+const isHotel = (item) => item?.leadType === LEAD_TYPES.HOTEL;
+
+/**
+ * Who takes each brand's leads: brand -> { retail, hotel }, each the oldest active team of that
+ * lead type with auto-assign on (or null).
+ */
+async function loadRoutes() {
   const teams = await Team.find({ autoAssign: true, isActive: true, brand: { $ne: null } })
     .sort({ createdAt: 1 })
     .lean();
-  const map = new Map();
-  for (const team of teams) if (!map.has(team.brand)) map.set(team.brand, team);
-  return map;
+  const routes = new Map();
+  for (const team of teams) {
+    const route = routes.get(team.brand) ?? { retail: null, hotel: null };
+    const type = isHotel(team) ? 'hotel' : 'retail';
+    if (!route[type]) route[type] = team;
+    routes.set(team.brand, route);
+  }
+  return routes;
+}
+
+/** The team a lead goes to: its brand's Hotel team for a hotel lead (if there is one), else the brand's team. */
+function teamFor(routes, lead) {
+  const route = routes.get(lead.brand);
+  if (!route) return null;
+  return (isHotel(lead) && route.hotel) || route.retail;
+}
+
+/**
+ * How a brand's waiting leads are shared out: one lane, or two when the brand has a Hotel team
+ * (hotel leads to it, every other lead to the brand's team).
+ */
+function lanesFor(routes, brand, base) {
+  const route = routes.get(brand) ?? { retail: null, hotel: null };
+  const filter = { ...base, brand };
+  if (!route.hotel) return [{ filter, team: route.retail, hotel: null }];
+  return [
+    { filter: { ...filter, leadType: LEAD_TYPES.HOTEL }, team: route.hotel, hotel: true },
+    { filter: { ...filter, leadType: { $ne: LEAD_TYPES.HOTEL } }, team: route.retail, hotel: false },
+  ];
 }
 
 /**
@@ -329,7 +361,7 @@ export async function runCycle({ now = distributionClock.now() } = {}) {
   const settings = await getSettings();
   if (!settings.enabled || !settings.startFrom) return { ran: false, why: 'off' };
 
-  const teams = await teamsByBrand();
+  const routes = await loadRoutes();
   const base = eligibleFilter(settings.startFrom);
   const brandsWaiting = await Lead.distinct('brand', base);
 
@@ -340,71 +372,71 @@ export async function runCycle({ now = distributionClock.now() } = {}) {
   let more = false;
 
   for (const brand of brandsWaiting) {
-    const filter = { ...base, brand };
-    const team = teams.get(brand);
-    if (!team) {
-      queued += await markQueued(filter, 'no_team', null, settings, now);
-      continue;
-    }
-
-    const pool = await loadTeamPool(team, poolOptions(settings));
-    if (!pool.pick()) {
-      queued += await markQueued(filter, pool.reason(), team, settings, now);
-      continue;
-    }
-
-    const leads = await Lead.find(filter)
-      .sort({ lastEnquiryAt: 1, _id: 1 })
-      .limit(BATCH_SIZE)
-      .select('name city brand source team lastEnquiryAt')
-      .lean();
-    if (leads.length === BATCH_SIZE) more = true;
-
-    const events = [];
-    let blocked = false;
-    for (const lead of leads) {
-      const entry = pool.pick();
-      if (!entry) {
-        blocked = true; // everyone reached the limit during this batch
-        break;
+    for (const { filter, team } of lanesFor(routes, brand, base)) {
+      if (!team) {
+        queued += await markQueued(filter, 'no_team', null, settings, now);
+        continue;
       }
-      const given = await assignFromPool(lead, entry, team, pool, {
-        now,
-        via: 'auto_distribution',
-        where: notOnIvrDesk(),
-      });
-      if (!given) continue;
-      assigned += 1;
 
-      const waitedMs = Math.max(0, now - new Date(lead.lastEnquiryAt));
-      events.push({
-        lead: lead._id,
-        brand,
-        source: lead.source,
-        team: team._id,
-        assignee: entry.id,
-        outcome: DISTRIBUTION_OUTCOMES.ASSIGNED,
-        method: pool.method,
-        waitedMs,
-        at: now,
-      });
-      const key = String(entry.id);
-      if (!received.has(key)) received.set(key, { team, leads: [] });
-      received.get(key).leads.push({ id: lead._id, name: lead.name, assignee: entry.id });
-      liveAssignments.push({
-        type: 'lead_assigned',
-        lead: leadLabel(lead),
-        team: teamRef(team),
-        assignee: { id: String(entry.id), name: entry.name },
-        method: pool.method,
-        waitedMs,
-        at: now,
-      });
-    }
-    if (events.length > 0) await DistributionEvent.insertMany(events);
-    if (blocked) {
-      more = false; // the rest of this brand must wait; no point looping
-      queued += await markQueued(filter, pool.reason(), team, settings, now);
+      const pool = await loadTeamPool(team, poolOptions(settings));
+      if (!pool.pick()) {
+        queued += await markQueued(filter, pool.reason(), team, settings, now);
+        continue;
+      }
+
+      const leads = await Lead.find(filter)
+        .sort({ lastEnquiryAt: 1, _id: 1 })
+        .limit(BATCH_SIZE)
+        .select('name city brand source team lastEnquiryAt')
+        .lean();
+      if (leads.length === BATCH_SIZE) more = true;
+
+      const events = [];
+      let blocked = false;
+      for (const lead of leads) {
+        const entry = pool.pick();
+        if (!entry) {
+          blocked = true; // everyone reached the limit during this batch
+          break;
+        }
+        const given = await assignFromPool(lead, entry, team, pool, {
+          now,
+          via: 'auto_distribution',
+          where: notOnIvrDesk(),
+        });
+        if (!given) continue;
+        assigned += 1;
+
+        const waitedMs = Math.max(0, now - new Date(lead.lastEnquiryAt));
+        events.push({
+          lead: lead._id,
+          brand,
+          source: lead.source,
+          team: team._id,
+          assignee: entry.id,
+          outcome: DISTRIBUTION_OUTCOMES.ASSIGNED,
+          method: pool.method,
+          waitedMs,
+          at: now,
+        });
+        const key = String(entry.id);
+        if (!received.has(key)) received.set(key, { team, leads: [] });
+        received.get(key).leads.push({ id: lead._id, name: lead.name, assignee: entry.id });
+        liveAssignments.push({
+          type: 'lead_assigned',
+          lead: leadLabel(lead),
+          team: teamRef(team),
+          assignee: { id: String(entry.id), name: entry.name },
+          method: pool.method,
+          waitedMs,
+          at: now,
+        });
+      }
+      if (events.length > 0) await DistributionEvent.insertMany(events);
+      if (blocked) {
+        more = false; // the rest of this lane must wait; no point looping
+        queued += await markQueued(filter, pool.reason(), team, settings, now);
+      }
     }
   }
 
@@ -471,7 +503,7 @@ const simulation = {
 /** Works out who would get `lead` and shows it live. Assigns nothing. */
 async function simulate(lead, settings, now) {
   const base = { type: 'lead_simulated', lead: leadLabel(lead), at: now };
-  const team = (await teamsByBrand()).get(lead.brand);
+  const team = teamFor(await loadRoutes(), lead);
   if (!team) {
     publish({ ...base, reason: 'no_team' });
     return;
@@ -561,6 +593,7 @@ async function describeTeam(team, settings, assignedToday) {
     id: idOf(team),
     name: team.name,
     brand: team.brand,
+    leadType: team.leadType ?? LEAD_TYPES.RETAIL,
     autoAssign: Boolean(team.autoAssign),
     isActive: team.isActive,
     method: team.distributionMethod ?? 'round_robin',
@@ -631,7 +664,7 @@ export async function getOverview() {
 
   const [
     teams,
-    routing,
+    routes,
     receivedBySource,
     waitingTotal,
     oldestWaiting,
@@ -644,7 +677,7 @@ export async function getOverview() {
     Team.find({ brand: { $ne: null }, isActive: true })
       .sort({ createdAt: 1 })
       .lean(),
-    teamsByBrand(),
+    loadRoutes(),
     Lead.aggregate([
       // IVR calls are counted on the IVR desk (handed-over ones too), not as incoming here.
       {
@@ -707,9 +740,8 @@ export async function getOverview() {
   }
 
   const describedTeams = await Promise.all(teams.map((team) => describeTeam(team, settings, assignedToday)));
-  const participating = describedTeams.filter((team) =>
-    [...routing.values()].some((item) => idOf(item) === team.id),
-  );
+  const routed = new Set([...routes.values()].flatMap((route) => [idOf(route.retail), idOf(route.hotel)]));
+  const participating = describedTeams.filter((team) => routed.has(team.id));
   const received = new Map(receivedBySource.map((row) => [row._id, row.count]));
 
   return {
@@ -743,7 +775,9 @@ export async function getOverview() {
     brands: LEAD_BRANDS.map((brand) => ({
       key: brand.key,
       label: brand.label,
-      teamId: routing.has(brand.key) ? idOf(routing.get(brand.key)) : null,
+      teamId: idOf(routes.get(brand.key)?.retail),
+      // The brand's Hotel team, if it has one: takes the brand's hotel leads.
+      hotelTeamId: idOf(routes.get(brand.key)?.hotel),
       waitingReasons: reasonsByBrand.get(brand.key) ?? {},
       assignedToday: assignedByBrand.get(brand.key) ?? 0,
     })),
@@ -756,57 +790,79 @@ export async function getOverview() {
   };
 }
 
-/** What switching on from `startFrom` would do right now. */
+/** What switching on from `startFrom` would do right now: one row per lane (see lanesFor). */
 export async function previewDistribution({ startFrom }) {
   const settings = await getSettings();
   const filter = eligibleFilter(startFrom);
-  const [rows, routing, olderUntouched] = await Promise.all([
-    Lead.aggregate([{ $match: filter }, { $group: { _id: '$brand', count: { $sum: 1 } } }]),
-    teamsByBrand(),
+  const [rows, routes, olderUntouched] = await Promise.all([
+    Lead.aggregate([
+      { $match: filter },
+      {
+        $group: {
+          _id: { brand: '$brand', hotel: { $eq: ['$leadType', LEAD_TYPES.HOTEL] } },
+          count: { $sum: 1 },
+        },
+      },
+    ]),
+    loadRoutes(),
     Lead.countDocuments({
       ...WAITING,
       lastEnquiryAt: { $lt: startFrom },
       $or: [{ handedOverAt: null }, { handedOverAt: { $lt: startFrom } }],
     }),
   ]);
-  const waiting = new Map(rows.map((row) => [row._id, row.count]));
+  // brand -> { hotel, other }
+  const waiting = new Map();
+  for (const row of rows) {
+    const entry = waiting.get(row._id.brand) ?? { hotel: 0, other: 0 };
+    entry[row._id.hotel ? 'hotel' : 'other'] += row.count;
+    waiting.set(row._id.brand, entry);
+  }
 
-  const brands = await Promise.all(
-    LEAD_BRANDS.map(async (brand) => {
-      const count = waiting.get(brand.key) ?? 0;
-      const team = routing.get(brand.key);
-      if (!team) {
-        return {
-          key: brand.key,
-          label: brand.label,
-          waiting: count,
-          team: null,
-          people: 0,
-          online: 0,
-          available: 0,
-          warning: `No team takes ${brand.label} leads, so they'll wait in the queue.`,
-        };
-      }
-      const pool = await loadTeamPool(team, { ...poolOptions(settings), dryRun: true });
-      const available = pool.order().length;
-      const online = pool.entries.filter((entry) => entry.online).length;
-      let warning = null;
-      if (pool.size === 0) warning = `${team.name} has nobody in its rotation, so these leads will wait.`;
-      else if (online === 0)
-        warning = `Nobody in ${team.name} is online right now. Leads wait until someone opens the CRM.`;
-      else if (available === 0) warning = `Everyone online in ${team.name} is at the open-lead limit.`;
+  const describeLane = async ({ key, label, count, team }) => {
+    if (!team) {
       return {
-        key: brand.key,
-        label: brand.label,
+        key,
+        label,
         waiting: count,
-        team: { id: idOf(team), name: team.name, method: team.distributionMethod ?? 'round_robin' },
-        people: pool.size,
-        online,
-        available,
-        warning,
+        team: null,
+        people: 0,
+        online: 0,
+        available: 0,
+        warning: `No team takes ${label} leads, so they'll wait in the queue.`,
       };
-    }),
-  );
+    }
+    const pool = await loadTeamPool(team, { ...poolOptions(settings), dryRun: true });
+    const available = pool.order().length;
+    const online = pool.entries.filter((entry) => entry.online).length;
+    let warning = null;
+    if (pool.size === 0) warning = `${team.name} has nobody in its rotation, so these leads will wait.`;
+    else if (online === 0)
+      warning = `Nobody in ${team.name} is online right now. Leads wait until someone opens the CRM.`;
+    else if (available === 0) warning = `Everyone online in ${team.name} is at the open-lead limit.`;
+    return {
+      key,
+      label,
+      waiting: count,
+      team: { id: idOf(team), name: team.name, method: team.distributionMethod ?? 'round_robin' },
+      people: pool.size,
+      online,
+      available,
+      warning,
+    };
+  };
+
+  const lanes = LEAD_BRANDS.flatMap((brand) => {
+    const counts = waiting.get(brand.key) ?? { hotel: 0, other: 0 };
+    return lanesFor(routes, brand.key, filter).map(({ team, hotel }) => {
+      if (hotel === null)
+        return { key: brand.key, label: brand.label, count: counts.hotel + counts.other, team };
+      return hotel
+        ? { key: `${brand.key}:hotel`, label: `${brand.label} hotel`, count: counts.hotel, team }
+        : { key: brand.key, label: brand.label, count: counts.other, team };
+    });
+  });
+  const brands = await Promise.all(lanes.map(describeLane));
 
   const now = distributionClock.now();
   return {

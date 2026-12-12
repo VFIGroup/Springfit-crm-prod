@@ -10,6 +10,7 @@ import {
   IVR_CALL_RESULTS,
   LEAD_SOURCES,
   LEAD_STATUSES,
+  LEAD_TYPES,
   LEAD_VIEWS,
   REENQUIRED_WINDOW_DAYS,
   isOpenStatus,
@@ -121,6 +122,9 @@ export function buildLeadFilter(actor, filters) {
     // One value, or several (any of them).
     conditions.push({ [field]: Array.isArray(picked) ? { $in: picked } : picked });
   }
+  // Retail includes leads from before lead types existed (no leadType).
+  if (filters.leadType === LEAD_TYPES.HOTEL) conditions.push({ leadType: LEAD_TYPES.HOTEL });
+  else if (filters.leadType) conditions.push({ leadType: { $ne: LEAD_TYPES.HOTEL } });
   if (filters.call) {
     const result = IVR_CALL_RESULTS.find((item) => item.key === filters.call);
     conditions.push({ source: LEAD_SOURCES.IVR, 'campaign.formName': result.formName });

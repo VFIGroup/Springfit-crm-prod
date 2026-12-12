@@ -6,6 +6,7 @@ import {
   ClockIcon,
   FlaskIcon,
   GridIcon,
+  HotelIcon,
   InboxIcon,
   LockIcon,
   MegaphoneIcon,
@@ -166,7 +167,7 @@ function Router({ overview, routing, setRef }) {
 }
 
 function TeamCard({ card, nodeRef }) {
-  const { brand, team, participating } = card
+  const { brand, team, participating, hotel, today } = card
   const color = brandColor(brand.key)
   const next = participating ? team?.members.find((member) => member.isNext) : null
   return (
@@ -184,14 +185,22 @@ function TeamCard({ card, nodeRef }) {
         style={{ background: color, boxShadow: participating ? `0 0 10px ${color}` : 'none' }}
       />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-[0.84375rem] font-semibold text-white">{team?.name ?? brand.label}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-[0.84375rem] font-semibold text-white">{team?.name ?? brand.label}</span>
+          {hotel && (
+            <span className="flex flex-none items-center gap-1 rounded-full bg-white/10 px-1.5 py-px text-[0.625rem] font-bold text-white/80">
+              <HotelIcon size={10} strokeWidth={2.2} />
+              Hotel
+            </span>
+          )}
+        </span>
         <span className="truncate text-[0.71875rem] text-white/45">
           {teamLine(team, participating)}
           {next ? ` · next ${firstName(next.name)}` : ''}
         </span>
       </span>
       <span className="flex flex-col items-end">
-        <span className="text-[0.9375rem] font-bold text-white tabular-nums">{count(brand.assignedToday)}</span>
+        <span className="text-[0.9375rem] font-bold text-white tabular-nums">{count(today)}</span>
         <span className="text-[0.625rem] font-semibold tracking-wide text-white/35 uppercase">today</span>
       </span>
     </div>
@@ -236,14 +245,28 @@ export function LiveFlow({ overview, ref }) {
     ...info,
     receivedToday: overview.sources.find((source) => source.key === info.key)?.receivedToday ?? 0,
   }))
-  const cards = overview.brands.map((brand) => ({
-    brand,
-    team:
-      overview.teams.find((team) => team.id === brand.teamId) ??
-      overview.teams.find((team) => team.brand === brand.key) ??
-      null,
-    participating: Boolean(brand.teamId),
-  }))
+  // One card per brand, plus one for a brand's Hotel team (it takes that brand's hotel leads).
+  const teamById = (id) => overview.teams.find((team) => team.id === id) ?? null
+  const cards = overview.brands.flatMap((brand) => {
+    const main = {
+      key: brand.key,
+      brand,
+      team: teamById(brand.teamId) ?? overview.teams.find((team) => team.brand === brand.key && team.leadType !== 'hotel') ?? null,
+      participating: Boolean(brand.teamId),
+      hotel: false,
+      today: brand.assignedToday,
+    }
+    if (!brand.hotelTeamId) return [main]
+    const hotelTeam = teamById(brand.hotelTeamId)
+    // Split brand: each card counts its own team's leads.
+    return [
+      { ...main, today: main.team?.assignedToday ?? 0 },
+      { key: `${brand.key}-hotel`, brand, team: hotelTeam, participating: true, hotel: true, today: hotelTeam?.assignedToday ?? 0 },
+    ]
+  })
+  // The card a routed lead goes to: the one for the team that got it, else its brand's.
+  const laneOf = (lead, team) =>
+    (team && cards.find((card) => card.participating && card.team?.id === team.id)?.key) ?? lead.brand
   const live = overview.status === 'live'
 
   const setRef = useCallback(
@@ -271,7 +294,7 @@ export function LiveFlow({ overview, ref }) {
   }, [])
 
   const sourceKeys = sources.map((source) => source.key).join()
-  const cardKeys = cards.map((card) => `${card.brand.key}:${card.participating}`).join()
+  const cardKeys = cards.map((card) => `${card.key}:${card.brand.key}:${card.participating}`).join()
 
   // Connectors, re-measured whenever the layout changes size.
   useLayoutEffect(() => {
@@ -286,11 +309,11 @@ export function LiveFlow({ overview, ref }) {
         if (from && to) next.push({ id: `in:${key}`, d: curve(from, to), kind: 'in' })
       })
       const cardList = cardKeys.split(',').map((item) => item.split(':'))
-      cardList.forEach(([brand, participating], index) => {
+      cardList.forEach(([key, brand, participating], index) => {
         const from = point('hub', 'right', (index - (cardList.length - 1) / 2) * FAN)
-        const to = point(`team:${brand}`, 'left')
+        const to = point(`team:${key}`, 'left')
         if (from && to) {
-          next.push({ id: `out:${brand}`, d: curve(from, to), kind: participating === 'true' ? 'out' : 'idle', brand })
+          next.push({ id: `out:${key}`, d: curve(from, to), kind: participating === 'true' ? 'out' : 'idle', brand })
         }
       })
       const hubBottom = point('hub', 'bottom')
@@ -431,16 +454,16 @@ export function LiveFlow({ overview, ref }) {
 
   /** Router → the team that got the lead (or would, in a dry run). */
   const deliver = useCallback(
-    async ({ lead, assignee }, { dryRun = false } = {}) => {
+    async ({ lead, assignee, lane = lead.brand }, { dryRun = false } = {}) => {
       const color = brandColor(lead.brand)
       const name = firstName(assignee?.name)
-      await fly(`out:${lead.brand}`, {
+      await fly(`out:${lane}`, {
         color,
         hollow: dryRun,
         label: dryRun ? `would → ${name}` : `→ ${name}`,
         duration: 1150,
       })
-      pop(`team:${lead.brand}`, color, dryRun ? null : '+1')
+      pop(`team:${lane}`, color, dryRun ? null : '+1')
     },
     [fly, pop],
   )
@@ -482,7 +505,8 @@ export function LiveFlow({ overview, ref }) {
       setRouting((current) => current + 1)
       return undefined
     },
-    async lead_assigned(event) {
+    async lead_assigned(received) {
+      const event = { ...received, lane: laneOf(received.lead, received.team) }
       const { lead } = event
       if (arriving.current.has(lead.id)) {
         arriving.current.set(lead.id, event) // finished when it reaches the router
@@ -495,7 +519,8 @@ export function LiveFlow({ overview, ref }) {
       }
       await deliver(event)
     },
-    async lead_simulated(event) {
+    async lead_simulated(received) {
+      const event = { ...received, lane: laneOf(received.lead, received.team) }
       const { lead } = event
       if (arriving.current.has(lead.id)) {
         arriving.current.set(lead.id, event)
@@ -515,7 +540,7 @@ export function LiveFlow({ overview, ref }) {
     burst({ teams = [] }) {
       for (const team of teams) {
         const card = cards.find((item) => item.team?.id === team.id)
-        if (card) pop(`team:${card.brand.key}`, brandColor(card.brand.key), `+${team.count}`)
+        if (card) pop(`team:${card.key}`, brandColor(card.brand.key), `+${team.count}`)
       }
     },
   }
@@ -641,7 +666,7 @@ export function LiveFlow({ overview, ref }) {
           <section className="flex flex-col gap-2.5" aria-label="Teams">
             <h3 className="mb-1 text-[0.6875rem] font-bold tracking-[0.12em] text-white/40 uppercase">Teams</h3>
             {cards.map((card) => (
-              <TeamCard key={card.brand.key} card={card} nodeRef={setRef(`team:${card.brand.key}`)} />
+              <TeamCard key={card.key} card={card} nodeRef={setRef(`team:${card.key}`)} />
             ))}
           </section>
         </div>

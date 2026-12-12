@@ -4,6 +4,7 @@ import {
   IVR_CALL_RESULTS,
   JUNK_REASONS,
   LEAD_BRAND_KEYS,
+  LEAD_TYPE_KEYS,
   LEAD_LIMITS,
   LEAD_SOURCES,
   LEAD_STATUSES,
@@ -120,6 +121,7 @@ const leadFilterFields = {
   search: z.string().trim().max(100).optional(),
   source: oneOrMore(Object.values(LEAD_SOURCES)),
   brand: oneOrMore(LEAD_BRAND_KEYS),
+  leadType: z.enum(LEAD_TYPE_KEYS).optional(),
   status: oneOrMore(Object.values(LEAD_STATUSES)),
   // IVR leads only: call result and MyOperator department.
   call: z.enum(IVR_CALL_RESULTS.map((result) => result.key)).optional(),

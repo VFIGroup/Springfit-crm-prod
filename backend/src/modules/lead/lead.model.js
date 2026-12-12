@@ -6,6 +6,8 @@ import {
   LEAD_LIMITS,
   LEAD_SOURCES,
   LEAD_STATUSES,
+  LEAD_TYPE_KEYS,
+  LEAD_TYPES,
 } from '#constants/leads.js';
 import { toJSONOptions } from '#utils/mongoose.js';
 
@@ -61,6 +63,8 @@ const leadSchema = new mongoose.Schema(
     emailMasked: { type: String, default: null },
 
     brand: { type: String, enum: LEAD_BRAND_KEYS, required: true },
+    // Retail or Hotel, from the campaign it came from (leadTypeFor). Hotel leads can have their own team.
+    leadType: { type: String, enum: LEAD_TYPE_KEYS, default: LEAD_TYPES.RETAIL },
     interest: { type: String, trim: true, maxlength: LEAD_LIMITS.interest, default: '' },
     city: { type: String, trim: true, maxlength: LEAD_LIMITS.city, default: '' },
     pincode: { type: String, trim: true, maxlength: LEAD_LIMITS.pincode, default: '' },
@@ -161,6 +165,7 @@ leadSchema.index({ assignedTo: 1, receivedAt: -1 });
 leadSchema.index({ team: 1, receivedAt: -1 });
 leadSchema.index({ region: 1, receivedAt: -1 });
 leadSchema.index({ status: 1, receivedAt: -1 });
+leadSchema.index({ leadType: 1, receivedAt: -1 });
 leadSchema.index({ lastEnquiryAt: -1 });
 // Automatic distribution: waiting leads, oldest enquiry first.
 leadSchema.index({ assignedTo: 1, isOpen: 1, lastEnquiryAt: 1 });

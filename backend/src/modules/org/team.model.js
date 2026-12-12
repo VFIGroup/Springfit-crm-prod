@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { LEAD_BRAND_KEYS } from '#constants/leads.js';
+import { LEAD_BRAND_KEYS, LEAD_TYPE_KEYS, LEAD_TYPES } from '#constants/leads.js';
 import { toJSONOptions } from '#utils/mongoose.js';
 
 /**
@@ -20,6 +20,9 @@ const teamSchema = new mongoose.Schema(
     region: { type: mongoose.Schema.Types.ObjectId, ref: 'Region', default: null },
     // The brand this team sells (e.g. the Springfit sales team). Optional.
     brand: { type: String, enum: [...LEAD_BRAND_KEYS, null], default: null },
+    // Which of its brand's leads the team takes: Retail (the usual) or Hotel. A brand's Hotel team gets
+    // its hotel leads; without one, hotel leads go to the brand's Retail team (distribution.service.js).
+    leadType: { type: String, enum: LEAD_TYPE_KEYS, default: LEAD_TYPES.RETAIL },
     // The team takes part in automatic distribution of its brand's leads (when distribution is on).
     autoAssign: { type: Boolean, default: false },
     // How leads are shared between members (see round-robin.service.js).

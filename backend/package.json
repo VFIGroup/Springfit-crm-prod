@@ -29,7 +29,8 @@
     "import-users": "node scripts/import-users.js",
     "seed-leads": "node scripts/seed-leads.js",
     "meta": "node scripts/meta.js",
-    "google": "node scripts/google.js"
+    "google": "node scripts/google.js",
+    "hotel-leads": "node scripts/hotel-leads.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

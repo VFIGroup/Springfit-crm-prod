@@ -17,6 +17,7 @@ const snapshot = (doc) => ({ name: doc.name, isActive: doc.isActive });
 const teamSnapshot = (team) => ({
   ...snapshot(team),
   brand: team.brand ?? null,
+  leadType: team.leadType ?? 'retail',
   autoAssign: Boolean(team.autoAssign),
   distributionMethod: team.distributionMethod ?? 'round_robin',
 });
@@ -130,7 +131,11 @@ export async function listTeams(actor, { regionId } = {}) {
   }));
 }
 
-export async function createTeam(actor, { name, brand, autoAssign = false, regionId }, requestInfo) {
+export async function createTeam(
+  actor,
+  { name, brand, leadType, autoAssign = false, regionId },
+  requestInfo,
+) {
   let region = null;
   if (regionId) {
     region = await Region.findById(regionId);
@@ -141,7 +146,13 @@ export async function createTeam(actor, { name, brand, autoAssign = false, regio
     }
   }
 
-  const team = await Team.create({ name, brand: brand ?? null, autoAssign, region: region?._id ?? null });
+  const team = await Team.create({
+    name,
+    brand: brand ?? null,
+    ...(leadType && { leadType }),
+    autoAssign,
+    region: region?._id ?? null,
+  });
   await recordAudit({
     actor,
     action: AUDIT_ACTIONS.TEAM_CREATE,

@@ -168,7 +168,7 @@ export function StartDateDialog({ mode, settings, onClose }) {
                     </span>
                     <div className="flex min-w-0 flex-1 flex-col">
                       <span className="flex items-center gap-1.5 text-[0.84375rem] font-semibold">
-                        <span className="size-2 rounded-full" style={{ background: brandColor(brand.key) }} />
+                        <span className="size-2 rounded-full" style={{ background: brandColor(brand.key.split(':')[0]) }} />
                         {brand.label}
                         <span className="font-normal text-muted">
                           → {brand.team ? `${brand.team.name} · ${methodLabel(brand.team.method)}` : 'no team'}

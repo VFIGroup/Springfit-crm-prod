@@ -109,6 +109,19 @@ export function StoreIcon(props) {
   )
 }
 
+/** A building with a bed: hotel leads. */
+export function HotelIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M4 20V5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5V20" />
+      <path d="M16 10h2.5A1.5 1.5 0 0 1 20 11.5V20" />
+      <path d="M2.5 20h19" />
+      <path d="M8 8h1M11 8h1M8 11.5h1M11 11.5h1" />
+      <path d="M8.5 20v-3.5h3V20" />
+    </Icon>
+  )
+}
+
 export function MegaphoneIcon(props) {
   return (
     <Icon {...props}>

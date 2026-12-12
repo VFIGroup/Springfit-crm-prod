@@ -6,6 +6,7 @@ import { useAuth } from '../../../auth/useAuth'
 import {
   AlertIcon,
   CloseIcon,
+  HotelIcon,
   PauseIcon,
   PencilIcon,
   PlayIcon,
@@ -31,6 +32,7 @@ import { P } from '../../../constants/permissions'
 import { AVATAR_TONES } from '../../../constants/tones'
 import { cn } from '../../../lib/cn'
 import { formatRelativeTime, plural } from '../../../lib/format'
+import { isHotel, teamLeadsLabel } from '../../../lib/leadTypes'
 import { focusRing } from '../../../lib/styles'
 
 const nameErrorFrom = (error) =>
@@ -278,14 +280,16 @@ function AutoAssignRow({ team, brandLabel, canManageOrg, rotationSize }) {
     )
   }
 
+  const leads = teamLeadsLabel(team, brandLabel)
+
   async function toggle(next) {
     const ok = await confirm({
       title: next
-        ? `Give ${brandLabel(team.brand)} leads to ${team.name} automatically?`
+        ? `Give ${leads} leads to ${team.name} automatically?`
         : `Stop automatic leads for ${team.name}?`,
       body: next
         ? 'While Lead distribution is on, new leads of this brand are shared between its members in turn.'
-        : `New ${brandLabel(team.brand)} leads will wait in Unassigned until someone assigns them by hand.`,
+        : `New ${leads} leads will wait in Unassigned until someone assigns them by hand.`,
       confirmLabel: next ? 'Turn on' : 'Turn off',
       tone: next ? 'primary' : 'danger',
     })
@@ -293,10 +297,10 @@ function AutoAssignRow({ team, brandLabel, canManageOrg, rotationSize }) {
     try {
       await updateTeam.mutateAsync({ id: team.id, autoAssign: next })
       toast.success(
-        next ? `${team.name} takes ${brandLabel(team.brand)} leads` : `${team.name} left automatic distribution`,
+        next ? `${team.name} takes ${leads} leads` : `${team.name} left automatic distribution`,
         next
           ? 'While Lead distribution is on, new leads go to its members in turn.'
-          : `${brandLabel(team.brand)} leads now wait in the queue.`,
+          : `${leads} leads now wait in the queue.`,
       )
     } catch (error) {
       toast.error("Couldn't change auto-assign", error.message)
@@ -306,7 +310,7 @@ function AutoAssignRow({ team, brandLabel, canManageOrg, rotationSize }) {
   return (
     <div className="flex items-center gap-3 rounded-control bg-page/70 px-3 py-2.5">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-[0.8125rem] font-semibold text-ink">Takes {brandLabel(team.brand)} leads automatically</span>
+        <span className="text-[0.8125rem] font-semibold text-ink">Takes {leads} leads automatically</span>
         <span className="text-xs text-muted">
           {team.autoAssign
             ? rotationSize > 0
@@ -319,7 +323,7 @@ function AutoAssignRow({ team, brandLabel, canManageOrg, rotationSize }) {
         checked={team.autoAssign}
         onChange={toggle}
         disabled={!canManageOrg || !team.isActive || updateTeam.isPending}
-        label={`Auto-assign new ${brandLabel(team.brand)} leads to ${team.name}`}
+        label={`Auto-assign new ${leads} leads to ${team.name}`}
       />
     </div>
   )
@@ -333,6 +337,7 @@ function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filt
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(team.name)
   const [brand, setBrand] = useState(team.brand ?? '')
+  const [leadType, setLeadType] = useState(team.leadType ?? 'retail')
   const [error, setError] = useState('')
   const [adding, setAdding] = useState(false)
   const [removingId, setRemovingId] = useState(null)
@@ -368,18 +373,26 @@ function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filt
   async function saveEdit(event) {
     event.preventDefault()
     if (name.trim().length < 2) return setError('Use at least 2 characters.')
-    if ((brand || null) !== (team.brand ?? null)) {
+    const brandChanged = (brand || null) !== (team.brand ?? null)
+    const typeChanged = Boolean(brand) && leadType !== (team.leadType ?? 'retail')
+    if (brandChanged || typeChanged) {
+      const next = teamLeadsLabel({ brand, leadType }, brandLabel)
       const ok = await confirm({
-        title: `Change ${team.name}’s brand?`,
+        title: brandChanged ? `Change ${team.name}’s brand?` : `Change which leads ${team.name} takes?`,
         body: brand
-          ? `From now on this team takes ${brandLabel(brand)} leads${team.brand ? ` instead of ${brandLabel(team.brand)} leads` : ''}. Leads it already has stay where they are.`
+          ? `From now on this team takes ${next} leads${team.brand ? ` instead of ${teamLeadsLabel(team, brandLabel)} leads` : ''}. Leads it already has stay where they are.`
           : 'Without a brand, this team gets no automatic leads. Leads it already has stay where they are.',
-        confirmLabel: 'Change brand',
+        confirmLabel: brandChanged ? 'Change brand' : 'Change',
       })
       if (!ok) return
     }
     try {
-      await updateTeam.mutateAsync({ id: team.id, name: name.trim(), brand: brand || null })
+      await updateTeam.mutateAsync({
+        id: team.id,
+        name: name.trim(),
+        brand: brand || null,
+        ...(brand && { leadType }),
+      })
       setEditing(false)
       setError('')
     } catch (saveError) {
@@ -456,6 +469,19 @@ function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filt
                   </option>
                 ))}
               </Select>
+              {brand && (
+                <Select
+                  variant="filter"
+                  aria-label="Which leads"
+                  value={leadType}
+                  onChange={(event) => setLeadType(event.target.value)}
+                  wrapperClassName="basis-36 grow sm:grow-0"
+                  className="h-10"
+                >
+                  <option value="retail">Retail leads</option>
+                  <option value="hotel">Hotel leads</option>
+                </Select>
+              )}
             </div>
             {error && <p className="text-[0.78125rem] font-medium text-rose-ink">{error}</p>}
             <div className="flex gap-2">
@@ -468,6 +494,7 @@ function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filt
                 onClick={() => {
                   setName(team.name)
                   setBrand(team.brand ?? '')
+                  setLeadType(team.leadType ?? 'retail')
                   setError('')
                   setEditing(false)
                 }}
@@ -482,13 +509,19 @@ function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filt
               <h3 className="truncate text-[1rem] font-bold text-ink">{team.name}</h3>
               <div className="flex flex-wrap items-center gap-1.5">
                 {team.brand && <Pill tone="lavender">{brandLabel(team.brand)}</Pill>}
+                {team.brand && isHotel(team) && (
+                  <Pill tone="sun" className="gap-1">
+                    <HotelIcon size={12} strokeWidth={2.2} />
+                    Hotel leads
+                  </Pill>
+                )}
                 <Pill tone="plain" className="border border-line">
                   {plural(team.userCount, 'member')}
                 </Pill>
                 {!team.isActive && <Pill tone="neutral">Inactive</Pill>}
               </div>
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
               {canManageUsers && team.isActive && (
                 <Button size="sm" variant="soft" className="h-9 gap-1.5 rounded-lg" onClick={() => setAdding(true)}>
                   <UserPlusIcon size={15} />

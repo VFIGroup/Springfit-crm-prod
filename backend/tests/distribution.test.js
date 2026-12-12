@@ -383,3 +383,148 @@ describe('Live view', () => {
     }
   });
 });
+
+describe('Hotel leads', () => {
+  const HOTEL = {
+    campaign: {
+      name: 'LEAD GEN| Hotel Leads',
+      adSetName: 'SPF_Hotel_Markets_Major_Hotel_City',
+      formName: 'Hotel lead form 22-06',
+    },
+  };
+  let hotelTeam;
+  let hotelPeople;
+  const lean = (id) => Lead.findById(id).lean();
+
+  before(async () => {
+    clock = TUESDAY_MORNING;
+    await setSettings({
+      enabled: true,
+      startFrom: new Date('2026-12-08T00:00:00Z'),
+      dryRun: false,
+      onlineOnly: false,
+      maxOpenPerPerson: null,
+      whenNobodyAvailable: 'central_queue',
+    });
+  });
+
+  it('marks leads from hotel campaigns as Hotel, and the rest as Retail', async () => {
+    const hotel = await lean(await newLead('springfit', HOTEL));
+    const website = await lean(
+      await newLead('serta', {
+        campaign: { formName: 'Hotel Mattress Supplier – Bulk Hospitality | Serta India' },
+      }),
+    );
+    const mattress = await lean(
+      await newLead('springfit', { campaign: { name: 'Hotel-like comfort sale' } }),
+    );
+    const plain = await lean(await newLead('springfit'));
+    assert.deepEqual(
+      [hotel.leadType, website.leadType, mattress.leadType, plain.leadType],
+      ['hotel', 'hotel', 'retail', 'retail'],
+    );
+  });
+
+  it("without a Hotel team, hotel leads go to the brand's team", async () => {
+    const lead = await lean(await newLead('springfit', HOTEL));
+    assert.equal(String(lead.team), String(springfit._id));
+    assert.ok(lead.assignedTo);
+  });
+
+  it('teams take Retail or Hotel leads (set through the org API)', async () => {
+    const bad = await superAdmin.api.post('/org/teams', {
+      name: 'Odd Team',
+      brand: 'springfit',
+      leadType: 'vip',
+    });
+    assert.equal(bad.status, 400);
+
+    const res = await superAdmin.api.post('/org/teams', {
+      name: 'Springfit Hotel',
+      brand: 'springfit',
+      leadType: 'hotel',
+      autoAssign: true,
+    });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.team.leadType, 'hotel');
+    hotelTeam = await server.models.Team.findById(res.body.data.team.id);
+    hotelPeople = [
+      await server.createUser({ role: 'sales-exec', team: hotelTeam, name: 'Namrata' }),
+      await server.createUser({ role: 'sales-exec', team: hotelTeam, name: 'Pooja' }),
+    ];
+  });
+
+  it("a brand's Hotel team gets its hotel leads by round robin; retail leads stay with the brand's team", async () => {
+    const hotelIds = new Set(hotelPeople.map((person) => String(person._id)));
+    const first = await lean(await newLead('springfit', HOTEL));
+    const second = await lean(await newLead('springfit', HOTEL));
+    for (const lead of [first, second]) {
+      assert.equal(String(lead.team), String(hotelTeam._id));
+      assert.ok(hotelIds.has(String(lead.assignedTo)));
+    }
+    assert.notEqual(String(first.assignedTo), String(second.assignedTo), 'shared between the two');
+
+    const retail = await lean(await newLead('springfit'));
+    assert.equal(String(retail.team), String(springfit._id));
+    assert.ok(!hotelIds.has(String(retail.assignedTo)));
+  });
+
+  it("other brands' hotel leads go to their own brand's team", async () => {
+    const lead = await lean(await newLead('serta', HOTEL));
+    // Serta Sales has nobody in it, so the lead waits for that team (not "no team").
+    assert.equal(lead.assignedTo, null);
+    assert.equal(lead.queuedReason, 'no_members');
+  });
+
+  it('a hotel enquiry makes an open lead Hotel and keeps its owner', async () => {
+    const phone = nextPhone();
+    const { lead: first } = await ingestLead({
+      name: 'Kiran Rao',
+      phone,
+      brand: 'springfit',
+      source: 'meta',
+    });
+    await service.distributionIdle();
+    const ownerBefore = (await lean(first._id)).assignedTo;
+    const { outcome } = await ingestLead({
+      name: 'Kiran Rao',
+      phone,
+      brand: 'springfit',
+      source: 'meta',
+      ...HOTEL,
+    });
+    await service.distributionIdle();
+    const after = await lean(first._id);
+    assert.equal(outcome, 'merged');
+    assert.equal(after.leadType, 'hotel');
+    assert.equal(String(after.assignedTo), String(ownerBefore));
+  });
+
+  it('the Leads list shows the type and filters by it', async () => {
+    const hotel = await superAdmin.api.get('/leads?leadType=hotel&limit=100');
+    assert.equal(hotel.status, 200);
+    assert.ok(hotel.body.data.leads.length >= 5);
+    assert.ok(hotel.body.data.leads.every((lead) => lead.leadType === 'hotel'));
+    const retail = await superAdmin.api.get('/leads?leadType=retail&limit=100');
+    assert.ok(retail.body.data.leads.length > 0);
+    assert.ok(retail.body.data.leads.every((lead) => lead.leadType === 'retail'));
+    assert.equal((await superAdmin.api.get('/leads?leadType=vip')).status, 400);
+  });
+
+  it('the Studio shows the Hotel team taking part, and previews hotel leads as their own row', async () => {
+    const { data } = (await superAdmin.api.get('/distribution/overview')).body;
+    const brand = data.brands.find((item) => item.key === 'springfit');
+    assert.equal(brand.teamId, String(springfit._id));
+    assert.equal(brand.hotelTeamId, String(hotelTeam._id));
+    assert.equal(data.teams.find((team) => team.id === String(hotelTeam._id)).leadType, 'hotel');
+    assert.ok(data.agents.total >= 5, 'hotel team counted among the agents');
+
+    const preview = await superAdmin.api.get(
+      `/distribution/preview?startFrom=${new Date('2026-12-08').toISOString()}`,
+    );
+    const rows = Object.fromEntries(preview.body.data.brands.map((row) => [row.key, row]));
+    assert.equal(rows['springfit:hotel'].team.name, 'Springfit Hotel');
+    assert.equal(rows.springfit.team.name, 'Springfit Sales');
+    assert.equal(rows.serta.team.name, 'Serta Sales', 'one row for brands without a Hotel team');
+  });
+});
