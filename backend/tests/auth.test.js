@@ -176,6 +176,19 @@ describe('Protected routes', () => {
     assert.equal(res.body.data.user.role.slug, 'sales-exec');
     assert.equal(res.body.data.user.email, user.email);
   });
+
+  it('only takes a 10-digit Indian mobile for their own phone, and saves it in one format', async () => {
+    const { api } = await server.signedIn();
+    for (const phone of ['12345', '98100123', '5810012345', '+1 202 555 0143', '98100123456', 'phone']) {
+      const res = await api.patch('/users/me', { phone });
+      assert.equal(res.status, 400, `${phone} should be refused`);
+    }
+    for (const phone of ['9810012345', '+91 98100 12345', '+91-98100-12345', '09810012345', '919810012345']) {
+      const res = await api.patch('/users/me', { phone });
+      assert.equal(res.status, 200, `${phone} should be accepted`);
+      assert.equal(res.body.data.user.phone, '+91 98100 12345');
+    }
+  });
 });
 
 describe('Refresh tokens and logout', () => {

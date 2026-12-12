@@ -19,6 +19,22 @@ export const phoneField = requiredString('Phone')
   .trim()
   .regex(/^\+?[0-9\s-]{7,20}$/, 'Please provide a valid phone number');
 
+// An Indian mobile: 10 digits starting 6-9, with or without +91 / 91 / 0 in front.
+const INDIAN_MOBILE = /^(?:\+?91|0)?([6-9]\d{9})$/;
+
+/** A person's own mobile number (Account → Profile), saved as "+91 98100 12345". */
+export const mobileField = requiredString('Phone')
+  .trim()
+  .transform((value) => value.replace(/[\s()-]/g, ''))
+  .refine(
+    (value) => INDIAN_MOBILE.test(value),
+    'Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9',
+  )
+  .transform((value) => {
+    const digits = value.match(INDIAN_MOBILE)[1];
+    return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
+  });
+
 export const passwordField = requiredString('Password')
   .min(8, 'Password must be at least 8 characters')
   .regex(/[A-Za-z]/, 'Password must contain at least one letter')
@@ -39,7 +55,7 @@ export const updateMeSchema = {
   body: atLeastOneField(
     z.object({
       name: nameField.optional(),
-      phone: phoneField.optional(),
+      phone: mobileField.optional(),
     }),
   ),
 };

@@ -82,6 +82,20 @@ export function AuthProvider({ children }) {
     [applySession],
   )
 
+  /** Saves the signed-in person's own name / phone; the new details show everywhere at once. */
+  const updateProfile = useCallback(async (changes) => {
+    const { data } = await api.patch('/users/me', changes)
+    setSession((current) => (current.user ? { ...current, user: { ...current.user, ...data.user } } : current))
+    queryClient.invalidateQueries() // lists and profiles that show their name
+    return data.user
+  }, [])
+
+  /** Ends every session of this account (other phones and browsers too), then this one. */
+  const logoutEverywhere = useCallback(async () => {
+    await api.post('/auth/logout-all')
+    clearSession()
+  }, [clearSession])
+
   const value = useMemo(
     () => ({
       ...session,
@@ -97,9 +111,11 @@ export function AuthProvider({ children }) {
         SCOPE_RANK[role.scope] <= SCOPE_RANK[session.user?.role?.scope ?? 'own'],
       login,
       logout,
+      logoutEverywhere,
       changePassword,
+      updateProfile,
     }),
-    [session, login, logout, changePassword],
+    [session, login, logout, logoutEverywhere, changePassword, updateProfile],
   )
 
   return <AuthContext value={value}>{children}</AuthContext>

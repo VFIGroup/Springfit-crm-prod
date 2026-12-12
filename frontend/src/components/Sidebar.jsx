@@ -26,7 +26,12 @@ function NavCount({ count, value }) {
   }
   if (count.style === 'pill') {
     return (
-      <Pill tone={count.tone ?? 'peach'} size="sm" className="ml-auto px-2.25 py-0.75">
+      <Pill
+        tone={count.tone ?? 'peach'}
+        size="sm"
+        // `solid`: a dark chip that stands out (unread notifications)
+        className={cn('ml-auto px-2.25 py-0.75', count.solid && 'bg-peach-ink text-white')}
+      >
         {value} {count.suffix ?? 'new'}
       </Pill>
     )

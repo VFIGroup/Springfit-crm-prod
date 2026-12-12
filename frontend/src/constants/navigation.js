@@ -55,7 +55,7 @@ export const NAV_SECTIONS = [
         label: 'Notifications',
         path: '/notifications',
         icon: BellIcon,
-        count: { key: 'notifications', style: 'pill' },
+        count: { key: 'notifications', style: 'pill', solid: true },
       },
       { label: 'Pipeline', path: '/pipeline', icon: PipelineIcon, permissions: ['lead.view'] },
       {
