@@ -130,8 +130,10 @@ note "Distributor place". A flag containing NEW → purpose `new_shop`, otherwis
    plain rows of text, keeping Excel row positions. Date cells arrive as serial numbers.
 2. **Check** `POST /visits/travel-plans/check` (`checkTravelPlans`): reads the plans, matches the
    executive and every shop name, and returns days, stops and shops. **Saves nothing.**
-3. **Review page**: the manager fixes the executive if needed and decides each unclear shop.
-   Counting rules live in `frontend/src/pages/visits/travelPlanLogic.js`.
+3. **Review page**: the manager fixes the executive if needed. Every shop defaults to the name as
+   written (or its matched dealer); names that only look like a dealer can be linked to it with
+   one click, but nothing has to be picked. Counting rules live in
+   `frontend/src/pages/visits/travelPlanLogic.js` (`initialDecision`).
 4. **Schedule** `POST /visits/travel-plans` (`scheduleTravelPlans`): creates the visits (to
    dealers, or to new stores by the name written that day) and one `TravelPlan` record per
    executive, notifies each executive, and remembers the dealer picks. **No dealers are added.**
@@ -158,8 +160,10 @@ guesses and the manager picks. People outside the manager's scope are never matc
 - **matched** (used without asking): a dealer in the same city with score ≥ 0.85 and 0.1 ahead
   of the next one; or the only same-city dealer with exactly that name; or a dealer this name
   was picked for before (`Dealer.aliases`).
-- **choose** (manager must pick): a same-city dealer scoring ≥ 0.6, or a dealer in another city
-  with the same name (≥ 0.95). Two dealers with the same name always ask.
+- **choose** ("Look like a dealer"): a same-city dealer scoring ≥ 0.6, or a dealer in another
+  city with the same name (≥ 0.95), or two dealers with the same name. Visited as a new store
+  by the name written in the sheet unless the manager links one of the suggested dealers (the
+  user asked on 2026-12-14 not to be made to pick).
 - **new** ("New store", not a dealer): anything else. Its visits are store visits (see "New
   stores" above). In the page, "Not a dealer" is the choice for this; the body sends
   `shops[key] = { store: { name, city, state } }` and each visit's own written `name`.
@@ -238,6 +242,8 @@ public: never commit real dealer contacts, staff lists or uploaded plans.
 
 ## Changes
 
+- **2026-12-14**: Names that only look like a dealer no longer block scheduling: they default to
+  the name as written, with the similar dealers offered as optional links.
 - **2026-12-14**: Travel plans no longer add unknown shops as dealers. Names not in the dealer
   list are visited as written (`Visit.store`, "New store" tag); `TravelPlan.newShopCount` became
   `newStoreCount`; the schedule body's `{ create }` became `{ store }`.

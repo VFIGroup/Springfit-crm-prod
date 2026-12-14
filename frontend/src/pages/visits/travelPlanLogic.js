@@ -11,11 +11,13 @@
 export const NEW = 'new'
 export const SKIP = 'skip'
 
-/** The first choice for each shop: matched -> that dealer, not a dealer -> a new store, unsure -> ask. */
+/**
+ * The first choice for each shop: matched -> that dealer; anything else (including a name that only
+ * looks like a dealer) -> the store as written in the sheet. The manager may link it to a dealer.
+ */
 export function initialDecision(shop) {
   if (shop.kind === 'matched' && shop.dealer) return shop.dealer.id
-  if (shop.kind === 'new') return NEW
-  return ''
+  return NEW
 }
 
 /** Keeps choices already made for shops that are still there; new shops get their first choice. */

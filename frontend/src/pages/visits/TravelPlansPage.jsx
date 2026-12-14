@@ -525,9 +525,9 @@ function StopChip({ stop, outcome, onJump }) {
 // ---- Shops ----------------------------------------------------------------------------------
 
 const SHOP_TABS = [
-  { key: 'choose', label: 'To pick' },
+  { key: 'choose', label: 'Look like a dealer' },
   { key: 'new', label: 'New stores' },
-  { key: 'matched', label: 'Matched' },
+  { key: 'matched', label: 'Matched dealers' },
 ]
 
 function ShopsPanel({ ref, shops, decisions, onDecide, dealers, dealerById }) {
@@ -559,7 +559,7 @@ function ShopsPanel({ ref, shops, decisions, onDecide, dealers, dealerById }) {
     <Card className="gap-4">
       <CardHeader
         title="Shops in these plans"
-        subtitle="Dealers that matched are used as they are. Pick the right dealer where it’s unclear. Stores that aren’t dealers are visited by the name written in the plan; nothing is added to Dealers."
+        subtitle="Every shop is visited by the name written in the plan, and nothing is added to Dealers. Names that match one of our dealers are linked to it. Where a name only looks like a dealer, you can link it with one click, or leave it as written."
       />
       <LeadViewTabs views={SHOP_TABS} value={tab} counts={counts} onChange={setTab} label="Shop groups" small />
       {listed.length === 0 ? (
@@ -580,7 +580,7 @@ function ShopRow({ shop, value, onChange, dealers, dealerById }) {
   const candidateIds = new Set(shop.candidates.map((candidate) => candidate.id))
   const hint = (dealer) => [dealer.code, placeLine(dealer)].filter(Boolean).join(' · ')
   const options = [
-    { value: NEW, label: 'Not a dealer: visit as a new store', hint: shop.city, group: 'Choices' },
+    { value: NEW, label: 'Keep as written (new store)', hint: shop.city, group: 'Choices' },
     { value: SKIP, label: 'Don’t schedule these visits', group: 'Choices' },
     ...shop.candidates.map((dealer) => ({
       value: dealer.id,
@@ -596,7 +596,8 @@ function ShopRow({ shop, value, onChange, dealers, dealerById }) {
   const chosen = value && value !== NEW && value !== SKIP ? dealerById.get(value) : null
   // One-click picks for unclear names: shops in the same city first (others only if none).
   const local = shop.candidates.filter((dealer) => dealer.sameCity)
-  const quick = shop.kind === 'choose' ? (local.length > 0 ? local : shop.candidates).slice(0, 3) : []
+  // Offered while the name is still kept as written (or undecided).
+  const quick = shop.kind === 'choose' && (!value || value === NEW) ? (local.length > 0 ? local : shop.candidates).slice(0, 3) : []
 
   return (
     <li data-shop={shop.key} className={cn('flex flex-wrap items-center gap-3 px-4 py-3', !value && 'bg-sun/30')}>
@@ -609,8 +610,9 @@ function ShopRow({ shop, value, onChange, dealers, dealerById }) {
           {shop.city || 'No city'} · {plural(shop.visits, 'visit')}
           {shop.aliases.length > 0 && ` · also written “${shop.aliases.join('”, “')}”`}
         </span>
-        {quick.length > 0 && !value && (
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {quick.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <span className="text-[0.75rem] text-muted">{value === NEW ? 'Kept as written. Is it one of these dealers?' : 'Is it one of these dealers?'}</span>
             {quick.map((dealer) => (
               <button
                 key={dealer.id}
@@ -621,13 +623,15 @@ function ShopRow({ shop, value, onChange, dealers, dealerById }) {
                 {dealer.name} <span className="font-normal text-muted">· {hint(dealer)}</span>
               </button>
             ))}
-            <button
-              type="button"
-              onClick={() => onChange(NEW)}
-              className={cn('inline-flex cursor-pointer items-center gap-1 rounded-full border border-dashed border-sky-ink/40 bg-surface px-2.5 py-1 text-[0.75rem] font-semibold text-sky-ink hover:border-sky-ink', focusRing)}
-            >
-              <FlagIcon size={12} /> Not a dealer
-            </button>
+            {!value && (
+              <button
+                type="button"
+                onClick={() => onChange(NEW)}
+                className={cn('inline-flex cursor-pointer items-center gap-1 rounded-full border border-dashed border-sky-ink/40 bg-surface px-2.5 py-1 text-[0.75rem] font-semibold text-sky-ink hover:border-sky-ink', focusRing)}
+              >
+                <FlagIcon size={12} /> Not a dealer
+              </button>
+            )}
           </div>
         )}
         {chosen && shop.kind !== 'matched' && <span className="mt-0.5 truncate text-[0.75rem] text-mint-ink">→ {chosen.name} · {hint(chosen)}</span>}
