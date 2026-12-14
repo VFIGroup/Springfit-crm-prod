@@ -8,6 +8,7 @@ import { sendSuccess } from '#utils/api-response.js';
 import * as planService from './beat-plan.service.js';
 import * as dealerService from './dealer.service.js';
 import * as photoService from './photo.service.js';
+import * as travelPlanService from './travel-plan.service.js';
 import * as v from './visit.validation.js';
 import * as visitService from './visit.service.js';
 import { getVisitSettings, saveVisitSettings } from './visit-settings.model.js';
@@ -81,6 +82,25 @@ visitRouter.get('/photos/:id', anyVisitAccess, noStore, validate(v.photoIdSchema
 
 visitRouter.get('/team-map', viewers, noStore, validate(v.teamMapSchema), async (req, res) => {
   sendSuccess(res, { data: await visitService.teamMap(req.user, req.query) });
+});
+
+// Travel plans: managers upload Excel plans, check them, then schedule them (before '/:id').
+const managers = requirePermission(P.VISIT_MANAGE);
+visitRouter.get('/travel-plans', managers, noStore, async (req, res) => {
+  sendSuccess(res, { data: { travelPlans: await travelPlanService.listTravelPlans(req.user) } });
+});
+visitRouter.post('/travel-plans/check', managers, validate(v.checkTravelPlansSchema), async (req, res) => {
+  sendSuccess(res, { data: await travelPlanService.checkTravelPlans(req.user, req.body) });
+});
+visitRouter.post('/travel-plans', managers, validate(v.scheduleTravelPlansSchema), async (req, res) => {
+  const result = await travelPlanService.scheduleTravelPlans(req.user, req.body);
+  sendSuccess(res, { statusCode: 201, message: 'Visits scheduled', data: result });
+});
+visitRouter.post('/travel-plans/:id/withdraw', managers, validate(v.travelPlanIdSchema), async (req, res) => {
+  sendSuccess(res, {
+    message: 'Travel plan withdrawn',
+    data: { travelPlan: await travelPlanService.withdrawTravelPlan(req.user, req.params.id) },
+  });
 });
 
 visitRouter.get('/', anyVisitAccess, noStore, validate(v.listVisitsSchema), async (req, res) => {

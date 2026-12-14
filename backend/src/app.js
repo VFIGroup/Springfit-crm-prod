@@ -19,9 +19,11 @@ import apiRoutes from './routes.js';
 
 // Auth payloads are tiny; a small limit stops oversized-body attacks early.
 const JSON_BODY_LIMIT = '10kb';
-// The few routes that legitimately send more: a dealer spreadsheet, a week's beat plan, GPS points.
+// The few routes that legitimately send more: spreadsheets (dealers, travel plans), a week's beat
+// plan, GPS points.
 const LARGER_JSON_BODIES = [
   { prefix: `${API_PREFIX}/dealers/import`, limit: '3mb' },
+  { prefix: `${API_PREFIX}/visits/travel-plans`, limit: '3mb' },
   { prefix: `${API_PREFIX}/beat-plans`, limit: '100kb' },
   { prefix: `${API_PREFIX}/visits/my-day/pings`, limit: '64kb' },
 ].map((route) => ({ ...route, parse: express.json({ limit: route.limit }) }));

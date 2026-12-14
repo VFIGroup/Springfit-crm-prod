@@ -5,6 +5,7 @@ import {
   DEALER_SORTS,
   DEALER_STATUSES,
   DEALER_TYPES,
+  TRAVEL_PLAN_LIMITS,
   VISIT_FREQUENCIES,
   VISIT_PURPOSE_KEYS,
   VISIT_STATUSES,
@@ -30,6 +31,7 @@ export const visitIdSchema = { params: idParams('Visit id') };
 export const dealerIdSchema = { params: idParams('Dealer id') };
 export const planIdSchema = { params: idParams('Beat plan id') };
 export const photoIdSchema = { params: idParams('Photo id') };
+export const travelPlanIdSchema = { params: idParams('Travel plan id') };
 
 // ---- Visits ----
 
@@ -242,4 +244,78 @@ export const approvePlanSchema = {
 export const rejectPlanSchema = {
   params: idParams('Beat plan id'),
   body: z.object({ comment: text(500).min(2, 'Say what needs to change') }),
+};
+
+// ---- Travel plans (Excel uploads) ----
+
+const L = TRAVEL_PLAN_LIMITS;
+
+/** The files as the browser read them: each sheet's rows of cell text. */
+export const checkTravelPlansSchema = {
+  body: z.object({
+    files: z
+      .array(
+        z.object({
+          name: text(200),
+          sheets: z
+            .array(
+              z.object({
+                name: text(100).default(''),
+                rows: z
+                  .array(z.array(z.string().max(500)).max(L.cellsPerRow, 'Too many columns'))
+                  .max(L.rowsPerSheet, `Keep each sheet under ${L.rowsPerSheet} rows`),
+              }),
+            )
+            .min(1)
+            .max(L.sheetsPerFile, `Keep each file under ${L.sheetsPerFile} sheets`),
+        }),
+      )
+      .min(1, 'Choose a file')
+      .max(L.files, `Upload up to ${L.files} files at a time`),
+    // Plan key -> the executive picked for it on the page.
+    people: z.record(z.string().max(300), objectId('Person')).optional(),
+  }),
+};
+
+export const scheduleTravelPlansSchema = {
+  body: z.object({
+    plans: z
+      .array(
+        z.object({
+          assignedTo: objectId('Person'),
+          fileName: text(200).optional(),
+          sheet: text(100).optional(),
+          visits: z
+            .array(
+              z.object({
+                date: day,
+                shop: z.string().min(1).max(300),
+                purpose: z.enum(VISIT_PURPOSE_KEYS).optional(),
+                note: text(500).optional(),
+                order: z.number().int().min(0).max(499).optional(),
+              }),
+            )
+            .min(1)
+            .max(L.visitsPerPlan, `Up to ${L.visitsPerPlan} visits per person`),
+        }),
+      )
+      .min(1, 'Nothing to schedule')
+      .max(L.plans),
+    // Shop key -> the dealer it is, or a new shop to add.
+    shops: z.record(
+      z.string().max(300),
+      z.union([
+        z.object({ dealerId: objectId('Shop') }).strict(),
+        z
+          .object({
+            create: z.object({
+              name: text(120).min(2, 'Shop name is too short'),
+              city: text(80).default(''),
+              state: text(80).default(''),
+            }),
+          })
+          .strict(),
+      ]),
+    ),
+  }),
 };

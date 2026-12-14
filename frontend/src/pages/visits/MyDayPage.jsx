@@ -438,6 +438,9 @@ function VisitRow({ visit, number, position }) {
           {visit.source === 'manual' && visit.createdBy && visit.status === 'planned' && (
             <span className="text-[0.6875rem] text-muted">Added</span>
           )}
+          {visit.source === 'travel_plan' && visit.status === 'planned' && (
+            <span className="text-[0.6875rem] text-muted">Travel plan</span>
+          )}
         </div>
         <ChevronRightIcon size={18} className="flex-none text-muted transition-transform group-hover:translate-x-0.5" />
       </Link>

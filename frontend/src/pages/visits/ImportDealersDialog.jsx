@@ -6,6 +6,7 @@ import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { saveFile } from '../../lib/api'
+import { parseCsv } from '../../lib/spreadsheet'
 
 const MAX_ROWS = 2000
 const CHUNK = 250 // keeps each request well under the server's upload limit
@@ -32,39 +33,6 @@ const HEADERS = {
   executive: ['executive', 'sales executive', 'executive email', 'field executive', 'assigned to', 'exec'],
 }
 const TEMPLATE = 'code,name,type,status,brands,contact,phone,email,gstin,address,area,city,state,pincode,location,executive\n,Sharma Furniture,Partner,Active,springfit,Ramesh Sharma,9876543210,,,"12 Main Market",Lajpat Nagar,Delhi,Delhi,110024,"28.5677, 77.2433",ravi@company.in\n'
-
-/** Splits CSV text into rows of cells (handles quotes, commas and new lines inside quotes). */
-function parseCsv(text) {
-  const rows = []
-  let row = []
-  let cell = ''
-  let quoted = false
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index]
-    if (quoted) {
-      if (char === '"' && text[index + 1] === '"') {
-        cell += '"'
-        index += 1
-      } else if (char === '"') quoted = false
-      else cell += char
-    } else if (char === '"') quoted = true
-    else if (char === ',') {
-      row.push(cell)
-      cell = ''
-    } else if (char === '\n' || char === '\r') {
-      if (char === '\r' && text[index + 1] === '\n') index += 1
-      row.push(cell)
-      rows.push(row)
-      row = []
-      cell = ''
-    } else cell += char
-  }
-  if (cell || row.length) {
-    row.push(cell)
-    rows.push(row)
-  }
-  return rows.filter((cells) => cells.some((value) => value.trim()))
-}
 
 function toRows(text) {
   const [header = [], ...lines] = parseCsv(text.replace(/^﻿/, ''))

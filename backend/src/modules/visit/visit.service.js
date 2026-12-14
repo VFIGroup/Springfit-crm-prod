@@ -13,6 +13,7 @@ import {
   LOCATION_SOURCES,
   MAX_STOPS_PER_DAY,
   MAX_USABLE_ACCURACY_M,
+  SCHEDULE_AHEAD_DAYS,
   VISIT_FREQUENCIES,
   VISIT_PURPOSES,
   VISIT_SOURCES,
@@ -50,7 +51,6 @@ import { getVisitSettings } from './visit-settings.model.js';
 const MAX_RANGE_DAYS = 62;
 const LIST_LIMIT = 500;
 const TRAIL_MAX_POINTS = 400;
-const SCHEDULE_AHEAD_DAYS = 90;
 
 const dayLabel = new Intl.DateTimeFormat('en-GB', {
   weekday: 'short',

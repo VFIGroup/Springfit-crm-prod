@@ -157,6 +157,22 @@ export const usePlanAction = () =>
   useVisitMutation(({ id, action, body }) => api.post(`/beat-plans/${id}/${action}`, body ?? {}).then((res) => res.data.plan))
 export const useDiscardPlan = () => useVisitMutation((id) => api.delete(`/beat-plans/${id}`).then(data))
 
+/** Uploaded travel plans (Excel), newest first, with how their visits are going. */
+export function useTravelPlans({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.travelPlans,
+    queryFn: ({ signal }) => api.get('/visits/travel-plans', { signal }).then((res) => res.data.travelPlans),
+    enabled,
+  })
+}
+
+/** Reads uploaded sheets and matches executives and shops. Saves nothing. */
+export const useCheckTravelPlans = () =>
+  useMutation({ mutationFn: (body) => api.post('/visits/travel-plans/check', body).then(data) })
+export const useScheduleTravelPlans = () => useVisitMutation((body) => api.post('/visits/travel-plans', body).then(data))
+export const useWithdrawTravelPlan = () =>
+  useVisitMutation((id) => api.post(`/visits/travel-plans/${id}/withdraw`).then((res) => res.data.travelPlan))
+
 export function useSaveVisitSettings() {
   const queryClient = useQueryClient()
   return useMutation({

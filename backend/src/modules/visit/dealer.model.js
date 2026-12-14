@@ -50,6 +50,9 @@ const dealerSchema = new mongoose.Schema(
     region: { type: ObjectId, ref: 'Region', default: null },
     visitFrequency: { type: String, enum: VISIT_FREQUENCIES, default: 'weekly' },
     notes: { type: String, trim: true, maxlength: 1000, default: '' },
+    // Other names this shop goes by in managers' travel plans, as "NAME|CITY" keys
+    // ("SHIVA AGENCY|BENGALURU"), saved when someone picks this shop for that name.
+    aliases: { type: [String], default: [] },
     photo: { type: ObjectId, ref: 'VisitPhoto', default: null },
 
     lastVisitAt: { type: Date, default: null },

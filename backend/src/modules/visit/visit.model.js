@@ -27,7 +27,8 @@ const visitSchema = new mongoose.Schema(
     plannedDate: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
     source: { type: String, enum: Object.values(VISIT_SOURCES), default: VISIT_SOURCES.MANUAL },
     plan: { type: ObjectId, ref: 'BeatPlan', default: null },
-    order: { type: Number, default: 0 }, // position in the day's beat plan
+    travelPlan: { type: ObjectId, ref: 'TravelPlan', default: null }, // the upload that made it
+    order: { type: Number, default: 0 }, // position in the day's beat plan (or travel plan)
     purpose: { type: String, enum: VISIT_PURPOSE_KEYS, default: 'routine' },
     note: { type: String, trim: true, maxlength: 500, default: '' }, // instructions from whoever scheduled it
     status: { type: String, enum: Object.values(VISIT_STATUSES), default: VISIT_STATUSES.PLANNED },
@@ -65,6 +66,10 @@ visitSchema.index({ plannedDate: 1, status: 1 });
 visitSchema.index({ team: 1, plannedDate: 1 });
 visitSchema.index({ region: 1, plannedDate: 1 });
 visitSchema.index({ dealer: 1, plannedDate: -1 });
+visitSchema.index(
+  { travelPlan: 1, status: 1 },
+  { partialFilterExpression: { travelPlan: { $type: 'objectId' } } },
+);
 // A beat plan creates each (shop, day) visit once, however often generation runs.
 visitSchema.index(
   { plan: 1, dealer: 1, plannedDate: 1 },

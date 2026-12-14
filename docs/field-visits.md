@@ -1,0 +1,227 @@
+# Field visits module
+
+How field sales visits work in the CRM: dealers (shops), beat plans, travel plans, the field app
+(My day), check-ins and the manager screens. Read this before changing anything under
+`backend/src/modules/visit/` or `frontend/src/pages/visits/`, and update it in the same change.
+
+## Who uses it
+
+| Permission     | Who                                    | What they can do                                                                                     |
+| -------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `visit.field`  | Field Sales Executive role             | My day: start/end the day, check in with a photo, feedback, check out. Add a shop where they stand. |
+| `visit.view`   | Managers                               | Visits page, team map, dealers, beat plans, all within their scope.                                 |
+| `visit.manage` | Managers who plan                      | Schedule visits, approve beat plans, add/edit/import dealers, upload travel plans.                  |
+
+Super Admin has every permission. Scope works like leads: `own` (only themselves), `team`,
+`region` or `all`. Visits, beat plans and travel plans carry `assignedTo`, `team` and `region`
+copied from the executive. Dealers list several executives in `assignedTo` (an array), and
+"own" means "I am one of them" (`dealerInScope`, `dealerScopeFilter` in `visit.helpers.js`).
+
+## Data (MongoDB collections)
+
+| Model           | File                     | What it is                                                                                                  |
+| --------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `Dealer`        | `dealer.model.js`        | A shop. `type` partner / exclusive, `status` active / prospect ("New shop") / inactive, GeoJSON `location`, `aliases`. |
+| `Visit`         | `visit.model.js`         | One visit to one shop on one day (`plannedDate` "YYYY-MM-DD", IST). planned → in_progress → completed; or missed / cancelled. |
+| `WorkDay`       | `visit.model.js`         | An executive's working day (Start day → End day) with distance travelled.                                    |
+| `LocationPing`  | `visit.model.js`         | GPS points while a day is running. Deleted after `LOCATION_KEEP_DAYS` (90).                                  |
+| `VisitPhoto`    | `visit.model.js`         | Check-in and new-shop photos (file in disk/S3 storage; links are short-lived, after a scope check).         |
+| `BeatPlan`      | `beat-plan.model.js`     | A weekly route (stops per weekday). draft → pending → active (or rejected); a new version supersedes.        |
+| `TravelPlan`    | `travel-plan.model.js`   | One uploaded Excel travel plan for one executive; its visits point back to it (`Visit.travelPlan`).          |
+| `VisitSettings` | `visit-settings.model.js`| Check-in radius (200 m) and "short visit" minutes (5).                                                     |
+| `VisitCounter`  | `dealer.model.js`        | Sequences; `dealer` gives dealer codes `D-0001`, `D-0002`…                                                  |
+
+### Visit sources and order
+
+`Visit.source` says where a visit came from (`VISIT_SOURCES` in `constants/visits.js`):
+
+- `plan`: made by an active beat plan (`generatePlanVisits`, for `PLAN_DAYS_AHEAD` = 7 days).
+  A unique index stops one plan creating the same shop/day twice.
+- `manual`: added by hand (Schedule visit dialog, or an executive adding a shop to today).
+- `travel_plan`: from an uploaded Excel travel plan (see below).
+
+`Visit.order` sorts a day: beat plan stops are 0, 1, 2…, travel plan stops 500 + their column
+position, manual additions 1000.
+
+### Days and times
+
+All "days" are IST calendar days as strings (`istDay()`, `addDays()` in `visit.helpers.js`).
+Never store or compare visit days as Date objects. Visits can be scheduled from today up to
+`SCHEDULE_AHEAD_DAYS` (90) ahead.
+
+## Background jobs (`visit-jobs.js`)
+
+Started from `server.js`, run every 10 minutes, safe to repeat:
+
+- beat plans → planned visits for the next 7 days;
+- planned visits whose day has passed → `missed`;
+- visits still "at the shop" after midnight → closed automatically (`checkOut.auto`);
+- working days never ended → ended at the last GPS point.
+
+## Check-in rules
+
+- A live photo is required. The server records GPS position, accuracy and the phone's clock.
+- Further than the check-in radius from the shop's saved location → `checkIn.far` (flagged to
+  managers, not blocked).
+- A shop with no saved location gets the check-in position (`setShopLocation`), unless the GPS
+  reading is worse than `MAX_USABLE_ACCURACY_M` (150 m). This is how new shops get their pin.
+- Only today's visits can be checked into; one open visit at a time.
+
+## Travel plans (bulk scheduling from Excel)
+
+Field managers email a monthly Excel plan per executive. A manager (`visit.manage`) uploads
+them on **Visits → Upload travel plans** (`/visits/travel-plans`), reviews, and schedules all
+the visits at once.
+
+### The sheet format
+
+```
+TOUR PLAN FOR THE MONTH OF DECEMBER 2026
+S.NO | EMPLOYEE NAME | BASE LOCATION | STATE | VISIT MONTH | VISIT DATE | VISIT CITY |
+     NAME OF STORE 1 | NEW/ROUTINE VISIT | … | NAME OF STORE 6 | NEW/ROUTINE VISIT | TOTAL STORE VISIT
+1    | ARUN KM       | BANGALORE     | KARNATAKA | DECEMBER | 01.12.2026 | BANGALORE |
+     LOTUS FURNITURE | NEW | MAPLE DECOR | ROUTINE | …
+```
+
+Columns are found by their **headings** (`columnRole` / `findColumns` in
+`travel-plan.parse.js`), in the first 15 rows, so the order and the number of store columns can
+change. The header row needs a date column and at least one store column.
+
+- Store columns: headings with STORE, SHOP, DEALER, OUTLET, PARTY, COUNTER, RETAILER or CUSTOMER.
+  A NEW/ROUTINE (or VISIT TYPE / PURPOSE) column right after a store column is its flag.
+- TOTAL…, S.NO, CODE and BASE LOCATION / HQ columns are ignored. VISIT CITY (or CITY, PLACE,
+  AREA, ROUTE…) is the city; STATE, MONTH and EMPLOYEE / EXECUTIVE / NAME are read too.
+- A blank employee cell takes the name above (merged cells). Without an employee column, the
+  sheet's name is used ("arun k m"), unless it is a generic name like "Sheet1".
+- One file can hold several sheets; one sheet can hold several employees. Each (sheet, employee)
+  becomes one plan. `.xlsx` and `.csv` are read; old `.xls` files must be saved as `.xlsx`.
+
+Dates (`parseDay`), always day-first (Indian style): `01.12.2026`, `1/12/26`, `2026-12-01`,
+`1 Dec 2026`, `Dec 1`, `1st Dec`, `Mon 1 Dec`, an Excel date number (`46357`), or just `5` with the month
+taken from the title or the month column. Weekday words are ignored.
+
+Not shops (skipped, shown struck through): `NEW DEALER SEARCH`, `MONTH END CLOSING`, meetings,
+training, leave, `SUNDAY`, a lone `NEW`/`ROUTINE`, and similar (`NOT_A_SHOP`). A day whose city
+is `SUNDAY`, `HOLIDAY`, `LEAVE` or `WEEK OFF` is a day off. Text in brackets is taken off the
+name and kept as the visit note: `A K TRADERS [DISTRIBUTOR PLACE]` → shop "A K TRADERS",
+note "Distributor place". A flag containing NEW → purpose `new_shop`, otherwise `routine`.
+
+### How it works
+
+1. **Browser** (`frontend/src/lib/spreadsheet.js`) unzips the .xlsx with the browser's
+   `DecompressionStream` and reads the XML with `DOMParser`. No spreadsheet library. It sends
+   plain rows of text, keeping Excel row positions. Date cells arrive as serial numbers.
+2. **Check** `POST /visits/travel-plans/check` (`checkTravelPlans`): reads the plans, matches the
+   executive and every shop name, and returns days, stops and shops. **Saves nothing.**
+3. **Review page**: the manager fixes the executive if needed and decides each unclear shop.
+   Counting rules live in `frontend/src/pages/visits/travelPlanLogic.js`.
+4. **Schedule** `POST /visits/travel-plans` (`scheduleTravelPlans`): creates new shops, the
+   visits and one `TravelPlan` record per executive, notifies each executive, and remembers the
+   picks.
+5. **Withdraw** `POST /visits/travel-plans/:id/withdraw`: cancels that upload's visits that are
+   still planned for today or later. Done and missed visits, and the shops it added, stay.
+   `GET /visits/travel-plans` lists the latest 50 uploads with live visit counts.
+
+### Matching
+
+**Executive** (`matchPerson`): field executives in the manager's scope. Same name ignoring
+spaces and case ("ARUN K M" = "Arun KM") matches; otherwise close names are offered as
+guesses and the manager picks. People outside the manager's scope are never matched.
+
+**Shop** (`matchShop`, `nameScore`): every shop name is compared with the dealers in scope.
+
+- Names are tidied: uppercase, accents off, punctuation off, single letters joined
+  (`A K TRADERS` → `AK TRADERS`). Cities use one spelling (`BANGALORE` → `BENGALURU`,
+  `MYSORE` → `MYSURU`… see `CITY_ALIASES`).
+- Words allow a slip or a cut-off ending (`VELVIT`≈`VELVET`, `INTERIO`≈`INTERIOR`,
+  `HOMES`≈`HOME`). Common words (furniture, home, enterprises, sri…) count for little.
+- Scores: same name = 1; one name wholly inside the other ("BANSAL FURNITURE" in "Bansal
+  furniture rajajinagar") ≈ 0.9; nothing telling in common ≤ 0.4. A leftover word that is the dealer's area
+  adds 0.05 (to pick the right branch).
+- **matched** (used without asking): a dealer in the same city with score ≥ 0.85 and 0.1 ahead
+  of the next one; or the only same-city dealer with exactly that name; or a dealer this name
+  was picked for before (`Dealer.aliases`).
+- **choose** (manager must pick): a same-city dealer scoring ≥ 0.6, or a dealer in another city
+  with the same name (≥ 0.95). Two dealers with the same name always ask.
+- **new**: anything else. It is added as a "New shop" (status prospect, type partner, no pin,
+  assigned to the executive, note "Added from a travel plan") only when the plan is scheduled
+  and only if a visit actually uses it.
+- New names that are the same shop spelled two ways in one city (score ≥ 0.95, e.g. `ORCHID
+  FURNISHING` / `ORCHID FURNISHINGS`) become one shop ("also written …").
+- A dealer code typed as the name (`D-0042`) matches that dealer.
+
+**Remembered picks**: when visits are scheduled, every existing dealer used stores the plan's
+`"NAME|CITY"` key in `Dealer.aliases` (latest 30). Next month the same name matches on its own.
+A wrong pick is fixed by picking the right shop next time (two remembered dealers → it asks
+again).
+
+### Safety rules (checked again on schedule; never trust the page)
+
+- Executives and dealers must be in the actor's scope (400 `ASSIGNEE_OUT_OF_SCOPE`, 404).
+- Every shop used needs a decision (400 `SHOP_NOT_CHOSEN`).
+- Past days, days beyond 90 days, inactive shops, and a visit the person already has (same shop,
+  same day, not cancelled) are skipped and counted. Uploading the same plan twice adds nothing.
+- A new shop whose name and city already exist is reused, not created again.
+- Limits (`TRAVEL_PLAN_LIMITS`): 20 files, 30 sheets per file, 500 rows, 60 columns, 50 plans,
+  400 visits per person, 3000 per upload. Express accepts 3 MB for `/visits/travel-plans`
+  (`LARGER_JSON_BODIES` in `app.js`), but the proxy in front of it stops bodies over 1 MB, so the
+  page refuses to send more than about 900 KB ("upload fewer files"). A monthly plan is ~10 KB.
+- Shop keys are `NAME|CITY` with only A–Z, 0–9 and spaces, because the body sanitizer drops
+  object keys containing `.` or starting with `$`.
+
+## API
+
+All under `/api/v1`. `field` = `visit.field`; `viewers` = view or manage; `managers` = `visit.manage`.
+
+| Method and path                          | Who          | What                                     |
+| ---------------------------------------- | ------------ | ---------------------------------------- |
+| GET `/visits/config`                     | any visit    | Labels, purposes, settings, today        |
+| GET `/visits/people`                     | viewers      | Field executives in scope                |
+| GET/PATCH `/visits/settings`             | any / Super Admin | Check-in radius, short-visit minutes |
+| GET `/visits/my-day`, POST `/my-day/start`, `/my-day/end`, `/my-day/pings` | field | The field app |
+| POST `/visits/photos` / GET `/visits/photos/:id` | field or manager / any visit | Upload a JPEG/WebP (max 4 MB); get a short-lived link (scope checked) |
+| GET `/visits/team-map`                   | viewers      | Where everyone is on a day               |
+| GET `/visits/travel-plans`               | managers     | Latest uploads with visit counts         |
+| POST `/visits/travel-plans/check`        | managers     | Read and match uploaded sheets (no save) |
+| POST `/visits/travel-plans`              | managers     | Schedule the confirmed visits            |
+| POST `/visits/travel-plans/:id/withdraw` | managers     | Cancel an upload's planned visits        |
+| GET `/visits`, POST `/visits`            | any / field or manager | List a day or range; add a visit |
+| GET `/visits/:id`, POST `/:id/check-in`, `/:id/check-out`, PATCH `/:id/feedback` | field | One visit |
+| POST `/visits/:id/cancel`, `/:id/reschedule` | field or manager | Cancel or move a visit         |
+| GET/POST `/dealers`, POST `/dealers/import`, GET/PATCH `/dealers/:id` | see routes | Dealers |
+| `/beat-plans` (list, people, create, update, submit, withdraw, approve, reject, delete) | see routes | Beat plans |
+
+Routes with a fixed path (`/travel-plans`, `/team-map`, `/people`…) must stay **above**
+`/visits/:id` in `visit.routes.js`, or Express treats the word as an id.
+
+## Frontend
+
+| Page / file                                    | Route                  | Notes                                                    |
+| ---------------------------------------------- | ---------------------- | -------------------------------------------------------- |
+| `MyDayPage.jsx`, `FieldVisitPage.jsx`          | `/field`, `/field/visits/:id` | Field app: day, map, check-in (camera), feedback |
+| `VisitsPage.jsx`                               | `/visits`              | Managers: day by person, week grid, tiles, filters       |
+| `TravelPlansPage.jsx`, `TravelPlanHistory.jsx`, `travelPlanLogic.js` | `/visits/travel-plans` | Upload, review, schedule, withdraw |
+| `TeamMapPage.jsx`                              | `/visits/map`          | Live map of the team                                     |
+| `DealersPage.jsx`, `DealerDialog.jsx`, `DealerDrawer.jsx`, `ImportDealersDialog.jsx` | `/dealers` | Table (only the table scrolls), map, import CSV |
+| `BeatPlansPage.jsx`, `BeatPlanEditorPage.jsx`  | `/beat-plans`          | Weekly routes and approvals                              |
+| `api/visits.js`                                | –                      | TanStack Query hooks; every change refreshes `['visits']` |
+| `lib/spreadsheet.js`                           | –                      | `.xlsx`/`.csv` reader (also used by the dealer import)   |
+
+Long pickers use `components/ui/SearchSelect.jsx` (searchable, works inside dialogs).
+
+## Tests
+
+`backend/tests/visits.test.js` (dealers, visits, beat plans, photos, jobs) and
+`backend/tests/travel-plans.test.js` (sheet reading, matching, check/schedule/withdraw, scope).
+They run on an in-memory MongoDB: `cd backend && npm test`.
+
+Use made-up names and numbers in tests and examples (`example.com`, `demo.test`). This repo is
+public: never commit real dealer contacts, staff lists or uploaded plans.
+
+## Changes
+
+- **2026-12-14**: Travel plans: upload managers' monthly Excel plans and schedule them in bulk;
+  remembered shop names (`Dealer.aliases`); `Visit.source = 'travel_plan'`; `TravelPlan` model.
+- **2026-12-14**: Dealer types are Partner / Exclusive partner; distributors removed. 469 dealers
+  imported. Searchable dropdowns (`SearchSelect`).
+- **2026-12-13**: Field visits module: dealers, beat plans, My day with photo check-ins, team map.

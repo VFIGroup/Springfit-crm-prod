@@ -57,6 +57,7 @@ export const queryKeys = {
   planList: (filters) => ['visits', 'plans', filters],
   planOverview: ['visits', 'plans', 'people'],
   plan: (id) => ['visits', 'plan', id],
+  travelPlans: ['visits', 'travel-plans'],
   metaIntegration: ['integrations', 'meta'],
   emailIntegration: ['integrations', 'email'],
   authOptions: ['auth', 'options'],

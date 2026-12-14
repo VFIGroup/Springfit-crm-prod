@@ -34,6 +34,7 @@ const DealersPage = visitPage('DealersPage')
 const FieldVisitPage = visitPage('FieldVisitPage')
 const MyDayPage = visitPage('MyDayPage')
 const TeamMapPage = visitPage('TeamMapPage')
+const TravelPlansPage = visitPage('TravelPlansPage')
 const VisitsPage = visitPage('VisitsPage')
 
 function VisitRoute({ anyOf, children }) {
@@ -63,6 +64,7 @@ const BUILT_PATHS = new Set([
   '/field',
   '/visits',
   '/visits/map',
+  '/visits/travel-plans',
   '/dealers',
   '/beat-plans',
 ])
@@ -106,6 +108,7 @@ function App() {
         />
         <Route path="/visits" element={<VisitRoute anyOf={VISIT_VIEWERS}><VisitsPage /></VisitRoute>} />
         <Route path="/visits/map" element={<VisitRoute anyOf={VISIT_VIEWERS}><TeamMapPage /></VisitRoute>} />
+        <Route path="/visits/travel-plans" element={<VisitRoute anyOf={[P.VISIT_MANAGE]}><TravelPlansPage /></VisitRoute>} />
         <Route path="/dealers" element={<VisitRoute anyOf={VISIT_ANY}><DealersPage /></VisitRoute>} />
         <Route path="/beat-plans" element={<VisitRoute anyOf={VISIT_ANY}><BeatPlansPage /></VisitRoute>} />
         <Route

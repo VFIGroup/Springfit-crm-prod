@@ -16,6 +16,7 @@ import {
   SlidersIcon,
   StoreIcon,
   TimerIcon,
+  UploadIcon,
   XCircleIcon,
 } from '../../components/icons'
 import { Button } from '../../components/ui/Button'
@@ -97,6 +98,11 @@ export function VisitsPage() {
               <Button variant="secondary" onClick={() => setRules(true)} aria-label="Visit rules">
                 <SlidersIcon size={18} /> Rules
               </Button>
+            )}
+            {can(P.VISIT_MANAGE) && (
+              <ButtonLink to="/visits/travel-plans" variant="secondary">
+                <UploadIcon size={18} /> Upload travel plans
+              </ButtonLink>
             )}
             {can(P.VISIT_MANAGE) && (
               <Button onClick={() => setScheduling(true)}>

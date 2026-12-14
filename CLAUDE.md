@@ -1,0 +1,20 @@
+# VFI CRM
+
+Lead CRM (Express 5 + Mongoose in `backend/`, React 19 + Vite + Tailwind v4 in `frontend/`).
+
+## Module docs
+
+Each larger module has a doc in `docs/`. Read it before changing that module, and update it
+(including its "Changes" list) in the same commit:
+
+- `docs/field-visits.md`: dealers, visits, beat plans, travel plans, My day, team map.
+
+## Checks before a commit
+
+- Backend: `npx prettier --write src tests`, `npx eslint src tests scripts`, `npm test`.
+- Frontend: `npx vite build`, `npx oxlint src`, `npm run check:themes`.
+
+## Public repository
+
+Never commit secrets, `.env` files, staff lists, passwords, customer or dealer contact details,
+or uploaded spreadsheets. Tests and examples use made-up data (`example.com`, `demo.test`).

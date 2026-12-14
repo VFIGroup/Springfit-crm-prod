@@ -55,7 +55,24 @@ export const VISIT_STATUS_INFO = Object.freeze([
   { key: VISIT_STATUSES.CANCELLED, label: 'Cancelled', tone: 'neutral' },
 ]);
 
-export const VISIT_SOURCES = Object.freeze({ PLAN: 'plan', MANUAL: 'manual' });
+// plan: made by an approved beat plan; manual: added by hand; travel_plan: from an uploaded Excel travel plan.
+export const VISIT_SOURCES = Object.freeze({ PLAN: 'plan', MANUAL: 'manual', TRAVEL_PLAN: 'travel_plan' });
+
+/** An uploaded travel plan stays "active" until a manager withdraws it (cancelling its planned visits). */
+export const TRAVEL_PLAN_STATUSES = Object.freeze({ ACTIVE: 'active', WITHDRAWN: 'withdrawn' });
+/** Visits can be scheduled up to this many days ahead (by hand or from a travel plan). */
+export const SCHEDULE_AHEAD_DAYS = 90;
+
+/** Limits for one travel-plan upload. */
+export const TRAVEL_PLAN_LIMITS = Object.freeze({
+  files: 20,
+  sheetsPerFile: 30,
+  rowsPerSheet: 500,
+  cellsPerRow: 60,
+  plans: 50,
+  visitsPerPlan: 400,
+  visits: 3000,
+});
 
 export const VISIT_PURPOSES = Object.freeze([
   { key: 'routine', label: 'Routine visit' },
