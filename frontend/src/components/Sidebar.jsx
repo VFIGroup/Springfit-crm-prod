@@ -214,6 +214,7 @@ export function Sidebar({ collapsed = false, onToggleCollapse, onNavigate, onClo
     ...section,
     items: section.items.filter(
       (item) =>
+        !item.hidden &&
         (!item.permissions || canAny(item.permissions)) &&
         (!item.minScope || scopeRank >= SCOPE_RANK[item.minScope]) &&
         !(item.fieldOnly && user?.role?.isSystem),

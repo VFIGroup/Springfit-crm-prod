@@ -25,6 +25,7 @@ import {
  * `end`: highlight only on this exact path (not on pages below it, e.g. /visits vs /visits/map).
  * `minScope`: hide for roles with a narrower data scope (a team map is pointless for "own").
  * `fieldOnly`: hide for Super Admin (it has every permission but doesn't visit shops).
+ * `hidden`: not in the menu for now (the page still opens from links, e.g. the dashboard).
  * `count` names a number from useNavCounts() (api/leads.js); numbers that don't exist yet aren't shown:
  *   'pill'  -> shown as a highlighted "24 new" badge (`suffix` and `tone` change the word and colour)
  *   'plain' -> shown as a quiet number
@@ -64,17 +65,18 @@ export const NAV_SECTIONS = [
         icon: BellIcon,
         count: { key: 'notifications', style: 'pill', solid: true },
       },
-      { label: 'Pipeline', path: '/pipeline', icon: PipelineIcon, permissions: ['lead.view'] },
+      { label: 'Pipeline', path: '/pipeline', icon: PipelineIcon, permissions: ['lead.view'], hidden: true },
       {
         label: 'Follow-ups',
         path: '/follow-ups',
         icon: ClockIcon,
         permissions: ['lead.view'],
         count: { key: 'followUpsDue', style: 'plain' },
+        hidden: true,
       },
-      { label: 'Stores', path: '/stores', icon: StoreIcon, permissions: ['lead.view'] },
-      { label: 'Campaigns', path: '/campaigns', icon: MegaphoneIcon, permissions: ['report.view'] },
-      { label: 'Reports', path: '/reports', icon: ChartIcon, permissions: ['report.view'] },
+      { label: 'Stores', path: '/stores', icon: StoreIcon, permissions: ['lead.view'], hidden: true },
+      { label: 'Campaigns', path: '/campaigns', icon: MegaphoneIcon, permissions: ['report.view'], hidden: true },
+      { label: 'Reports', path: '/reports', icon: ChartIcon, permissions: ['report.view'], hidden: true },
     ],
   },
   {
