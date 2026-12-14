@@ -161,7 +161,7 @@ export function DealersPage() {
           <div className="flex flex-wrap items-center gap-2">
             <SearchField
               label="Search dealers"
-              placeholder="Shop, code, area, contact or phone"
+              placeholder="Shop, code, area or phone"
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value)
@@ -169,7 +169,7 @@ export function DealersPage() {
               }}
               className="h-10 basis-72 gap-2 px-3.5 [&_input]:text-[0.8125rem]"
             />
-            <Select variant="filter" value={params.get('status') ?? ''} onChange={(event) => setParam({ status: event.target.value })} aria-label="Status" className={filterSelect} wrapperClassName="w-40">
+            <Select variant="filter" value={params.get('status') ?? ''} onChange={(event) => setParam({ status: event.target.value })} aria-label="Status" className={filterSelect} wrapperClassName="w-48">
               <option value="">Active and new</option>
               {(lookups.config?.dealerStatuses ?? []).map((item) => (
                 <option key={item.key} value={item.key}>{item.label}</option>
@@ -258,7 +258,7 @@ export function DealersPage() {
         ) : view === 'map' ? (
           <div className="flex flex-col gap-2 px-4 lg:min-h-0 lg:flex-1">
             {data ? (
-              <MapView markers={markers} fitKey={JSON.stringify({ ...filters, type })} className="h-[60dvh] lg:h-auto lg:min-h-0 lg:flex-1" ariaLabel="Map of dealers" />
+              <MapView cooperative="touch" markers={markers} fitKey={JSON.stringify({ ...filters, type })} className="h-[60dvh] lg:h-auto lg:min-h-0 lg:flex-1" ariaLabel="Map of dealers" />
             ) : (
               <Skeleton className="h-[60dvh] rounded-2xl lg:h-auto lg:flex-1" />
             )}

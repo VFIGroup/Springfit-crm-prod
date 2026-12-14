@@ -13,7 +13,7 @@ export function NotFoundPage() {
             The page you're looking for doesn't exist or has moved.
           </p>
         </div>
-        <ButtonLink to="/dashboard">Go to dashboard</ButtonLink>
+        <ButtonLink to="/">Go to home</ButtonLink>
       </div>
     </main>
   )

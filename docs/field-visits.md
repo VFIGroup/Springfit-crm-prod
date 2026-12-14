@@ -231,6 +231,33 @@ Routes with a fixed path (`/travel-plans`, `/team-map`, `/people`…) must stay 
 
 Long pickers use `components/ui/SearchSelect.jsx` (searchable, works inside dialogs).
 
+### Home page and Dashboard for field staff
+
+`HomeRedirect.jsx` picks the home page. Someone with no lead work (`lead.view`, `report.view`,
+`ivr.desk.work`, `ivr.desk.manage`) never sees the Dashboard: the menu item needs one of those
+permissions, and `/` or `/dashboard` sends them to `/field` (with `visit.field`) or `/visits`
+(managers). "Back to home" links point at `/` so they land in the right place.
+
+On the Visits page, people with `own` scope (field executives) don't get the Team map button or
+the "whose visits" filter; they only ever see their own visits.
+
+### Phones (mobile first)
+
+The field team uses the CRM on phones, so check every change at 390 px wide:
+
+- The page must not scroll sideways. Grids that hold cards use `grid-cols-1` (`minmax(0, 1fr)`)
+  so long shop names truncate instead of widening the card.
+- Put the shop name on its own line; tags ("New store") go on the line under it.
+- `index.css` sets `touch-action: manipulation` (no double-tap zoom) and 16 px text in inputs on
+  touch screens (`pointer: coarse`), because iPhones zoom the page into smaller inputs.
+- Maps (`MapView.jsx`) don't take over page scrolling. `cooperative` (default `true`):
+  - On computers, a plain mouse wheel scrolls the page and shows "Hold Ctrl/⌘ and scroll to
+    zoom the map"; Ctrl/⌘ + wheel or pinch zooms.
+  - On phones, one finger scrolls the page and two fingers move the map ("Use two fingers").
+  - `cooperative="touch"` (Dealers map, beat plan editor) only applies the phone rule, so the
+    mouse wheel zooms on computers.
+  - `cooperative={false}` (Team map, pin-drop in the dealer dialog) is a normal full map.
+
 ## Tests
 
 `backend/tests/visits.test.js` (dealers, visits, beat plans, photos, jobs) and
@@ -242,6 +269,9 @@ public: never commit real dealer contacts, staff lists or uploaded plans.
 
 ## Changes
 
+- **2026-12-14**: Field app on phones: no Dashboard for field staff (home is My day), maps no
+  longer zoom while scrolling the page (`MapView` `cooperative`), no zoom into inputs, Visits page
+  hides Team map and the person filter for `own` scope, list rows keep names on their own line.
 - **2026-12-14**: Names that only look like a dealer no longer block scheduling: they default to
   the name as written, with the similar dealers offered as optional links.
 - **2026-12-14**: Travel plans no longer add unknown shops as dealers. Names not in the dealer

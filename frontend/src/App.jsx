@@ -24,7 +24,7 @@ import { LoginPage } from './pages/LoginPage'
 import { NotificationsPage } from './pages/notifications/NotificationsPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PersonProfilePage } from './pages/people/PersonProfilePage'
-import { HomeRedirect } from './pages/visits/HomeRedirect'
+import { DashboardGate, HomeRedirect } from './pages/visits/HomeRedirect'
 
 // Field-visit pages (and the map library) load only when someone opens them.
 const visitPage = (name) => lazy(() => import('./pages/visits/routes').then((module) => ({ default: module[name] })))
@@ -86,7 +86,7 @@ function App() {
       {/* Signed in */}
       <Route path="/change-password" element={<RequireAuth><ChangePasswordPage /></RequireAuth>} />
       <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
-        <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/dashboard" element={<DashboardGate><DashboardPage /></DashboardGate>} />
         <Route path="/leads" element={<RequirePermission anyOf={[P.LEAD_VIEW]}><LeadsPage /></RequirePermission>} />
         <Route
           path="/ivr"

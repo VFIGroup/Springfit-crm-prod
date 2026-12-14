@@ -429,11 +429,11 @@ function VisitRow({ visit, number, position }) {
           <StopBubble number={number} status={visit.status} />
         )}
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="flex min-w-0 items-center gap-1.5">
-            <span className={cn('truncate font-semibold', cancelled && 'line-through')}>{visit.dealer.name}</span>
+          <span className={cn('truncate font-semibold', cancelled && 'line-through')}>{visit.dealer.name}</span>
+          <span className="flex min-w-0 items-center gap-1.5 text-[0.8125rem] text-muted">
             <NewStoreTag dealer={visit.dealer} />
+            <span className="truncate">{detail || ' '}</span>
           </span>
-          <span className="truncate text-[0.8125rem] text-muted">{detail || ' '}</span>
           {visit.status === 'completed' && <CheckInDistance checkIn={visit.checkIn} className="mt-0.5" />}
         </div>
         <div className="flex flex-none flex-col items-end gap-1">

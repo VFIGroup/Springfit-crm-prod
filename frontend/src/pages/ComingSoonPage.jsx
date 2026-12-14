@@ -14,7 +14,7 @@ export function ComingSoonPage({ title }) {
         <p className="text-[0.90625rem] leading-[1.55] text-muted">
           The screen at <span className="font-semibold text-ink-2">{pathname}</span> is coming in a later step.
         </p>
-        <TextLink to="/dashboard">Back to dashboard</TextLink>
+        <TextLink to="/">Back to home</TextLink>
       </div>
     </>
   )

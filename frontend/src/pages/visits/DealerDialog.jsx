@@ -235,6 +235,7 @@ export function DealerDialog({ open, onClose, dealer, onSaved }) {
               </div>
             </div>
             <MapView
+              cooperative={false}
               markers={markers}
               fitKey={point ? 'set' : 'empty'}
               maxFitZoom={16}

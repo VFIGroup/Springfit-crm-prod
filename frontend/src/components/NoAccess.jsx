@@ -11,7 +11,7 @@ export function NoAccess() {
         icon={LockIcon}
         title="You don't have access to this page"
         description="Your role doesn't include it. If you need it for your work, ask your CRM admin."
-        action={<ButtonLink to="/dashboard">Back to dashboard</ButtonLink>}
+        action={<ButtonLink to="/">Back to home</ButtonLink>}
       />
     </Card>
   )

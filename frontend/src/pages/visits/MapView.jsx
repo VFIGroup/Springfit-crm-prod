@@ -58,6 +58,15 @@ function fitTo(map, bounds, maxZoom) {
   else if (bounds.length > 1) map.fitBounds(bounds, { padding: [36, 36], maxZoom })
 }
 
+const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform ?? '')
+
+/**
+ * `cooperative` stops a map inside a scrolling page from catching the scroll (like Google Maps):
+ *   true     phones: one finger scrolls the page, two fingers move and zoom the map;
+ *            computers: the wheel scrolls the page, Ctrl/⌘ + wheel (or a trackpad pinch) zooms.
+ *   'touch'  only the phone rule (a map that fills the screen on a computer).
+ *   false    a normal map (full-page maps, a map you drag to place a pin).
+ */
 export function MapView({
   markers = [],
   lines = [],
@@ -68,6 +77,7 @@ export function MapView({
   zoomControl = true,
   maxFitZoom = 16,
   ariaLabel = 'Map',
+  cooperative = true,
 }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
@@ -83,13 +93,40 @@ export function MapView({
 
   // Create the map once.
   useEffect(() => {
-    const map = L.map(containerRef.current, {
+    const container = containerRef.current
+    const twoFingers = Boolean(cooperative) && L.Browser.mobile
+    const map = L.map(container, {
       center: INDIA,
       zoom: 5,
       zoomControl,
       attributionControl: true,
       scrollWheelZoom: true,
+      // On a phone one finger scrolls the page; two fingers still pan and pinch-zoom the map.
+      dragging: !twoFingers,
     })
+
+    // A short hint on the map when it lets the page have the gesture.
+    let hint = null
+    let hintTimer = 0
+    const showHint = (text) => {
+      hint ??= L.DomUtil.create('div', 'vmap-hint', container)
+      hint.textContent = text
+      hint.classList.add('is-shown')
+      clearTimeout(hintTimer)
+      hintTimer = setTimeout(() => hint?.classList.remove('is-shown'), 1400)
+    }
+    // Runs before Leaflet's own wheel handler (capture), so a plain scroll never reaches it.
+    const onWheel = (event) => {
+      if (event.ctrlKey || event.metaKey) return // Ctrl/⌘ + wheel, or a trackpad pinch: zoom
+      event.stopImmediatePropagation()
+      showHint(MAC ? 'Hold ⌘ and scroll to zoom the map' : 'Hold Ctrl and scroll to zoom the map')
+    }
+    const onTouchMove = (event) => {
+      if (event.touches.length === 1) showHint('Use two fingers to move the map')
+    }
+    if (cooperative === true) container.addEventListener('wheel', onWheel, { capture: true, passive: true })
+    if (twoFingers) container.addEventListener('touchmove', onTouchMove, { passive: true })
+
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>',
@@ -111,13 +148,17 @@ export function MapView({
         pendingFit.current = null
       }
     })
-    observer.observe(containerRef.current)
+    observer.observe(container)
     return () => {
       observer.disconnect()
+      container.removeEventListener('wheel', onWheel, { capture: true })
+      container.removeEventListener('touchmove', onTouchMove)
+      clearTimeout(hintTimer)
       map.remove()
+      hint?.remove()
       mapRef.current = null
     }
-  }, [zoomControl])
+  }, [zoomControl, cooperative])
 
   // Redraw pins, lines and circles.
   useEffect(() => {

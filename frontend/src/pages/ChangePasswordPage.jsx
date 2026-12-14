@@ -85,7 +85,7 @@ export function ChangePasswordPage() {
         newPassword: values.newPassword,
         code: needsCode ? values.code.trim() : undefined,
       })
-      navigate('/dashboard', { replace: true })
+      navigate('/', { replace: true }) // each person's own start page (My day for field staff)
     } catch (error) {
       setErrors(
         error.code === 'INVALID_CURRENT_PASSWORD'
@@ -206,7 +206,7 @@ export function ChangePasswordPage() {
             Sign out
           </Button>
         ) : (
-          <ButtonLink to="/dashboard" variant="ghost" size="lg" className="w-full">
+          <ButtonLink to="/" variant="ghost" size="lg" className="w-full">
             Cancel
           </ButtonLink>
         )}

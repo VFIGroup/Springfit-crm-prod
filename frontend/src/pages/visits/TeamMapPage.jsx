@@ -221,7 +221,7 @@ export function TeamMapPage() {
             </ul>
           </aside>
           <div className="relative min-h-[26rem] lg:min-h-0">
-            <MapView markers={markers} lines={lines} fitKey={`${day}:${selected ?? 'all'}:${people.length}`} className="absolute inset-0 h-full" ariaLabel="Map of the field team" />
+            <MapView cooperative={false} markers={markers} lines={lines} fitKey={`${day}:${selected ?? 'all'}:${people.length}`} className="absolute inset-0 h-full" ariaLabel="Map of the field team" />
             {map.data && markers.length === 0 && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
                 <div className="flex max-w-sm flex-col items-center gap-2 rounded-2xl bg-surface/95 p-5 text-center shadow-card">

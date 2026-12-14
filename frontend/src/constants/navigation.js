@@ -35,7 +35,13 @@ export const NAV_SECTIONS = [
   {
     id: 'main',
     items: [
-      { label: 'Dashboard', path: '/dashboard', icon: GridIcon },
+      // Leads people only: field staff start on My day (pages/visits/HomeRedirect.jsx).
+      {
+        label: 'Dashboard',
+        path: '/dashboard',
+        icon: GridIcon,
+        permissions: ['lead.view', 'report.view', 'ivr.desk.work', 'ivr.desk.manage'],
+      },
       {
         label: 'Leads',
         path: '/leads',

@@ -427,7 +427,7 @@ function PlanEditor({ plan }) {
           {/* The day's route. */}
           <div className="flex flex-col gap-2 border-t border-line p-2 lg:border-t-0 lg:border-l">
             {markers.length > 0 ? (
-              <MapView markers={markers} lines={lines} fitKey={`${selected}:${stops.length}`} className="h-80 lg:h-full lg:min-h-[26rem]" ariaLabel={`Route for ${selected}`} />
+              <MapView cooperative="touch" markers={markers} lines={lines} fitKey={`${selected}:${stops.length}`} className="h-80 lg:h-full lg:min-h-[26rem]" ariaLabel={`Route for ${selected}`} />
             ) : (
               <div className="flex h-60 items-center justify-center rounded-xl bg-page text-[0.8125rem] text-muted lg:h-full">
                 {stops.length ? 'These shops have no location yet' : 'The route shows here'}

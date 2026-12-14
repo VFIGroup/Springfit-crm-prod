@@ -199,3 +199,30 @@
 .vmap-tooltip::before {
   display: none;
 }
+
+/* "Use two fingers to move the map" / "Hold Ctrl and scroll to zoom" (MapView `cooperative`). */
+.vmap-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 1001;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  text-align: center;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--color-night-ink);
+  background: color-mix(in srgb, var(--color-night) 62%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+.vmap-hint.is-shown {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vmap-hint {
+    transition: none;
+  }
+}

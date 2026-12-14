@@ -52,7 +52,9 @@ const panel = 'rounded-2xl border border-line bg-surface shadow-card'
 
 /** Managers' view of field visits: a day by person, or a week at a glance. */
 export function VisitsPage() {
-  const { can } = useAuth()
+  const { can, user } = useAuth()
+  // Field executives see only their own visits: no team map, no "whose visits" filter.
+  const ownOnly = (user?.role?.scope ?? 'own') === 'own'
   const { today, config } = useVisitLookups()
   const [params, setParams] = useSearchParams()
   const view = params.get('view') === 'week' ? 'week' : 'day'
@@ -91,9 +93,11 @@ export function VisitsPage() {
         eyebrow={view === 'week' ? `Week of ${shortDay(from)}` : longDay(day)}
         actions={
           <>
-            <ButtonLink to="/visits/map" variant="secondary">
-              <MapIcon size={18} /> Team map
-            </ButtonLink>
+            {!ownOnly && (
+              <ButtonLink to="/visits/map" variant="secondary">
+                <MapIcon size={18} /> Team map
+              </ButtonLink>
+            )}
             {can(P.SETTINGS_MANAGE) && (
               <Button variant="secondary" onClick={() => setRules(true)} aria-label="Visit rules">
                 <SlidersIcon size={18} /> Rules
@@ -156,18 +160,20 @@ export function VisitsPage() {
           </Button>
         )}
         <div className="ml-auto flex flex-wrap gap-2">
-          <SearchSelect
-            variant="filter"
-            label="Field executive"
-            value={person}
-            onChange={(next) => setParam({ person: next })}
-            options={(people.data ?? []).map((item) => ({ value: item.id, label: item.name, hint: item.team?.name }))}
-            emptyLabel="Everyone"
-            searchPlaceholder="Find a person"
-            minWidth={280}
-            highlight
-            wrapperClassName="w-52"
-          />
+          {!ownOnly && (
+            <SearchSelect
+              variant="filter"
+              label="Field executive"
+              value={person}
+              onChange={(next) => setParam({ person: next })}
+              options={(people.data ?? []).map((item) => ({ value: item.id, label: item.name, hint: item.team?.name }))}
+              emptyLabel="Everyone"
+              searchPlaceholder="Find a person"
+              minWidth={280}
+              highlight
+              wrapperClassName="w-52"
+            />
+          )}
           <Select variant="filter" value={status} onChange={(event) => setParam({ status: event.target.value })} aria-label="Status">
             <option value="">All statuses</option>
             {(config?.visitStatuses ?? []).map((item) => (
@@ -252,7 +258,7 @@ function SummaryTiles({ summary, onFlag }) {
   const flag = params.get('flag')
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-      <Tile icon={StoreIcon} label="Visits" value={summary?.total} hint={summary ? `${summary.people} people` : null} tone="bg-accent-tint text-accent-ink" />
+      <Tile icon={StoreIcon} label="Visits" value={summary?.total} hint={summary ? `${summary.people} ${summary.people === 1 ? 'person' : 'people'}` : null} tone="bg-accent-tint text-accent-ink" />
       <Tile
         icon={CheckCircleIcon}
         label="Done"
@@ -293,8 +299,9 @@ function groupByPerson(visits) {
 
 function DayByPerson({ visits, onOpen }) {
   const groups = useMemo(() => groupByPerson(visits), [visits])
+  // grid-cols-1 is minmax(0, 1fr): each card stays as wide as the screen and long names truncate.
   return (
-    <div className="grid gap-4 xl:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
       {groups.map(({ person, visits: theirs }) => {
         const live = theirs.filter((visit) => visit.status !== 'cancelled')
         const done = live.filter((visit) => visit.status === 'completed').length
@@ -332,11 +339,9 @@ function DayByPerson({ visits, onOpen }) {
                     >
                       {cancelled ? <span className="size-8 flex-none rounded-full border-2 border-dashed border-line" /> : <StopBubble number={number} status={visit.status} />}
                       <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          <span className={cn('truncate font-semibold', cancelled && 'line-through')}>{visit.dealer.name}</span>
-                          <NewStoreTag dealer={visit.dealer} />
-                        </span>
+                        <span className={cn('truncate font-semibold', cancelled && 'line-through')}>{visit.dealer.name}</span>
                         <span className="flex flex-wrap items-center gap-x-2 truncate text-[0.78125rem] text-muted">
+                          <NewStoreTag dealer={visit.dealer} />
                           {visit.checkIn ? (
                             <>
                               <span>
