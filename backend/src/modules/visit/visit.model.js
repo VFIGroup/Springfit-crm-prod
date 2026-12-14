@@ -12,7 +12,21 @@ const fixSchema = {
 };
 
 /**
- * One visit to one shop on one day.
+ * A store that isn't one of our dealers (yet), written as it was in a travel plan: the executive
+ * goes there to pitch it. `key` is "NAME|CITY" (see travel-plan.parse.js) for spotting repeats.
+ */
+const storeSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true, maxlength: 120 },
+    city: { type: String, trim: true, maxlength: 80, default: '' },
+    state: { type: String, trim: true, maxlength: 80, default: '' },
+    key: { type: String, trim: true, maxlength: 300, default: '' },
+  },
+  { _id: false },
+);
+
+/**
+ * One visit to one shop on one day. The shop is a dealer, or a store that isn't a dealer yet.
  * planned -> in_progress (checked in with photo + GPS) -> completed (checked out).
  * A planned visit becomes "missed" after its day; one left open is closed at midnight.
  * `assignedTo`, `team` and `region` work like on leads, so the same scope filters apply.
@@ -22,7 +36,8 @@ const visitSchema = new mongoose.Schema(
     assignedTo: { type: ObjectId, ref: 'User', required: true },
     team: { type: ObjectId, ref: 'Team', default: null },
     region: { type: ObjectId, ref: 'Region', default: null },
-    dealer: { type: ObjectId, ref: 'Dealer', required: true },
+    dealer: { type: ObjectId, ref: 'Dealer', default: null },
+    store: { type: storeSchema, default: null }, // only when `dealer` is null
     // IST calendar day, "2026-12-14". A string, so it never shifts with time zones.
     plannedDate: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
     source: { type: String, enum: Object.values(VISIT_SOURCES), default: VISIT_SOURCES.MANUAL },
@@ -60,6 +75,10 @@ const visitSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
+
+visitSchema.pre('validate', function requireShop() {
+  if (!this.dealer && !this.store?.name) this.invalidate('dealer', 'A visit needs a shop');
+});
 
 visitSchema.index({ assignedTo: 1, plannedDate: 1, order: 1 });
 visitSchema.index({ plannedDate: 1, status: 1 });

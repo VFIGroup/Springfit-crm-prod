@@ -290,6 +290,7 @@ export const scheduleTravelPlansSchema = {
               z.object({
                 date: day,
                 shop: z.string().min(1).max(300),
+                name: text(120).optional(), // the store's name as written, for stores that aren't dealers
                 purpose: z.enum(VISIT_PURPOSE_KEYS).optional(),
                 note: text(500).optional(),
                 order: z.number().int().min(0).max(499).optional(),
@@ -301,15 +302,15 @@ export const scheduleTravelPlansSchema = {
       )
       .min(1, 'Nothing to schedule')
       .max(L.plans),
-    // Shop key -> the dealer it is, or a new shop to add.
+    // Shop key -> the dealer it is, or a store that isn't a dealer (visited as written).
     shops: z.record(
       z.string().max(300),
       z.union([
         z.object({ dealerId: objectId('Shop') }).strict(),
         z
           .object({
-            create: z.object({
-              name: text(120).min(2, 'Shop name is too short'),
+            store: z.object({
+              name: text(120).min(2, 'Store name is too short'),
               city: text(80).default(''),
               state: text(80).default(''),
             }),

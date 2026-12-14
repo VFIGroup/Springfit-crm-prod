@@ -28,7 +28,7 @@ import { focusRing } from '../../lib/styles'
 import { AddVisitDialog } from './AddVisitDialog'
 import { MapView } from './MapView'
 import { getPosition, useDayTracking, useWatchPosition } from './useLocation'
-import { CheckInDistance, ProgressRing, StopBubble, VisitStatusPill } from './VisitBits'
+import { CheckInDistance, NewStoreTag, ProgressRing, StopBubble, VisitStatusPill } from './VisitBits'
 import {
   clockTime,
   directionsUrl,
@@ -40,6 +40,7 @@ import {
   longDay,
   placeLine,
   searchUrl,
+  showPurpose,
   telUrl,
   useVisitLookups,
 } from './visitFormat'
@@ -354,8 +355,9 @@ function NextStop({ visit, number, position }) {
             {visit.dealer.name}
           </Link>
           <span className="truncate text-[0.8125rem] text-muted">
-            {[placeLine(visit.dealer), purpose(visit.purpose)].filter(Boolean).join(' · ')}
+            {[placeLine(visit.dealer), showPurpose(visit) && purpose(visit.purpose)].filter(Boolean).join(' · ')}
           </span>
+          <NewStoreTag dealer={visit.dealer} className="mt-1 self-start" />
           {visit.note && <span className="mt-1 text-[0.8125rem] text-ink-2">“{visit.note}”</span>}
         </div>
         {away !== null && (
@@ -406,7 +408,9 @@ function VisitRow({ visit, number, position }) {
   } else if (cancelled) {
     detail = visit.cancelledReason || 'Cancelled'
   } else {
-    detail = [placeLine(visit.dealer), visit.purpose !== 'routine' ? purpose(visit.purpose) : null].filter(Boolean).join(' · ')
+    detail = [placeLine(visit.dealer), visit.purpose !== 'routine' && showPurpose(visit) ? purpose(visit.purpose) : null]
+      .filter(Boolean)
+      .join(' · ')
   }
 
   return (
@@ -425,7 +429,10 @@ function VisitRow({ visit, number, position }) {
           <StopBubble number={number} status={visit.status} />
         )}
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className={cn('truncate font-semibold', cancelled && 'line-through')}>{visit.dealer.name}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className={cn('truncate font-semibold', cancelled && 'line-through')}>{visit.dealer.name}</span>
+            <NewStoreTag dealer={visit.dealer} />
+          </span>
           <span className="truncate text-[0.8125rem] text-muted">{detail || ' '}</span>
           {visit.status === 'completed' && <CheckInDistance checkIn={visit.checkIn} className="mt-0.5" />}
         </div>
@@ -477,7 +484,10 @@ function TodayMap({ visits, numbered, position, onOpen }) {
     ],
     [visits],
   )
-  const missing = visits.filter((visit) => visit.status !== 'cancelled' && !hasLocation(visit.dealer)).length
+  // New stores (not dealers yet) never get a saved location, so they aren't counted here.
+  const missing = visits.filter(
+    (visit) => visit.status !== 'cancelled' && !visit.dealer.newStore && !hasLocation(visit.dealer),
+  ).length
   const hasPins = markers.some((marker) => marker.kind !== 'me')
   return (
     <section className={cn(panel, 'flex flex-col gap-2 p-2')}>

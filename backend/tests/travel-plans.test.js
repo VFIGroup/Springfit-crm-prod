@@ -336,7 +336,7 @@ describe('Travel plans: check, schedule, withdraw', () => {
     for (const item of check.shops) {
       if (item.kind === 'matched') shops[item.key] = { dealerId: item.dealer.id };
       if (item.kind === 'new')
-        shops[item.key] = { create: { name: item.name, city: item.city, state: item.state } };
+        shops[item.key] = { store: { name: item.name, city: item.city, state: item.state } };
     }
     shops[byName('KAPOOR DECOR').key] = { dealerId: dealers.saket.id };
     const visits = [];
@@ -345,7 +345,8 @@ describe('Travel plans: check, schedule, withdraw', () => {
       if (!includePast && day.when) continue;
       day.stops.forEach((stop, order) => {
         if (stop.skip || !shops[stop.shop]) return; // MEHTA MATTRESS: left out
-        visits.push({ date: day.date, shop: stop.shop, purpose: stop.purpose, note: stop.note, order });
+        const name = shops[stop.shop].store ? stop.name : undefined; // a store keeps its name as written
+        visits.push({ date: day.date, shop: stop.shop, name, purpose: stop.purpose, note: stop.note, order });
       });
     }
     return {
@@ -379,25 +380,19 @@ describe('Travel plans: check, schedule, withdraw', () => {
     assert.equal(await models.Dealer.countDocuments({ name: 'GUPTA SLEEP HOUSE' }), 0);
   });
 
-  it('schedules the visits, adds new shops and tells the executive', async () => {
+  it('schedules the visits, visits new stores as written (no dealer added) and tells the executive', async () => {
     const res = await manager.api.post('/visits/travel-plans', scheduleBody());
     assert.equal(res.status, 201, JSON.stringify(res.body));
     const result = res.body.data;
     // Tomorrow: Sharma + Gupta. Day 3: Gupta, Sharma, Kapoor (Old Shop is inactive).
     assert.equal(result.created, 5);
-    assert.equal(result.newShops, 1);
+    assert.equal(result.newStores, 1);
     const [entry] = result.plans;
     assert.deepEqual(entry.skipped, { past: 1, tooFar: 1, duplicate: 0, inactive: 1 });
     assert.equal(entry.from, helpers.addDays(today, 1));
     assert.equal(entry.to, helpers.addDays(today, 3));
 
-    const gupta = await models.Dealer.findOne({ name: 'GUPTA SLEEP HOUSE' }).lean();
-    assert.equal(gupta.status, 'prospect');
-    assert.equal(gupta.city, 'Delhi');
-    assert.equal(gupta.state, 'Delhi');
-    assert.deepEqual(gupta.assignedTo.map(String), [String(exec.user._id)]);
-    assert.equal(String(gupta.team), String(team._id));
-    assert.match(gupta.code, /^D-\d{4}$/);
+    assert.equal(await models.Dealer.countDocuments({ name: /GUPTA/i }), 0);
 
     const visits = await models.Visit.find({ travelPlan: entry.id })
       .sort({ plannedDate: 1, order: 1 })
@@ -405,14 +400,22 @@ describe('Travel plans: check, schedule, withdraw', () => {
     assert.equal(visits.length, 5);
     assert.ok(visits.every((visit) => visit.source === 'travel_plan' && visit.status === 'planned'));
     assert.ok(visits.every((visit) => String(visit.assignedTo) === String(exec.user._id)));
-    const firstGupta = visits.find((visit) => String(visit.dealer) === String(gupta._id));
-    assert.equal(firstGupta.purpose, 'new_shop');
-    assert.equal(firstGupta.note, 'Distributor place');
-    assert.equal(firstGupta.order, 501);
+    const stores = visits.filter((visit) => !visit.dealer);
+    // Each visit keeps the name as written that day; both spellings are one store.
+    assert.deepEqual(
+      stores.map((visit) => visit.store.name),
+      ['GUPTA SLEEP HOUSE', 'GUPTA SLEEP HOUSES'],
+    );
+    assert.ok(stores.every((visit) => visit.store.key === 'GUPTA SLEEP HOUSE|DELHI'));
+    assert.equal(stores[0].store.city, 'Delhi');
+    assert.equal(stores[0].store.state, 'Delhi');
+    assert.equal(stores[0].purpose, 'new_shop');
+    assert.equal(stores[0].note, 'Distributor place');
+    assert.equal(stores[0].order, 501);
 
     const record = await models.TravelPlan.findById(entry.id).lean();
     assert.equal(record.visitCount, 5);
-    assert.equal(record.newShopCount, 1);
+    assert.equal(record.newStoreCount, 1);
     assert.equal(record.skippedCount, 3);
     assert.equal(record.fileName, 'TRAVEL PLAN DECEMBER.xlsx');
 
@@ -422,12 +425,19 @@ describe('Travel plans: check, schedule, withdraw', () => {
     // The executive sees them in their day list.
     const day = await exec.api.get(`/visits?from=${helpers.addDays(today, 3)}`);
     assert.equal(day.body.data.visits.length, 3);
+    const store = day.body.data.visits.find((visit) => visit.dealer.newStore);
+    assert.equal(store.dealer.name, 'GUPTA SLEEP HOUSES');
+    assert.equal(store.dealer.id, null);
+    assert.equal(store.dealer.city, 'Delhi');
   });
 
   it('does not add the same visits twice when a plan is uploaded again', async () => {
     const again = await manager.api.post('/visits/travel-plans/check', { files });
     const shop = again.body.data.shops.find((item) => item.name === 'GUPTA SLEEP HOUSE');
-    assert.equal(shop.kind, 'matched'); // added last time
+    assert.equal(shop.kind, 'new'); // still not a dealer
+    assert.ok(
+      again.body.data.plans[0].booked.includes(`store:GUPTA SLEEP HOUSE|DELHI|${helpers.addDays(today, 1)}`),
+    );
     // The pick made for "KAPOOR DECOR" (two shops have that name) is remembered.
     const kapoor = again.body.data.shops.find((item) => item.name === 'KAPOOR DECOR');
     assert.equal(kapoor.kind, 'matched');
@@ -439,10 +449,10 @@ describe('Travel plans: check, schedule, withdraw', () => {
     const res = await manager.api.post('/visits/travel-plans', scheduleBody({ includePast: false }));
     assert.equal(res.status, 201);
     assert.equal(res.body.data.created, 0);
-    assert.equal(res.body.data.newShops, 0);
+    assert.equal(res.body.data.newStores, 0);
     assert.equal(res.body.data.plans[0].skipped.duplicate, 5);
     assert.equal(res.body.data.plans[0].id, null); // nothing new, so no upload record
-    assert.equal(await models.Dealer.countDocuments({ name: 'GUPTA SLEEP HOUSE' }), 1);
+    assert.equal(await models.Dealer.countDocuments({ name: /GUPTA/i }), 0);
     assert.equal(await models.TravelPlan.countDocuments(), 1);
   });
 
@@ -485,5 +495,48 @@ describe('Travel plans: check, schedule, withdraw', () => {
     );
     const res = await manager.api.post(`/visits/travel-plans/${record._id}/withdraw`);
     assert.equal(res.status, 404);
+  });
+
+  it('moves a new store visit, but not onto a day that already has that store', async () => {
+    const store = { name: 'Lotus Furniture', city: 'Delhi', key: 'LOTUS FURNITURE|DELHI' };
+    const base = { assignedTo: exec.user._id, team: team._id, source: 'travel_plan', store };
+    const [first] = await models.Visit.create([
+      { ...base, plannedDate: helpers.addDays(today, 1) },
+      { ...base, plannedDate: helpers.addDays(today, 2) },
+    ]);
+    const clash = await manager.api.post(`/visits/${first._id}/reschedule`, {
+      plannedDate: helpers.addDays(today, 2),
+    });
+    assert.equal(clash.body.code, 'VISIT_EXISTS');
+    const moved = await manager.api.post(`/visits/${first._id}/reschedule`, {
+      plannedDate: helpers.addDays(today, 5),
+    });
+    assert.equal(moved.status, 200, JSON.stringify(moved.body));
+    assert.equal(moved.body.data.visit.plannedDate, helpers.addDays(today, 5));
+    assert.equal(moved.body.data.visit.dealer.name, 'Lotus Furniture');
+
+    // An unclear name the manager said isn't a dealer is not asked about again.
+    const checked = await manager.api.post('/visits/travel-plans/check', { files });
+    const mehta = checked.body.data.shops.find((item) => item.name === 'MEHTA MATTRESS');
+    assert.equal(mehta.kind, 'choose'); // a Mehta Mattress dealer exists, but in Noida
+    const date = checked.body.data.plans[0].days.find((day) => day.stops[0]?.shop === mehta.key).date;
+    const res = await manager.api.post('/visits/travel-plans', {
+      plans: [
+        {
+          assignedTo: String(exec.user._id),
+          visits: [{ date, shop: mehta.key, name: 'MEHTA MATTRESS' }],
+        },
+      ],
+      shops: { [mehta.key]: { store: { name: 'MEHTA MATTRESS', city: 'Delhi', state: 'Delhi' } } },
+    });
+    assert.equal(res.body.data.created, 1);
+    const again = await manager.api.post('/visits/travel-plans/check', { files });
+    assert.equal(again.body.data.shops.find((item) => item.name === 'MEHTA MATTRESS').kind, 'new');
+
+    // A visit always needs a shop: a dealer or a store's name.
+    await assert.rejects(
+      models.Visit.create({ assignedTo: exec.user._id, plannedDate: today }),
+      /needs a shop/,
+    );
   });
 });

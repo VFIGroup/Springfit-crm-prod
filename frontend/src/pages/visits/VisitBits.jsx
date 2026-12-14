@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { AlertIcon, MapPinIcon } from '../../components/icons'
+import { AlertIcon, FlagIcon, MapPinIcon } from '../../components/icons'
 import { Pill } from '../../components/ui/Pill'
 import { cn } from '../../lib/cn'
 import { STATUS_DOT, formatDistance, useVisitLookups } from './visitFormat'
@@ -11,6 +11,16 @@ export function VisitStatusPill({ status, size = 'sm', className }) {
   return (
     <Pill tone={info.tone} size={size} className={className}>
       {info.label}
+    </Pill>
+  )
+}
+
+/** Marks a visit to a store that isn't one of our dealers yet (from a travel plan). */
+export function NewStoreTag({ dealer, className }) {
+  if (!dealer?.newStore) return null
+  return (
+    <Pill tone="sky" size="sm" className={cn('inline-flex flex-none items-center gap-1', className)} title="Not one of our dealers yet: a visit to pitch them">
+      <FlagIcon size={11} /> New store
     </Pill>
   )
 }

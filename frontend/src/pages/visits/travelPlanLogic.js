@@ -3,14 +3,15 @@
  * become with the manager's current choices, the totals, and the body sent to the server.
  *
  * The server's check gives plans (days -> stops) and shops (one per name and city). The manager
- * decides each shop: decisions[shopKey] = a dealer id | 'new' (add it) | 'skip' | '' (not decided).
+ * decides each shop: decisions[shopKey] = a dealer id | 'new' (not a dealer: visit the store as
+ * written, nothing is added to Dealers) | 'skip' | '' (not decided).
  * The server checks everything again when scheduling (scope, days, duplicates).
  */
 
 export const NEW = 'new'
 export const SKIP = 'skip'
 
-/** The first choice for each shop: matched -> that dealer, not in the CRM -> add it, unsure -> ask. */
+/** The first choice for each shop: matched -> that dealer, not a dealer -> a new store, unsure -> ask. */
 export function initialDecision(shop) {
   if (shop.kind === 'matched' && shop.dealer) return shop.dealer.id
   if (shop.kind === 'new') return NEW
@@ -29,13 +30,13 @@ const SKIP_REASONS = {
   too_far: 'More than 90 days ahead',
   bad_date: 'Date not readable',
   skip: 'You chose not to schedule it',
-  inactive: 'Shop is marked inactive',
+  inactive: 'Dealer is marked inactive',
   booked: 'Already scheduled that day',
 }
 
 /**
  * What one stop becomes:
- *   { state: 'visit', dealer } an existing shop | { state: 'new' } a shop to add |
+ *   { state: 'visit', dealer } a dealer | { state: 'new' } a store that isn't a dealer |
  *   { state: 'undecided' } | { state: 'skipped', reason }
  */
 export function stopOutcome(stop, day, { decisions, dealerById, booked }) {
@@ -46,7 +47,7 @@ export function stopOutcome(stop, day, { decisions, dealerById, booked }) {
   const decision = decisions[stop.shop] ?? ''
   if (!decision) return { state: 'undecided' }
   if (decision === SKIP) return skipped('skip')
-  if (decision === NEW) return { state: 'new' }
+  if (decision === NEW) return booked.has(`store:${stop.shop}|${day.date}`) ? skipped('booked') : { state: 'new' }
   const dealer = dealerById.get(decision)
   if (dealer?.status === 'inactive') return skipped('inactive')
   if (booked.has(`${decision}|${day.date}`)) return skipped('booked')
@@ -60,7 +61,7 @@ export function stopOutcome(stop, day, { decisions, dealerById, booked }) {
 export function walkPlan(plan, context) {
   const booked = new Set(plan.booked)
   const visits = []
-  const counts = { visits: 0, undecided: new Set(), newShops: new Set(), skipped: 0, past: 0, workDays: 0 }
+  const counts = { visits: 0, undecided: new Set(), newStores: new Set(), skipped: 0, past: 0, workDays: 0 }
   for (const day of plan.days) {
     if (day.off) continue
     if (day.when === 'past') {
@@ -80,9 +81,16 @@ export function walkPlan(plan, context) {
         return
       }
       seen.add(target)
-      if (outcome.state === 'new') counts.newShops.add(stop.shop)
+      if (outcome.state === 'new') counts.newStores.add(stop.shop)
       any = true
-      visits.push({ date: day.date, shop: stop.shop, purpose: stop.purpose, note: stop.note || undefined, order })
+      visits.push({
+        date: day.date,
+        shop: stop.shop,
+        name: outcome.state === 'new' ? stop.name : undefined, // a store keeps its name as written
+        purpose: stop.purpose,
+        note: stop.note || undefined,
+        order,
+      })
     })
     if (any) counts.workDays += 1
   }
@@ -105,7 +113,7 @@ export function scheduleBody(plans, shops, decisions, walked) {
   for (const key of used) {
     const decision = decisions[key]
     const shop = byKey.get(key)
-    chosen[key] = decision === NEW ? { create: { name: shop.name, city: shop.city, state: shop.state } } : { dealerId: decision }
+    chosen[key] = decision === NEW ? { store: { name: shop.name, city: shop.city, state: shop.state } } : { dealerId: decision }
   }
   return { plans: out, shops: chosen }
 }

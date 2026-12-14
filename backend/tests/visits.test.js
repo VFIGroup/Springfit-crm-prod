@@ -382,6 +382,36 @@ describe('My day', () => {
     await exec.api.post(`/visits/${pinVisit.id}/check-out`, {});
   });
 
+  it('checks in at a store that isn’t a dealer yet: no distance, nothing added to dealers', async () => {
+    const dealersBefore = await models.Dealer.countDocuments();
+    const visit = await models.Visit.create({
+      assignedTo: exec.user._id,
+      team: team._id,
+      store: { name: 'Lotus Furniture', city: 'Delhi', key: 'LOTUS FURNITURE|DELHI' },
+      plannedDate: helpers.istDay(),
+      source: 'travel_plan',
+      purpose: 'new_shop',
+    });
+    const shown = await exec.api.get(`/visits/${visit._id}`);
+    assert.equal(shown.body.data.visit.dealer.name, 'Lotus Furniture');
+    assert.equal(shown.body.data.visit.dealer.newStore, true);
+    assert.equal(shown.body.data.visit.dealer.id, null);
+
+    const checkedIn = await exec.api.post(`/visits/${visit._id}/check-in`, {
+      ...FAR,
+      photoId: (await uploadPhoto(exec)).body.data.photo.id,
+    });
+    assert.equal(checkedIn.status, 200, JSON.stringify(checkedIn.body));
+    assert.equal(checkedIn.body.data.visit.checkIn.distanceM, null);
+    assert.equal(checkedIn.body.data.visit.checkIn.far, false);
+    assert.equal(checkedIn.body.data.visit.checkIn.setShopLocation, false);
+    const done = await exec.api.post(`/visits/${visit._id}/check-out`, {
+      feedback: { said: 'Interested, wants a catalogue' },
+    });
+    assert.equal(done.body.data.visit.status, 'completed');
+    assert.equal(await models.Dealer.countDocuments(), dealersBefore);
+  });
+
   it('photos are private: short-lived links for the uploader and the manager, none for others', async () => {
     const visit = await models.Visit.findById(visitId).lean();
     const photoPath = `/visits/photos/${visit.checkIn.photo}`;

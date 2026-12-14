@@ -14,7 +14,7 @@ import { focusRing } from '../../lib/styles'
 import { MapView } from './MapView'
 import { PhotoImage } from './PhotoImage'
 import { ReasonDialog } from './ReasonDialog'
-import { CheckInDistance, PhotoZoom, VisitStatusPill } from './VisitBits'
+import { CheckInDistance, NewStoreTag, PhotoZoom, VisitStatusPill } from './VisitBits'
 import {
   FEEDBACK_FIELDS,
   addDays,
@@ -119,7 +119,10 @@ function VisitDetails({ visit }) {
       {markers.length > 0 && <MapView markers={markers} lines={lines} fitKey={visit.id} maxFitZoom={17} className="h-56" ariaLabel="Shop and check-in spot" />}
 
       <section className="flex flex-col gap-1 rounded-2xl border border-line p-4">
-        <h3 className="text-[0.9375rem] font-bold">{dealer.name}</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-[0.9375rem] font-bold">{dealer.name}</h3>
+          <NewStoreTag dealer={dealer} />
+        </div>
         <p className="text-[0.8125rem] text-muted">{[dealer.code, placeLine(dealer)].filter(Boolean).join(' · ')}</p>
         {dealer.address && <p className="text-[0.8125rem]">{dealer.address}</p>}
         <div className="mt-2 flex flex-wrap gap-2">

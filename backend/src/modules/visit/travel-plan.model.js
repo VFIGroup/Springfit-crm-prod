@@ -19,7 +19,7 @@ const travelPlanSchema = new mongoose.Schema(
     from: { type: String, default: null }, // first visit day, "2026-12-15"
     to: { type: String, default: null }, // last visit day
     visitCount: { type: Number, default: 0 }, // visits created
-    newShopCount: { type: Number, default: 0 }, // shops added because they weren't in the CRM
+    newStoreCount: { type: Number, default: 0 }, // stores visited that aren't dealers yet
     skippedCount: { type: Number, default: 0 }, // past days, already scheduled, inactive shops
     status: {
       type: String,

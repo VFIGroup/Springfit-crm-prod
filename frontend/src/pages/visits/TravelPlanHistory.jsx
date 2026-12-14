@@ -68,7 +68,7 @@ export function TravelPlanHistory() {
                         {completed}/{upload.visitCount} done
                       </div>
                       <div className="text-[0.75rem] text-muted">
-                        {[planned && `${planned} planned`, atShop && `${atShop} at the shop`, missed && `${missed} missed`, upload.newShopCount && `${upload.newShopCount} new shops`]
+                        {[planned && `${planned} planned`, atShop && `${atShop} at the shop`, missed && `${missed} missed`, upload.newStoreCount && `${upload.newStoreCount} new store${upload.newStoreCount === 1 ? '' : 's'}`]
                           .filter(Boolean)
                           .join(' · ') || '—'}
                       </div>

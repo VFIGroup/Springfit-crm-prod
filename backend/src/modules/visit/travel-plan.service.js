@@ -4,12 +4,12 @@
  * go. See docs/field-visits.md.
  *
  * 1. check     rows -> plans; each executive and shop name matched to the CRM. Saves nothing.
- * 2. schedule  the manager's choices -> new shops (if any), visits, one TravelPlan per executive.
+ * 2. schedule  the manager's choices -> visits (to dealers, or to stores that aren't dealers yet,
+ *              named as written), one TravelPlan per executive. No dealers are added.
  * 3. withdraw  cancels an upload's visits that are still planned (today and later).
  */
 import {
   DEALER_STATUSES,
-  DEALER_TYPES,
   SCHEDULE_AHEAD_DAYS,
   TRAVEL_PLAN_LIMITS,
   TRAVEL_PLAN_STATUSES,
@@ -19,7 +19,7 @@ import {
 import { NOTIFICATION_TYPES } from '#modules/notification/notification.model.js';
 import { notify } from '#modules/notification/notification.service.js';
 import { ApiError } from '#utils/api-error.js';
-import { Dealer, dealerCode, nextSequence } from './dealer.model.js';
+import { Dealer } from './dealer.model.js';
 import { TravelPlan } from './travel-plan.model.js';
 import {
   cityKey,
@@ -48,7 +48,6 @@ import { Visit } from './visit.model.js';
 const SAME_NEW_SHOP_SCORE = 0.95;
 /** Visits from a travel plan come after a beat plan's stops and before ones added by hand (1000). */
 const ORDER_BASE = 500;
-const NEW_SHOP_NOTE = 'Added from a travel plan';
 
 const shopKey = (name, city) => `${normalizeName(name)}|${cityKey(city)}`;
 const titleCase = (value) =>
@@ -92,6 +91,9 @@ function citySpellings(dealers) {
   return (city) => best.get(cityKey(city)) ?? titleCase(city);
 }
 
+/** How a booked visit's shop is written in `booked`: the dealer id, or "store:" + the store key. */
+const bookedShop = (visit) => (visit.dealer ? String(visit.dealer) : `store:${visit.store?.key ?? ''}`);
+
 // ---- 1. Check -------------------------------------------------------------------------------
 
 /**
@@ -101,8 +103,10 @@ function citySpellings(dealers) {
  * Returns { today, lastDay, plans, shops, problems }:
  * - plans[].days[].when: null (will be scheduled), 'past', 'too_far' or 'bad_date';
  * - plans[].days[].stops[].skip: null, 'not_a_shop' or 'repeat' (same shop twice that day);
- * - plans[].booked: "dealerId|day" pairs that person already has, so the page can skip them;
- * - shops[]: one per shop name and city, kind 'matched' | 'choose' | 'new', with candidates.
+ * - plans[].booked: "dealerId|day" (or "store:NAME|CITY|day") visits that person already has, so
+ *   the page can skip them;
+ * - shops[]: one per shop name and city, kind 'matched' | 'choose' | 'new' (not a dealer), with
+ *   candidates.
  */
 export async function checkTravelPlans(actor, { files, people: picked = {} }) {
   const today = istDay();
@@ -172,6 +176,17 @@ export async function checkTravelPlans(actor, { files, people: picked = {} }) {
   });
   const canonical = (key) => sameAs.get(key) ?? key;
 
+  // Unclear names already scheduled as new stores: the manager said they aren't dealers, so they
+  // aren't asked again. (A dealer added later with that exact name still matches by itself.)
+  const unsure = [...shops.values()].filter((shop) => shop.kind === 'choose');
+  if (unsure.length > 0) {
+    const decided = await Visit.distinct(
+      'store.key',
+      inScope(actor, { dealer: null, 'store.key': { $in: unsure.map((shop) => shop.key) } }),
+    );
+    for (const shop of unsure) if (decided.includes(shop.key)) shop.kind = 'new';
+  }
+
   const people = new Map(fieldPeople.map((person) => [String(person._id), person]));
   const result = plans.map((plan) => {
     const chosen = picked[plan.key] ? people.get(String(picked[plan.key])) : null;
@@ -227,13 +242,13 @@ export async function checkTravelPlans(actor, { files, people: picked = {} }) {
         plannedDate: { $gte: today, $lte: lastDay },
         status: { $ne: VISIT_STATUSES.CANCELLED },
       },
-      'assignedTo dealer plannedDate',
+      'assignedTo dealer store.key plannedDate',
     ).lean();
     for (const plan of result) {
       if (!plan.person) continue;
       plan.booked = existing
         .filter((visit) => String(visit.assignedTo) === plan.person.id)
-        .map((visit) => `${visit.dealer}|${visit.plannedDate}`);
+        .map((visit) => `${bookedShop(visit)}|${visit.plannedDate}`);
     }
   }
 
@@ -244,12 +259,13 @@ export async function checkTravelPlans(actor, { files, people: picked = {} }) {
 
 /**
  * Schedules the visits the manager confirmed. `plans[].visits[].shop` is a shop key from the
- * check; `shops[key]` says which dealer it is ({ dealerId }) or that it's a new one ({ create }).
+ * check; `shops[key]` says which dealer it is ({ dealerId }) or that it isn't a dealer
+ * ({ store: { name, city, state } }). A store visit keeps the name as written in the sheet
+ * (`visits[].name`) and adds nothing to the dealer list.
  * Checked again here: the people and dealers must be in the actor's scope; days must be from
  * today to SCHEDULE_AHEAD_DAYS ahead; a visit the person already has (same shop, same day) and
- * visits to inactive shops are skipped. New shops are only added if at least one visit uses them,
- * and a dealer with the same name in the same city is reused instead of being added twice.
- * A shop picked for a differently written name remembers that name (Dealer.aliases).
+ * visits to inactive dealers are skipped.
+ * A dealer picked for a differently written name remembers that name (Dealer.aliases).
  */
 export async function scheduleTravelPlans(actor, { plans, shops }) {
   const total = plans.reduce((sum, plan) => sum + plan.visits.length, 0);
@@ -285,122 +301,55 @@ export async function scheduleTravelPlans(actor, { plans, shops }) {
     throw ApiError.badRequest(`Say which shop “${missing.split('|')[0]}” is`, { code: 'SHOP_NOT_CHOSEN' });
   }
 
-  // Shops that are already dealers: must be in scope.
+  // Shops that are dealers: must be in scope.
   const dealerIds = [...new Set([...usedKeys].map((key) => shops[key].dealerId).filter(Boolean))];
   const known = await Dealer.find({ $and: [dealerScopeFilter(actor), { _id: { $in: dealerIds } }] }).lean();
   if (known.length !== dealerIds.length)
     throw ApiError.notFound('Dealer not found', { code: 'SHOP_NOT_FOUND' });
-  const dealerFor = new Map();
-  for (const key of usedKeys) {
-    if (shops[key].dealerId)
-      dealerFor.set(
-        key,
-        known.find((dealer) => String(dealer._id) === shops[key].dealerId),
-      );
-  }
-
-  const toCreate = [...usedKeys].filter((key) => shops[key].create);
-  const createdIds = new Set();
-  if (toCreate.length > 0) {
-    const scoped = await Dealer.find(dealerScopeFilter(actor), 'name city status assignedTo').lean();
-    const byName = new Map(scoped.map((dealer) => [shopKey(dealer.name, dealer.city), dealer]));
-    const cityName = citySpellings(scoped);
-    const visitors = new Map(); // shop key -> people visiting it
-    for (const item of work) {
-      for (const visit of item.visits) {
-        if (!shops[visit.shop].create) continue;
-        const list = visitors.get(visit.shop) ?? [];
-        if (!list.includes(item.person)) list.push(item.person);
-        visitors.set(visit.shop, list);
-      }
-    }
-    const pending = new Map(); // normalized name|city -> document to insert
-    for (const key of toCreate) {
-      const { name, city, state } = shops[key].create;
-      const sameName = shopKey(name, city);
-      const existing = byName.get(sameName);
-      if (existing) {
-        dealerFor.set(key, existing);
-        continue;
-      }
-      if (!pending.has(sameName)) {
-        const executives = visitors.get(key) ?? [];
-        const first = executives[0];
-        pending.set(sameName, {
-          name: tidy(name),
-          city: cityName(city),
-          state: titleCase(state),
-          type: DEALER_TYPES.PARTNER,
-          status: DEALER_STATUSES.PROSPECT,
-          assignedTo: executives.map((person) => person._id),
-          team: first?.team?._id ?? first?.team ?? null,
-          region: first?.region ?? null,
-          notes: NEW_SHOP_NOTE,
-          createdBy: actor.id,
-        });
-      } else {
-        // Two keys for one new shop: everyone visiting either is assigned to it.
-        const doc = pending.get(sameName);
-        for (const person of visitors.get(key) ?? []) {
-          if (!doc.assignedTo.some((id) => String(id) === String(person._id)))
-            doc.assignedTo.push(person._id);
-        }
-      }
-      dealerFor.set(key, sameName);
-    }
-    if (pending.size > 0) {
-      let number = await nextSequence('dealer', pending.size);
-      const created = await Dealer.insertMany(
-        [...pending.values()].map((doc) => ({ ...doc, code: dealerCode(number++) })),
-      );
-      const createdByName = new Map([...pending.keys()].map((name, index) => [name, created[index]]));
-      for (const [key, value] of dealerFor) {
-        if (typeof value === 'string') dealerFor.set(key, createdByName.get(value));
-      }
-      for (const dealer of created) createdIds.add(String(dealer._id));
-    }
-  }
+  const dealerById = new Map(known.map((dealer) => [String(dealer._id), dealer]));
 
   // Remember each pick under the name used in the sheet, so next month's plan matches by itself.
+  // Also when the name is the dealer's own: two shops may share it, and this pick says which.
   const MAX_ALIASES = 30;
-  const remember = [];
-  for (const key of usedKeys) {
-    const dealer = dealerFor.get(key);
-    // Also when the name is the dealer's own: two shops may share it, and this pick says which.
-    if (!shops[key].dealerId || !dealer) continue;
-    remember.push({
+  const remember = [...usedKeys]
+    .filter((key) => shops[key].dealerId)
+    .map((key) => ({
       updateOne: {
-        filter: { _id: dealer._id, aliases: { $ne: key } },
+        filter: { _id: shops[key].dealerId, aliases: { $ne: key } },
         update: { $push: { aliases: { $each: [key], $slice: -MAX_ALIASES } } },
       },
-    });
-  }
+    }));
   if (remember.length > 0) await Dealer.bulkWrite(remember, { ordered: false });
 
   // Visits the people already have (same shop, same day) are not added again.
-  const allDealerIds = [...new Set([...dealerFor.values()].map((dealer) => String(dealer._id)))];
+  const storeKeys = [...usedKeys].filter((key) => shops[key].store);
   const existing = await Visit.find(
     {
       assignedTo: { $in: personIds },
-      dealer: { $in: allDealerIds },
       plannedDate: { $gte: today, $lte: lastDay },
       status: { $ne: VISIT_STATUSES.CANCELLED },
+      $or: [{ dealer: { $in: dealerIds } }, { dealer: null, 'store.key': { $in: storeKeys } }],
     },
-    'assignedTo dealer plannedDate',
+    'assignedTo dealer store.key plannedDate',
   ).lean();
-  const booked = new Set(existing.map((visit) => `${visit.assignedTo}|${visit.dealer}|${visit.plannedDate}`));
+  const booked = new Set(
+    existing.map((visit) => `${visit.assignedTo}|${bookedShop(visit)}|${visit.plannedDate}`),
+  );
 
   const results = [];
+  const newStores = new Set();
   for (const item of work) {
     const { person, plan, skipped } = item;
     const docs = [];
     for (const visit of item.visits) {
-      const dealer = dealerFor.get(visit.shop);
-      if (dealer.status === DEALER_STATUSES.INACTIVE) {
+      const choice = shops[visit.shop];
+      const dealer = choice.dealerId ? dealerById.get(choice.dealerId) : null;
+      if (dealer?.status === DEALER_STATUSES.INACTIVE) {
         skipped.inactive += 1;
         continue;
       }
-      const key = `${person._id}|${dealer._id}|${visit.date}`;
+      const shop = dealer ? String(dealer._id) : `store:${visit.shop}`;
+      const key = `${person._id}|${shop}|${visit.date}`;
       if (booked.has(key)) {
         skipped.duplicate += 1;
         continue;
@@ -410,10 +359,18 @@ export async function scheduleTravelPlans(actor, { plans, shops }) {
         assignedTo: person._id,
         team: person.team?._id ?? person.team ?? null,
         region: person.region ?? null,
-        dealer: dealer._id,
+        dealer: dealer?._id ?? null,
+        store: dealer
+          ? null
+          : {
+              name: tidy(visit.name || choice.store.name),
+              city: choice.store.city,
+              state: choice.store.state,
+              key: visit.shop,
+            },
         plannedDate: visit.date,
         source: VISIT_SOURCES.TRAVEL_PLAN,
-        purpose: visit.purpose ?? 'routine',
+        purpose: visit.purpose ?? (dealer ? 'routine' : 'new_shop'),
         note: visit.note ?? '',
         order: ORDER_BASE + (visit.order ?? 0),
         createdBy: actor.id,
@@ -433,6 +390,8 @@ export async function scheduleTravelPlans(actor, { plans, shops }) {
     results.push(entry);
     if (docs.length === 0) continue;
 
+    const theirStores = new Set(docs.filter((doc) => doc.store).map((doc) => doc.store.key));
+    for (const key of theirStores) newStores.add(key);
     const days = docs.map((doc) => doc.plannedDate).sort();
     entry.from = days[0];
     entry.to = days.at(-1);
@@ -445,7 +404,7 @@ export async function scheduleTravelPlans(actor, { plans, shops }) {
       from: entry.from,
       to: entry.to,
       visitCount: docs.length,
-      newShopCount: new Set(docs.map((doc) => String(doc.dealer)).filter((id) => createdIds.has(id))).size,
+      newStoreCount: theirStores.size,
       skippedCount,
       createdBy: actor.id,
     });
@@ -466,7 +425,7 @@ export async function scheduleTravelPlans(actor, { plans, shops }) {
   return {
     plans: results,
     created: results.reduce((sum, entry) => sum + entry.created, 0),
-    newShops: createdIds.size,
+    newStores: newStores.size,
   };
 }
 
@@ -489,7 +448,7 @@ async function withCounts(records) {
       from: record.from,
       to: record.to,
       visitCount: record.visitCount,
-      newShopCount: record.newShopCount,
+      newStoreCount: record.newStoreCount,
       skippedCount: record.skippedCount,
       status: record.status,
       visits,

@@ -81,6 +81,29 @@ function dealerSummary(dealer) {
   };
 }
 
+/** A store that isn't a dealer yet, in the same shape (no code, contact or pin). */
+function storeSummary(store) {
+  if (!store?.name) return null;
+  return {
+    id: null,
+    code: '',
+    name: store.name,
+    type: null,
+    status: null,
+    contactName: '',
+    phone: null,
+    address: '',
+    area: '',
+    city: store.city ?? '',
+    lat: null,
+    lng: null,
+    newStore: true,
+  };
+}
+
+/** The shop's name for messages, whether it's a dealer (populated) or a new store. */
+const shopName = (visit, fallback = 'the shop') => visit.dealer?.name ?? visit.store?.name ?? fallback;
+
 const minutesBetween = (from, to) =>
   from && to ? Math.max(0, Math.round((new Date(to) - new Date(from)) / 60_000)) : null;
 
@@ -108,7 +131,8 @@ export function toVisitDTO(visit, settings) {
     order: visit.order ?? 0,
     assignedTo: personRef(visit.assignedTo),
     team: personRef(visit.team),
-    dealer: dealerSummary(visit.dealer) ?? { id: String(visit.dealer), name: 'Shop' },
+    dealer: dealerSummary(visit.dealer) ??
+      storeSummary(visit.store) ?? { id: visit.dealer ? String(visit.dealer) : null, name: 'Shop' },
     checkIn: visit.checkIn?.at
       ? {
           ...fix(visit.checkIn),
@@ -364,8 +388,7 @@ export async function endDay(actor, body) {
   const open = await Visit.findOne({ assignedTo: actor.id, status: VISIT_STATUSES.IN_PROGRESS })
     .populate('dealer', 'name')
     .lean();
-  if (open)
-    throw ApiError.conflict(`Check out of ${open.dealer?.name ?? 'the shop'} first`, { code: 'VISIT_OPEN' });
+  if (open) throw ApiError.conflict(`Check out of ${shopName(open)} first`, { code: 'VISIT_OPEN' });
 
   const position = cleanFix(body);
   if (position) await addPings(actor, workDay, [{ ...position, at: new Date() }]);
@@ -422,7 +445,7 @@ export async function checkIn(actor, id, body) {
     .populate('dealer', 'name')
     .lean();
   if (open)
-    throw ApiError.conflict(`Check out of ${open.dealer?.name ?? 'your last shop'} first`, {
+    throw ApiError.conflict(`Check out of ${shopName(open, 'your last shop')} first`, {
       code: 'VISIT_OPEN',
     });
 
@@ -520,7 +543,9 @@ export async function checkOut(actor, id, body) {
   );
   if (!updated)
     throw ApiError.conflict('This visit just changed. Refresh and try again.', { code: 'VISIT_STATUS' });
-  await Dealer.updateOne({ _id: visit.dealer }, { $set: { lastVisitAt: now }, $inc: { visitCount: 1 } });
+  if (visit.dealer) {
+    await Dealer.updateOne({ _id: visit.dealer }, { $set: { lastVisitAt: now }, $inc: { visitCount: 1 } });
+  }
   if (position) {
     const workDay = await WorkDay.findOne({ user: actor.id, day: istDay() }).lean();
     if (workDay && !workDay.end?.at) await addPings(actor, workDay, [{ ...position, at: now }]);
@@ -567,7 +592,7 @@ export async function cancelVisit(actor, id, { reason }) {
   if (String(visit.assignedTo) !== String(actor.id)) {
     await notify([visit.assignedTo], {
       type: NOTIFICATION_TYPES.VISIT_CANCELLED,
-      title: `${actor.name} cancelled your visit to ${visit.dealer?.name ?? 'a shop'}`,
+      title: `${actor.name} cancelled your visit to ${shopName(visit, 'a shop')}`,
       body: `${prettyDay(visit.plannedDate)}${reason ? ` · ${reason}` : ''}`,
       actor: actor.id,
       data: { visitId: String(visit._id), link: '/field' },
@@ -588,7 +613,7 @@ export async function rescheduleVisit(actor, id, { plannedDate }) {
     throw ApiError.badRequest(`Pick a day within ${SCHEDULE_AHEAD_DAYS} days`, { code: 'DATE_TOO_FAR' });
   }
   if (plannedDate === visit.plannedDate) return getVisit(actor, visit._id);
-  await assertNoDuplicate(visit.assignedTo, visit.dealer._id, plannedDate, visit._id);
+  await assertNoDuplicate(visit.assignedTo, sameShop(visit), plannedDate, visit._id);
 
   if (visit.source === VISIT_SOURCES.PLAN || visit.status === VISIT_STATUSES.MISSED) {
     // Keep the original (so the beat plan doesn't recreate it) and add the visit on the new day.
@@ -609,7 +634,8 @@ export async function rescheduleVisit(actor, id, { plannedDate }) {
       assignedTo: visit.assignedTo,
       team: visit.team,
       region: visit.region,
-      dealer: visit.dealer._id,
+      dealer: visit.dealer?._id ?? null,
+      store: visit.dealer ? null : visit.store,
       plannedDate,
       source: VISIT_SOURCES.MANUAL,
       purpose: visit.purpose,
@@ -623,10 +649,18 @@ export async function rescheduleVisit(actor, id, { plannedDate }) {
   return getVisit(actor, visit._id);
 }
 
-async function assertNoDuplicate(assignedTo, dealerId, plannedDate, exceptId) {
+/** A filter for visits to the same shop: the same dealer, or a new store with the same name and city. */
+function sameShop(visit) {
+  if (visit.dealer) return { dealer: visit.dealer._id ?? visit.dealer };
+  return visit.store?.key
+    ? { dealer: null, 'store.key': visit.store.key }
+    : { dealer: null, 'store.name': visit.store?.name };
+}
+
+async function assertNoDuplicate(assignedTo, shop, plannedDate, exceptId) {
   const existing = await Visit.exists({
     assignedTo,
-    dealer: dealerId,
+    ...shop,
     plannedDate,
     status: { $ne: VISIT_STATUSES.CANCELLED },
     ...(exceptId && { _id: { $ne: exceptId } }),
@@ -656,7 +690,7 @@ export async function createVisit(actor, body) {
   if (dealer.status === DEALER_STATUSES.INACTIVE) {
     throw ApiError.badRequest(`${dealer.name} is marked inactive`, { code: 'DEALER_INACTIVE' });
   }
-  await assertNoDuplicate(person._id, dealer._id, plannedDate);
+  await assertNoDuplicate(person._id, { dealer: dealer._id }, plannedDate);
 
   const visit = await Visit.create({
     assignedTo: person._id,

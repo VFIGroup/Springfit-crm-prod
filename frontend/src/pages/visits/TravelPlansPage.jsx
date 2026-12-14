@@ -9,6 +9,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   CloseIcon,
+  FlagIcon,
   PlusIcon,
   StoreIcon,
   UploadIcon,
@@ -150,12 +151,12 @@ export function TravelPlansPage() {
       const { counts } = walked.get(plan.key)
       sum.visits += plan.person ? counts.visits : 0
       for (const key of counts.undecided) sum.undecided.add(key)
-      if (plan.person) for (const key of counts.newShops) sum.newShops.add(key)
+      if (plan.person) for (const key of counts.newStores) sum.newStores.add(key)
       if (!plan.person) sum.noPerson += 1
       if (plan.person && counts.visits > 0) sum.people.add(plan.person.id)
       return sum
     },
-    { visits: 0, undecided: new Set(), newShops: new Set(), noPerson: 0, people: new Set() },
+    { visits: 0, undecided: new Set(), newStores: new Set(), noPerson: 0, people: new Set() },
   )
   const blocker =
     totals.noPerson > 0
@@ -172,7 +173,7 @@ export function TravelPlansPage() {
       const response = await schedule.mutateAsync(body)
       toast.success(
         `${plural(response.created, 'visit')} scheduled`,
-        response.newShops ? `${plural(response.newShops, 'new shop')} added` : undefined,
+        response.newStores ? `Including ${plural(response.newStores, 'store')} that aren’t dealers yet` : undefined,
       )
       setDone(response)
       startOver()
@@ -297,7 +298,7 @@ export function TravelPlansPage() {
               {plural(totals.visits, 'visit')} for {plural(totals.people.size, 'executive')}
             </span>
             <span className="text-[0.8125rem] text-muted">
-              {totals.newShops.size > 0 ? `${plural(totals.newShops.size, 'new shop')} will be added · ` : ''}
+              {totals.newStores.size > 0 ? `${plural(totals.newStores.size, 'new store')} (not dealers yet) · ` : ''}
               {blocker ?? 'Past days, Sundays and visits already scheduled are left out'}
             </span>
           </div>
@@ -426,7 +427,7 @@ function PlanCard({ plan, walked, context, people, onPerson, busy, showInclude, 
         <div className="flex flex-wrap gap-1.5">
           <Pill tone="lavender">{plural(counts.visits, 'visit')}</Pill>
           {counts.workDays > 0 && <Pill tone="plain" className="ring-1 ring-line">{plural(counts.workDays, 'day')}</Pill>}
-          {counts.newShops.size > 0 && <Pill tone="sky">{plural(counts.newShops.size, 'new shop')}</Pill>}
+          {counts.newStores.size > 0 && <Pill tone="sky">{plural(counts.newStores.size, 'new store')}</Pill>}
           {counts.undecided.size > 0 && <Pill tone="sun">{counts.undecided.size} to pick</Pill>}
         </div>
       </header>
@@ -511,10 +512,10 @@ function StopChip({ stop, outcome, onJump }) {
   const label = isNew ? stop.name : (outcome.dealer?.name ?? stop.name)
   return (
     <span
-      title={isNew ? `New shop: ${stop.name}${stop.note ? ` · ${stop.note}` : ''}` : `${outcome.dealer?.code ?? ''} ${label} · ${placeLine(outcome.dealer)}${stop.note ? ` · ${stop.note}` : ''}`}
+      title={isNew ? `New store, not a dealer yet: ${stop.name}${stop.note ? ` · ${stop.note}` : ''}` : `${outcome.dealer?.code ?? ''} ${label} · ${placeLine(outcome.dealer)}${stop.note ? ` · ${stop.note}` : ''}`}
       className={cn(base, isNew ? 'bg-sky text-sky-ink' : 'bg-mint text-mint-ink')}
     >
-      {isNew ? <PlusIcon size={13} className="flex-none" /> : <CheckIcon size={13} className="flex-none" />}
+      {isNew ? <FlagIcon size={13} className="flex-none" /> : <CheckIcon size={13} className="flex-none" />}
       <span className="truncate">{label}</span>
       {newTag}
     </span>
@@ -525,7 +526,7 @@ function StopChip({ stop, outcome, onJump }) {
 
 const SHOP_TABS = [
   { key: 'choose', label: 'To pick' },
-  { key: 'new', label: 'New shops' },
+  { key: 'new', label: 'New stores' },
   { key: 'matched', label: 'Matched' },
 ]
 
@@ -558,7 +559,7 @@ function ShopsPanel({ ref, shops, decisions, onDecide, dealers, dealerById }) {
     <Card className="gap-4">
       <CardHeader
         title="Shops in these plans"
-        subtitle="Matched shops are used as they are. Pick the right shop where it’s unclear. Shops not in the CRM are added as new shops; they get their map pin at the first check-in."
+        subtitle="Dealers that matched are used as they are. Pick the right dealer where it’s unclear. Stores that aren’t dealers are visited by the name written in the plan; nothing is added to Dealers."
       />
       <LeadViewTabs views={SHOP_TABS} value={tab} counts={counts} onChange={setTab} label="Shop groups" small />
       {listed.length === 0 ? (
@@ -579,7 +580,7 @@ function ShopRow({ shop, value, onChange, dealers, dealerById }) {
   const candidateIds = new Set(shop.candidates.map((candidate) => candidate.id))
   const hint = (dealer) => [dealer.code, placeLine(dealer)].filter(Boolean).join(' · ')
   const options = [
-    { value: NEW, label: 'Add as a new shop', hint: shop.city, group: 'Choices' },
+    { value: NEW, label: 'Not a dealer: visit as a new store', hint: shop.city, group: 'Choices' },
     { value: SKIP, label: 'Don’t schedule these visits', group: 'Choices' },
     ...shop.candidates.map((dealer) => ({
       value: dealer.id,
@@ -600,7 +601,7 @@ function ShopRow({ shop, value, onChange, dealers, dealerById }) {
   return (
     <li data-shop={shop.key} className={cn('flex flex-wrap items-center gap-3 px-4 py-3', !value && 'bg-sun/30')}>
       <span className={cn('flex size-9 flex-none items-center justify-center rounded-xl', !value ? 'bg-sun text-sun-ink' : value === NEW ? 'bg-sky text-sky-ink' : value === SKIP ? 'bg-neutral text-neutral-ink' : 'bg-mint text-mint-ink')}>
-        {!value ? <AlertIcon size={17} /> : value === NEW ? <PlusIcon size={17} /> : value === SKIP ? <CloseIcon size={17} /> : <StoreIcon size={17} />}
+        {!value ? <AlertIcon size={17} /> : value === NEW ? <FlagIcon size={17} /> : value === SKIP ? <CloseIcon size={17} /> : <StoreIcon size={17} />}
       </span>
       <div className="flex min-w-0 flex-1 basis-60 flex-col">
         <span className="truncate font-semibold">{shop.name}</span>
@@ -625,7 +626,7 @@ function ShopRow({ shop, value, onChange, dealers, dealerById }) {
               onClick={() => onChange(NEW)}
               className={cn('inline-flex cursor-pointer items-center gap-1 rounded-full border border-dashed border-sky-ink/40 bg-surface px-2.5 py-1 text-[0.75rem] font-semibold text-sky-ink hover:border-sky-ink', focusRing)}
             >
-              <PlusIcon size={12} /> New shop
+              <FlagIcon size={12} /> Not a dealer
             </button>
           </div>
         )}
@@ -657,7 +658,7 @@ function ScheduledCard({ result, onClose }) {
         </span>
         <div className="flex flex-1 flex-col gap-0.5">
           <h2 className="font-bold">
-            {plural(result.created, 'visit')} scheduled{result.newShops ? ` · ${plural(result.newShops, 'new shop')} added` : ''}
+            {plural(result.created, 'visit')} scheduled{result.newStores ? ` · ${plural(result.newStores, 'new store')}` : ''}
           </h2>
           <span className="text-[0.8125rem] text-muted">Each executive got a notification and sees the visits in My day.</span>
         </div>

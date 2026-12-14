@@ -22,7 +22,7 @@ copied from the executive. Dealers list several executives in `assignedTo` (an a
 | Model           | File                     | What it is                                                                                                  |
 | --------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | `Dealer`        | `dealer.model.js`        | A shop. `type` partner / exclusive, `status` active / prospect ("New shop") / inactive, GeoJSON `location`, `aliases`. |
-| `Visit`         | `visit.model.js`         | One visit to one shop on one day (`plannedDate` "YYYY-MM-DD", IST). planned → in_progress → completed; or missed / cancelled. |
+| `Visit`         | `visit.model.js`         | One visit to one shop on one day (`plannedDate` "YYYY-MM-DD", IST). planned → in_progress → completed; or missed / cancelled. The shop is a `dealer`, or a `store` that isn't a dealer yet (see below). |
 | `WorkDay`       | `visit.model.js`         | An executive's working day (Start day → End day) with distance travelled.                                    |
 | `LocationPing`  | `visit.model.js`         | GPS points while a day is running. Deleted after `LOCATION_KEEP_DAYS` (90).                                  |
 | `VisitPhoto`    | `visit.model.js`         | Check-in and new-shop photos (file in disk/S3 storage; links are short-lived, after a scope check).         |
@@ -66,6 +66,23 @@ Started from `server.js`, run every 10 minutes, safe to repeat:
 - A shop with no saved location gets the check-in position (`setShopLocation`), unless the GPS
   reading is worse than `MAX_USABLE_ACCURACY_M` (150 m). This is how new shops get their pin.
 - Only today's visits can be checked into; one open visit at a time.
+- A visit to a new store (not a dealer) has nothing to measure against: no distance, no `far`,
+  and no pin is saved anywhere. The photo is still required.
+
+### New stores (visits to shops that aren't dealers)
+
+Executives also visit stores that aren't our dealers, to pitch them. Such a visit has
+`dealer: null` and `store: { name, city, state, key }`: the name exactly as written in the
+travel plan, and `key` = `"NAME|CITY"` for spotting the same store again. A visit must have one
+or the other (validation hook in `visit.model.js`). Nothing is added to Dealers; if the store
+joins, it's added as a dealer the normal way (Dealers page, or "Add a shop" in My day), and later
+plans match that dealer by name.
+
+The API sends a store in the visit's `dealer` field with `id: null`, `code: ''`, no contact or
+pin, and `newStore: true`, so screens that show `visit.dealer.name` work unchanged. Screens show a
+"New store" tag (`NewStoreTag` in `VisitBits.jsx`) and hide the purpose "New shop" next to it
+(`showPurpose`). Anything that links to a dealer (`visit.dealer.id`) must check for `null`.
+Duplicates (same person, same day) compare `store.key`; check-out doesn't touch Dealers.
 
 ## Travel plans (bulk scheduling from Excel)
 
@@ -115,11 +132,11 @@ note "Distributor place". A flag containing NEW → purpose `new_shop`, otherwis
    executive and every shop name, and returns days, stops and shops. **Saves nothing.**
 3. **Review page**: the manager fixes the executive if needed and decides each unclear shop.
    Counting rules live in `frontend/src/pages/visits/travelPlanLogic.js`.
-4. **Schedule** `POST /visits/travel-plans` (`scheduleTravelPlans`): creates new shops, the
-   visits and one `TravelPlan` record per executive, notifies each executive, and remembers the
-   picks.
+4. **Schedule** `POST /visits/travel-plans` (`scheduleTravelPlans`): creates the visits (to
+   dealers, or to new stores by the name written that day) and one `TravelPlan` record per
+   executive, notifies each executive, and remembers the dealer picks. **No dealers are added.**
 5. **Withdraw** `POST /visits/travel-plans/:id/withdraw`: cancels that upload's visits that are
-   still planned for today or later. Done and missed visits, and the shops it added, stay.
+   still planned for today or later. Done and missed visits stay.
    `GET /visits/travel-plans` lists the latest 50 uploads with live visit counts.
 
 ### Matching
@@ -143,9 +160,9 @@ guesses and the manager picks. People outside the manager's scope are never matc
   was picked for before (`Dealer.aliases`).
 - **choose** (manager must pick): a same-city dealer scoring ≥ 0.6, or a dealer in another city
   with the same name (≥ 0.95). Two dealers with the same name always ask.
-- **new**: anything else. It is added as a "New shop" (status prospect, type partner, no pin,
-  assigned to the executive, note "Added from a travel plan") only when the plan is scheduled
-  and only if a visit actually uses it.
+- **new** ("New store", not a dealer): anything else. Its visits are store visits (see "New
+  stores" above). In the page, "Not a dealer" is the choice for this; the body sends
+  `shops[key] = { store: { name, city, state } }` and each visit's own written `name`.
 - New names that are the same shop spelled two ways in one city (score ≥ 0.95, e.g. `ORCHID
   FURNISHING` / `ORCHID FURNISHINGS`) become one shop ("also written …").
 - A dealer code typed as the name (`D-0042`) matches that dealer.
@@ -153,15 +170,16 @@ guesses and the manager picks. People outside the manager's scope are never matc
 **Remembered picks**: when visits are scheduled, every existing dealer used stores the plan's
 `"NAME|CITY"` key in `Dealer.aliases` (latest 30). Next month the same name matches on its own.
 A wrong pick is fixed by picking the right shop next time (two remembered dealers → it asks
-again).
+again). An unclear name (**choose**) that was already scheduled as a new store (a store visit
+with that key exists in scope) comes back as **new**: the manager already said it isn't a dealer.
 
 ### Safety rules (checked again on schedule; never trust the page)
 
 - Executives and dealers must be in the actor's scope (400 `ASSIGNEE_OUT_OF_SCOPE`, 404).
 - Every shop used needs a decision (400 `SHOP_NOT_CHOSEN`).
-- Past days, days beyond 90 days, inactive shops, and a visit the person already has (same shop,
-  same day, not cancelled) are skipped and counted. Uploading the same plan twice adds nothing.
-- A new shop whose name and city already exist is reused, not created again.
+- Past days, days beyond 90 days, inactive dealers, and a visit the person already has (same
+  dealer or same store key, same day, not cancelled) are skipped and counted. Uploading the same
+  plan twice adds nothing.
 - Limits (`TRAVEL_PLAN_LIMITS`): 20 files, 30 sheets per file, 500 rows, 60 columns, 50 plans,
   400 visits per person, 3000 per upload. Express accepts 3 MB for `/visits/travel-plans`
   (`LARGER_JSON_BODIES` in `app.js`), but the proxy in front of it stops bodies over 1 MB, so the
@@ -220,6 +238,9 @@ public: never commit real dealer contacts, staff lists or uploaded plans.
 
 ## Changes
 
+- **2026-12-14**: Travel plans no longer add unknown shops as dealers. Names not in the dealer
+  list are visited as written (`Visit.store`, "New store" tag); `TravelPlan.newShopCount` became
+  `newStoreCount`; the schedule body's `{ create }` became `{ store }`.
 - **2026-12-14**: Travel plans: upload managers' monthly Excel plans and schedule them in bulk;
   remembered shop names (`Dealer.aliases`); `Visit.source = 'travel_plan'`; `TravelPlan` model.
 - **2026-12-14**: Dealer types are Partner / Exclusive partner; distributors removed. 469 dealers

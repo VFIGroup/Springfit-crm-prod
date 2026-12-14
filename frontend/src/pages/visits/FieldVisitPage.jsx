@@ -27,7 +27,7 @@ import { PhotoImage } from './PhotoImage'
 import { ReasonDialog } from './ReasonDialog'
 import { SlideToConfirm } from './SlideToConfirm'
 import { getPosition, useWatchPosition } from './useLocation'
-import { CheckInDistance, PhotoZoom, VisitStatusPill } from './VisitBits'
+import { CheckInDistance, NewStoreTag, PhotoZoom, VisitStatusPill } from './VisitBits'
 import {
   FEEDBACK_FIELDS,
   clockTime,
@@ -40,6 +40,7 @@ import {
   hasLocation,
   placeLine,
   searchUrl,
+  showPurpose,
   telUrl,
   useVisitLookups,
 } from './visitFormat'
@@ -106,9 +107,10 @@ function ShopHeader({ visit, position }) {
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-bold tracking-tight">{dealer.name}</h1>
             <VisitStatusPill status={visit.status} />
+            <NewStoreTag dealer={dealer} />
           </div>
           <span className="text-[0.8125rem] text-muted">
-            {[dealer.code, placeLine(dealer), purpose(visit.purpose)].filter(Boolean).join(' · ')}
+            {[dealer.code, placeLine(dealer), showPurpose(visit) && purpose(visit.purpose)].filter(Boolean).join(' · ')}
           </span>
           {dealer.address && <span className="text-[0.8125rem] text-ink-2">{dealer.address}</span>}
           {visit.plannedDate !== today && <span className="text-[0.8125rem] font-semibold text-sun-ink">Planned for {dayLabel(visit.plannedDate, today)}</span>}
@@ -232,20 +234,24 @@ function CheckInPanel({ visit, position }) {
         </span>
         <div className="flex flex-col">
           <span className="font-semibold">
-            {!hasLocation(visit.dealer)
-              ? 'This shop has no saved location yet'
-              : away === null
-                ? 'Finding your location…'
-                : inside
-                  ? 'You’re at the shop'
-                  : `You’re ${formatDistance(away)} away`}
+            {visit.dealer.newStore
+              ? 'New store: not one of our dealers yet'
+              : !hasLocation(visit.dealer)
+                ? 'This shop has no saved location yet'
+                : away === null
+                  ? 'Finding your location…'
+                  : inside
+                    ? 'You’re at the shop'
+                    : `You’re ${formatDistance(away)} away`}
           </span>
           <span className="text-[0.8125rem] text-muted">
-            {!hasLocation(visit.dealer)
-              ? 'Check in from inside the shop: your location becomes the shop’s.'
-              : inside
-                ? 'Take a photo of the shop to check in.'
-                : `Check in within ${settings.checkInRadiusM} m of the shop. Further away is allowed, but flagged for your manager.`}
+            {visit.dealer.newStore
+              ? 'Find it by its name on the map. Take a photo of the store to check in.'
+              : !hasLocation(visit.dealer)
+                ? 'Check in from inside the shop: your location becomes the shop’s.'
+                : inside
+                  ? 'Take a photo of the shop to check in.'
+                  : `Check in within ${settings.checkInRadiusM} m of the shop. Further away is allowed, but flagged for your manager.`}
           </span>
         </div>
       </div>

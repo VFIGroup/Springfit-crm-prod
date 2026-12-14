@@ -122,6 +122,9 @@ export const searchUrl = (dealer) =>
 export const telUrl = (phone) => `tel:${String(phone).replace(/[^\d+]/g, '')}`
 
 /** "Connaught Place, Delhi" */
+/** A new store's "New shop" purpose says the same as its "New store" tag, so it isn't repeated. */
+export const showPurpose = (visit) => !(visit.dealer?.newStore && visit.purpose === 'new_shop')
+
 export const placeLine = (dealer) => [dealer?.area, dealer?.city].filter(Boolean).join(', ')
 
 /** "Sharma Furniture" -> "SF" */

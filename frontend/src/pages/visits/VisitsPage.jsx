@@ -30,7 +30,7 @@ import { cn } from '../../lib/cn'
 import { focusRing } from '../../lib/styles'
 import { PhotoImage } from './PhotoImage'
 import { ScheduleVisitDialog } from './ScheduleVisitDialog'
-import { StopBubble, VisitStatusPill } from './VisitBits'
+import { NewStoreTag, StopBubble, VisitStatusPill } from './VisitBits'
 import { VisitDrawer } from './VisitDrawer'
 import { VisitRulesDialog } from './VisitRulesDialog'
 import {
@@ -332,7 +332,10 @@ function DayByPerson({ visits, onOpen }) {
                     >
                       {cancelled ? <span className="size-8 flex-none rounded-full border-2 border-dashed border-line" /> : <StopBubble number={number} status={visit.status} />}
                       <span className="flex min-w-0 flex-1 flex-col">
-                        <span className={cn('truncate font-semibold', cancelled && 'line-through')}>{visit.dealer.name}</span>
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className={cn('truncate font-semibold', cancelled && 'line-through')}>{visit.dealer.name}</span>
+                          <NewStoreTag dealer={visit.dealer} />
+                        </span>
                         <span className="flex flex-wrap items-center gap-x-2 truncate text-[0.78125rem] text-muted">
                           {visit.checkIn ? (
                             <>
