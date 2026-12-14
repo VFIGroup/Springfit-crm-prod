@@ -121,7 +121,7 @@ function NewShopForm({ onDone }) {
   const toast = useToast()
   const navigate = useNavigate()
   const { config, today } = useVisitLookups()
-  const [form, setForm] = useState({ name: '', contactName: '', phone: '', area: '', city: '', type: 'dealer' })
+  const [form, setForm] = useState({ name: '', contactName: '', phone: '', area: '', city: '', type: 'partner' })
   const [photo, setPhoto] = useState(null) // { blob, url }
   const [camera, setCamera] = useState(false)
   const [errors, setErrors] = useState({})
@@ -176,7 +176,7 @@ function NewShopForm({ onDone }) {
       </div>
       <FormField id="shop-type" label="Type">
         <Select id="shop-type" value={form.type} onChange={set('type')}>
-          {(config?.dealerTypes ?? [{ key: 'dealer', label: 'Dealer' }, { key: 'distributor', label: 'Distributor' }]).map((type) => (
+          {(config?.dealerTypes ?? [{ key: 'partner', label: 'Partner' }, { key: 'exclusive', label: 'Exclusive partner' }]).map((type) => (
             <option key={type.key} value={type.key}>{type.label}</option>
           ))}
         </Select>

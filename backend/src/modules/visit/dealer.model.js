@@ -14,7 +14,7 @@ const pointSchema = new mongoose.Schema(
 );
 
 /**
- * A shop the field team visits: a dealer (sells to customers) or a distributor (supplies dealers).
+ * A dealer shop the field team visits: a partner, or an exclusive partner (sells only our brands).
  *
  * `assignedTo` lists the executives who visit it. `team` and `region` are copied from the first
  * of them (or from whoever added it), so scope filters work the same way as for leads:
@@ -24,7 +24,7 @@ const dealerSchema = new mongoose.Schema(
   {
     code: { type: String, required: true, unique: true, trim: true, maxlength: 40 },
     name: { type: String, required: true, trim: true, maxlength: 120 },
-    type: { type: String, enum: Object.values(DEALER_TYPES), default: DEALER_TYPES.DEALER },
+    type: { type: String, enum: Object.values(DEALER_TYPES), default: DEALER_TYPES.PARTNER },
     status: { type: String, enum: Object.values(DEALER_STATUSES), default: DEALER_STATUSES.ACTIVE },
     brands: { type: [{ type: String, enum: LEAD_BRAND_KEYS }], default: [] },
 
@@ -45,8 +45,6 @@ const dealerSchema = new mongoose.Schema(
     locationSetAt: { type: Date, default: null },
     locationSetBy: { type: ObjectId, ref: 'User', default: null },
 
-    // The distributor this dealer buys from (dealers only).
-    distributor: { type: ObjectId, ref: 'Dealer', default: null },
     assignedTo: { type: [{ type: ObjectId, ref: 'User' }], default: [] },
     team: { type: ObjectId, ref: 'Team', default: null },
     region: { type: ObjectId, ref: 'Region', default: null },

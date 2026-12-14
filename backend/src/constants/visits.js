@@ -3,10 +3,11 @@
  * labels from GET /visits/config, so they only live here.
  */
 
-export const DEALER_TYPES = Object.freeze({ DEALER: 'dealer', DISTRIBUTOR: 'distributor' });
+/** Springfit dealers are partners; exclusive partners sell only our brands. */
+export const DEALER_TYPES = Object.freeze({ PARTNER: 'partner', EXCLUSIVE: 'exclusive' });
 export const DEALER_TYPE_INFO = Object.freeze([
-  { key: DEALER_TYPES.DEALER, label: 'Dealer' },
-  { key: DEALER_TYPES.DISTRIBUTOR, label: 'Distributor' },
+  { key: DEALER_TYPES.PARTNER, label: 'Partner', tone: 'sky' },
+  { key: DEALER_TYPES.EXCLUSIVE, label: 'Exclusive partner', tone: 'lavender' },
 ]);
 
 export const DEALER_STATUSES = Object.freeze({
@@ -19,6 +20,15 @@ export const DEALER_STATUS_INFO = Object.freeze([
   { key: DEALER_STATUSES.PROSPECT, label: 'New shop', tone: 'sky' },
   { key: DEALER_STATUSES.INACTIVE, label: 'Inactive', tone: 'neutral' },
 ]);
+
+/** Dealer list orders; a leading "-" reverses one ("-lastVisit" = most recently visited first). */
+export const DEALER_SORT_FIELDS = Object.freeze({
+  name: { name: 1 },
+  code: { code: 1 },
+  city: { city: 1, name: 1 },
+  lastVisit: { lastVisitAt: 1, name: 1 },
+});
+export const DEALER_SORTS = Object.freeze(Object.keys(DEALER_SORT_FIELDS).flatMap((key) => [key, `-${key}`]));
 
 /** How a dealer's saved location was set. */
 export const LOCATION_SOURCES = Object.freeze({

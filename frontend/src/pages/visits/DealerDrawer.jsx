@@ -67,13 +67,12 @@ function DealerDetails({ dealer }) {
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <Pill tone={status.tone} size="sm">{status.label}</Pill>
-            <Pill tone="plain" size="sm" className="border border-line">{lookups.dealerType(dealer.type)}</Pill>
+            <Pill tone={lookups.dealerType(dealer.type).tone} size="sm">{lookups.dealerType(dealer.type).label}</Pill>
             <span className="text-[0.8125rem] text-muted">{dealer.code}</span>
           </div>
           {dealer.address && <p className="text-[0.875rem]">{dealer.address}</p>}
           <p className="text-[0.8125rem] text-muted">{[dealer.area, dealer.city, dealer.state, dealer.pincode].filter(Boolean).join(', ')}</p>
           {dealer.brands.length > 0 && <p className="text-[0.8125rem] text-ink-2">Stocks {dealer.brands.map(lookups.brand).join(', ')}</p>}
-          {dealer.distributor && <p className="text-[0.8125rem] text-ink-2">Buys from {dealer.distributor.name}</p>}
         </div>
       </div>
 

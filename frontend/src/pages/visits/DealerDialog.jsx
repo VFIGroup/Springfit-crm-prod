@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useCreateDealer, useDealers, useFieldPeople, useUpdateDealer } from '../../api/visits'
+import { useCreateDealer, useFieldPeople, useUpdateDealer } from '../../api/visits'
 import { CrosshairIcon, MapPinIcon, TrashIcon } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
 import { Alert } from '../../components/ui/Alert'
@@ -17,7 +17,7 @@ import { parseCoordinates, useVisitLookups } from './visitFormat'
 const EMPTY = {
   name: '',
   code: '',
-  type: 'dealer',
+  type: 'partner',
   status: 'active',
   brands: [],
   contactName: '',
@@ -30,7 +30,6 @@ const EMPTY = {
   state: '',
   pincode: '',
   visitFrequency: 'weekly',
-  distributorId: '',
   assignedTo: [],
   notes: '',
 }
@@ -41,7 +40,6 @@ function fromDealer(dealer) {
     ...EMPTY,
     ...Object.fromEntries(Object.keys(EMPTY).map((key) => [key, dealer[key] ?? EMPTY[key]])),
     phone: dealer.phone ?? '',
-    distributorId: dealer.distributor?.id ?? '',
     assignedTo: dealer.assignedTo.map((person) => person.id),
   }
 }
@@ -50,7 +48,6 @@ function fromDealer(dealer) {
 export function DealerDialog({ open, onClose, dealer, onSaved }) {
   const { config } = useVisitLookups()
   const people = useFieldPeople()
-  const distributors = useDealers({ view: 'map', type: 'distributor' }, { enabled: open })
   const create = useCreateDealer()
   const update = useUpdateDealer()
   const toast = useToast()
@@ -92,12 +89,10 @@ export function DealerDialog({ open, onClose, dealer, onSaved }) {
     const body = {
       ...form,
       code: form.code.trim() || undefined,
-      distributorId: form.type === 'dealer' ? form.distributorId || null : null,
       lat: point?.lat ?? null,
       lng: point?.lng ?? null,
     }
     if (!dealer) {
-      if (!body.distributorId) delete body.distributorId
       if (body.lat === null) {
         delete body.lat
         delete body.lng
@@ -166,18 +161,6 @@ export function DealerDialog({ open, onClose, dealer, onSaved }) {
               </Select>
             </FormField>
           </div>
-          {form.type === 'dealer' && (distributors.data?.dealers.length ?? 0) > 0 && (
-            <FormField id="dealer-distributor" label="Buys from distributor">
-              <Select id="dealer-distributor" value={form.distributorId} onChange={set('distributorId')}>
-                <option value="">None</option>
-                {distributors.data.dealers
-                  .filter((item) => item.id !== dealer?.id)
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>{item.name}</option>
-                  ))}
-              </Select>
-            </FormField>
-          )}
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1.5 text-[0.84375rem] font-semibold">Brands they stock</legend>
             <div className="flex flex-wrap gap-x-4 gap-y-2">

@@ -32,7 +32,7 @@ export function useVisitLookups() {
     status: (key) => find(data?.visitStatuses, key) ?? STATUS_FALLBACK[key] ?? { label: key, tone: 'neutral' },
     purpose: (key) => find(data?.purposes, key)?.label ?? 'Visit',
     dealerStatus: (key) => find(data?.dealerStatuses, key) ?? { label: key, tone: 'neutral' },
-    dealerType: (key) => find(data?.dealerTypes, key)?.label ?? 'Dealer',
+    dealerType: (key) => find(data?.dealerTypes, key) ?? { key, label: 'Partner', tone: 'sky' },
     planStatus: (key) => find(data?.planStatuses, key) ?? { label: key, tone: 'neutral' },
     brand: (key) => find(data?.brands, key)?.label ?? key,
   }

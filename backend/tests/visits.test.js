@@ -91,6 +91,46 @@ describe('Dealers', () => {
     assert.equal((await otherExec.api.get(`/dealers/${dealer.id}`)).status, 404);
   });
 
+  it('lists with sorting, per-type counts and phone search', async () => {
+    await addDealer({
+      name: 'Aaron Mattress',
+      city: 'Zirakpur',
+      type: 'exclusive',
+      phone: '91234 56789',
+      ...SHOP,
+    });
+    await addDealer({ name: 'Zed Sleep', city: 'Agra', ...SHOP });
+
+    const byName = await manager.api.get('/dealers?sort=name');
+    const names = byName.body.data.dealers.map((item) => item.name);
+    assert.deepEqual(
+      names,
+      [...names].sort((a, b) => a.localeCompare(b)),
+    );
+    const byCity = await manager.api.get('/dealers?sort=-city');
+    assert.equal(byCity.body.data.dealers[0].city, 'Zirakpur');
+    assert.equal((await manager.api.get('/dealers?sort=price')).status, 400);
+
+    const exclusive = await manager.api.get('/dealers?type=exclusive');
+    assert.deepEqual(
+      exclusive.body.data.dealers.map((item) => item.name),
+      ['Aaron Mattress'],
+    );
+    const { typeCounts, total } = exclusive.body.data;
+    assert.equal(typeCounts.exclusive, 1);
+    assert.equal(
+      typeCounts.partner + typeCounts.exclusive,
+      (await manager.api.get('/dealers')).body.data.total,
+    );
+    assert.equal(total, 1);
+
+    const byPhone = await manager.api.get('/dealers?q=4567');
+    assert.deepEqual(
+      byPhone.body.data.dealers.map((item) => item.name),
+      ['Aaron Mattress'],
+    );
+  });
+
   it('managers can only assign executives from their own teams', async () => {
     const res = await manager.api.post('/dealers', {
       name: 'Outside Shop',
@@ -131,13 +171,18 @@ describe('Dealers', () => {
         location: 'https://maps.google.com/?q=28.6000,77.2000',
         executive: exec.user.email,
       },
-      { name: 'Import Two', type: 'Distributor', lat: '28.5', lng: '77.1' },
+      { name: 'Import Two', type: 'Exclusive  Partner', lat: '28.5', lng: '77.1' },
       { name: '', city: 'Delhi' },
+      { name: 'Old Type', type: 'Distributor' },
       { name: 'Bad Brand', brands: 'acme' },
     ];
     const check = await manager.api.post('/dealers/import', { rows });
     assert.equal(check.status, 200);
-    assert.equal(check.body.data.errors.length, 2);
+    assert.equal(check.body.data.errors.length, 3);
+    assert.match(
+      check.body.data.errors.find((e) => e.name === 'Old Type').message,
+      /Partner or Exclusive partner/,
+    );
     assert.equal(check.body.data.applied, false);
 
     const good = rows.slice(0, 2);
@@ -148,7 +193,8 @@ describe('Dealers', () => {
     assert.deepEqual(one.location.coordinates, [77.2, 28.6]);
     assert.equal(String(one.assignedTo[0]), String(exec.user._id));
     const two = await models.Dealer.findOne({ name: 'Import Two' }).lean();
-    assert.equal(two.type, 'distributor');
+    assert.equal(two.type, 'exclusive');
+    assert.equal(one.type, 'partner');
   });
 });
 

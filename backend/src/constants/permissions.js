@@ -23,7 +23,7 @@ export const PERMISSIONS = Object.freeze({
   // IVR desk: phone-call leads, worked apart from the Leads tab
   IVR_DESK_MANAGE: 'ivr.desk.manage',
 
-  // Field visits to dealers and distributors (limited by scope)
+  // Field visits to dealers (limited by scope)
   VISIT_FIELD: 'visit.field',
   VISIT_VIEW: 'visit.view',
   VISIT_MANAGE: 'visit.manage',

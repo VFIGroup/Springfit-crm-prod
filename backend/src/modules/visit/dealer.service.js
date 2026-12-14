@@ -1,11 +1,17 @@
 /**
- * Dealers and distributors: the shops the field team visits.
+ * Dealers (partners and exclusive partners): the shops the field team visits.
  *
  * Managers (visit.manage) add, edit and import them. A field executive can add a new shop they
  * found while out (it starts as a "new shop" assigned to them, located where they stand).
  */
 import { LEAD_BRAND_KEYS } from '#constants/leads.js';
-import { DEALER_STATUSES, DEALER_TYPES, LOCATION_SOURCES, VISIT_STATUSES } from '#constants/visits.js';
+import {
+  DEALER_SORT_FIELDS,
+  DEALER_STATUSES,
+  DEALER_TYPES,
+  LOCATION_SOURCES,
+  VISIT_STATUSES,
+} from '#constants/visits.js';
 import { User } from '#modules/user/user.model.js';
 import { ApiError } from '#utils/api-error.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
@@ -25,7 +31,6 @@ import { Visit, VisitPhoto } from './visit.model.js';
 
 const DEALER_POPULATE = [
   { path: 'assignedTo', select: 'name' },
-  { path: 'distributor', select: 'name code' },
   { path: 'team', select: 'name' },
 ];
 
@@ -54,9 +59,6 @@ export function toDealerDTO(dealer) {
     lng: point?.lng ?? null,
     locationSource: dealer.locationSource ?? null,
     locationSetAt: dealer.locationSetAt ?? null,
-    distributor: dealer.distributor?.name
-      ? { id: String(dealer.distributor._id), name: dealer.distributor.name, code: dealer.distributor.code }
-      : null,
     assignedTo: (dealer.assignedTo ?? []).map(personRef),
     team: personRef(dealer.team),
     visitFrequency: dealer.visitFrequency,
@@ -86,25 +88,43 @@ function listFilter(actor, query) {
         { area: pattern },
         { city: pattern },
         { contactName: pattern },
+        // Phones are stored as +91…; 4 or more digits match anywhere in the number.
+        ...(/^[\d\s+-]{4,}$/.test(query.q) ? [{ phone: new RegExp(query.q.replace(/\D/g, '')) }] : []),
       ],
     });
   }
   return { $and: and };
 }
 
+/** Mongo sort for a DEALER_SORTS value: "city" -> { city: 1, name: 1 }, "-city" -> { city: -1, name: 1 }. */
+function sortFor(sort = 'name') {
+  const desc = sort.startsWith('-');
+  const fields = DEALER_SORT_FIELDS[sort.replace(/^-/, '')] ?? DEALER_SORT_FIELDS.name;
+  return Object.fromEntries(
+    Object.entries(fields).map(([field, order], index) => [field, index === 0 && desc ? -order : order]),
+  );
+}
+
 /**
  * Dealers in scope. `view: 'map'` returns every match (up to MAP_LIMIT) with no paging, for maps
  * and pickers. With `near` ({lat, lng}) results are sorted by distance and carry `distanceM`.
+ * Also counts matches per type (`typeCounts`), ignoring the type filter, for the type tabs.
  */
 export async function listDealers(actor, query) {
   const filter = listFilter(actor, query);
-  const [total, cities] = await Promise.all([
+  const isMap = query.view === 'map';
+  const [total, cities, typeCounts] = await Promise.all([
     Dealer.countDocuments(filter),
     Dealer.distinct('city', dealerScopeFilter(actor)),
+    Promise.all(
+      Object.values(DEALER_TYPES).map(async (type) => [
+        type,
+        await Dealer.countDocuments(listFilter(actor, { ...query, type })),
+      ]),
+    ).then(Object.fromEntries),
   ]);
-  const isMap = query.view === 'map';
   const cursor = Dealer.find(filter)
-    .sort(isMap ? { name: 1 } : { status: 1, name: 1 })
+    .sort(isMap ? { name: 1 } : sortFor(query.sort))
     .populate(DEALER_POPULATE)
     .lean({ virtuals: false });
   if (isMap) cursor.limit(MAP_LIMIT);
@@ -125,6 +145,7 @@ export async function listDealers(actor, query) {
     cities: cities.filter(Boolean).sort((a, b) => a.localeCompare(b)),
     pagination: isMap ? null : paginationMeta(query, total),
     total,
+    typeCounts,
   };
 }
 
@@ -276,18 +297,15 @@ export async function createDealer(actor, body) {
   if (code) await assertCodeFree(code);
   else code = dealerCode(await nextSequence('dealer'));
 
-  const distributor = manager && body.distributorId ? await findDistributor(actor, body.distributorId) : null;
-
   const dealer = await Dealer.create({
     ...fields,
     code,
     status,
-    type: fields.type ?? DEALER_TYPES.DEALER,
+    type: fields.type ?? DEALER_TYPES.PARTNER,
     location,
     locationSource,
     locationSetAt: location ? new Date() : null,
     locationSetBy: location ? actor.id : null,
-    distributor: distributor?._id ?? null,
     assignedTo: executives.map((person) => person._id),
     ...placementFor(actor, executives),
     createdBy: actor.id,
@@ -295,14 +313,6 @@ export async function createDealer(actor, body) {
   const photo = await claimPhoto(actor, body.photoId, dealer._id);
   if (photo) await Dealer.updateOne({ _id: dealer._id }, { $set: { photo } });
   return getDealer(actor, dealer._id);
-}
-
-async function findDistributor(actor, id) {
-  const distributor = await Dealer.findOne({ _id: id, type: DEALER_TYPES.DISTRIBUTOR }).lean();
-  if (!distributor)
-    throw ApiError.badRequest('Pick a distributor from the list', { code: 'DISTRIBUTOR_NOT_FOUND' });
-  assertInScope(actor, distributor, 'Distributor');
-  return distributor;
 }
 
 export async function updateDealer(actor, id, body) {
@@ -320,9 +330,6 @@ export async function updateDealer(actor, id, body) {
     const executives = await resolveExecutives(actor, body.assignedTo);
     set.assignedTo = executives.map((person) => person._id);
     Object.assign(set, placementFor(actor, executives));
-  }
-  if (body.distributorId !== undefined) {
-    set.distributor = body.distributorId ? (await findDistributor(actor, body.distributorId))._id : null;
   }
   if (body.lat !== undefined || body.lng !== undefined) {
     if (!Number.isFinite(body.lat) || !Number.isFinite(body.lng)) {
@@ -347,9 +354,12 @@ export async function updateDealer(actor, id, body) {
 // ---- CSV import ---------------------------------------------------------------------------
 
 const TYPE_WORDS = {
-  dealer: DEALER_TYPES.DEALER,
-  retailer: DEALER_TYPES.DEALER,
-  distributor: DEALER_TYPES.DISTRIBUTOR,
+  partner: DEALER_TYPES.PARTNER,
+  dealer: DEALER_TYPES.PARTNER,
+  retailer: DEALER_TYPES.PARTNER,
+  exclusive: DEALER_TYPES.EXCLUSIVE,
+  'exclusive partner': DEALER_TYPES.EXCLUSIVE,
+  'exclusive dealer': DEALER_TYPES.EXCLUSIVE,
 };
 const STATUS_WORDS = {
   active: DEALER_STATUSES.ACTIVE,
@@ -399,8 +409,10 @@ export async function importDealers(actor, { rows, apply }) {
     const line = index + 2; // row 1 is the header
     const problems = [];
     if (!row.name) problems.push('name is missing');
-    const type = row.type ? TYPE_WORDS[row.type.toLowerCase()] : DEALER_TYPES.DEALER;
-    if (!type) problems.push(`type "${row.type}" should be Dealer or Distributor`);
+    const type = row.type
+      ? TYPE_WORDS[row.type.trim().toLowerCase().replace(/\s+/g, ' ')]
+      : DEALER_TYPES.PARTNER;
+    if (!type) problems.push(`type "${row.type}" should be Partner or Exclusive partner`);
     const status = row.status ? STATUS_WORDS[row.status.toLowerCase()] : DEALER_STATUSES.ACTIVE;
     if (!status) problems.push(`status "${row.status}" should be Active, Prospect or Inactive`);
     const phone = row.phone ? normalizePhone(row.phone) : null;

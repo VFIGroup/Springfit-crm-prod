@@ -14,7 +14,7 @@ const CHUNK = 250 // keeps each request well under the server's upload limit
 const HEADERS = {
   code: ['code', 'dealer code', 'shop code', 'id'],
   name: ['name', 'shop name', 'dealer name', 'shop', 'dealer', 'firm', 'firm name', 'business name'],
-  type: ['type', 'dealer type'],
+  type: ['type', 'dealer type', 'partner type'],
   status: ['status'],
   brands: ['brands', 'brand'],
   contactName: ['contact', 'contact name', 'owner', 'owner name', 'contact person'],
@@ -31,7 +31,7 @@ const HEADERS = {
   location: ['location', 'map', 'map link', 'google maps', 'google map link', 'coordinates'],
   executive: ['executive', 'sales executive', 'executive email', 'field executive', 'assigned to', 'exec'],
 }
-const TEMPLATE = 'code,name,type,status,brands,contact,phone,email,gstin,address,area,city,state,pincode,location,executive\n,Sharma Furniture,Dealer,Active,springfit,Ramesh Sharma,9876543210,,,"12 Main Market",Lajpat Nagar,Delhi,Delhi,110024,"28.5677, 77.2433",ravi@company.in\n'
+const TEMPLATE = 'code,name,type,status,brands,contact,phone,email,gstin,address,area,city,state,pincode,location,executive\n,Sharma Furniture,Partner,Active,springfit,Ramesh Sharma,9876543210,,,"12 Main Market",Lajpat Nagar,Delhi,Delhi,110024,"28.5677, 77.2433",ravi@company.in\n'
 
 /** Splits CSV text into rows of cells (handles quotes, commas and new lines inside quotes). */
 function parseCsv(text) {

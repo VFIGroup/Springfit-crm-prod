@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { LEAD_BRAND_KEYS } from '#constants/leads.js';
 import {
   BEAT_PLAN_STATUSES,
+  DEALER_SORTS,
   DEALER_STATUSES,
   DEALER_TYPES,
   VISIT_FREQUENCIES,
@@ -118,6 +119,7 @@ export const listDealersSchema = {
     city: text(80).optional(),
     noLocation: flag.optional(),
     view: z.enum(['list', 'map']).default('list'),
+    sort: z.enum(DEALER_SORTS).default('name'),
     lat: latitude.optional(),
     lng: longitude.optional(),
   }),
@@ -159,7 +161,6 @@ const dealerFields = {
   lat: latitude.nullable().optional(),
   lng: longitude.nullable().optional(),
   assignedTo: z.array(objectId('Person')).max(20).optional(),
-  distributorId: objectId('Distributor').nullable().optional(),
   visitFrequency: z.enum(VISIT_FREQUENCIES).optional(),
   notes: text(1000).optional(),
 };
