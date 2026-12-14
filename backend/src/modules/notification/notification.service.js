@@ -49,7 +49,8 @@ export const unreadCount = (userId) => Notification.countDocuments({ user: userI
  * the action that caused it (the lead is still assigned), so problems are logged instead.
  *
  * @param {Array<string|object>} userIds
- * @param {{ type, title, body?, lead?, transfer?, actor?, data? }} payload
+ * @param {{ type, title, body?, lead?, transfer?, actor?, data?, email? }} payload  `email` is only
+ *   used for the email (see notification.email.js), never stored.
  */
 export async function notify(userIds, payload) {
   const recipients = [...new Set(userIds.filter(Boolean).map(String))];

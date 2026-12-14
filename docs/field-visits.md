@@ -58,6 +58,26 @@ Started from `server.js`, run every 10 minutes, safe to repeat:
 - visits still "at the shop" after midnight → closed automatically (`checkOut.auto`);
 - working days never ended → ended at the last GPS point.
 
+## Emails to field executives
+
+Field staff live on their phones and email, so schedules reach them there too. Shop names, places
+and purposes only: dealer phone numbers and contacts stay in the CRM. Addresses that can't
+receive mail (`.local`, `.test`…) are skipped (`canReceiveEmail`).
+
+- **When a manager changes their visits**, the in-app notification also goes by email
+  (`notification/notification.email.js`): a visit added for them, moved to another day, cancelled,
+  a travel plan withdrawn, a beat plan approved or sent back. Nothing is sent when people change
+  their own visits.
+- **A travel plan** email lists every scheduled visit, day by day in route order, with "New store"
+  tags. The schedule code passes the list as `notify(..., { email: scheduleEmail(rows) })`; that
+  `email` part is used for the email only and never stored with the notification.
+- **The morning list** (`visit-emails.js`): at 8 am IST everyone with planned visits today gets
+  "You have 5 visits today" with their shops in order. Once a day (`claimDailyJob`), from 8 to
+  11 am, so a restart sends it late rather than twice. Production only: a local copy shares the
+  database and would email real people.
+- Template: `visitScheduleTemplate` in `services/email/email.templates.js` (one column per shop so
+  names fit on a phone; tag, place and purpose on the line under the name).
+
 ## Check-in rules
 
 - A live photo is required. The server records GPS position, accuracy and the phone's clock.
@@ -241,6 +261,15 @@ permissions, and `/` or `/dashboard` sends them to `/field` (with `visit.field`)
 On the Visits page, people with `own` scope (field executives) don't get the Team map button or
 the "whose visits" filter; they only ever see their own visits.
 
+### Open tabs pick up new versions
+
+Phones keep the CRM open for days. `hooks/useAppUpdate.js` (in `AppLayout`) compares the running
+build with the one in `index.html` when the tab comes back into view and every 10 minutes. On a
+list page with nothing open (`/`, `/dashboard`, `/field`, `/visits`, `/dealers`, `/beat-plans`,
+`/notifications`) it reloads at once; elsewhere (a visit being checked in, a travel plan being
+reviewed, an open dialog) it waits for the next move to another page. `index.html` is served with
+`Cache-Control: no-cache`, so a reload always gets the new build.
+
 ### Phones (mobile first)
 
 The field team uses the CRM on phones, so check every change at 390 px wide:
@@ -261,7 +290,8 @@ The field team uses the CRM on phones, so check every change at 390 px wide:
 ## Tests
 
 `backend/tests/visits.test.js` (dealers, visits, beat plans, photos, jobs) and
-`backend/tests/travel-plans.test.js` (sheet reading, matching, check/schedule/withdraw, scope).
+`backend/tests/travel-plans.test.js` (sheet reading, matching, check/schedule/withdraw, scope) and
+`backend/tests/visit-emails.test.js` (the morning list).
 They run on an in-memory MongoDB: `cd backend && npm test`.
 
 Use made-up names and numbers in tests and examples (`example.com`, `demo.test`). This repo is
@@ -269,6 +299,9 @@ public: never commit real dealer contacts, staff lists or uploaded plans.
 
 ## Changes
 
+- **2026-12-14**: Emails to field executives: travel plan schedules (day by day), visits added,
+  moved or cancelled by a manager, beat plans approved or sent back, and an 8 am "visits today"
+  list. Open tabs reload into a new deploy by themselves (`useAppUpdate`).
 - **2026-12-14**: Field app on phones: no Dashboard for field staff (home is My day), maps no
   longer zoom while scrolling the page (`MapView` `cooperative`), no zoom into inputs, Visits page
   hides Team map and the person filter for `own` scope, list rows keep names on their own line.

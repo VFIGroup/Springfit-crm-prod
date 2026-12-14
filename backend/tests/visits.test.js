@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it, mock } from 'node:test';
 import request from 'supertest';
-import { API, startTestServer } from './helpers.js';
+import { API, startTestServer, waitFor } from './helpers.js';
 
 let server;
 let uploadDir;
@@ -228,6 +228,15 @@ describe('Beat plans', () => {
 
     const approved = await manager.api.post(`/beat-plans/${plan.id}/approve`, {});
     assert.equal(approved.body.data.plan.status, 'active');
+    const approvedMail = await waitFor(() =>
+      server.outbox.find(
+        (item) =>
+          item.type === 'notice' &&
+          item.to === exec.user.email &&
+          /approved your beat plan/.test(item.heading),
+      ),
+    );
+    assert.match(approvedMail.link, new RegExp(`/beat-plans/${plan.id}$`));
     const visits = await models.Visit.find({ plan: plan.id, plannedDate: today }).lean();
     assert.equal(visits.length, 1);
     assert.equal(visits[0].status, 'planned');
@@ -457,6 +466,14 @@ describe('Scheduling and the day after', () => {
     });
     assert.equal(added.status, 201, JSON.stringify(added.body));
     assert.ok(await models.Notification.findOne({ user: exec.user._id, type: 'visit_scheduled' }));
+    const mail = await waitFor(() =>
+      server.outbox.find(
+        (item) =>
+          item.type === 'notice' && item.to === exec.user.email && /added a visit for you/.test(item.heading),
+      ),
+    );
+    assert.match(mail.lines[0], /^Sched Shop · /);
+    assert.equal(mail.buttonLabel, 'Open My day');
 
     const duplicate = await manager.api.post('/visits', {
       dealerId: shop.id,

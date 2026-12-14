@@ -643,10 +643,25 @@ export async function rescheduleVisit(actor, id, { plannedDate }) {
       order: visit.order,
       createdBy: actor.id,
     });
+    await notifyMoved(actor, visit, plannedDate, moved._id);
     return getVisit(actor, moved._id);
   }
   await Visit.updateOne({ _id: visit._id }, { $set: { plannedDate } });
+  await notifyMoved(actor, visit, plannedDate, visit._id);
   return getVisit(actor, visit._id);
+}
+
+/** Tells the executive (in the app and by email) when someone else moves their visit. */
+async function notifyMoved(actor, visit, plannedDate, visitId) {
+  const assignee = visit.assignedTo?._id ?? visit.assignedTo;
+  if (String(assignee) === String(actor.id)) return;
+  await notify([assignee], {
+    type: NOTIFICATION_TYPES.VISIT_SCHEDULED,
+    title: `${actor.name} moved your visit to ${shopName(visit, 'a shop')}`,
+    body: `${prettyDay(visit.plannedDate)} → ${prettyDay(plannedDate)}`,
+    actor: actor.id,
+    data: { visitId: String(visitId), link: '/field' },
+  });
 }
 
 /** A filter for visits to the same shop: the same dealer, or a new store with the same name and city. */

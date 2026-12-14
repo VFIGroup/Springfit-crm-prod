@@ -4,6 +4,7 @@ import { useNotificationStream } from '../api/useNotificationStream'
 import { IntegrationAlerts } from '../components/IntegrationAlerts'
 import { MobileMenu, MobileTopBar } from '../components/MobileNav'
 import { Sidebar } from '../components/Sidebar'
+import { useAppUpdate } from '../hooks/useAppUpdate'
 import { cn } from '../lib/cn'
 
 // Remembers whether the desktop sidebar was collapsed (a display preference, nothing sensitive).
@@ -31,6 +32,7 @@ function readCollapsed() {
  */
 export function AppLayout() {
   useNotificationStream() // live notifications, unread badge and toasts
+  useAppUpdate() // an open tab picks up a new deploy (phones keep the CRM open for days)
 
   const [menuOpen, setMenuOpen] = useState(false)
   const openMenu = useCallback(() => setMenuOpen(true), [])

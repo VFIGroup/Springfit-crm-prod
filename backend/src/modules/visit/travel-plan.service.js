@@ -21,6 +21,7 @@ import { notify } from '#modules/notification/notification.service.js';
 import { ApiError } from '#utils/api-error.js';
 import { Dealer } from './dealer.model.js';
 import { TravelPlan } from './travel-plan.model.js';
+import { emailRow, scheduleEmail } from './visit-emails.js';
 import {
   cityKey,
   isNotAShop,
@@ -418,6 +419,12 @@ export async function scheduleTravelPlans(actor, { plans, shops }) {
         body: `${range(entry.from, entry.to)} · from your travel plan`,
         actor: actor.id,
         data: { travelPlanId: entry.id, link: '/field' },
+        // The email lists every visit, day by day, so the plan is in their inbox too.
+        email: scheduleEmail(
+          docs.map((doc) =>
+            emailRow({ ...doc, dealer: doc.dealer ? dealerById.get(String(doc.dealer)) : null }),
+          ),
+        ),
       });
     }
   }

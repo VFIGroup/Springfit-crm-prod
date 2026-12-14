@@ -1,7 +1,11 @@
 /**
  * Which in-app notifications also go out by email, and what that email says. Only things a
- * person should act on (or know about) even when they're not in the CRM: lead transfers.
+ * person should act on (or know about) even when they're not in the CRM: lead transfers, and
+ * changes a manager makes to a field executive's visits or beat plan.
  * Each lead's new-lead notification stays in-app only, so inboxes don't fill up.
+ *
+ * A notification may carry `email.days` (not stored): the visits, day by day, for the email to
+ * list (a travel plan's schedule). See visitScheduleTemplate.
  */
 import { logger } from '#config/logger.js';
 import { User } from '#modules/user/user.model.js';
@@ -31,7 +35,47 @@ const EMAILS = {
     buttonLabel: 'Open the lead',
     link: frontendLinks.lead(payload.lead),
   }),
+  [NOTIFICATION_TYPES.VISIT_SCHEDULED]: (payload) => ({
+    buttonLabel: 'Open My day',
+    link: frontendLinks.page(payload.data?.link ?? '/field'),
+  }),
+  [NOTIFICATION_TYPES.VISIT_CANCELLED]: (payload) => ({
+    buttonLabel: 'Open My day',
+    link: frontendLinks.page(payload.data?.link ?? '/field'),
+  }),
+  [NOTIFICATION_TYPES.BEAT_PLAN_APPROVED]: (payload) => ({
+    buttonLabel: 'Open the beat plan',
+    link: frontendLinks.page(payload.data?.link ?? '/beat-plans'),
+  }),
+  [NOTIFICATION_TYPES.BEAT_PLAN_REJECTED]: (payload) => ({
+    buttonLabel: 'Open the beat plan',
+    link: frontendLinks.page(payload.data?.link ?? '/beat-plans'),
+    footnote: 'Make the changes and send it again for approval.',
+  }),
 };
+
+/** One person's email: a day-by-day list of visits when the notification has one, else a short notice. */
+function sendTo(person, payload, extra) {
+  const days = payload.email?.days;
+  if (days?.length) {
+    return emailService.sendVisitSchedule(person, {
+      heading: payload.title,
+      intro: payload.body,
+      days,
+      more: payload.email.more ?? 0,
+      buttonLabel: extra.buttonLabel,
+      link: extra.link,
+      footnote: extra.footnote,
+    });
+  }
+  return emailService.sendNotice(person, {
+    heading: payload.title,
+    lines: [payload.body].filter(Boolean),
+    buttonLabel: extra.buttonLabel,
+    link: extra.link,
+    footnote: extra.footnote,
+  });
+}
 
 /** Emails the notification to each recipient, if its type is one that goes by email. Never throws. */
 export async function emailNotification(recipientIds, payload) {
@@ -44,15 +88,9 @@ export async function emailNotification(recipientIds, payload) {
     const extra = build(payload);
     await Promise.all(
       people.map((person) =>
-        emailService
-          .sendNotice(person, {
-            heading: payload.title,
-            lines: [payload.body].filter(Boolean),
-            buttonLabel: extra.buttonLabel,
-            link: extra.link,
-            footnote: extra.footnote,
-          })
-          .catch((error) => logger.error({ err: error, type: payload.type }, 'Notification email failed')),
+        sendTo(person, payload, extra).catch((error) =>
+          logger.error({ err: error, type: payload.type }, 'Notification email failed'),
+        ),
       ),
     );
   } catch (error) {

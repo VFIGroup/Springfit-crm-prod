@@ -17,6 +17,7 @@ import {
   passwordResetByAdminTemplate,
   passwordResetTemplate,
   testEmailTemplate,
+  visitScheduleTemplate,
   welcomeTemplate,
 } from './email.templates.js';
 
@@ -140,6 +141,12 @@ export const emailService = {
   sendFollowUpReminder(user, reminder) {
     if (!canReceiveEmail(user?.email)) return Promise.resolve(false);
     return sendMail({ to: user.email, ...followUpReminderTemplate({ name: user.name, ...reminder }) });
+  },
+
+  /** A field executive's visits, day by day (a new schedule, or the morning list). Skips people who can't receive email. */
+  sendVisitSchedule(user, schedule) {
+    if (!canReceiveEmail(user?.email)) return Promise.resolve(false);
+    return sendMail({ to: user.email, ...visitScheduleTemplate({ name: user.name, ...schedule }) });
   },
 
   sendTest(user) {

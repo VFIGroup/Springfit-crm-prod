@@ -203,3 +203,66 @@ export function followUpReminderTemplate({ name, heading, today = [], overdue = 
     ),
   };
 }
+
+function visitDayTable(day) {
+  const cell = 'padding:9px 10px;border-bottom:1px solid #EEEEF4;font-size:14px;vertical-align:top;';
+  const tag = (text) =>
+    `<span style="font-size:11px;font-weight:600;color:#175CD3;background:#EFF8FF;border-radius:6px;padding:2px 6px;white-space:nowrap;">${escapeHtml(text)}</span> `;
+  return `<p style="margin:20px 0 8px;font-weight:600;color:${INK};">${escapeHtml(day.label)}</p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
+      ${day.visits
+        .map((visit, index) => {
+          // One column for the shop, so names stay on one line on a phone; details go under it.
+          const details = [visit.place, visit.purpose].filter(Boolean).join(' · ');
+          return `<tr>
+        <td style="${cell}width:28px;color:${MUTED};font-weight:600;">${index + 1}</td>
+        <td style="${cell}"><span style="font-weight:600;color:${INK};">${escapeHtml(visit.name)}</span>${
+          visit.tag || details ? '<br>' : ''
+        }${visit.tag ? tag(visit.tag) : ''}${
+          details ? `<span style="font-size:12px;color:${MUTED};">${escapeHtml(details)}</span>` : ''
+        }</td>
+      </tr>`;
+        })
+        .join('')}
+    </table>`;
+}
+
+const visitDayText = (day) =>
+  `\n${day.label}\n${day.visits
+    .map(
+      (visit, index) =>
+        `${index + 1}. ${visit.name}${visit.tag ? ` [${visit.tag}]` : ''}${visit.place ? ` · ${visit.place}` : ''}${visit.purpose ? ` · ${visit.purpose}` : ''}`,
+    )
+    .join('\n')}\n`;
+
+/**
+ * A field executive's visits, day by day: a schedule a manager just made, or the morning list.
+ * Days: [{ label, visits: [{ name, place, tag, purpose }] }]. Shop names and places only:
+ * phone numbers and contacts stay in the CRM.
+ */
+export function visitScheduleTemplate({
+  name,
+  heading,
+  intro,
+  days = [],
+  more = 0,
+  buttonLabel,
+  link,
+  footnote,
+}) {
+  const greeting = name ? `Hi ${name},` : 'Hi,';
+  const moreLine = more > 0 ? `…and ${more} more in the CRM.` : '';
+  return {
+    subject: heading,
+    text: `${greeting}\n\n${intro ? `${intro}\n` : ''}${days.map(visitDayText).join('')}${moreLine ? `\n${moreLine}\n` : ''}\n${buttonLabel}: ${link}\n${footnote ? `\n${footnote}\n` : ''}`,
+    html: layout(
+      heading,
+      `<p>${escapeHtml(greeting)}</p>
+       ${intro ? `<p>${escapeHtml(intro)}</p>` : ''}
+       ${days.map(visitDayTable).join('')}
+       ${moreLine ? `<p style="font-size:13px;color:${MUTED};">${escapeHtml(moreLine)}</p>` : ''}
+       ${button(link, buttonLabel)}
+       ${footnote ? `<p style="font-size:13px;color:${MUTED};">${escapeHtml(footnote)}</p>` : ''}`,
+    ),
+  };
+}

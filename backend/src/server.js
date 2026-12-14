@@ -14,6 +14,7 @@ import { startFollowUpReminders } from '#modules/lead/follow-up-reminder.js';
 import { expireStaleTransfers } from '#modules/lead/lead-transfer.service.js';
 import { ensureDefaultRoles } from '#modules/role/role.service.js';
 import { markServerStarted, markServerStopped, startSystemMonitor } from '#modules/system/system-monitor.js';
+import { startMorningVisitEmails } from '#modules/visit/visit-emails.js';
 import { startVisitJobs } from '#modules/visit/visit-jobs.js';
 import { logStorageSetup } from '#services/file-storage.js';
 import { createApp } from './app.js';
@@ -82,6 +83,9 @@ async function start() {
 
   // Field visits: planned visits from beat plans, missed visits, and closing days left open.
   startVisitJobs();
+
+  // 8 am IST: each field executive with planned visits today gets the list by email.
+  startMorningVisitEmails();
 
   // Expire unanswered transfer requests (and tell the senders) even when nobody is looking.
   const transferExpiry = setInterval(

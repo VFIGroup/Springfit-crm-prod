@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { startTestServer } from './helpers.js';
+import { startTestServer, waitFor } from './helpers.js';
 
 let server;
 let region;
@@ -421,6 +421,33 @@ describe('Travel plans: check, schedule, withdraw', () => {
 
     const note = await models.Notification.findOne({ user: exec.user._id, type: 'visit_scheduled' }).lean();
     assert.match(note.title, /Meera Manager scheduled 5 visits for you/);
+    assert.equal(note.data.email, undefined); // the list goes in the email, not the database
+
+    // The executive also gets the schedule by email, day by day in route order.
+    const mail = await waitFor(() =>
+      server.outbox.find((item) => item.type === 'visit-schedule' && item.to === exec.user.email),
+    );
+    assert.match(mail.heading, /Meera Manager scheduled 5 visits for you/);
+    assert.match(mail.link, /\/field$/);
+    assert.equal(mail.days.length, 2);
+    assert.deepEqual(
+      mail.days.map((day) => day.visits.map((visit) => visit.name)),
+      [
+        ['Sharma Furniture', 'GUPTA SLEEP HOUSE'],
+        ['GUPTA SLEEP HOUSES', 'Sharma Furniture', 'Kapoor Decor'],
+      ],
+    );
+    const [sharma, gupta] = mail.days[0].visits;
+    assert.equal(gupta.tag, 'New store');
+    assert.equal(gupta.place, 'Delhi');
+    assert.equal(gupta.purpose, ''); // the tag says it already
+    assert.equal(sharma.tag, '');
+    assert.equal(sharma.purpose, 'Routine visit');
+    assert.equal(mail.days[1].visits[2].place, 'Saket, Delhi');
+    assert.equal(
+      server.outbox.some((item) => item.to === manager.user.email),
+      false,
+    );
 
     // The executive sees them in their day list.
     const day = await exec.api.get(`/visits?from=${helpers.addDays(today, 3)}`);
@@ -481,6 +508,12 @@ describe('Travel plans: check, schedule, withdraw', () => {
 
     const note = await models.Notification.findOne({ user: exec.user._id, type: 'visit_cancelled' }).lean();
     assert.match(note.title, /withdrew your travel plan/);
+    const mail = await waitFor(() =>
+      server.outbox.find(
+        (item) => item.type === 'notice' && item.to === exec.user.email && /withdrew/.test(item.heading),
+      ),
+    );
+    assert.deepEqual(mail.lines, ['4 planned visits cancelled']);
 
     const twice = await manager.api.post(`/visits/travel-plans/${upload.id}/withdraw`);
     assert.equal(twice.status, 409);
@@ -514,6 +547,14 @@ describe('Travel plans: check, schedule, withdraw', () => {
     assert.equal(moved.status, 200, JSON.stringify(moved.body));
     assert.equal(moved.body.data.visit.plannedDate, helpers.addDays(today, 5));
     assert.equal(moved.body.data.visit.dealer.name, 'Lotus Furniture');
+    // Moved by the manager: the executive is told, in the app and by email.
+    const mail = await waitFor(() =>
+      server.outbox.find(
+        (item) =>
+          item.type === 'notice' && item.to === exec.user.email && /moved your visit/.test(item.heading),
+      ),
+    );
+    assert.equal(mail.heading, 'Meera Manager moved your visit to Lotus Furniture');
 
     // An unclear name the manager said isn't a dealer is not asked about again.
     const checked = await manager.api.post('/visits/travel-plans/check', { files });
