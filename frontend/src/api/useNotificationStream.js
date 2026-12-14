@@ -6,6 +6,7 @@ import { useToast } from '../components/toast/useToast'
 import { useEventStream } from '../lib/useEventStream'
 import {
   changesLeads,
+  isVisitNotification,
   notificationLink,
   toastActionLabel,
   TRANSFER_TYPES,
@@ -49,6 +50,8 @@ export function useNotificationStream() {
         queryClient.invalidateQueries({ queryKey: queryKeys.lead(notification.lead.id) })
         queryClient.invalidateQueries({ queryKey: queryKeys.leadActivity(notification.lead.id) })
       }
+
+      if (isVisitNotification(notification)) queryClient.invalidateQueries({ queryKey: queryKeys.visits })
 
       const link = notificationLink(notification)
       toast.info(

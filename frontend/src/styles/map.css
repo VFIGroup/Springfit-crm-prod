@@ -1,0 +1,201 @@
+/*
+ * Map pins, lines and controls for pages/visits/MapView.jsx, drawn with theme tokens so they
+ * follow the colour theme. Dark themes dim and invert the OpenStreetMap tiles.
+ */
+.vmap {
+  font-family: inherit;
+  --vmap-tone: var(--color-accent);
+}
+
+[data-mode='dark'] .vmap .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88) saturate(0.7);
+}
+
+.vmap .leaflet-control-zoom,
+.vmap .leaflet-bar {
+  border: 1px solid var(--color-line);
+  border-radius: 0.75rem;
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+}
+.vmap .leaflet-bar a {
+  background: var(--color-surface);
+  color: var(--color-ink-2);
+  border-bottom-color: var(--color-line);
+}
+.vmap .leaflet-bar a:hover {
+  background: var(--color-page);
+  color: var(--color-ink);
+}
+.vmap .leaflet-control-attribution {
+  background: color-mix(in srgb, var(--color-surface) 80%, transparent);
+  color: var(--color-muted);
+  font-size: 0.625rem;
+  border-top-left-radius: 0.5rem;
+}
+.vmap .leaflet-control-attribution a {
+  color: var(--color-ink-3);
+}
+
+/* Tones (shared by pins, lines, circles and people) */
+.vmap--accent,
+.vmap--planned { --vmap-tone: var(--color-accent); }
+.vmap--in_progress { --vmap-tone: var(--color-sun-solid); }
+.vmap--completed { --vmap-tone: var(--color-mint-solid); }
+.vmap--missed { --vmap-tone: var(--color-rose-solid); }
+.vmap--cancelled,
+.vmap--inactive { --vmap-tone: var(--color-neutral-solid); }
+.vmap--active { --vmap-tone: var(--color-mint-solid); }
+.vmap--prospect { --vmap-tone: var(--color-sky-solid); }
+.vmap--trail { --vmap-tone: var(--color-accent); }
+.vmap--lavender { --vmap-tone: var(--color-lavender-solid); }
+.vmap--mint { --vmap-tone: var(--color-mint-solid); }
+.vmap--peach { --vmap-tone: var(--color-peach-solid); }
+.vmap--sky { --vmap-tone: var(--color-sky-solid); }
+.vmap--rose { --vmap-tone: var(--color-rose-solid); }
+.vmap--sun { --vmap-tone: var(--color-sun-solid); }
+.vmap--checkin { --vmap-tone: var(--color-night); }
+
+/* Numbered teardrop pin */
+.vmap-pin-wrap {
+  background: none;
+  border: 0;
+}
+.vmap-pin {
+  position: relative;
+  display: flex;
+  width: 2rem;
+  height: 2rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50% 50% 50% 0.25rem;
+  transform: rotate(-45deg);
+  background: var(--vmap-tone);
+  border: 2px solid var(--color-surface);
+  box-shadow: 0 6px 14px -6px rgb(0 0 0 / 0.45);
+  transition: transform 150ms ease;
+}
+.vmap-pin b {
+  transform: rotate(45deg);
+  color: white;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.vmap-pin--small {
+  width: 1.375rem;
+  height: 1.375rem;
+}
+.vmap-pin--small::after {
+  content: '';
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: white;
+}
+.vmap-pin.vmap--selected {
+  transform: rotate(-45deg) scale(1.25);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--vmap-tone) 30%, transparent), 0 8px 18px -6px rgb(0 0 0 / 0.5);
+}
+
+/* Person (initials in a ring) */
+.vmap-person-wrap {
+  background: none;
+  border: 0;
+}
+.vmap-person {
+  display: flex;
+  width: 2.375rem;
+  height: 2.375rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--vmap-tone);
+  color: white;
+  font-size: 0.75rem;
+  font-weight: 700;
+  border: 3px solid var(--color-surface);
+  box-shadow: 0 6px 16px -6px rgb(0 0 0 / 0.5);
+}
+.vmap-person.vmap--selected {
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--vmap-tone) 35%, transparent), 0 6px 16px -6px rgb(0 0 0 / 0.5);
+}
+
+/* Small dot (check-in spot) */
+.vmap-point {
+  display: block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 999px;
+  background: var(--vmap-tone);
+  border: 2px solid var(--color-surface);
+}
+
+/* "You are here" */
+.vmap-me-wrap {
+  background: none;
+  border: 0;
+}
+.vmap-me {
+  position: relative;
+  display: block;
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 999px;
+  background: var(--color-accent);
+  border: 3px solid var(--color-surface);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
+}
+.vmap-me::after {
+  content: '';
+  position: absolute;
+  inset: -0.6rem;
+  border-radius: 999px;
+  background: var(--color-accent);
+  opacity: 0.25;
+  animation: vmap-pulse 2s ease-out infinite;
+}
+@keyframes vmap-pulse {
+  from { transform: scale(0.4); opacity: 0.45; }
+  to { transform: scale(1.6); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vmap-me::after { animation: none; }
+}
+
+/* Lines and circles */
+.vmap-line {
+  stroke: var(--vmap-tone);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  opacity: 0.85;
+}
+.vmap-line--dashed {
+  stroke-dasharray: 2 9;
+  stroke-width: 3;
+}
+.vmap-line--faded {
+  opacity: 0.35;
+}
+.vmap-circle {
+  stroke: var(--vmap-tone);
+  stroke-width: 1.5;
+  fill: var(--vmap-tone);
+  fill-opacity: 0.1;
+}
+
+.vmap-tooltip {
+  background: var(--color-night);
+  color: var(--color-night-ink);
+  border: 0;
+  border-radius: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  box-shadow: var(--shadow-card);
+}
+.vmap-tooltip::before {
+  display: none;
+}

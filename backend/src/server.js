@@ -14,6 +14,8 @@ import { startFollowUpReminders } from '#modules/lead/follow-up-reminder.js';
 import { expireStaleTransfers } from '#modules/lead/lead-transfer.service.js';
 import { ensureDefaultRoles } from '#modules/role/role.service.js';
 import { markServerStarted, markServerStopped, startSystemMonitor } from '#modules/system/system-monitor.js';
+import { startVisitJobs } from '#modules/visit/visit-jobs.js';
+import { logStorageSetup } from '#services/file-storage.js';
 import { createApp } from './app.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -50,6 +52,7 @@ async function start() {
     }
     logger.info(`SpringFit CRM API running on port ${config.port} (${config.env})`);
     logMetaSetup();
+    logStorageSetup().catch(() => {});
   });
 
   // Call history for IVR leads that came in before calls were stored one by one (only adds records).
@@ -76,6 +79,9 @@ async function start() {
 
   // 9 am IST: everyone with callbacks due today (or overdue) gets the list by email.
   startFollowUpReminders();
+
+  // Field visits: planned visits from beat plans, missed visits, and closing days left open.
+  startVisitJobs();
 
   // Expire unanswered transfer requests (and tell the senders) even when nobody is looking.
   const transferExpiry = setInterval(

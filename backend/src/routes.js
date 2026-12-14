@@ -13,6 +13,8 @@ import notificationRoutes from '#modules/notification/notification.routes.js';
 import orgRoutes from '#modules/org/org.routes.js';
 import roleRoutes from '#modules/role/role.routes.js';
 import userRoutes from '#modules/user/user.routes.js';
+import { beatPlanRouter, dealerRouter, visitRouter } from '#modules/visit/visit.routes.js';
+import { sendDiskFile } from '#services/file-storage.js';
 
 const router = Router();
 
@@ -27,5 +29,10 @@ router.use('/notifications', notificationRoutes);
 router.use('/transfers', transferRoutes);
 router.use('/distribution', distributionRoutes);
 router.use('/ivr', ivrRoutes);
+router.use('/visits', visitRouter);
+router.use('/dealers', dealerRouter);
+router.use('/beat-plans', beatPlanRouter);
+// Short-lived signed links to uploaded files (disk storage only; S3 links go straight to S3).
+router.get('/files', sendDiskFile);
 
 export default router;

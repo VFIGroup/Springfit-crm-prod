@@ -19,6 +19,18 @@ import apiRoutes from './routes.js';
 
 // Auth payloads are tiny; a small limit stops oversized-body attacks early.
 const JSON_BODY_LIMIT = '10kb';
+// The few routes that legitimately send more: a dealer spreadsheet, a week's beat plan, GPS points.
+const LARGER_JSON_BODIES = [
+  { prefix: `${API_PREFIX}/dealers/import`, limit: '3mb' },
+  { prefix: `${API_PREFIX}/beat-plans`, limit: '100kb' },
+  { prefix: `${API_PREFIX}/visits/my-day/pings`, limit: '64kb' },
+].map((route) => ({ ...route, parse: express.json({ limit: route.limit }) }));
+const parseJson = express.json({ limit: JSON_BODY_LIMIT });
+
+function jsonBody(req, res, next) {
+  const route = LARGER_JSON_BODIES.find((candidate) => req.path.startsWith(candidate.prefix));
+  return (route?.parse ?? parseJson)(req, res, next);
+}
 
 export function createApp() {
   const app = express();
@@ -35,7 +47,7 @@ export function createApp() {
   // against the raw body, and outside the per-IP rate limit. See webhook.routes.js.
   app.use(`${API_PREFIX}/webhooks`, webhookRoutes);
 
-  app.use(express.json({ limit: JSON_BODY_LIMIT }));
+  app.use(jsonBody);
   app.use(cookieParser());
   app.use(sanitizeBody);
 

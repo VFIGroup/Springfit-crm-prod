@@ -472,3 +472,123 @@ export function MoreIcon(props) {
     </Icon>
   )
 }
+
+export function MapIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5L9 4z" />
+      <path d="M9 4v13.5M15 6.5V20" />
+    </Icon>
+  )
+}
+
+export function RouteIcon(props) {
+  return (
+    <Icon {...props}>
+      <circle cx="6" cy="19" r="2.5" />
+      <circle cx="18" cy="5" r="2.5" />
+      <path d="M8.5 19H16a3.5 3.5 0 0 0 0-7H8a3.5 3.5 0 0 1 0-7h7.5" />
+    </Icon>
+  )
+}
+
+export function NavigationIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M3 11 21 3l-8 18-2-8-8-2z" />
+    </Icon>
+  )
+}
+
+export function CameraIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" />
+      <circle cx="12" cy="13.5" r="3.5" />
+    </Icon>
+  )
+}
+
+export function FlagIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M5 21V4M5 4h11l-2 4 2 4H5" />
+    </Icon>
+  )
+}
+
+export function CrosshairIcon(props) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="7" />
+      <circle cx="12" cy="12" r="2" />
+      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+    </Icon>
+  )
+}
+
+export function UploadIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+    </Icon>
+  )
+}
+
+export function ListIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M9 6h11M9 12h11M9 18h11" />
+      <circle cx="4.5" cy="6" r="1" />
+      <circle cx="4.5" cy="12" r="1" />
+      <circle cx="4.5" cy="18" r="1" />
+    </Icon>
+  )
+}
+
+export function TimerIcon(props) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="13" r="8" />
+      <path d="M12 9v4l2.5 2.5M10 2h4" />
+    </Icon>
+  )
+}
+
+export function SunriseIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M12 3v4M5.6 9.6 4.2 8.2M18.4 9.6l1.4-1.4M3 17h2M19 17h2M2 21h20" />
+      <path d="M7 17a5 5 0 0 1 10 0" />
+    </Icon>
+  )
+}
+
+export function ArrowUpIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M12 19V5M6 11l6-6 6 6" />
+    </Icon>
+  )
+}
+
+export function ArrowDownIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M12 5v14M18 13l-6 6-6-6" />
+    </Icon>
+  )
+}
+
+export function GripIcon(props) {
+  return (
+    <Icon {...props}>
+      <circle cx="9" cy="6" r="1" />
+      <circle cx="15" cy="6" r="1" />
+      <circle cx="9" cy="12" r="1" />
+      <circle cx="15" cy="12" r="1" />
+      <circle cx="9" cy="18" r="1" />
+      <circle cx="15" cy="18" r="1" />
+    </Icon>
+  )
+}

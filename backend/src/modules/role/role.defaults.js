@@ -39,6 +39,9 @@ export const DEFAULT_ROLES = Object.freeze([
       P.USER_MANAGE,
       P.ORG_MANAGE,
       P.AUDIT_VIEW,
+      P.VISIT_FIELD,
+      P.VISIT_VIEW,
+      P.VISIT_MANAGE,
     ],
   },
   {
@@ -78,6 +81,13 @@ export const DEFAULT_ROLES = Object.freeze([
     description: 'Calls leads assigned to them, updates status, adds notes and follow-ups.',
     scope: SCOPES.OWN,
     permissions: [P.LEAD_VIEW, P.LEAD_CREATE, P.LEAD_UPDATE, P.LEAD_TRANSFER, P.LEAD_PHONE_REVEAL],
+  },
+  {
+    slug: 'field-exec',
+    name: 'Field Sales Executive',
+    description: 'Visits dealers on their beat plan: check-in photo and location, feedback, new shops.',
+    scope: SCOPES.OWN,
+    permissions: [P.VISIT_FIELD, P.VISIT_VIEW],
   },
   {
     slug: 'marketing',

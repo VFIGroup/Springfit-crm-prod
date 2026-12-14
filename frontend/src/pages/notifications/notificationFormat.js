@@ -15,12 +15,17 @@ const LEAD_CHANGING_TYPES = new Set(['lead_assigned', 'transfer_accepted'])
 
 export const changesLeads = (notification) => LEAD_CHANGING_TYPES.has(notification.type)
 
+/** Field-visit and beat-plan notifications (they refresh the visit screens). */
+export const isVisitNotification = (notification) => /^(visit_|beat_plan_)/.test(notification.type ?? '')
+
 /** Where clicking a notification takes you, or null when there's nothing to open. */
 export function notificationLink(notification) {
   if (notification.type === 'transfer_requested') {
     // The lead isn't yours yet, so it can't be opened: answer the request instead.
     return notification.transfer?.status === 'pending' ? '/notifications?tab=transfers' : null
   }
+  // Field visits and beat plans carry their own in-app path.
+  if (typeof notification.data?.link === 'string' && notification.data.link.startsWith('/')) return notification.data.link
   // IVR desk calls open on the desk (also "called again" for a call still on it).
   if (notification.lead?.id && notification.data?.desk === 'ivr') return `/ivr?lead=${notification.lead.id}`
   if (notification.lead?.id) return `/leads?lead=${notification.lead.id}`
@@ -33,6 +38,7 @@ export function notificationLink(notification) {
 export function toastActionLabel(notification) {
   if (notification.type === 'transfer_requested') return 'Review request'
   if (notification.type === 'lead_assigned' && !notification.lead?.id) return 'View my leads'
+  if (isVisitNotification(notification)) return notification.type.startsWith('beat_plan') ? 'Open plan' : 'Open my day'
   return 'Open lead'
 }
 

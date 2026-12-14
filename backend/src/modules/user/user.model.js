@@ -12,7 +12,7 @@ export const USER_STATUSES = Object.freeze({
 
 /** Populate these whenever a user is sent to a client, so it carries role/team/region names. */
 export const USER_PUBLIC_POPULATE = [
-  { path: 'role', select: 'name slug scope' },
+  { path: 'role', select: 'name slug scope isSystem' },
   { path: 'team', select: 'name' },
   { path: 'region', select: 'name' },
 ];

@@ -11,7 +11,7 @@ import {
   useUnreadCount,
 } from '../../api/notifications'
 import { useAuth } from '../../auth/useAuth'
-import { BellIcon, CheckCircleIcon, ClockIcon, InboxIcon, TransferIcon, UserPlusIcon, XCircleIcon } from '../../components/icons'
+import { BellIcon, CalendarIcon, CheckCircleIcon, ClockIcon, InboxIcon, RouteIcon, TransferIcon, UserPlusIcon, XCircleIcon } from '../../components/icons'
 import { PageHeader } from '../../components/PageHeader'
 import { useToast } from '../../components/toast/useToast'
 import { useConfirm } from '../../components/confirm/useConfirm'
@@ -42,6 +42,11 @@ const TYPE_STYLE = {
   transfer_declined: { icon: XCircleIcon, tile: 'bg-rose text-rose-ink' },
   transfer_cancelled: { icon: XCircleIcon, tile: 'bg-neutral text-neutral-ink' },
   transfer_expired: { icon: ClockIcon, tile: 'bg-sun text-sun-ink' },
+  visit_scheduled: { icon: CalendarIcon, tile: 'bg-sky text-sky-ink' },
+  visit_cancelled: { icon: XCircleIcon, tile: 'bg-neutral text-neutral-ink' },
+  beat_plan_submitted: { icon: RouteIcon, tile: 'bg-sun text-sun-ink' },
+  beat_plan_approved: { icon: CheckCircleIcon, tile: 'bg-mint text-mint-ink' },
+  beat_plan_rejected: { icon: RouteIcon, tile: 'bg-rose text-rose-ink' },
 }
 
 const TRANSFER_STATUS = {

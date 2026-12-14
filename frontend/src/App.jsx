@@ -1,4 +1,6 @@
+import { Suspense, lazy } from 'react'
 import { Navigate, Route, Routes } from 'react-router'
+import { Skeleton } from './components/ui/Skeleton'
 import { GuestOnly, RequireAuth, RequirePermission } from './auth/guards'
 import { NAV_ITEMS } from './constants/navigation'
 import { P } from './constants/permissions'
@@ -22,13 +24,56 @@ import { LoginPage } from './pages/LoginPage'
 import { NotificationsPage } from './pages/notifications/NotificationsPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PersonProfilePage } from './pages/people/PersonProfilePage'
+import { HomeRedirect } from './pages/visits/HomeRedirect'
 
-const BUILT_PATHS = new Set(['/dashboard', '/leads', '/ivr', '/distribution', '/notifications', '/admin'])
+// Field-visit pages (and the map library) load only when someone opens them.
+const visitPage = (name) => lazy(() => import('./pages/visits/routes').then((module) => ({ default: module[name] })))
+const BeatPlanEditorPage = visitPage('BeatPlanEditorPage')
+const BeatPlansPage = visitPage('BeatPlansPage')
+const DealersPage = visitPage('DealersPage')
+const FieldVisitPage = visitPage('FieldVisitPage')
+const MyDayPage = visitPage('MyDayPage')
+const TeamMapPage = visitPage('TeamMapPage')
+const VisitsPage = visitPage('VisitsPage')
+
+function VisitRoute({ anyOf, children }) {
+  return (
+    <RequirePermission anyOf={anyOf}>
+      <Suspense
+        fallback={
+          <div className="flex flex-col gap-4" aria-busy="true">
+            <Skeleton className="h-10 w-56" />
+            <Skeleton className="h-72 rounded-2xl" />
+          </div>
+        }
+      >
+        {children}
+      </Suspense>
+    </RequirePermission>
+  )
+}
+
+const BUILT_PATHS = new Set([
+  '/dashboard',
+  '/leads',
+  '/ivr',
+  '/distribution',
+  '/notifications',
+  '/admin',
+  '/field',
+  '/visits',
+  '/visits/map',
+  '/dealers',
+  '/beat-plans',
+])
+
+const VISIT_ANY = [P.VISIT_FIELD, P.VISIT_VIEW, P.VISIT_MANAGE]
+const VISIT_VIEWERS = [P.VISIT_VIEW, P.VISIT_MANAGE]
 
 function App() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/dashboard" replace />} />
+      <Route path="/" element={<RequireAuth><HomeRedirect /></RequireAuth>} />
 
       {/* Signed out */}
       <Route path="/login" element={<GuestOnly><LoginPage /></GuestOnly>} />
@@ -54,6 +99,19 @@ function App() {
           element={<RequirePermission anyOf={[P.LEAD_DISTRIBUTION_MANAGE]}><DistributionStudioPage /></RequirePermission>}
         />
         <Route path="/leads/distribution" element={<Navigate to="/distribution" replace />} />
+        <Route path="/field" element={<VisitRoute anyOf={[P.VISIT_FIELD]}><MyDayPage /></VisitRoute>} />
+        <Route
+          path="/field/visits/:visitId"
+          element={<VisitRoute anyOf={[P.VISIT_FIELD]}><FieldVisitPage /></VisitRoute>}
+        />
+        <Route path="/visits" element={<VisitRoute anyOf={VISIT_VIEWERS}><VisitsPage /></VisitRoute>} />
+        <Route path="/visits/map" element={<VisitRoute anyOf={VISIT_VIEWERS}><TeamMapPage /></VisitRoute>} />
+        <Route path="/dealers" element={<VisitRoute anyOf={VISIT_ANY}><DealersPage /></VisitRoute>} />
+        <Route path="/beat-plans" element={<VisitRoute anyOf={VISIT_ANY}><BeatPlansPage /></VisitRoute>} />
+        <Route
+          path="/beat-plans/:planId"
+          element={<VisitRoute anyOf={VISIT_ANY}><BeatPlanEditorPage /></VisitRoute>}
+        />
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route
           path="/people/:userId"

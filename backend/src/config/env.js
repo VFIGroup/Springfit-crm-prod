@@ -6,6 +6,7 @@
  * Everywhere else in the app should import `config` from here and never
  * read `process.env` directly.
  */
+import path from 'node:path';
 import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
@@ -204,6 +205,14 @@ const envSchema = z
     SMTP_USER: z.string().optional(),
     SMTP_PASS: z.string().optional(),
 
+    // Where uploaded files (visit photos) are kept: 'disk' (UPLOAD_DIR) or 's3' (a private bucket).
+    FILE_STORAGE: z.enum(['disk', 's3']).default('disk'),
+    // Folder for FILE_STORAGE=disk. Default: backend/uploads (git-ignored).
+    UPLOAD_DIR: z.string().optional(),
+    // For FILE_STORAGE=s3. Access comes from the server's IAM role, so no keys go here.
+    S3_BUCKET: optional(z.string()),
+    AWS_REGION: z.string().default('ap-south-1'),
+
     // ---- Meta lead ads (Facebook / Instagram). See README "Lead sources: Meta lead ads". ----
     // App secret: checks that webhook calls really come from Meta.
     META_APP_SECRET: optional(z.string()),
@@ -312,6 +321,14 @@ const envSchema = z
         code: 'custom',
         path: [missing],
         message: `${missing} is required when the other Google Ads OAuth setting is set`,
+      });
+    }
+
+    if (env.FILE_STORAGE === 's3' && !env.S3_BUCKET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['S3_BUCKET'],
+        message: 'S3_BUCKET is required when FILE_STORAGE=s3',
       });
     }
 
@@ -439,6 +456,14 @@ export const config = Object.freeze({
     enabled: env.MYOPERATOR_WEBHOOK_KEYS.size > 0,
     keyBrands: env.MYOPERATOR_WEBHOOK_KEYS,
     apiTokens: env.MYOPERATOR_API_TOKENS,
+  },
+
+  uploads: {
+    driver: env.FILE_STORAGE,
+    dir: env.UPLOAD_DIR
+      ? path.resolve(env.UPLOAD_DIR)
+      : fileURLToPath(new URL('../../uploads', import.meta.url)),
+    s3: { bucket: env.S3_BUCKET ?? null, region: env.AWS_REGION },
   },
 
   email: {

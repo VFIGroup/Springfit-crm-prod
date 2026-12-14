@@ -10,6 +10,11 @@ export const NOTIFICATION_TYPES = Object.freeze({
   TRANSFER_DECLINED: 'transfer_declined',
   TRANSFER_CANCELLED: 'transfer_cancelled',
   TRANSFER_EXPIRED: 'transfer_expired',
+  VISIT_SCHEDULED: 'visit_scheduled',
+  VISIT_CANCELLED: 'visit_cancelled',
+  BEAT_PLAN_SUBMITTED: 'beat_plan_submitted',
+  BEAT_PLAN_APPROVED: 'beat_plan_approved',
+  BEAT_PLAN_REJECTED: 'beat_plan_rejected',
 });
 
 const KEEP_DAYS = 90;

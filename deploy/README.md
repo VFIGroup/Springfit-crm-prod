@@ -41,6 +41,7 @@ MongoDB Atlas (allow the server's Elastic IP in Atlas → Network Access)
    | `COOKIE_SAME_SITE`     | `strict`                                                              |
    | `META_*`               | as in development, if Meta lead ads are used                         |
    | `SMTP_*`               | optional (only the "forgot password" email uses it)                   |
+   | `FILE_STORAGE`, `S3_BUCKET`, `AWS_REGION` | `s3`, the private uploads bucket, `ap-south-1`. The EC2 instance's IAM role gives access (no AWS keys in `.env`) |
 
 5. Deploy: `bash /srv/vfi-crm/deploy/deploy.sh`
 6. First Super Admin (only on an empty database):

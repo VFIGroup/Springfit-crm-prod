@@ -59,7 +59,9 @@ function buildUrl(path, query) {
 
 async function send(path, { method = 'GET', body, query, signal, raw = false } = {}) {
   const headers = { Accept: 'application/json' }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  // A Blob (a photo) is sent as raw bytes with its own type; everything else as JSON.
+  const isBlob = typeof Blob !== 'undefined' && body instanceof Blob
+  if (body !== undefined) headers['Content-Type'] = isBlob ? body.type || 'application/octet-stream' : 'application/json'
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`
 
   let response
@@ -67,7 +69,7 @@ async function send(path, { method = 'GET', body, query, signal, raw = false } =
     response = await fetch(buildUrl(path, query), {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || isBlob ? body : JSON.stringify(body),
       credentials: 'include',
       signal,
     })

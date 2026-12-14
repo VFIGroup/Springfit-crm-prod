@@ -2,14 +2,18 @@ import {
   BellIcon,
   ChartIcon,
   ClockIcon,
+  CalendarIcon,
   GridIcon,
+  MapIcon,
   MegaphoneIcon,
   PhoneIcon,
   PipelineIcon,
+  RouteIcon,
   ShieldIcon,
   ShuffleIcon,
   SlidersIcon,
   StoreIcon,
+  SunriseIcon,
   UsersIcon,
 } from '../components/icons'
 
@@ -18,6 +22,9 @@ import {
  *
  * `permissions`: the item is shown if the user has ANY of these (none = everyone).
  *   This only hides links; each page and the API check permissions again.
+ * `end`: highlight only on this exact path (not on pages below it, e.g. /visits vs /visits/map).
+ * `minScope`: hide for roles with a narrower data scope (a team map is pointless for "own").
+ * `fieldOnly`: hide for Super Admin (it has every permission but doesn't visit shops).
  * `count` names a number from useNavCounts() (api/leads.js); numbers that don't exist yet aren't shown:
  *   'pill'  -> shown as a highlighted "24 new" badge (`suffix` and `tone` change the word and colour)
  *   'plain' -> shown as a quiet number
@@ -68,6 +75,28 @@ export const NAV_SECTIONS = [
       { label: 'Stores', path: '/stores', icon: StoreIcon, permissions: ['lead.view'] },
       { label: 'Campaigns', path: '/campaigns', icon: MegaphoneIcon, permissions: ['report.view'] },
       { label: 'Reports', path: '/reports', icon: ChartIcon, permissions: ['report.view'] },
+    ],
+  },
+  {
+    id: 'visits',
+    title: 'Field visits',
+    items: [
+      { label: 'My day', path: '/field', icon: SunriseIcon, permissions: ['visit.field'], fieldOnly: true },
+      { label: 'Visits', path: '/visits', icon: CalendarIcon, permissions: ['visit.view', 'visit.manage'], end: true },
+      {
+        label: 'Team map',
+        path: '/visits/map',
+        icon: MapIcon,
+        permissions: ['visit.view', 'visit.manage'],
+        minScope: 'team',
+      },
+      { label: 'Dealers', path: '/dealers', icon: StoreIcon, permissions: ['visit.field', 'visit.view', 'visit.manage'] },
+      {
+        label: 'Beat plans',
+        path: '/beat-plans',
+        icon: RouteIcon,
+        permissions: ['visit.field', 'visit.view', 'visit.manage'],
+      },
     ],
   },
   {

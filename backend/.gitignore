@@ -5,3 +5,6 @@ coverage/
 !.env.example
 *.log
 .DS_Store
+
+# Uploaded files (visit check-in photos)
+uploads/

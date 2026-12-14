@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { NavLink, useLocation } from 'react-router'
 import { useAuth } from '../auth/useAuth'
 import { NAV_SECTIONS } from '../constants/navigation'
+import { SCOPE_RANK } from '../constants/permissions'
 import { cn } from '../lib/cn'
 import { focusRing } from '../lib/styles'
 import { useNavCounts } from '../api/leads'
@@ -51,6 +52,7 @@ function NavItem({ item, collapsed, onNavigate, onClick, counts, noTooltip = fal
   return (
     <NavLink
       to={item.path}
+      end={item.end}
       onClick={onClick ?? onNavigate}
       {...triggerProps}
       className={({ isActive }) =>
@@ -203,13 +205,19 @@ function LeadsGroup({ item, collapsed, onNavigate, counts }) {
  * @param {() => void} onClose           When given, shows a close button (mobile menu)
  */
 export function Sidebar({ collapsed = false, onToggleCollapse, onNavigate, onClose, className }) {
-  const { canAny } = useAuth()
+  const { canAny, user } = useAuth()
   const counts = useNavCounts()
+  const scopeRank = SCOPE_RANK[user?.role?.scope ?? 'own']
   const showTeams = useShowLeadTeams()
 
   const sections = NAV_SECTIONS.map((section) => ({
     ...section,
-    items: section.items.filter((item) => !item.permissions || canAny(item.permissions)),
+    items: section.items.filter(
+      (item) =>
+        (!item.permissions || canAny(item.permissions)) &&
+        (!item.minScope || scopeRank >= SCOPE_RANK[item.minScope]) &&
+        !(item.fieldOnly && user?.role?.isSystem),
+    ),
   })).filter((section) => section.items.length > 0)
 
   return (

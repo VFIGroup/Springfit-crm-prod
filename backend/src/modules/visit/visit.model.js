@@ -1,0 +1,143 @@
+import mongoose from 'mongoose';
+import { LOCATION_KEEP_DAYS, VISIT_PURPOSE_KEYS, VISIT_SOURCES, VISIT_STATUSES } from '#constants/visits.js';
+
+const { ObjectId } = mongoose.Schema.Types;
+
+const fixSchema = {
+  at: { type: Date, default: null }, // server time
+  deviceAt: { type: Date, default: null }, // the phone's clock, kept for comparison
+  lat: { type: Number, default: null },
+  lng: { type: Number, default: null },
+  accuracyM: { type: Number, default: null },
+};
+
+/**
+ * One visit to one shop on one day.
+ * planned -> in_progress (checked in with photo + GPS) -> completed (checked out).
+ * A planned visit becomes "missed" after its day; one left open is closed at midnight.
+ * `assignedTo`, `team` and `region` work like on leads, so the same scope filters apply.
+ */
+const visitSchema = new mongoose.Schema(
+  {
+    assignedTo: { type: ObjectId, ref: 'User', required: true },
+    team: { type: ObjectId, ref: 'Team', default: null },
+    region: { type: ObjectId, ref: 'Region', default: null },
+    dealer: { type: ObjectId, ref: 'Dealer', required: true },
+    // IST calendar day, "2026-12-14". A string, so it never shifts with time zones.
+    plannedDate: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
+    source: { type: String, enum: Object.values(VISIT_SOURCES), default: VISIT_SOURCES.MANUAL },
+    plan: { type: ObjectId, ref: 'BeatPlan', default: null },
+    order: { type: Number, default: 0 }, // position in the day's beat plan
+    purpose: { type: String, enum: VISIT_PURPOSE_KEYS, default: 'routine' },
+    note: { type: String, trim: true, maxlength: 500, default: '' }, // instructions from whoever scheduled it
+    status: { type: String, enum: Object.values(VISIT_STATUSES), default: VISIT_STATUSES.PLANNED },
+
+    checkIn: {
+      ...fixSchema,
+      distanceM: { type: Number, default: null }, // from the shop's saved location
+      far: { type: Boolean, default: false }, // further than the allowed radius
+      photo: { type: ObjectId, ref: 'VisitPhoto', default: null },
+      // The shop had no saved location, so this check-in set it.
+      setShopLocation: { type: Boolean, default: false },
+    },
+    checkOut: {
+      ...fixSchema,
+      auto: { type: Boolean, default: false }, // closed at midnight, not by the executive
+    },
+    feedback: {
+      said: { type: String, trim: true, maxlength: 1000, default: '' },
+      needs: { type: String, trim: true, maxlength: 1000, default: '' },
+      support: { type: String, trim: true, maxlength: 1000, default: '' },
+      suggestions: { type: String, trim: true, maxlength: 1000, default: '' },
+      updatedAt: { type: Date, default: null },
+    },
+
+    cancelledReason: { type: String, trim: true, maxlength: 300, default: '' },
+    cancelledBy: { type: ObjectId, ref: 'User', default: null },
+    cancelledAt: { type: Date, default: null },
+    createdBy: { type: ObjectId, ref: 'User', default: null },
+  },
+  { timestamps: true },
+);
+
+visitSchema.index({ assignedTo: 1, plannedDate: 1, order: 1 });
+visitSchema.index({ plannedDate: 1, status: 1 });
+visitSchema.index({ team: 1, plannedDate: 1 });
+visitSchema.index({ region: 1, plannedDate: 1 });
+visitSchema.index({ dealer: 1, plannedDate: -1 });
+// A beat plan creates each (shop, day) visit once, however often generation runs.
+visitSchema.index(
+  { plan: 1, dealer: 1, plannedDate: 1 },
+  { unique: true, partialFilterExpression: { source: VISIT_SOURCES.PLAN }, name: 'one_plan_visit_per_day' },
+);
+
+export const Visit = mongoose.model('Visit', visitSchema);
+
+/**
+ * One executive's working day: Start day -> End day, with the GPS trail in between.
+ * Location is only recorded while a day is running.
+ */
+const workDaySchema = new mongoose.Schema(
+  {
+    user: { type: ObjectId, ref: 'User', required: true },
+    team: { type: ObjectId, ref: 'Team', default: null },
+    region: { type: ObjectId, ref: 'Region', default: null },
+    day: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
+    start: fixSchema,
+    end: { ...fixSchema, auto: { type: Boolean, default: false } },
+    // Kilometres along the GPS trail (rough: phones only report while the app is open).
+    distanceKm: { type: Number, default: 0 },
+    lastPing: {
+      at: { type: Date, default: null },
+      lat: { type: Number, default: null },
+      lng: { type: Number, default: null },
+      accuracyM: { type: Number, default: null },
+    },
+  },
+  { timestamps: true },
+);
+
+workDaySchema.index({ user: 1, day: 1 }, { unique: true });
+workDaySchema.index({ day: 1, team: 1 });
+workDaySchema.index({ day: 1, region: 1 });
+
+export const WorkDay = mongoose.model('WorkDay', workDaySchema);
+
+/** A GPS point during a working day. Deleted automatically after LOCATION_KEEP_DAYS. */
+const locationPingSchema = new mongoose.Schema({
+  user: { type: ObjectId, ref: 'User', required: true },
+  workDay: { type: ObjectId, ref: 'WorkDay', required: true },
+  at: { type: Date, required: true },
+  lat: { type: Number, required: true },
+  lng: { type: Number, required: true },
+  accuracyM: { type: Number, default: null },
+});
+
+locationPingSchema.index({ workDay: 1, at: 1 });
+locationPingSchema.index({ at: 1 }, { expireAfterSeconds: LOCATION_KEEP_DAYS * 24 * 60 * 60 });
+
+export const LocationPing = mongoose.model('LocationPing', locationPingSchema);
+
+/**
+ * A photo taken in the app (check-in at a shop, or of a new shop). The JPEG itself is a file in
+ * the upload folder; this records who may see it.
+ */
+const visitPhotoSchema = new mongoose.Schema(
+  {
+    uploadedBy: { type: ObjectId, ref: 'User', required: true },
+    assignedTo: { type: ObjectId, ref: 'User', required: true },
+    team: { type: ObjectId, ref: 'Team', default: null },
+    region: { type: ObjectId, ref: 'Region', default: null },
+    file: { type: String, required: true }, // path inside the upload folder
+    bytes: { type: Number, required: true },
+    mime: { type: String, default: 'image/jpeg' },
+    // What it ended up attached to (empty until used).
+    visit: { type: ObjectId, ref: 'Visit', default: null },
+    dealer: { type: ObjectId, ref: 'Dealer', default: null },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } },
+);
+
+visitPhotoSchema.index({ uploadedBy: 1, createdAt: -1 });
+
+export const VisitPhoto = mongoose.model('VisitPhoto', visitPhotoSchema);

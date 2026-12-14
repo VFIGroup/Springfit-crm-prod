@@ -12,6 +12,10 @@ export const P = Object.freeze({
   LEAD_EXPORT: 'lead.export',
   LEAD_PHONE_VIEW: 'lead.phone.view',
   LEAD_PHONE_REVEAL: 'lead.phone.reveal',
+  // Field visits: go on visits / see them / manage dealers, plans and approvals
+  VISIT_FIELD: 'visit.field',
+  VISIT_VIEW: 'visit.view',
+  VISIT_MANAGE: 'visit.manage',
   REPORT_VIEW: 'report.view',
   USER_VIEW: 'user.view',
   USER_MANAGE: 'user.manage',

@@ -28,7 +28,7 @@ export function GuestOnly({ children }) {
 
   if (status === 'loading') return <FullPageLoader />
   if (status === 'authenticated') {
-    return <Navigate to={location.state?.from?.pathname ?? '/dashboard'} replace />
+    return <Navigate to={location.state?.from?.pathname ?? '/'} replace />
   }
   return children
 }

@@ -23,6 +23,11 @@ export const PERMISSIONS = Object.freeze({
   // IVR desk: phone-call leads, worked apart from the Leads tab
   IVR_DESK_MANAGE: 'ivr.desk.manage',
 
+  // Field visits to dealers and distributors (limited by scope)
+  VISIT_FIELD: 'visit.field',
+  VISIT_VIEW: 'visit.view',
+  VISIT_MANAGE: 'visit.manage',
+
   // Reports and dashboards (limited by scope)
   REPORT_VIEW: 'report.view',
 
@@ -85,6 +90,24 @@ export const PERMISSION_GROUPS = Object.freeze([
         description:
           'Run the IVR desk: see every IVR lead, choose who handles calls, round robin settings. ' +
           '(People in the IVR desk team work its leads without this.)',
+      },
+    ],
+  },
+  {
+    group: 'Field visits',
+    permissions: [
+      {
+        key: PERMISSIONS.VISIT_FIELD,
+        description:
+          'Go on field visits: My day, check in at shops with a photo and location, feedback, add new shops',
+      },
+      {
+        key: PERMISSIONS.VISIT_VIEW,
+        description: 'See visits, dealers, beat plans and the team map within their scope',
+      },
+      {
+        key: PERMISSIONS.VISIT_MANAGE,
+        description: 'Add and edit dealers, schedule visits and approve beat plans within their scope',
       },
     ],
   },
