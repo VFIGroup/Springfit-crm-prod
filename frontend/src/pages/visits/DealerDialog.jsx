@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useCreateDealer, useFieldPeople, useUpdateDealer } from '../../api/visits'
-import { CrosshairIcon, MapPinIcon, TrashIcon } from '../../components/icons'
+import { CloseIcon, CrosshairIcon, MapPinIcon, TrashIcon } from '../../components/icons'
+import { SearchField } from '../../components/SearchField'
 import { useToast } from '../../components/toast/useToast'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
@@ -9,6 +10,8 @@ import { Dialog } from '../../components/ui/Dialog'
 import { FormField } from '../../components/ui/FormField'
 import { Input } from '../../components/ui/Input'
 import { Select } from '../../components/ui/Select'
+import { cn } from '../../lib/cn'
+import { focusRing } from '../../lib/styles'
 import { Textarea } from '../../components/ui/Textarea'
 import { MapView } from './MapView'
 import { getPosition } from './useLocation'
@@ -177,14 +180,7 @@ export function DealerDialog({ open, onClose, dealer, onSaved }) {
             {(people.data ?? []).length === 0 ? (
               <p className="text-[0.8125rem] text-muted">No field executives in your teams yet.</p>
             ) : (
-              <div className="grid max-h-36 grid-cols-2 gap-x-4 gap-y-2 overflow-y-auto">
-                {people.data.map((person) => (
-                  <label key={person.id} className="flex items-center gap-2 truncate text-sm">
-                    <Checkbox checked={form.assignedTo.includes(person.id)} onChange={() => toggle('assignedTo', person.id)} />
-                    <span className="truncate">{person.name}</span>
-                  </label>
-                ))}
-              </div>
+              <PeopleChecklist people={people.data} selected={form.assignedTo} onToggle={(id) => toggle('assignedTo', id)} />
             )}
             {errors.assignedTo && <span className="text-[0.8125rem] text-rose-ink">{errors.assignedTo}</span>}
           </fieldset>
@@ -273,5 +269,55 @@ export function DealerDialog({ open, onClose, dealer, onSaved }) {
         </div>
       </form>
     </Dialog>
+  )
+}
+
+/** Tick who visits the shop. Picked people show as chips on top; a search box narrows long lists. */
+function PeopleChecklist({ people, selected, onToggle }) {
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLowerCase()
+  const shown = people.filter(
+    (person) => !needle || person.name.toLowerCase().includes(needle) || person.team?.name?.toLowerCase().includes(needle),
+  )
+  const picked = selected.map((id) => people.find((person) => person.id === id)).filter(Boolean)
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      {picked.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {picked.map((person) => (
+            <button
+              key={person.id}
+              type="button"
+              onClick={() => onToggle(person.id)}
+              aria-label={`Remove ${person.name}`}
+              className={cn('flex cursor-pointer items-center gap-1 rounded-full bg-accent-tint py-1 pr-1.5 pl-2.5 text-[0.78125rem] font-semibold text-accent-ink hover:opacity-80', focusRing)}
+            >
+              {person.name}
+              <CloseIcon size={13} />
+            </button>
+          ))}
+        </div>
+      )}
+      {people.length > 8 && (
+        <SearchField
+          label="Find a field executive"
+          placeholder={`Find a person (${people.length})`}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => event.key === 'Enter' && event.preventDefault()}
+          className="h-10 max-w-none flex-none basis-auto gap-2 px-3.5 [&_input]:text-[0.8125rem]"
+        />
+      )}
+      <div className="grid max-h-44 grid-cols-2 gap-x-4 gap-y-2 overflow-y-auto rounded-lg scrollbar-thin">
+        {shown.map((person) => (
+          <label key={person.id} className="flex items-center gap-2 truncate text-sm">
+            <Checkbox checked={selected.includes(person.id)} onChange={() => onToggle(person.id)} />
+            <span className="truncate">{person.name}</span>
+          </label>
+        ))}
+        {shown.length === 0 && <p className="col-span-2 py-2 text-[0.8125rem] text-muted">Nobody matches “{query.trim()}”.</p>}
+      </div>
+    </div>
   )
 }

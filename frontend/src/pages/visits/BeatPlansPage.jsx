@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { usePlanOverview, usePlans } from '../../api/visits'
 import { useAuth } from '../../auth/useAuth'
 import { PageHeader } from '../../components/PageHeader'
+import { SearchField } from '../../components/SearchField'
 import { AlertIcon, ChevronRightIcon, PencilIcon, PlusIcon, RouteIcon, UsersIcon } from '../../components/icons'
 import { Avatar } from '../../components/ui/Avatar'
 import { Button } from '../../components/ui/Button'
@@ -164,6 +166,7 @@ function TeamPlans() {
   const overview = usePlanOverview()
   const { start, busy, for: startingFor } = useStartPlan()
   const manager = can(P.VISIT_MANAGE)
+  const [query, setQuery] = useState('')
 
   if (overview.isError) return <EmptyState icon={AlertIcon} tone="rose" title="Can’t load plans" description={overview.error.message} className={panel} />
   if (!overview.data) return <Skeleton className="h-64 rounded-2xl" />
@@ -177,8 +180,26 @@ function TeamPlans() {
       />
     )
   }
+  const needle = query.trim().toLowerCase()
+  const rows = overview.data.filter(
+    ({ person }) => !needle || person.name.toLowerCase().includes(needle) || (person.team?.name ?? '').toLowerCase().includes(needle),
+  )
   return (
     <div className={cn(panel, 'overflow-hidden')}>
+      {overview.data.length > 8 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3">
+          <SearchField
+            label="Find an executive"
+            placeholder="Find an executive or team"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            className="h-10 basis-72 gap-2 px-3.5 [&_input]:text-[0.8125rem]"
+          />
+          <span className="text-[0.8125rem] text-muted">
+            {needle ? `${rows.length} of ${overview.data.length}` : overview.data.length} executives
+          </span>
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[42rem] text-left text-sm">
           <thead className="border-b border-line bg-page/60 text-[0.75rem] text-muted">
@@ -190,7 +211,12 @@ function TeamPlans() {
             </tr>
           </thead>
           <tbody>
-            {overview.data.map(({ person, active, open }) => (
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={4} className="px-5 py-8 text-center text-[0.8125rem] text-muted">Nobody matches “{query.trim()}”.</td>
+              </tr>
+            )}
+            {rows.map(({ person, active, open }) => (
               <tr key={person.id} className="border-b border-line last:border-0">
                 <td className="px-5 py-3">
                   <span className="flex items-center gap-3">

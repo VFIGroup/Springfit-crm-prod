@@ -6,6 +6,7 @@ import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { FormField } from '../../components/ui/FormField'
 import { Input } from '../../components/ui/Input'
+import { SearchSelect } from '../../components/ui/SearchSelect'
 import { Select } from '../../components/ui/Select'
 import { Textarea } from '../../components/ui/Textarea'
 import { addDays, dayLabel, placeLine, useVisitLookups } from './visitFormat'
@@ -27,6 +28,7 @@ export function ScheduleVisitDialog({ open, onClose, initial = {} }) {
   const [errors, setErrors] = useState({})
   const [problem, setProblem] = useState(null)
   const set = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }))
+  const choose = (key) => (value) => setForm((current) => ({ ...current, [key]: value }))
 
   // The person's own shops first, then everyone else's in your teams.
   const all = dealers.data?.dealers ?? []
@@ -71,38 +73,38 @@ export function ScheduleVisitDialog({ open, onClose, initial = {} }) {
     >
       <form id="schedule-visit" onSubmit={save} className="flex flex-col gap-3.5">
         <FormField id="visit-person" label="Field executive" error={errors.assignedTo}>
-          <Select id="visit-person" value={form.assignedTo} onChange={set('assignedTo')} data-autofocus>
-            <option value="">Choose a person</option>
-            {(people.data ?? []).map((person) => (
-              <option key={person.id} value={person.id}>
-                {person.name}
-                {person.team ? ` · ${person.team.name}` : ''}
-              </option>
-            ))}
-          </Select>
+          <SearchSelect
+            id="visit-person"
+            label="Field executive"
+            value={form.assignedTo}
+            onChange={choose('assignedTo')}
+            options={(people.data ?? []).map((person) => ({ value: person.id, label: person.name, hint: person.team?.name }))}
+            placeholder={people.isPending ? 'Loading people…' : 'Choose a person'}
+            searchPlaceholder="Find a person"
+            aria-invalid={Boolean(errors.assignedTo)}
+            data-autofocus
+          />
         </FormField>
         <FormField id="visit-shop" label="Shop" error={errors.dealerId}>
-          <Select id="visit-shop" value={form.dealerId} onChange={set('dealerId')}>
-            <option value="">{dealers.isPending ? 'Loading shops…' : 'Choose a shop'}</option>
-            {theirs.length > 0 && (
-              <optgroup label="Their shops">
-                {theirs.map((dealer) => (
-                  <option key={dealer.id} value={dealer.id}>
-                    {dealer.name}
-                    {placeLine(dealer) ? ` · ${placeLine(dealer)}` : ''}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            <optgroup label={theirs.length > 0 ? 'Other shops' : 'Shops'}>
-              {others.map((dealer) => (
-                <option key={dealer.id} value={dealer.id}>
-                  {dealer.name}
-                  {placeLine(dealer) ? ` · ${placeLine(dealer)}` : ''}
-                </option>
-              ))}
-            </optgroup>
-          </Select>
+          <SearchSelect
+            id="visit-shop"
+            label="Shop"
+            value={form.dealerId}
+            onChange={choose('dealerId')}
+            options={[
+              ...theirs.map((dealer) => ({ value: dealer.id, label: dealer.name, hint: placeLine(dealer), keywords: dealer.code, group: 'Their shops' })),
+              ...others.map((dealer) => ({
+                value: dealer.id,
+                label: dealer.name,
+                hint: placeLine(dealer),
+                keywords: dealer.code,
+                group: theirs.length > 0 ? 'Other shops' : undefined,
+              })),
+            ]}
+            placeholder={dealers.isPending ? 'Loading shops…' : 'Choose a shop'}
+            searchPlaceholder="Find a shop, code, area or city"
+            aria-invalid={Boolean(errors.dealerId)}
+          />
         </FormField>
         <div className="grid gap-3.5 sm:grid-cols-2">
           <FormField id="visit-day" label="Day" error={errors.plannedDate}>

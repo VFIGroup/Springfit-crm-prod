@@ -21,6 +21,7 @@ import {
 import { Button } from '../../components/ui/Button'
 import { ButtonLink } from '../../components/ui/ButtonLink'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { SearchSelect } from '../../components/ui/SearchSelect'
 import { Select } from '../../components/ui/Select'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { P } from '../../constants/permissions'
@@ -149,12 +150,18 @@ export function VisitsPage() {
           </Button>
         )}
         <div className="ml-auto flex flex-wrap gap-2">
-          <Select variant="filter" value={person} onChange={(event) => setParam({ person: event.target.value })} aria-label="Person">
-            <option value="">Everyone</option>
-            {(people.data ?? []).map((item) => (
-              <option key={item.id} value={item.id}>{item.name}</option>
-            ))}
-          </Select>
+          <SearchSelect
+            variant="filter"
+            label="Field executive"
+            value={person}
+            onChange={(next) => setParam({ person: next })}
+            options={(people.data ?? []).map((item) => ({ value: item.id, label: item.name, hint: item.team?.name }))}
+            emptyLabel="Everyone"
+            searchPlaceholder="Find a person"
+            minWidth={280}
+            highlight
+            wrapperClassName="w-52"
+          />
           <Select variant="filter" value={status} onChange={(event) => setParam({ status: event.target.value })} aria-label="Status">
             <option value="">All statuses</option>
             {(config?.visitStatuses ?? []).map((item) => (

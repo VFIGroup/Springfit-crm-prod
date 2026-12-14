@@ -22,6 +22,7 @@ import { Card } from '../../components/ui/Card'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Pagination } from '../../components/ui/Pagination'
 import { Pill } from '../../components/ui/Pill'
+import { SearchSelect } from '../../components/ui/SearchSelect'
 import { Select } from '../../components/ui/Select'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { Spinner } from '../../components/ui/Spinner'
@@ -175,20 +176,33 @@ export function DealersPage() {
               ))}
             </Select>
             {(data?.cities.length ?? 0) > 1 && (
-              <Select variant="filter" value={params.get('city') ?? ''} onChange={(event) => setParam({ city: event.target.value })} aria-label="City" className={filterSelect} wrapperClassName="w-40">
-                <option value="">All cities</option>
-                {data.cities.map((city) => (
-                  <option key={city} value={city}>{city}</option>
-                ))}
-              </Select>
+              <SearchSelect
+                variant="filter"
+                label="City"
+                value={params.get('city') ?? ''}
+                onChange={(city) => setParam({ city })}
+                options={data.cities.map((city) => ({ value: city, label: city }))}
+                emptyLabel="All cities"
+                searchPlaceholder="Find a city"
+                highlight
+                className="h-10 pl-3.5 text-[0.8125rem]"
+                wrapperClassName="w-40"
+              />
             )}
             {(people.data?.length ?? 0) > 1 && (
-              <Select variant="filter" value={params.get('person') ?? ''} onChange={(event) => setParam({ person: event.target.value })} aria-label="Executive" className={filterSelect} wrapperClassName="w-44">
-                <option value="">Everyone’s shops</option>
-                {people.data.map((person) => (
-                  <option key={person.id} value={person.id}>{person.name}</option>
-                ))}
-              </Select>
+              <SearchSelect
+                variant="filter"
+                label="Field executive"
+                value={params.get('person') ?? ''}
+                onChange={(person) => setParam({ person })}
+                options={people.data.map((person) => ({ value: person.id, label: person.name, hint: person.team?.name }))}
+                emptyLabel="Everyone’s shops"
+                searchPlaceholder="Find a person"
+                minWidth={280}
+                highlight
+                className="h-10 pl-3.5 text-[0.8125rem]"
+                wrapperClassName="w-48"
+              />
             )}
             <button
               type="button"

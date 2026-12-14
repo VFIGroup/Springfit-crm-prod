@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useTeamMap } from '../../api/visits'
 import { PageHeader } from '../../components/PageHeader'
+import { SearchField } from '../../components/SearchField'
 import { AlertIcon, CalendarIcon, ChevronLeftIcon, ChevronRightIcon, MapIcon, RouteIcon, StoreIcon } from '../../components/icons'
 import { LiveDot } from '../../components/LiveDot'
 import { EmptyState } from '../../components/ui/EmptyState'
@@ -43,6 +44,7 @@ export function TeamMapPage() {
   const map = useTeamMap({ day }, { live: isToday })
   const [selected, setSelected] = useState(null)
   const [openVisit, setOpenVisit] = useState(null)
+  const [query, setQuery] = useState('')
   const people = useMemo(() => map.data?.people ?? [], [map.data])
 
   const toneOf = useMemo(() => {
@@ -51,6 +53,8 @@ export function TeamMapPage() {
   }, [people])
 
   const shown = selected ? people.filter((person) => person.id === selected) : people
+  const needle = query.trim().toLowerCase()
+  const listed = needle ? people.filter((person) => person.name.toLowerCase().includes(needle) || (person.team?.name ?? '').toLowerCase().includes(needle)) : people
 
   const { markers, lines } = useMemo(() => {
     const pins = []
@@ -147,12 +151,25 @@ export function TeamMapPage() {
                 </button>
               )}
             </div>
+            {people.length > 8 && (
+              <div className="border-b border-line-soft px-3 py-2.5">
+                <SearchField
+                  label="Find a person"
+                  placeholder={`Find a person (${people.length})`}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  className="h-9.5 max-w-none flex-none basis-auto gap-2 px-3 [&_input]:text-[0.8125rem]"
+                />
+              </div>
+            )}
             <ul className="flex min-h-0 flex-col gap-1 overflow-y-auto p-2 max-lg:max-h-80">
               {!map.data
                 ? Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="m-1 h-16 rounded-xl" />)
                 : people.length === 0
                   ? <li className="px-3 py-8 text-center text-sm text-muted">No field executives in your teams yet. Give people the Field Sales Executive role.</li>
-                  : people.map((person) => {
+                  : listed.length === 0
+                    ? <li className="px-3 py-8 text-center text-sm text-muted">Nobody matches “{query.trim()}”.</li>
+                    : listed.map((person) => {
                       const state = personState(person, isToday)
                       const live = person.stats.total
                       const share = live ? Math.round((person.stats.completed / live) * 100) : 0
