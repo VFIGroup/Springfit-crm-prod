@@ -295,6 +295,21 @@ this store"). Connect it by install link instead (`shopify.oauth.js`):
    refuses a renewal, the saved tokens are cleared and the link has to be opened again.
 7. Then `check`, `connect` and `sync` as above. `check` says "install link" for such a store.
 
+Custom distribution needs the partner account holder to pass Shopify's identity check first.
+
+**Live orders only, with no app (store admin webhooks).** When neither of the above is possible
+yet, a store admin can send orders straight to the CRM:
+
+1. Store admin → **Settings → Notifications → Webhooks**: add **Order creation** and **Order
+   update**, format JSON, URL `<CLIENT_URL>/api/v1/webhooks/shopify`, latest API version. Don't
+   send a test notification (it would add a made-up order).
+2. The same page shows the store's **Signing secret**. Put it in the server `.env` as that store's
+   client secret (any valid client id), then restart. The webhook check is the same.
+3. Limits: there is no API access, so no past orders, no catch-up and no `check`; the store shows
+   as not connected on Integrations. "Create new secret" on that page stops the deliveries until
+   the new secret is in the `.env`. To move to an app later, swap the app's secret in and connect
+   as above.
+
 ## API
 
 All under `/api/v1`, all `no-store`.
@@ -431,3 +446,5 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
   existing product. Orders are updated in the background. The menu badge counts products, not codes.
 - **2026-12-15**: Shopify stores in another organization connect by **install link** (custom
   distribution, authorization code grant with expiring tokens), for Amore.
+- **2026-12-15**: Documented live orders through store admin webhooks (no app), used for Amore
+  until the partner identity check is done.
