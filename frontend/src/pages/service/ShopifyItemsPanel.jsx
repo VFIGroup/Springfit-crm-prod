@@ -25,6 +25,7 @@ import { formatDate } from '../../lib/format'
 import { LeadViewTabs } from '../leads/LeadViewTabs'
 import { OrderStatus } from './OrderBits'
 import { ProductDialog } from './ProductDialog'
+import { ShopifyGroups } from './ShopifyGroups'
 import { formatDay, formatMoney, termLabel, useServiceLookups } from './serviceFormat'
 
 const STATES = [
@@ -33,12 +34,33 @@ const STATES = [
   { key: 'no_warranty', label: 'No warranty' },
 ]
 
+const VIEWS = [
+  { key: 'groups', label: 'By product' },
+  { key: 'codes', label: 'Each code' },
+]
+
 /**
- * Item codes from the brand websites' orders. Each one is linked to a catalog product (its items
- * become warranties), marked "no warranty", or still waiting. Plus orders that came without a
- * phone number, so the buyer can be added by hand.
+ * Items from the brand websites' orders, by product (all sizes together) or code by code, plus
+ * orders that came without a phone number, so the buyer can be added by hand.
  */
 export function ShopifyItemsPanel({ manager }) {
+  const [view, setView] = useState('groups')
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="px-5">
+        <LeadViewTabs label="Show" views={VIEWS} value={view} onChange={setView} small />
+      </div>
+      {view === 'groups' ? <ShopifyGroups manager={manager} /> : <CodesList manager={manager} />}
+      {manager && <OrdersWithoutPhone />}
+    </div>
+  )
+}
+
+/**
+ * Item codes one by one. Each is linked to a catalog product (its items become warranties),
+ * marked "no warranty", or still waiting.
+ */
+function CodesList({ manager }) {
   const lookups = useServiceLookups()
   const toast = useToast()
   const [state, setState] = useState('waiting')
@@ -114,7 +136,6 @@ export function ShopifyItemsPanel({ manager }) {
           ))}
         </ul>
       )}
-      {manager && <OrdersWithoutPhone />}
       {linking && <LinkProductDialog sku={linking} onClose={() => setLinking(null)} />}
       {creating && <ProductDialog open sku={creating} onClose={() => setCreating(null)} />}
     </div>

@@ -392,3 +392,65 @@ export async function linkWaitingSkus() {
   if (linked > 0) logger.info(`Shopify: ${linked} item code(s) linked to catalog products`);
   return linked;
 }
+
+// ---- Items whose code was linked: apply them in the background ----
+
+/** Orders with an item still waiting on a code that now has a product or "no warranty". */
+async function resolvedItemsFilter() {
+  const resolved = await ShopifySku.find({ $or: [{ product: { $ne: null } }, { noWarranty: true }] })
+    .select('brand skuKey')
+    .lean();
+  if (resolved.length === 0) return null;
+  const byBrand = new Map();
+  for (const { brand, skuKey } of resolved) byBrand.set(brand, [...(byBrand.get(brand) ?? []), skuKey]);
+  return {
+    $or: [...byBrand].map(([brand, skuKeys]) => ({
+      brand,
+      items: { $elemMatch: { state: 'pending', skuKey: { $in: skuKeys } } },
+    })),
+  };
+}
+
+/** How many orders still wait to be updated after codes were linked (the "working…" note). */
+export async function ordersWaitingToApply() {
+  const filter = await resolvedItemsFilter();
+  return filter ? Order.countDocuments(filter) : 0;
+}
+
+/** Updates every order waiting on a linked code: its items get their warranties (or "no warranty"). */
+export async function applyResolvedItems() {
+  const filter = await resolvedItemsFilter();
+  if (!filter) return 0;
+  const ids = await Order.distinct('_id', filter);
+  for (const id of ids) await reconcileOrder(id);
+  if (ids.length > 0) logger.info(`Shopify: ${ids.length} order(s) updated after item codes were linked`);
+  return ids.length;
+}
+
+let applying = null;
+let applyAgain = false;
+
+/**
+ * Runs applyResolvedItems in the background, one run at a time; a call during a run makes it go
+ * round once more. Linking a product with a thousand orders answers at once and this does the rest.
+ * A restart in the middle is picked up by the next catch-up.
+ */
+export function applyResolvedSoon() {
+  if (applying) {
+    applyAgain = true;
+    return applying;
+  }
+  applying = (async () => {
+    try {
+      do {
+        applyAgain = false;
+        await applyResolvedItems();
+      } while (applyAgain);
+    } catch (error) {
+      logger.error({ err: error }, 'Shopify: updating orders for linked item codes failed');
+    } finally {
+      applying = null;
+    }
+  })();
+  return applying;
+}

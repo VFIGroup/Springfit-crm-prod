@@ -5,7 +5,7 @@ import { authenticate } from '#middlewares/authenticate.js';
 import { requireAnyPermission, requirePermission } from '#middlewares/authorize.js';
 import { validate } from '#middlewares/validate.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
-import { waitingSkuCount } from '#modules/integration/shopify/shopify.service.js';
+import { waitingProductCount } from '#modules/integration/shopify/shopify.service.js';
 import { recordAudit } from '#modules/audit/audit.service.js';
 import { hasPermission } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
@@ -91,7 +91,7 @@ serviceRouter.get('/counts', anyServiceAccess, noStore, async (req, res) => {
   const [tickets, shopifySkus] = await Promise.all([
     ticketCounts(req.user),
     // Item codes from online orders waiting for a product (Products -> Shopify items).
-    hasPermission(req.user, P.CUSTOMER_MANAGE) ? waitingSkuCount() : 0,
+    hasPermission(req.user, P.CUSTOMER_MANAGE) ? waitingProductCount() : 0,
   ]);
   sendSuccess(res, { data: { tickets, shopifySkus } });
 });

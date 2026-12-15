@@ -410,6 +410,186 @@ describe('Item codes (Products -> Shopify items)', () => {
   });
 });
 
+describe('Item codes by product (all sizes together)', () => {
+  const line = (id, n, sku, title, variant = '') => ({
+    id: id * 10 + n,
+    sku,
+    title,
+    variant_title: variant,
+    quantity: 1,
+    price: '9000.00',
+  });
+  const groupsOf = async (query = 'state=waiting&brand=springfit') =>
+    (await admin.api.get(`/shopify/groups?${query}`)).body.data;
+  const settled = async () => {
+    const { applyResolvedSoon } = await import('#modules/integration/shopify/shopify.orders.js');
+    await applyResolvedSoon();
+  };
+
+  it('a name loses its size, units and brand, so every size lands in one group', async () => {
+    const { groupKeyOf, productNameOf, categoryOf } =
+      await import('#modules/integration/shopify/shopify.groups.js');
+    const names = [
+      'Springfit Cloud Mattress · King - 78x72 IN / 198.12x182.88 CM / 6 IN / 15.24 CM',
+      'Cloud Mattress · Queen - 78x60 IN',
+      'Springfit Cloud Mattress, 74.8x69.6x8 Inch',
+      'Cloud Mattress 72*69*5',
+      'Cloud Mattresses (custom size) 6 inch',
+    ];
+    assert.deepEqual(new Set(names.map(groupKeyOf)).size, 1);
+    assert.equal(productNameOf(names[2]), 'Cloud Mattress');
+    assert.equal(groupKeyOf('Advance Protector'), groupKeyOf('Advanced Protectors'));
+    assert.notEqual(groupKeyOf('Cloud Mattress'), groupKeyOf('Cloud Pillow'));
+    assert.equal(categoryOf('Advanced Mattress Protector'), 'protector');
+    assert.equal(categoryOf('Siliconised Cushion'), 'pillow');
+  });
+
+  it('one row per product; setting its warranty links every size and registers all its orders', async () => {
+    const ids = [nextId(), nextId(), nextId()];
+    await deliverAndApply(
+      restOrder({
+        id: ids[0],
+        lines: [line(ids[0], 1, 'SF-CLD-K6', 'Cloud Mattress', 'King - 78x72 IN / 6 IN')],
+      }),
+    );
+    await deliverAndApply(
+      restOrder({
+        id: ids[1],
+        lines: [line(ids[1], 1, 'SF-CLD-Q6', 'Cloud Mattress', 'Queen - 78x60 IN / 6 IN')],
+      }),
+    );
+    // A custom size: no code, the size typed into the name.
+    await deliverAndApply(
+      restOrder({ id: ids[2], lines: [line(ids[2], 1, '', 'Springfit Cloud Mattress, 74.8x69.6x8 Inch')] }),
+    );
+
+    const before = await groupsOf();
+    const cloud = before.groups.find((group) => group.name === 'Cloud Mattress');
+    assert.ok(cloud, JSON.stringify(before.groups.map((group) => group.name)));
+    assert.equal(cloud.waitingCodes, 3);
+    assert.equal(cloud.waitingOrders, 3);
+    assert.equal(cloud.category, 'mattress');
+    const badge = (await admin.api.get('/service/counts')).body.data.shopifySkus;
+
+    const res = await admin.api.post('/shopify/groups/resolve', {
+      brand: 'springfit',
+      keys: [cloud.key],
+      action: 'product',
+      product: { name: 'Cloud Mattress', category: 'mattress', warrantyMonths: 72 },
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.data.codes, 3);
+    assert.equal(res.body.data.product.warrantyMonths, 72);
+    await settled();
+
+    for (const id of ids) {
+      const saved = await orderOf(id);
+      assert.equal(saved.items[0].state, 'warranty', `order ${id}`);
+      assert.equal(saved.items[0].warranties.length, 1);
+    }
+    const warranty = await models.Warranty.findById((await orderOf(ids[2])).items[0].warranties[0]).lean();
+    assert.equal(warranty.productSnapshot.warrantyMonths, 72);
+    assert.equal(warranty.purchaseDay, '2026-12-10');
+
+    const after = await groupsOf();
+    assert.ok(!after.groups.some((group) => group.key === cloud.key));
+    assert.equal(after.applying, 0);
+    const linked = await groupsOf('state=linked&brand=springfit&q=cloud');
+    assert.equal(linked.groups.find((group) => group.key === cloud.key)?.products[0].name, 'Cloud Mattress');
+    assert.equal((await admin.api.get('/service/counts')).body.data.shopifySkus, badge - 1);
+  });
+
+  it('ticked rows (spelling variants) go to one existing product; a code linked by hand is kept', async () => {
+    const ids = [nextId(), nextId(), nextId()];
+    await deliverAndApply(
+      restOrder({ id: ids[0], lines: [line(ids[0], 1, 'SF-BRZ-K', 'Breeze Topper', 'King')] }),
+    );
+    await deliverAndApply(restOrder({ id: ids[1], lines: [line(ids[1], 1, '', 'Breez Toper 72x60')] }));
+    await deliverAndApply(
+      restOrder({ id: ids[2], lines: [line(ids[2], 1, 'SF-BRZ-Q', 'Breeze Topper', 'Queen')] }),
+    );
+    // Made after the orders came in, so nothing links by name on its own.
+    const product = await admin.api.post('/products', {
+      brand: 'springfit',
+      name: 'Breeze Topper',
+      category: 'topper',
+      warrantyMonths: 24,
+    });
+    const other = await admin.api.post('/products', {
+      brand: 'springfit',
+      name: 'Breeze Topper Plus',
+      category: 'topper',
+      warrantyMonths: 36,
+    });
+    const queen = await models.ShopifySku.findOne({ brand: 'springfit', sku: 'SF-BRZ-Q' }).lean();
+    await admin.api.patch(`/shopify/skus/${queen._id}`, { productId: other.body.data.product.id });
+
+    const groups = (await groupsOf('state=waiting&brand=springfit&q=bree')).groups;
+    const keys = groups.map((group) => group.key);
+    assert.equal(keys.length, 2, JSON.stringify(groups.map((group) => group.name)));
+    const res = await admin.api.post('/shopify/groups/resolve', {
+      brand: 'springfit',
+      keys,
+      action: 'product',
+      productId: product.body.data.product.id,
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.data.codes, 2);
+    await settled();
+    const snapshot = async (id) =>
+      (await models.Warranty.findById((await orderOf(id)).items[0].warranties[0]).lean()).productSnapshot;
+    assert.equal((await snapshot(ids[0])).name, 'Breeze Topper');
+    assert.equal((await snapshot(ids[1])).name, 'Breeze Topper');
+    assert.equal((await snapshot(ids[2])).name, 'Breeze Topper Plus', 'the hand-made link stays');
+
+    const again = await admin.api.post('/shopify/groups/resolve', {
+      brand: 'springfit',
+      keys,
+      action: 'no_warranty',
+    });
+    assert.equal(again.status, 409, 'nothing in them waits any more');
+  });
+
+  it('"No warranty" for a whole group, and back', async () => {
+    const id = nextId();
+    await deliverAndApply(restOrder({ id, lines: [line(id, 1, 'SF-BAG-1', 'Carry Bag', 'Large')] }));
+    const bag = (await groupsOf('state=waiting&brand=springfit&q=carry')).groups[0];
+    let res = await admin.api.post('/shopify/groups/resolve', {
+      brand: 'springfit',
+      keys: [bag.key],
+      action: 'no_warranty',
+    });
+    assert.equal(res.status, 200);
+    await settled();
+    assert.equal((await orderOf(id)).items[0].state, 'no_warranty');
+    assert.equal((await groupsOf('state=no_warranty&brand=springfit&q=carry')).groups.length, 1);
+
+    res = await admin.api.post('/shopify/groups/resolve', {
+      brand: 'springfit',
+      keys: [bag.key],
+      action: 'undo_no_warranty',
+    });
+    assert.equal(res.status, 200);
+    assert.equal((await groupsOf('state=waiting&brand=springfit&q=carry')).groups.length, 1);
+  });
+
+  it('needs a product or a new product’s warranty, and only managers can set it', async () => {
+    const bad = await admin.api.post('/shopify/groups/resolve', {
+      brand: 'springfit',
+      keys: ['x'],
+      action: 'product',
+    });
+    assert.equal(bad.status, 400);
+    assert.equal((await cce.api.get('/shopify/groups')).status, 200);
+    const denied = await cce.api.post('/shopify/groups/resolve', {
+      brand: 'springfit',
+      keys: ['x'],
+      action: 'no_warranty',
+    });
+    assert.equal(denied.status, 403);
+  });
+});
+
 describe('Orders without a phone', () => {
   it('are kept and flagged; adding the customer registers the warranties', async () => {
     const id = nextId();

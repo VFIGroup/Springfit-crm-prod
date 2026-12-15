@@ -11,7 +11,10 @@ import { createProduct } from '#modules/customer/product.service.js';
 import { ApiError } from '#utils/api-error.js';
 import { escapeRegex } from '#utils/string.js';
 import { ShopifyEvent, ShopifySku, ShopifyStoreState, SHOPIFY_EVENT_STATUSES } from './shopify.models.js';
-import { reapplySku, reconcileOrder } from './shopify.orders.js';
+import { categoryOf, groupKeyOf, productNameOf } from './shopify.groups.js';
+import { applyResolvedSoon, ordersWaitingToApply, reapplySku, reconcileOrder } from './shopify.orders.js';
+
+const groupKeyFor = (entry) => groupKeyOf(entry.title) || `code:${entry.sku || entry.skuKey}`;
 
 const STATE_FILTERS = {
   waiting: { product: null, noWarranty: false },
@@ -67,8 +70,22 @@ export async function listSkus(_actor, { state = 'waiting', brand, q }) {
   };
 }
 
-/** How many codes wait for a product (the menu badge). */
-export const waitingSkuCount = () => ShopifySku.countDocuments(STATE_FILTERS.waiting);
+let waitingCache = { at: 0, count: 0 };
+
+/**
+ * How many products (all sizes together) wait for a warranty decision: the menu badge. Counted
+ * from the codes, at most once a minute, as every signed-in page asks for it.
+ */
+export async function waitingProductCount() {
+  if (Date.now() - waitingCache.at < 60 * 1000) return waitingCache.count;
+  const entries = await ShopifySku.find(STATE_FILTERS.waiting).select('brand sku skuKey title').lean();
+  const count = new Set(entries.map((entry) => `${entry.brand}|${groupKeyFor(entry)}`)).size;
+  waitingCache = { at: Date.now(), count };
+  return count;
+}
+const forgetWaitingCount = () => {
+  waitingCache = { at: 0, count: 0 };
+};
 
 async function findSku(id) {
   const entry = await ShopifySku.findById(id);
@@ -77,6 +94,7 @@ async function findSku(id) {
 }
 
 async function saveAndReapply(entry, actor) {
+  forgetWaitingCount();
   entry.updatedBy = actor.id;
   await entry.save();
   const orders = await reapplySku(entry.brand, entry.skuKey);
@@ -120,6 +138,135 @@ export async function createProductForSku(actor, id, body) {
   return saveAndReapply(entry, actor);
 }
 
+// ---- Item codes grouped by product (every size of a product in one row) ----
+
+const groupStateOf = (group) => (group.waiting ? 'waiting' : group.linked ? 'linked' : 'no_warranty');
+const mostUsed = (counts) => [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+
+/**
+ * Item codes by product: a group is "waiting" while any of its codes waits, "linked" once they
+ * all have a product or "no warranty" and at least one has a product. `applying` counts the
+ * orders still being updated in the background after a link.
+ */
+export async function listGroups(_actor, { state = 'waiting', brand, q }) {
+  const entries = await ShopifySku.find(brand ? { brand } : {})
+    .select('brand sku skuKey title product noWarranty orders lastSeenAt')
+    .lean();
+  const groups = new Map();
+  for (const entry of entries) {
+    const key = groupKeyFor(entry);
+    const id = `${entry.brand}|${key}`;
+    let group = groups.get(id);
+    if (!group) {
+      group = { id, brand: entry.brand, key, names: new Map(), codes: 0, waiting: 0, linked: 0, orders: 0 };
+      Object.assign(group, { waitingOrders: 0, products: new Set(), sizes: [], lastSeenAt: null });
+      groups.set(id, group);
+    }
+    const name = productNameOf(entry.title) || entry.sku;
+    group.names.set(name, (group.names.get(name) ?? 0) + (entry.orders || 1));
+    group.codes += 1;
+    group.orders += entry.orders;
+    if (entry.product) {
+      group.linked += 1;
+      group.products.add(String(entry.product));
+    } else if (!entry.noWarranty) {
+      group.waiting += 1;
+      group.waitingOrders += entry.orders;
+    }
+    const size = entry.title.split(' · ').slice(1).join(' · ');
+    if (size && group.sizes.length < 3) group.sizes.push(size);
+    if (!group.lastSeenAt || entry.lastSeenAt > group.lastSeenAt) group.lastSeenAt = entry.lastSeenAt;
+  }
+
+  const all = [...groups.values()];
+  const counts = { waiting: 0, linked: 0, no_warranty: 0 };
+  for (const group of all) counts[groupStateOf(group)] += 1;
+  const needle = q?.toLowerCase();
+  const shown = all
+    .filter((group) => groupStateOf(group) === state)
+    .filter((group) => !needle || [...group.names.keys()].some((name) => name.toLowerCase().includes(needle)))
+    .sort((a, b) => (state === 'waiting' ? b.waitingOrders - a.waitingOrders : b.orders - a.orders))
+    .slice(0, 400);
+
+  const productIds = [...new Set(shown.flatMap((group) => [...group.products]))];
+  const products = new Map(
+    (await Product.find({ _id: { $in: productIds } }).lean()).map((product) => [
+      String(product._id),
+      product,
+    ]),
+  );
+  const name = (group) => mostUsed(group.names);
+  return {
+    groups: shown.map((group) => ({
+      id: group.id,
+      brand: group.brand,
+      key: group.key,
+      name: name(group),
+      category: categoryOf(name(group)),
+      codes: group.codes,
+      waitingCodes: group.waiting,
+      orders: group.orders,
+      waitingOrders: group.waitingOrders,
+      sizes: group.sizes,
+      lastSeenAt: group.lastSeenAt,
+      products: [...group.products]
+        .map((productId) => products.get(productId))
+        .filter(Boolean)
+        .map((product) => ({
+          id: String(product._id),
+          name: product.name,
+          warrantyMonths: product.warrantyMonths,
+        })),
+    })),
+    counts,
+    applying: await ordersWaitingToApply(),
+  };
+}
+
+/**
+ * Sets every waiting code in the chosen groups at once: linked to a product (an existing one, or
+ * a new one made here with its warranty), or "no warranty". `undo_no_warranty` puts a group's
+ * "no warranty" codes back in the waiting list. Codes already linked are never changed here.
+ * The orders are updated in the background (applyResolvedSoon); the answer comes at once.
+ */
+export async function resolveGroups(actor, { brand, keys, action, productId, product }) {
+  const wanted = new Set(keys);
+  const undo = action === 'undo_no_warranty';
+  const entries = await ShopifySku.find({ brand, product: null, noWarranty: undo })
+    .select('_id sku skuKey title')
+    .lean();
+  const ids = entries.filter((entry) => wanted.has(groupKeyFor(entry))).map((entry) => entry._id);
+  if (ids.length === 0)
+    throw ApiError.conflict('Nothing in these groups is waiting any more. Refresh the list.', {
+      code: 'NOTHING_WAITING',
+    });
+
+  let linked = null;
+  let set;
+  if (action === 'product') {
+    if (productId) {
+      linked = await Product.findOne({ _id: productId, brand, active: true }).lean();
+      if (!linked)
+        throw ApiError.badRequest(`Pick an active ${brand} product`, { code: 'PRODUCT_NOT_FOUND' });
+      linked = { id: String(linked._id), name: linked.name, warrantyMonths: linked.warrantyMonths };
+    } else {
+      const created = await createProduct(actor, { ...product, brand, code: '', size: '' });
+      linked = { id: created.id, name: created.name, warrantyMonths: created.warrantyMonths };
+    }
+    set = { product: linked.id, noWarranty: false };
+  } else {
+    set = { noWarranty: !undo };
+  }
+
+  const result = await ShopifySku.updateMany(
+    { _id: { $in: ids }, product: null, noWarranty: undo },
+    { $set: { ...set, auto: false, updatedBy: actor.id } },
+  );
+  forgetWaitingCount();
+  applyResolvedSoon();
+  return { codes: result.modifiedCount, product: linked, applying: await ordersWaitingToApply() };
+}
+
 // ---- Orders without a usable phone ----
 
 export async function ordersNeedingCustomer() {
@@ -154,7 +301,7 @@ export async function storeStatus() {
       { $match: { store: { $in: domains }, status: SHOPIFY_EVENT_STATUSES.FAILED } },
       { $group: { _id: '$store', count: { $sum: 1 } } },
     ]),
-    waitingSkuCount(),
+    waitingProductCount(),
     Order.aggregate([
       { $match: { store: { $in: domains } } },
       { $group: { _id: '$store', count: { $sum: 1 }, last: { $max: '$placedAt' } } },

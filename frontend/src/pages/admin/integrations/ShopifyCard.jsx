@@ -66,7 +66,7 @@ export function ShopifyCard() {
       )}
       {data?.waitingSkus > 0 && (
         <p className="px-6 pb-5 text-[0.8125rem] text-ink-2">
-          {plural(data.waitingSkus, 'item code')} from orders wait for a product:{' '}
+          {plural(data.waitingSkus, 'product')} from online orders wait for a warranty decision:{' '}
           <Link to="/products?tab=shopify" className="font-semibold text-accent-ink hover:underline">Products → Shopify items</Link>
         </p>
       )}

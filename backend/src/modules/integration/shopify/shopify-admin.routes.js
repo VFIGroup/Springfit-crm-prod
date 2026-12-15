@@ -3,6 +3,8 @@
  *   GET   /skus                  item codes (waiting for a product, linked, no warranty)
  *   PATCH /skus/:id              link to a product, or mark "no warranty"
  *   POST  /skus/:id/product      add a catalog product from the code and link it
+ *   GET   /groups                codes grouped by product (every size of a product in one row)
+ *   POST  /groups/resolve        link whole groups to a product (new or existing), or "no warranty"
  *   GET   /orders/no-customer    orders that came without a usable phone
  *   POST  /orders/:id/customer   give such an order its customer
  * Store status for Super Admins is under /integrations/shopify (integration.routes.js).
@@ -41,6 +43,24 @@ const createProductSchema = {
   params: idParams('Item code id'),
   body: z.object(productFields).omit({ brand: true, active: true }),
 };
+const listGroupsSchema = listSkusSchema;
+const resolveGroupsSchema = {
+  body: z
+    .object({
+      brand: z.enum(SERVICE_BRAND_KEYS),
+      keys: z.array(z.string().trim().min(1).max(300)).min(1).max(200),
+      action: z.enum(['product', 'no_warranty', 'undo_no_warranty']),
+      productId: objectId('Product id').optional(),
+      product: z
+        .object(productFields)
+        .pick({ name: true, category: true, warrantyMonths: true, fullCoverMonths: true })
+        .optional(),
+    })
+    .refine(
+      (body) => body.action !== 'product' || Boolean(body.productId) !== Boolean(body.product),
+      'Choose a product, or give the new product’s name and warranty',
+    ),
+};
 const attachCustomerSchema = {
   params: idParams('Order id'),
   body: z.object({ customerId: objectId('Customer id') }),
@@ -61,6 +81,12 @@ router.patch('/skus/:id', managers, validate(updateSkuSchema), async (req, res) 
 router.post('/skus/:id/product', managers, validate(createProductSchema), async (req, res) => {
   const data = await service.createProductForSku(req.user, req.params.id, req.body);
   sendSuccess(res, { statusCode: 201, message: 'Product added and linked', data });
+});
+router.get('/groups', readers, validate(listGroupsSchema), async (req, res) => {
+  sendSuccess(res, { data: await service.listGroups(req.user, req.query) });
+});
+router.post('/groups/resolve', managers, validate(resolveGroupsSchema), async (req, res) => {
+  sendSuccess(res, { message: 'Saved', data: await service.resolveGroups(req.user, req.body) });
 });
 router.get('/orders/no-customer', managers, async (_req, res) => {
   sendSuccess(res, { data: await service.ordersNeedingCustomer() });

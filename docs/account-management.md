@@ -196,6 +196,15 @@ in any order):
 3. **Item codes:** each item is matched through the SKU map (`ShopifySku`).
    - A new code is linked to a catalog product by itself when its SKU or name matches one.
    - Otherwise it waits under **Products → Shopify items**.
+   - **By product** (`shopify.groups.js`): the websites give every size its own code, and custom
+     sizes come with the size typed into the name. Codes are grouped by their name with the size,
+     units and brand name taken out ("Memory Foam Mattress, 74.8x69.6x8 Inch" and "Memory Foam
+     Mattress · King - 78x72 IN" are one row). Setting a row's warranty links all its waiting
+     codes to one product, new or existing. Several rows (spelling variants) can be ticked and set
+     together. Codes already linked are never changed by a row.
+   - The orders are updated in the background (`applyResolvedSoon` in `shopify.orders.js`): the
+     page shows "Creating warranties: N orders to go" until done. The catch-up runs it again, so
+     a restart in the middle is picked up.
 4. **Warranties:** a matched item gets **one warranty per unit** once the order is **paid or
    shipped** and not cancelled.
    - Each warranty is registered via `shopify`, with invoice number = order number and start =
@@ -258,8 +267,8 @@ SHOPIFY_WEBHOOK_URL=...            # optional; default CLIENT_URL + /api/v1/webh
    - `npm run shopify -- sync`: only counts past orders.
    - `npm run shopify -- sync --apply`: brings them in.
    - `status` and `retry` show and re-run failed deliveries.
-5. Under **Products → Shopify items**, link each waiting code to a product (or add it as a new
-   product with its warranty), or mark it **No warranty**.
+5. Under **Products → Shopify items → By product**, set each product's warranty (all its sizes at
+   once), or mark it **No warranty**. **Each code** still links codes one by one.
 
 ## API
 
@@ -296,6 +305,8 @@ All under `/api/v1`, all `no-store`.
 | `GET /shopify/skus?state=&brand=&q=`           | `customer.view`                     | Item codes: waiting, linked, no_warranty (with counts)                     |
 | `PATCH /shopify/skus/:id`                      | `customer.manage`                   | `{ productId }` or `{ noWarranty }`; re-applies its orders                 |
 | `POST /shopify/skus/:id/product`               | `customer.manage`                   | Add a catalog product from the code and link it                            |
+| `GET /shopify/groups?state=&brand=&q=`         | `customer.view`                     | Codes by product (all sizes in one row), counts, and `applying` (orders still being updated) |
+| `POST /shopify/groups/resolve`                 | `customer.manage`                   | `{ brand, keys, action: product \| no_warranty \| undo_no_warranty, productId \| product }`; updates the orders in the background |
 | `GET /shopify/orders/no-customer`, `POST /shopify/orders/:id/customer` | `customer.manage` | Orders without a usable phone; give one its customer         |
 | `GET /integrations/shopify`                    | `integration.manage`                | Each store: connected, last webhook, last catch-up, failed deliveries, orders |
 | `POST /webhooks/shopify`                       | Shopify (HMAC)                      | Order webhooks                                                             |
@@ -319,9 +330,10 @@ All under `/api/v1`, all `no-store`.
   orders with payment, delivery and each item's warranty), History and Leads.
 - **Warranties**: state tabs, a drawer with the term, details and actions (edit, void, cancel),
   and a Register dialog with a live serial check and an invoice upload.
-- **Products**: catalog with add, edit and import, and a **Shopify items** tab (waiting codes with
-  Link product / New product / No warranty, plus orders without a phone). The menu shows how many
-  codes wait.
+- **Products**: catalog with add, edit and import, and a **Shopify items** tab: **By product**
+  (one row per product with all its sizes; tick rows, Set warranty with a new or existing product,
+  No warranty) or **Each code** (Link product / New product / No warranty), plus orders without a
+  phone. The menu shows how many products wait.
 - **Customer import**: the four steps above.
 - **Tickets**: view tabs (Mine first for workers, All open for managers), search, brand and kind
   filters. Cards with a Take button on phones (and a fixed "New ticket" bar), a table on desktop.
@@ -357,7 +369,9 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
 - `backend/tests/shopify.test.js` (a fake Shopify and made-up shops and buyers): signature and
   unknown store refused, paid order makes customer + order + a warranty per unit, repeated
   deliveries, known customer only filled in, out-of-order updates, unpaid COD waits, cancel with a
-  warranty in use, item codes (link, new product, no warranty), orders without a phone, customer
+  warranty in use, item codes (link, new product, no warranty), codes by product (names without
+  sizes, a whole group to a new or existing product, ticked spelling variants, hand-made links
+  kept, no warranty and undo, managers only), orders without a phone, customer
   orders and lead note without contacts, sync counts then applies every page (throttle), webhooks
   put back, lease, store status.
 
@@ -382,3 +396,6 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
   Admin API, customer + order + a warranty per unit, Products → Shopify items, customer Orders tab,
   "Bought online" on leads, store status on Integrations, `npm run shopify`. Off until a store's
   settings are added.
+- **2026-12-15**: Shopify items **by product**: every size of a product (and hand-typed custom
+  sizes) in one row; set the warranty for a whole row or several ticked rows at once, with a new or
+  existing product. Orders are updated in the background. The menu badge counts products, not codes.

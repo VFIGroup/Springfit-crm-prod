@@ -130,6 +130,20 @@ export const useUpdateShopifySku = () =>
 export const useCreateProductForSku = () =>
   useServiceMutation(({ id, ...body }) => api.post(`/shopify/skus/${id}/product`, body).then(data))
 
+/** Item codes grouped by product. Refreshes every few seconds while orders are being updated. */
+export function useShopifyGroups(filters, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.shopifyGroups(filters),
+    queryFn: ({ signal }) => api.get('/shopify/groups', { query: filters, signal }).then(data),
+    placeholderData: keepPreviousData,
+    refetchInterval: (query) => (query.state.data?.applying > 0 ? 4000 : false),
+    enabled,
+  })
+}
+
+export const useResolveShopifyGroups = () =>
+  useServiceMutation((body) => api.post('/shopify/groups/resolve', body).then(data))
+
 export function useOrdersWithoutCustomer({ enabled = true } = {}) {
   return useQuery({
     queryKey: queryKeys.shopifyNoCustomer,
