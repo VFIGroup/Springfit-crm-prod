@@ -1,0 +1,178 @@
+/**
+ * Applies queued Shopify webhook deliveries (shopify.models.js ShopifyEvent). Runs inside the API
+ * process every 30 seconds, and straight away when a webhook arrives. Each delivery is claimed
+ * atomically, so several server processes can run this side by side. Failures are retried with
+ * back-off; the catch-up sync (shopify.sync.js) also picks up anything that never made it.
+ */
+import { config } from '#config/env.js';
+import { logger } from '#config/logger.js';
+import { decryptField } from '#utils/field-encryption.js';
+import { ShopifyError, storeFor } from './shopify.client.js';
+import { fromWebhook } from './shopify.mapper.js';
+import { ShopifyEvent, SHOPIFY_EVENT_STATUSES as STATUS } from './shopify.models.js';
+import { upsertOrder } from './shopify.orders.js';
+
+const MINUTE = 60 * 1000;
+const RETRY_DELAYS_MS = [1, 5, 15, 60, 180, 720].map((minutes) => minutes * MINUTE);
+const MAX_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
+const LOCK_MS = 5 * MINUTE;
+const POLL_INTERVAL_MS = 30 * 1000;
+const KEEP_FINISHED_MS = 30 * 24 * 60 * MINUTE;
+
+/** Topics whose body is an order. Anything else is stored as ignored. */
+export const ORDER_TOPICS = new Set([
+  'orders/create',
+  'orders/updated',
+  'orders/paid',
+  'orders/cancelled',
+  'orders/fulfilled',
+  'orders/partially_fulfilled',
+  'orders/edited',
+]);
+
+let timer = null;
+let running = null;
+let runAgain = false;
+let stopping = false;
+
+// Only stores this server has settings for: a server without them (the Mac's dev server shares
+// the database) never takes deliveries meant for the live server.
+function claimNext() {
+  const now = new Date();
+  return ShopifyEvent.findOneAndUpdate(
+    {
+      store: { $in: config.shopify.stores.map((store) => store.domain) },
+      $or: [
+        { status: STATUS.PENDING, nextAttemptAt: { $lte: now } },
+        { status: STATUS.PROCESSING, lockedUntil: { $lte: now } },
+      ],
+    },
+    {
+      $set: { status: STATUS.PROCESSING, lockedUntil: new Date(now.getTime() + LOCK_MS) },
+      $inc: { attempts: 1 },
+    },
+    { sort: { nextAttemptAt: 1 }, returnDocument: 'after' },
+  );
+}
+
+async function handle(event) {
+  const store = storeFor(event.store);
+  if (!store)
+    throw new ShopifyError('UNKNOWN_STORE', `${event.store} is no longer in SHOPIFY_STORES`, {
+      retryable: false,
+    });
+  if (!ORDER_TOPICS.has(event.topic)) return { status: STATUS.IGNORED, outcome: 'topic_not_used' };
+  if (!event.payloadEnc)
+    throw new ShopifyError('NO_PAYLOAD', 'The delivery has no body', { retryable: false });
+  let order;
+  try {
+    order = JSON.parse(decryptField(event.payloadEnc));
+  } catch {
+    throw new ShopifyError('BAD_PAYLOAD', 'The delivery body is not an order', { retryable: false });
+  }
+  const { outcome, order: orderId } = await upsertOrder(store, fromWebhook(order));
+  return { status: STATUS.DONE, outcome, order: orderId };
+}
+
+async function processOne(event) {
+  try {
+    const result = await handle(event);
+    const now = new Date();
+    await ShopifyEvent.updateOne(
+      { _id: event._id, status: STATUS.PROCESSING },
+      {
+        $set: {
+          status: result.status,
+          outcome: result.outcome,
+          order: result.order ?? null,
+          payloadEnc: null, // applied: don't keep a second copy of the buyer's details
+          error: null,
+          lockedUntil: null,
+          processedAt: now,
+          expiresAt: new Date(now.getTime() + KEEP_FINISHED_MS),
+        },
+      },
+    );
+    logger.info({ store: event.store, topic: event.topic, outcome: result.outcome }, 'Shopify order applied');
+  } catch (error) {
+    const giveUp = error.retryable === false || event.attempts >= MAX_ATTEMPTS;
+    const code = typeof error.code === 'string' ? error.code : 'UNEXPECTED_ERROR';
+    const message = String(error.message ?? error).slice(0, 500);
+    await ShopifyEvent.updateOne(
+      { _id: event._id, status: STATUS.PROCESSING },
+      {
+        $set: {
+          status: giveUp ? STATUS.FAILED : STATUS.PENDING,
+          nextAttemptAt: giveUp ? null : new Date(Date.now() + RETRY_DELAYS_MS[event.attempts - 1]),
+          error: { code, message },
+          lockedUntil: null,
+          // Keep the body for `npm run shopify -- retry`, but not forever.
+          ...(giveUp ? { expiresAt: new Date(Date.now() + KEEP_FINISHED_MS) } : {}),
+        },
+      },
+    );
+    const context = { store: event.store, topic: event.topic, attempts: event.attempts, code };
+    if (!(error instanceof ShopifyError))
+      logger.error({ ...context, err: error }, 'Shopify order: unexpected error');
+    if (giveUp) logger.error(context, `Shopify order failed: ${message}`);
+    else logger.warn(context, `Shopify order will be retried: ${message}`);
+  }
+}
+
+export async function drainShopifyEvents() {
+  let handled = 0;
+  while (!stopping) {
+    const event = await claimNext();
+    if (!event) break;
+    await processOne(event);
+    handled += 1;
+  }
+  return handled;
+}
+
+/** Starts a run now, or right after the current one. Never rejects. */
+export function processShopifyEventsSoon() {
+  if (running) {
+    runAgain = true;
+    return running;
+  }
+  running = (async () => {
+    try {
+      do {
+        runAgain = false;
+        await drainShopifyEvents();
+      } while (runAgain && !stopping);
+    } catch (error) {
+      logger.error({ err: error }, 'Shopify worker run failed; will try again on the next tick');
+    } finally {
+      running = null;
+    }
+  })();
+  return running;
+}
+
+/** Starts the worker when this server has Shopify stores set up. Returns whether it did. */
+export function startShopifyWorker() {
+  if (!config.shopify.enabled) return false;
+  stopping = false;
+  timer = setInterval(processShopifyEventsSoon, POLL_INTERVAL_MS);
+  timer.unref();
+  processShopifyEventsSoon();
+  return true;
+}
+
+export async function stopShopifyWorker() {
+  stopping = true;
+  clearInterval(timer);
+  timer = null;
+  await running;
+}
+
+/** Failed deliveries back in the queue (after fixing a setting). Returns how many. */
+export async function retryFailedShopifyEvents() {
+  const { modifiedCount } = await ShopifyEvent.updateMany(
+    { status: STATUS.FAILED, payloadEnc: { $ne: null } },
+    { $set: { status: STATUS.PENDING, nextAttemptAt: new Date(), attempts: 0, expiresAt: null } },
+  );
+  return modifiedCount;
+}

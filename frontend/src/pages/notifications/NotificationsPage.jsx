@@ -11,7 +11,7 @@ import {
   useUnreadCount,
 } from '../../api/notifications'
 import { useAuth } from '../../auth/useAuth'
-import { BellIcon, CalendarIcon, CheckCircleIcon, ClockIcon, InboxIcon, RouteIcon, TransferIcon, UserPlusIcon, XCircleIcon } from '../../components/icons'
+import { BellIcon, CalendarIcon, CheckCircleIcon, ClockIcon, FlagIcon, InboxIcon, RouteIcon, TicketIcon, TransferIcon, UserPlusIcon, XCircleIcon } from '../../components/icons'
 import { PageHeader } from '../../components/PageHeader'
 import { useToast } from '../../components/toast/useToast'
 import { useConfirm } from '../../components/confirm/useConfirm'
@@ -47,6 +47,9 @@ const TYPE_STYLE = {
   beat_plan_submitted: { icon: RouteIcon, tile: 'bg-sun text-sun-ink' },
   beat_plan_approved: { icon: CheckCircleIcon, tile: 'bg-mint text-mint-ink' },
   beat_plan_rejected: { icon: RouteIcon, tile: 'bg-rose text-rose-ink' },
+  ticket_assigned: { icon: TicketIcon, tile: 'bg-sky text-sky-ink' },
+  ticket_escalated: { icon: FlagIcon, tile: 'bg-rose text-rose-ink' },
+  ticket_reopened: { icon: TicketIcon, tile: 'bg-sun text-sun-ink' },
 }
 
 const TRANSFER_STATUS = {

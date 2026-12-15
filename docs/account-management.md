@@ -1,7 +1,7 @@
 # Account management module
 
-After-sales work in the CRM: customers, the product catalog, warranties and the customer import.
-Tickets, warranty claims, approvals and service reports are being built on top of these, in that
+After-sales work in the CRM: customers, the product catalog, warranties, the customer import and
+tickets. Warranty claims, approvals and service reports are being built on top of these, in that
 order (see "Coming next"). Read this before changing anything under `backend/src/modules/customer/`,
 `backend/src/modules/service/` or `frontend/src/pages/service/`, and update it in the same change.
 
@@ -12,15 +12,16 @@ order (see "Coming next"). Read this before changing anything under `backend/src
 | `customer.view`          | Sales Exec / Telecaller, Service Manager, Admin | Customers, warranties and products. Phone, email and address are masked.            |
 | `customer.manage`        | Service Manager, Admin                | Add and edit products, import customers and products, cancel a warranty entered by mistake.        |
 | `customer.contact.view`  | Service Manager, Admin                | See phone, email and address in full without "Show contact details".                               |
-| `service.work`           | Sales Exec / Telecaller, Service Manager, Admin | Add and edit customers, register and edit warranties. (Tickets and claims later.)   |
-| `service.manage`         | Service Manager, Admin                | Make a warranty void (misuse). (Assigning, service settings later.)                                |
+| `service.work`           | Sales Exec / Telecaller, Service Manager, Admin | Add and edit customers, register and edit warranties. Log, take and work tickets (own, plus their team's queue). Claims later. |
+| `service.manage`         | Service Manager, Admin                | Make a warranty void (misuse). See every ticket in their scope, assign and reassign, service settings. |
 | `claim.approve`          | Service Manager, Admin                | Level-1 claim approvals (stage 3).                                                                 |
 | `claim.approve.goodwill` | Admin                                 | Level-2 approvals for goodwill decisions (stage 3).                                                |
 | `report.export`          | Service Manager, Admin                | Report CSV downloads (stage 4).                                                                    |
 
 Super Admin has every permission. Customers have **no scope**: everyone with `customer.view` sees
 every customer, with contacts masked. The menu section is "Account management" (Customers,
-Warranties, and Products for `customer.manage` / `service.manage`).
+Warranties, and Products for `customer.manage` / `service.manage`). Tickets comes first for
+`service.work` / `service.manage`, with a "new" pill for the team queue.
 
 ### Roles: the one-time grant
 
@@ -36,7 +37,7 @@ Admin needs all 8, or it couldn't assign Service Manager (`canGrantRole`).
 ### Home page
 
 `frontend/src/auth/home.js`: lead workers (lead permissions, the IVR desk, or `report.view` with no
-service permission) start on the Dashboard. Others start on My day, Visits or Customers. The menu
+service permission) start on the Dashboard. Others start on My day, Visits, Tickets or Customers. The menu
 hides Dashboard (`leadsOnly`) for people who aren't lead workers.
 
 ## Data (MongoDB collections)
@@ -47,7 +48,11 @@ hides Dashboard (`leadsOnly`) for people who aren't lead workers.
 | `Product`        | `customer/product.model.js`         | The catalog: brand, code (SKU, unique per brand), name, category, size, `warrantyMonths` (1 to 360), `fullCoverMonths` (free-replacement part, defaults to the whole term), MRP, `aliases` (names learned from imports). |
 | `Warranty`       | `customer/warranty.model.js`        | `code` W-000001. One product bought by one customer: `productSnapshot`, serial, invoice, `purchaseDay`, `startDay`, `endDay`, `fullCoverEndDay`, dealer or `purchasedFrom`, price, invoice file, `status`. |
 | `CustomerImport` | `customer/customer-import.model.js` | One import batch: file name, rows, `nextRow` (to carry on after a stop), totals.                             |
-| `ServiceEvent`   | `service/service-event.model.js`    | The customer timeline ("History"): created, warranty registered, edited, voided, contact viewed, and later ticket and claim events. |
+| `Ticket`         | `service/ticket.model.js`           | `number` T-000001. Customer, brand, warranty / product, category, channel, priority, subject, description, `status` (new, in_progress, waiting, closed), `isOpen`, `waitingOn`, `escalated`, `assignedTo`, `team`, `region`, `sla`, `resolution`, `reopenCount`, `previousTicket`, attachments. |
+| `ServiceSettings`| `service/service-settings.model.js` | One document: SLA hours per category, first response hours, reopen days, claim target days, approval reminder hours, customer emails switch, queue team and care phone / email per brand. `getServiceSettings()` fills in defaults. |
+| `ServiceEvent`   | `service/service-event.model.js`    | The timeline for customers and tickets ("History"): created, warranty registered, edited, voided, contact viewed, ticket logged / taken / assigned / note / call / on hold / resumed / escalated / closed / reopened, email sent. Claim events later. |
+| `Order`          | `customer/order.model.js`           | An online store order (Shopify): store, brand, `shopifyId`, `number` (#1234), customer, `placedDay`, payment and delivery status, `cancelledAt`, total, `items` (SKU, title, quantity, price, product, `state`, warranties), `flags` (`no_phone`, `check_warranty`). No contact details. |
+| `ShopifySku`, `ShopifyEvent`, `ShopifyStoreState` | `integration/shopify/shopify.models.js` | Item codes and what they mean (product, no warranty, waiting); the webhook queue (encrypted body, cleared once applied); per store: last webhook, last catch-up, lease. |
 | `ServiceFile`    | `service/service-file.model.js`     | An uploaded photo or PDF (invoice now; claim photos later). Stored on disk like visit photos.                |
 | `VisitCounter`   | `system/counter.model.js`           | Shared sequence counter (name kept from visits so dealer codes keep counting). `formatCode('C', n)`.          |
 
@@ -81,6 +86,69 @@ hides Dashboard (`leadsOnly`) for people who aren't lead workers.
 - Checks: purchase date not in the future or before 1990, start date within a year of purchase.
   A warranty with an open claim is locked (`WARRANTY_LOCKED`, used from stage 3).
 
+## Tickets
+
+`status`: `new` (nobody has it yet) → `in_progress` ⇄ `waiting` (on hold, with who it waits on) →
+`closed`, with reopen. Escalation is a flag (`escalated`), not a status.
+
+**Who sees what** (`ticket.access.js`, `ticketVisibility`): people with `service.manage` see every
+ticket in their scope. People with only `service.work` see their scope, tickets they logged, and
+unassigned tickets in **their own team's queue**. The same rule is used for lists, the ticket page
+and every action. The ticket DTO carries an `actions` object (take, assign, note, attach, edit,
+wait, resume, close, reopen, followUp) so the page only shows buttons that will work.
+
+**Logging** (`/tickets/new`): phone first. A known customer shows their open tickets and
+warranties; an unknown number gets name, city and so on inline (encrypted like any customer).
+Then product (a warranty chip or brand + product), kind (category), subject, details, channel,
+priority and photos. "Who handles it":
+
+- **Me** (default for a CCE on a call).
+- **Team queue**: the brand's queue team (`brandTeams` in settings, otherwise the brand's sales
+  team that isn't the hotel team). Anyone in that team can **Take** it; take is one atomic update,
+  so two people taking at once get one winner and a 409 `TICKET_TAKEN`.
+- **Auto**: the queue team's member with `service.work` and the fewest open tickets.
+- **Someone** (managers only).
+
+The success screen shows the ticket number big, to read out to the customer.
+
+**Time to resolve (SLA).** `sla.dueAt` = logged time + `slaHours[category]` (calendar hours;
+defaults: product problem 72, delivery 48, billing 24, installation 72, warranty 96, general 24).
+On hold pauses the clock: resume moves `dueAt` forward by the time spent waiting (`pausedMs`).
+Changing the kind recalculates `dueAt`. `firstResponseAt` is set when the ticket came in live
+(phone, IVR, walk-in), on a logged call, or on a note marked "I contacted the customer". At close,
+`sla.met` = closed on or before `dueAt`. The chip turns amber with a quarter of the time (or 4 h)
+left, red when overdue, grey when on hold.
+
+**Escalation** (`ticket-jobs.js`): every 5 minutes, open tickets past `dueAt` and not on hold are
+flagged and the assignee plus the service managers in scope get a notification (in-app and
+email). It fires once per due time (`sla.escalatedFor`), so running the job twice does nothing.
+
+**Close** needs a resolution, an internal note (3+ characters) and a message for the customer
+(pre-filled per resolution). It is blocked while a linked claim is open. **Reopen** works within
+`reopenWindowDays` (default 7) of closing; later, 409 `REOPEN_WINDOW_PASSED` and the page offers a
+**follow-up** ticket linked to the old one (`previousTicket`).
+
+**Notifications**: `ticket_assigned`, `ticket_escalated` (both also by email) and
+`ticket_reopened`. Staff messages carry the ticket number, category and customer name, never
+contacts.
+
+### Customer emails
+
+`customer-emails.js`: an email when a ticket is logged and when it closes (with the closing
+message, never the internal note or the staff-written subject). Sent only when **all** hold:
+`customerEmails` is on in Service settings (**off by default**), the server runs in production,
+the customer has an email, their service emails switch is on, they haven't unsubscribed, and
+`canReceiveEmail` allows the address. The layout shows the brand and its care phone and email from
+settings, and an unsubscribe link (HMAC token of the customer id, plus a `List-Unsubscribe`
+header) to the public `/email-preferences` page (`POST /customer-emails/unsubscribe`). Each email
+sent is added to the timeline with the address masked.
+
+### Service settings
+
+Settings button on Tickets (`service.manage`): customer emails switch, SLA hours per kind, first
+call within (hours), reopen days, and per brand the queue team, care phone and care email. Saved
+with `PATCH /service/settings`, audited (`service.settings_update`). Applies to tickets from then on.
+
 ## Customer import
 
 `/customers/import` (`customer.manage`). Built for files in any layout:
@@ -111,6 +179,88 @@ Rules (`customer-import.service.js`):
 
 Products can be imported too (Products page, "Import"): brand, name, warranty required.
 
+## Shopify orders (live from the brand websites)
+
+Each brand's Shopify store sends its orders to the CRM. Code: `backend/src/modules/integration/shopify/`.
+
+**What an order does** (`shopify.orders.js`, the same for webhooks and the catch-up, safe to repeat
+in any order):
+
+1. **Buyer:** the buyer becomes a customer, found by phone.
+   - Phone order: billing, then shipping, then the order's own phone. The first Indian number is
+     the main one; a second, different number becomes the alternate.
+   - A known customer only gets empty fields filled (`fillBlanksUpdate`) and the brand added.
+   - A new one is created with source `shopify`.
+2. **Order:** the order is saved with no contact details. An older version never replaces a newer
+   one (`shopifyUpdatedAt`).
+3. **Item codes:** each item is matched through the SKU map (`ShopifySku`).
+   - A new code is linked to a catalog product by itself when its SKU or name matches one.
+   - Otherwise it waits under **Products → Shopify items**.
+4. **Warranties:** a matched item gets **one warranty per unit** once the order is **paid or
+   shipped** and not cancelled.
+   - Each warranty is registered via `shopify`, with invoice number = order number and start =
+     order day (IST).
+   - Each unit's warranty has a fixed key (`shopify:<store>:<order>:<line>:<unit>`), so a unit is
+     never registered twice.
+5. **Cancellations and refunds:** a cancelled or refunded order (or a lowered quantity) cancels the
+   warranties no longer wanted.
+   - A warranty a ticket or claim uses is kept, and the order is flagged `check_warranty`.
+6. **Orders without a phone:** they are saved and flagged `no_phone`. A manager adds the buyer on
+   the Shopify items page, and the warranties follow.
+7. **History:** the customer's History shows "Online order #1234" lines.
+8. **Leads:** a lead with the same phone shows **"Bought online: #1234"** (`purchases` on
+   `GET /leads/:id`). Its status is left to the salesperson.
+
+**How orders arrive:**
+
+- **Webhook:** `POST /api/v1/webhooks/shopify` (`shopify.routes.js`).
+  - It checks the HMAC (`X-Shopify-Hmac-Sha256`) with the store app's client secret.
+  - It saves the delivery encrypted (the buyer's details are in it), once per
+    `X-Shopify-Webhook-Id`, and answers straight away.
+  - `shopify.worker.js` applies it and then clears the body.
+  - An unknown store or a bad signature gets 401.
+- **Catch-up:** every `SHOPIFY_SYNC_MINUTES` (default 180), `shopify.sync.js` reads orders changed
+  since the last run (with 15 minutes of overlap) through the Admin API.
+  - It puts back any order webhooks Shopify removed after failed deliveries.
+  - A DB lease per store stops two servers running it at once.
+  - It also links waiting codes the catalog now knows.
+- **Access:** the Admin API token comes from the client credentials grant (client id + secret, a
+  token for about 24 hours, kept in memory only).
+- **Servers without settings:** a server with no Shopify settings (the Mac's dev server) never
+  takes deliveries or runs the catch-up.
+
+**Settings** (backend `.env`, server only; never commit them):
+
+```
+SHOPIFY_STORES=<store>.myshopify.com=<brand>,...
+SHOPIFY_CLIENT_IDS=<store>.myshopify.com=<client id>,...
+SHOPIFY_CLIENT_SECRETS=<store>.myshopify.com=<client secret>,...
+SHOPIFY_API_VERSION=2026-10        # optional
+SHOPIFY_SYNC_MINUTES=180           # optional
+SHOPIFY_WEBHOOK_URL=...            # optional; default CLIENT_URL + /api/v1/webhooks/shopify
+```
+
+**Setting up a store** (once per brand store; about 15 minutes):
+
+1. On dev.shopify.com, signed in with the store owner's (or a staff) account, open the **store's
+   organization**. Create an app named "VFI CRM".
+   - The app and the store must be in the same organization, or the token request is refused.
+2. In the app's version settings:
+   - Add the scopes `read_orders`, `read_all_orders` and `read_customers`.
+   - Under protected customer data, turn on **name, email, phone and address**.
+   - Release the version, then **install** the app on the store.
+3. Copy the app's client id and secret into the server `.env` (the three lines above), then
+   restart the API.
+4. Run on the server:
+   - `npm run shopify -- check`: sign-in, scopes, protected data, webhooks.
+   - `npm run shopify -- connect`: adds the `ORDERS_CREATE` and `ORDERS_UPDATED` webhooks and
+     starts the catch-up.
+   - `npm run shopify -- sync`: only counts past orders.
+   - `npm run shopify -- sync --apply`: brings them in.
+   - `status` and `retry` show and re-run failed deliveries.
+5. Under **Products → Shopify items**, link each waiting code to a product (or add it as a new
+   product with its warranty), or mark it **No warranty**.
+
 ## API
 
 All under `/api/v1`, all `no-store`.
@@ -121,6 +271,19 @@ All under `/api/v1`, all `no-store`.
 | `GET /service/dealers?q=`                      | same                                | Shops for "bought from" (up to 20)                                         |
 | `POST /service/files?kind=&name=`              | `customer.manage`, `service.work`, `service.manage` | Raw JPEG, WebP or PDF, 950 KB max, checked by its first bytes |
 | `GET /service/files/:id`                       | uploader until attached, then whoever can read the record | The file                                         |
+| `GET/PATCH /service/settings`                  | read: any Account management permission; save: `service.manage` | Service settings (save is audited) |
+| `GET /service/counts`                          | any Account management permission   | Menu badges: my open tickets, new in my queue, overdue; item codes waiting (`customer.manage`) |
+| `GET /service/people`                          | `service.manage`                    | People who can work tickets, with team and open count (for assigning)      |
+| `GET /tickets?view=&q=&brand=&category=&page=` | `service.work` or `service.manage`  | Views mine, queue, waiting, overdue, open, closed, all, with counts per view |
+| `POST /tickets`                                | same                                | Log (existing customer or a new one inline; assign me, queue, auto or a person) |
+| `GET/PATCH /tickets/:id`                       | same, if they can see it            | Ticket with customer, timeline, files, other open tickets; edit priority, kind, subject, product |
+| `POST /tickets/:id/take`                       | same                                | Take from the queue (409 `TICKET_TAKEN` if someone was faster)             |
+| `POST /tickets/:id/assign`                     | `service.manage`                    | Give to someone, or back to the queue                                      |
+| `POST /tickets/:id/notes`                      | same as view                        | A note, or a call with its outcome                                          |
+| `POST /tickets/:id/wait`, `/resume`            | assignee or manager                 | On hold (reason, who it waits on) and back                                 |
+| `POST /tickets/:id/close`, `/reopen`           | assignee or manager                 | Close with resolution, note and customer message; reopen within the window |
+| `POST /tickets/:id/attachments`                | same as view                        | Attach uploaded files                                                      |
+| `POST /customer-emails/unsubscribe`            | public (token)                      | Turn a customer's service emails off (400 `INVALID_LINK` for a bad token)  |
 | `GET /customers?q=&brand=&page=`               | `customer.view`                     | Search by code, name, phone, email or pincode                              |
 | `GET /customers/lookup?phone=`                 | `customer.view`                     | One customer by phone (for forms)                                          |
 | `POST /customers`, `PATCH /customers/:id`      | `customer.manage` or `service.work` | Add, edit. 409 `CUSTOMER_EXISTS` with the existing customer's id           |
@@ -129,6 +292,13 @@ All under `/api/v1`, all `no-store`.
 | `POST /customers/:id/email-preference`         | `customer.manage` or `service.work` | Service emails on or off                                                   |
 | `GET /customers/:id/timeline`, `/:id/leads`    | `customer.view` (+ `lead.view` for leads, in the viewer's lead scope) | History; leads with the same phone |
 | `GET /customers/imports`, `POST /customers/import` | `customer.manage`               | Unfinished batches; check or apply one chunk                               |
+| `GET /customers/:id/orders`                    | `customer.view`                     | The customer's online orders with items and warranty codes                 |
+| `GET /shopify/skus?state=&brand=&q=`           | `customer.view`                     | Item codes: waiting, linked, no_warranty (with counts)                     |
+| `PATCH /shopify/skus/:id`                      | `customer.manage`                   | `{ productId }` or `{ noWarranty }`; re-applies its orders                 |
+| `POST /shopify/skus/:id/product`               | `customer.manage`                   | Add a catalog product from the code and link it                            |
+| `GET /shopify/orders/no-customer`, `POST /shopify/orders/:id/customer` | `customer.manage` | Orders without a usable phone; give one its customer         |
+| `GET /integrations/shopify`                    | `integration.manage`                | Each store: connected, last webhook, last catch-up, failed deliveries, orders |
+| `POST /webhooks/shopify`                       | Shopify (HMAC)                      | Order webhooks                                                             |
 | `GET /products`                                | `customer.view`                     | Catalog                                                                    |
 | `POST /products`, `PATCH /products/:id`, `POST /products/import` | `customer.manage`  | Add, edit, import                                                          |
 | `GET /warranties?state=&brand=&q=`             | `customer.view`                     | List with counts per tab (all, active, expiring, expired, void, replaced, cancelled) |
@@ -145,12 +315,25 @@ All under `/api/v1`, all `no-store`.
 
 - **Customers**: search first. Cards on phones, a table on desktop.
 - **Customer**: contact card (masked, "Show contact details", tap to call), service emails switch,
-  tabs Warranties (term bar with a today marker and the free-replacement part), History and
-  Leads.
+  tabs Warranties (term bar with a today marker and the free-replacement part), Orders (online
+  orders with payment, delivery and each item's warranty), History and Leads.
 - **Warranties**: state tabs, a drawer with the term, details and actions (edit, void, cancel),
   and a Register dialog with a live serial check and an invoice upload.
-- **Products**: catalog with add, edit and import.
+- **Products**: catalog with add, edit and import, and a **Shopify items** tab (waiting codes with
+  Link product / New product / No warranty, plus orders without a phone). The menu shows how many
+  codes wait.
 - **Customer import**: the four steps above.
+- **Tickets**: view tabs (Mine first for workers, All open for managers), search, brand and kind
+  filters. Cards with a Take button on phones (and a fixed "New ticket" bar), a table on desktop.
+- **New ticket**: the four steps above, then the big ticket number with "Log another".
+- **Ticket**: header with status and time chip, customer card (masked, reveal, call), details,
+  priority and kind, files, timeline with a Note / Call composer. On phones the main action
+  (take, resume, close, reopen or follow-up) sits in a bottom bar with Reassign and Put on hold.
+- The Customer page gets a **Tickets** tab, and its History links ticket numbers
+  (`ServiceTimeline.jsx`, shared with the ticket page).
+- **Leads**: the lead drawer shows a "Bought online" note when the phone has online orders.
+- **Admin → Integrations**: an "Online stores (Shopify)" card per store.
+- **Email preferences** (`/email-preferences`, public): the customer's unsubscribe page.
 
 Images are shrunk in the browser before upload (`lib/compressImage.js`, 1600 px, JPEG), PDFs must
 be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
@@ -165,20 +348,37 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
   maths, snapshot survives catalog edits, serial rules, inline customer, date checks, state
   counts, invoice file, import parsing, check / apply / repeat, blanks filled, row numbers,
   unknown product aliases, serial clash, product import.
+- `backend/tests/tickets.test.js`: logging (known and new customer), queue and Take race, who sees
+  what, auto-assign picks the fewest open, manager assign, menu counts, call log and first
+  response, hold and resume move the due time, escalation fires once, kind change recalculates,
+  close rules, customer emails only when allowed (never the internal note) and unsubscribe,
+  reopen window and follow-up, settings audit, no contacts in staff emails.
+
+- `backend/tests/shopify.test.js` (a fake Shopify and made-up shops and buyers): signature and
+  unknown store refused, paid order makes customer + order + a warranty per unit, repeated
+  deliveries, known customer only filled in, out-of-order updates, unpaid COD waits, cancel with a
+  warranty in use, item codes (link, new product, no warranty), orders without a phone, customer
+  orders and lead note without contacts, sync counts then applies every page (throttle), webhooks
+  put back, lease, store status.
 
 ## Coming next
 
-1. **Tickets**: log from a phone number, team queue with Take, SLA per category with pause while
-   waiting, escalation job, close with a separate message for the customer, reopen within 7 days,
-   customer emails (off until switched on in settings).
-2. **Claims and approvals**: raise from a warranty, inspection and assessment with photos,
+1. **Claims and approvals**: raise from a warranty, inspection and assessment with photos,
    decision (replace, repair, pro-rata, reject) with a live preview. Every decision needs approval;
    goodwill needs a second, different approver; the requester never approves their own.
-3. **Inspection visits** (optional): a claim sends a field executive to inspect.
-4. **Reports**: tickets, claims and warranties, with CSV exports (no contact columns).
+2. **Inspection visits** (optional): a claim sends a field executive to inspect.
+3. **Reports**: tickets, claims and warranties, with CSV exports (no contact columns).
 
 ## Changes
 
 - **2026-12-15**: Customers, products, warranties and customer import. New permissions, Service
   Manager role (one-time grant), home page rule for service-only staff, shared helpers
   (`utils/contact.js`, `utils/days.js`, `system/counter.model.js`), service file uploads.
+- **2026-12-15**: Tickets. Logging from a phone number, team queue with Take, auto-assign, SLA
+  per kind with pause on hold, escalation job, close with a customer message, reopen window and
+  follow-ups, Service settings, customer emails (off until switched on) with an unsubscribe page,
+  ticket notifications and menu badges.
+- **2026-12-15**: Shopify orders, live for every brand store: webhooks plus a catch-up through the
+  Admin API, customer + order + a warranty per unit, Products → Shopify items, customer Orders tab,
+  "Bought online" on leads, store status on Integrations, `npm run shopify`. Off until a store's
+  settings are added.

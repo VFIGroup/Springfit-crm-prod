@@ -10,6 +10,7 @@ import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { frontendLinks } from '#utils/frontend-links.js';
 import {
+  customerServiceTemplate,
   followUpReminderTemplate,
   noticeTemplate,
   passwordChangeCodeTemplate,
@@ -57,13 +58,13 @@ export function canReceiveEmail(email) {
 }
 
 /** Sends one email. Resolves to true when it went out, false when sending is off. */
-async function sendMail({ to, subject, text, html }) {
+async function sendMail({ to, subject, text, html, headers }) {
   if (!isSmtpConfigured && config.isProduction) {
     logger.warn({ subject }, 'SMTP not configured: email not sent');
     return false;
   }
 
-  const info = await transporter.sendMail({ from: config.email.from, to, subject, text, html });
+  const info = await transporter.sendMail({ from: config.email.from, to, subject, text, html, headers });
 
   if (!isSmtpConfigured) {
     logger.info({ email: { to, subject, text } }, 'SMTP not configured: email logged instead of sent');
@@ -147,6 +148,19 @@ export const emailService = {
   sendVisitSchedule(user, schedule) {
     if (!canReceiveEmail(user?.email)) return Promise.resolve(false);
     return sendMail({ to: user.email, ...visitScheduleTemplate({ name: user.name, ...schedule }) });
+  },
+
+  /**
+   * An after-sales email to a customer (ticket logged or closed). The caller checks consent and
+   * settings (service/customer-emails.js). Carries an unsubscribe link and List-Unsubscribe header.
+   */
+  sendCustomerEmail(recipient, message) {
+    if (!canReceiveEmail(recipient?.email)) return Promise.resolve(false);
+    return sendMail({
+      to: recipient.email,
+      ...customerServiceTemplate({ name: recipient.name, ...message }),
+      headers: message.unsubscribeLink ? { 'List-Unsubscribe': `<${message.unsubscribeLink}>` } : undefined,
+    });
   },
 
   sendTest(user) {

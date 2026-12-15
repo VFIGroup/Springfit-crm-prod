@@ -20,6 +20,15 @@ export function useServiceLookups() {
     channel: (key) => find(data?.warrantyChannels, key)?.label ?? key,
     voidReason: (key) => find(data?.voidReasons, key)?.label ?? key,
     source: (key) => find(data?.customerSources, key)?.label ?? key,
+    ticketCategory: (key) => find(data?.ticketCategories, key)?.label ?? key,
+    ticketChannel: (key) => find(data?.ticketChannels, key)?.label ?? key,
+    ticketPriority: (key) => find(data?.ticketPriorities, key) ?? { key, label: key, tone: 'neutral' },
+    ticketStatus: (key) => find(data?.ticketStatuses, key) ?? { key, label: key, tone: 'neutral' },
+    waitingOn: (key) => find(data?.ticketWaitingOn, key)?.label ?? key,
+    resolution: (key) => find(data?.ticketResolutions, key)?.label ?? key,
+    callOutcome: (key) => find(data?.ticketCallOutcomes, key)?.label ?? key,
+    orderItemState: (key) => find(data?.orderItemStates, key) ?? { key, label: key, tone: 'neutral' },
+    orderFlag: (key) => find(data?.orderFlags, key)?.label ?? key,
   }
 }
 
@@ -32,6 +41,8 @@ export const CUSTOMER_READERS = [
   P.CLAIM_APPROVE,
   P.CLAIM_APPROVE_GOODWILL,
 ]
+/** People who work tickets. */
+export const TICKET_WORKERS = [P.SERVICE_WORK, P.SERVICE_MANAGE]
 /** People who add customers and register warranties. */
 export const CUSTOMER_EDITORS = [P.CUSTOMER_MANAGE, P.SERVICE_WORK]
 
@@ -67,4 +78,14 @@ export function endsLabel(endDay, today) {
 /** Error from the API as { formError, fieldErrors }, with nested fields ("customer.phone") kept. */
 export function errorsOf(error) {
   return { problem: error?.message ?? 'Something went wrong.', fields: error?.fieldErrors ?? {} }
+}
+
+export const HOUR = 3_600_000
+
+/** "5 h", "2 days", "35 min" */
+export function spanLabel(ms) {
+  const abs = Math.abs(ms)
+  if (abs < HOUR) return `${Math.max(1, Math.round(abs / 60_000))} min`
+  if (abs < 48 * HOUR) return `${Math.round(abs / HOUR)} h`
+  return `${Math.round(abs / (24 * HOUR))} days`
 }

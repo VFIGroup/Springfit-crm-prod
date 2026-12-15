@@ -155,6 +155,26 @@ export async function createCustomerRecord(actor, input, { source = 'manual', im
   }
 }
 
+/**
+ * Update for a known customer from an import or an online order: fills empty fields only (email,
+ * address, city, state, pincode, second phone) and adds the brand. Never replaces what's there.
+ */
+export function fillBlanksUpdate(existing, input, brand) {
+  const set = {};
+  if (!existing.emailEnc && input.email) Object.assign(set, emailFields(input.email));
+  if (!existing.addressEnc && input.address) set.addressEnc = encryptField(input.address);
+  for (const field of ['city', 'state', 'pincode']) {
+    if (!existing[field] && input[field]) set[field] = input[field];
+  }
+  const alt = input.altPhone ? normalizePhone(input.altPhone) : null;
+  if (!existing.altPhoneEnc && alt && phoneHashFor(alt) !== existing.phoneHash) {
+    Object.assign(set, phoneFields(alt, 'altPhone'));
+  }
+  const update = { $set: { ...set, lastActivityAt: new Date() } };
+  if (brand) update.$addToSet = { brands: brand };
+  return update;
+}
+
 export async function createCustomer(actor, input) {
   const customer = await createCustomerRecord(actor, input, { source: 'manual' });
   await recordServiceEvent({ customer: customer._id, type: 'customer_created', actor });
@@ -288,6 +308,7 @@ export async function setEmailPreference(actor, id, emailUpdates) {
 const EVENT_POPULATE = [
   { path: 'actor', select: 'name' },
   { path: 'warranty', select: 'code' },
+  { path: 'ticket', select: 'number' },
 ];
 
 export function toServiceEventDTO(event) {
@@ -297,7 +318,11 @@ export function toServiceEventDTO(event) {
     at: event.at,
     actor: event.actor?._id ? { id: String(event.actor._id), name: event.actor.name } : null,
     warranty: event.warranty?._id ? { id: String(event.warranty._id), code: event.warranty.code } : null,
-    ticket: event.ticket ? String(event.ticket._id ?? event.ticket) : null,
+    ticket: event.ticket?._id
+      ? { id: String(event.ticket._id), number: event.ticket.number }
+      : event.ticket
+        ? { id: String(event.ticket) }
+        : null,
     claim: event.claim ? String(event.claim._id ?? event.claim) : null,
     data: event.data ?? null,
     note: event.note ?? '',

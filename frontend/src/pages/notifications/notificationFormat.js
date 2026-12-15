@@ -18,6 +18,9 @@ export const changesLeads = (notification) => LEAD_CHANGING_TYPES.has(notificati
 /** Field-visit and beat-plan notifications (they refresh the visit screens). */
 export const isVisitNotification = (notification) => /^(visit_|beat_plan_)/.test(notification.type ?? '')
 
+/** Ticket notifications (they refresh the Account management screens). */
+export const isServiceNotification = (notification) => /^ticket_/.test(notification.type ?? '')
+
 /** Where clicking a notification takes you, or null when there's nothing to open. */
 export function notificationLink(notification) {
   if (notification.type === 'transfer_requested') {
@@ -39,6 +42,7 @@ export function toastActionLabel(notification) {
   if (notification.type === 'transfer_requested') return 'Review request'
   if (notification.type === 'lead_assigned' && !notification.lead?.id) return 'View my leads'
   if (isVisitNotification(notification)) return notification.type.startsWith('beat_plan') ? 'Open plan' : 'Open my day'
+  if (isServiceNotification(notification)) return 'Open ticket'
   return 'Open lead'
 }
 

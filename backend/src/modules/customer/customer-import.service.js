@@ -14,13 +14,12 @@ import { recordAudit } from '#modules/audit/audit.service.js';
 import { recordServiceEvent } from '#modules/service/service-event.model.js';
 import { Dealer } from '#modules/visit/dealer.model.js';
 import { ApiError } from '#utils/api-error.js';
-import { emailFields, phoneHashFor } from '#utils/contact.js';
+import { phoneHashFor } from '#utils/contact.js';
 import { istDay } from '#utils/days.js';
-import { encryptField } from '#utils/field-encryption.js';
 import { normalizePhone } from '#utils/phone.js';
 import { CustomerImport } from './customer-import.model.js';
 import { Customer } from './customer.model.js';
-import { createCustomerRecord } from './customer.service.js';
+import { createCustomerRecord, fillBlanksUpdate } from './customer.service.js';
 import { nameKey, parseAmount, parseBrand, parseDay, parseMonths } from './import.parse.js';
 import { addProductAlias, productMatcher } from './product.service.js';
 import { Product } from './product.model.js';
@@ -158,19 +157,6 @@ function readRow(row, { defaultBrand, products, findDealer, today }) {
   };
 }
 
-/** Fills a known customer's empty fields from the file; never replaces what's there. */
-function blanksToFill(existing, customer, brand) {
-  const set = {};
-  if (!existing.emailEnc && customer.email) Object.assign(set, emailFields(customer.email));
-  if (!existing.addressEnc && customer.address) set.addressEnc = encryptField(customer.address);
-  for (const field of ['city', 'state', 'pincode']) {
-    if (!existing[field] && customer[field]) set[field] = customer[field];
-  }
-  const update = { $set: { ...set, lastActivityAt: new Date() } };
-  if (brand) update.$addToSet = { brands: brand };
-  return update;
-}
-
 async function startBatch(actor, { fileName, totalRows }, requestInfo) {
   const batch = await CustomerImport.create({ createdBy: actor.id, fileName: fileName ?? '', totalRows });
   // Logged before anything is written.
@@ -282,7 +268,7 @@ export async function importCustomers(actor, body, requestInfo) {
 
     if (apply) {
       if (existing) {
-        await Customer.updateOne({ _id: existing._id }, blanksToFill(existing, input, brand));
+        await Customer.updateOne({ _id: existing._id }, fillBlanksUpdate(existing, input, brand));
       } else {
         try {
           existing = await createCustomerRecord(

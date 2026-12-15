@@ -144,6 +144,42 @@ const brandTokensMap = z
     return map;
   });
 
+const SHOP_DOMAIN = /^[a-z0-9][a-z0-9-]{0,98}\.myshopify\.com$/;
+
+/**
+ * "springfit-x.myshopify.com=<value>, durfi-x.myshopify.com=<value>" -> Map { domain => value }.
+ * For the Shopify store settings: brand, app client id and client secret per store. Error
+ * messages name the store only, never the value (the value may be a secret).
+ */
+const shopMap = (what, valid, example) =>
+  z
+    .string()
+    .optional()
+    .transform((value, ctx) => {
+      const map = new Map();
+      for (const pair of (value ?? '')
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean)) {
+        const separator = pair.indexOf('=');
+        const domain = pair.slice(0, separator).trim().toLowerCase();
+        const item = pair.slice(separator + 1).trim();
+        if (separator < 1 || !SHOP_DOMAIN.test(domain)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `Each entry should start with the store's .myshopify.com address, like ${example}`,
+          });
+          return z.NEVER;
+        }
+        if (!valid(item)) {
+          ctx.addIssue({ code: 'custom', message: `The ${what} for ${domain} doesn't look right` });
+          return z.NEVER;
+        }
+        map.set(domain, item);
+      }
+      return map;
+    });
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -303,6 +339,33 @@ const envSchema = z
     // and a default brand per account (account id=brand).
     GOOGLE_CAMPAIGN_BRANDS: idBrandMap,
     GOOGLE_ACCOUNT_BRANDS: idBrandMap,
+
+    // Shopify stores (one private Dev Dashboard app per store): store -> brand, client id and
+    // client secret. See docs/account-management.md, "Shopify orders".
+    SHOPIFY_STORES: shopMap(
+      'brand',
+      (brand) => LEAD_BRAND_KEYS.includes(brand),
+      'my-store.myshopify.com=springfit',
+    ),
+    SHOPIFY_CLIENT_IDS: shopMap(
+      'client id',
+      (id) => /^[A-Za-z0-9]{16,64}$/.test(id),
+      'my-store.myshopify.com=<client id>',
+    ),
+    SHOPIFY_CLIENT_SECRETS: shopMap(
+      'client secret',
+      (secret) => /^[A-Za-z0-9_-]{16,256}$/.test(secret),
+      'my-store.myshopify.com=<client secret>',
+    ),
+    SHOPIFY_API_VERSION: z
+      .string()
+      .regex(/^\d{4}-\d{2}$/, 'SHOPIFY_API_VERSION must look like 2026-10')
+      .default('2026-10'),
+    SHOPIFY_SYNC_MINUTES: z.coerce.number().int().min(15).max(1440).default(180),
+    // Where Shopify sends webhooks. Defaults to CLIENT_URL + /api/v1/webhooks/shopify.
+    SHOPIFY_WEBHOOK_URL: optional(z.url()),
+    // Tests only: send Shopify API calls to a local fake (http://127.0.0.1:1234) instead of the store.
+    SHOPIFY_API_ORIGIN: optional(z.url()),
   })
   .superRefine((env, ctx) => {
     // The webhook needs both: one without the other is a half-finished setup.
@@ -321,6 +384,39 @@ const envSchema = z
         code: 'custom',
         path: [missing],
         message: `${missing} is required when the other Google Ads OAuth setting is set`,
+      });
+    }
+
+    for (const domain of env.SHOPIFY_STORES.keys()) {
+      for (const [key, label] of [
+        ['SHOPIFY_CLIENT_IDS', 'client id'],
+        ['SHOPIFY_CLIENT_SECRETS', 'client secret'],
+      ]) {
+        if (!env[key].has(domain)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: `${domain} is in SHOPIFY_STORES but has no ${label}`,
+          });
+        }
+      }
+    }
+    for (const key of ['SHOPIFY_CLIENT_IDS', 'SHOPIFY_CLIENT_SECRETS']) {
+      for (const domain of env[key].keys()) {
+        if (!env.SHOPIFY_STORES.has(domain)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: `${domain} is not in SHOPIFY_STORES (add its brand there)`,
+          });
+        }
+      }
+    }
+    if (env.SHOPIFY_API_ORIGIN && env.NODE_ENV === 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SHOPIFY_API_ORIGIN'],
+        message: 'SHOPIFY_API_ORIGIN is for tests only',
       });
     }
 
@@ -445,6 +541,20 @@ export const config = Object.freeze({
         env.META_LOGIN_REDIRECT_URL ??
         `${env.CLIENT_URL.replace(/\/$/, '')}/admin/integrations/meta/callback`,
     },
+  },
+
+  shopify: {
+    enabled: env.SHOPIFY_STORES.size > 0,
+    stores: [...env.SHOPIFY_STORES].map(([domain, brand]) => ({
+      domain,
+      brand,
+      clientId: env.SHOPIFY_CLIENT_IDS.get(domain),
+      clientSecret: env.SHOPIFY_CLIENT_SECRETS.get(domain),
+    })),
+    apiVersion: env.SHOPIFY_API_VERSION,
+    syncIntervalMs: env.SHOPIFY_SYNC_MINUTES * 60 * 1000,
+    webhookUrl: env.SHOPIFY_WEBHOOK_URL ?? `${env.CLIENT_URL.replace(/\/$/, '')}/api/v1/webhooks/shopify`,
+    apiOrigin: env.SHOPIFY_API_ORIGIN ?? null,
   },
 
   website: {

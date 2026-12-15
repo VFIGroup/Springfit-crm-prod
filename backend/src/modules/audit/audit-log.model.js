@@ -33,6 +33,7 @@ export const AUDIT_ACTIONS = Object.freeze({
   CUSTOMER_IMPORT: 'customer.import',
   WARRANTY_VOID: 'warranty.void',
   WARRANTY_CANCEL: 'warranty.cancel',
+  SERVICE_SETTINGS_UPDATE: 'service.settings_update',
 
   // Integrations
   META_PAGE_CONNECT: 'integration.meta_page_connect',

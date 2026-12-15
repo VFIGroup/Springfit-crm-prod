@@ -4,6 +4,7 @@ import { useCancelTransfer } from '../../api/notifications'
 import { useAuth } from '../../auth/useAuth'
 import { HotelBadge } from '../../components/HotelBadge'
 import {
+  BagIcon,
   ClockIcon,
   InboxIcon,
   MailIcon,
@@ -36,6 +37,7 @@ import { TransferLeadDialog } from './TransferLeadDialog'
 import { IvrCallHistory } from '../ivr/IvrCallHistory'
 import { brandColor } from '../distribution/distributionFormat'
 import { toneFor } from './leadFormat'
+import { Link } from 'react-router'
 
 function Section({ title, action, children, className }) {
   return (
@@ -46,6 +48,31 @@ function Section({ title, action, children, className }) {
       </div>
       {children}
     </section>
+  )
+}
+
+const CUSTOMER_PAGE_READERS = [P.CUSTOMER_VIEW, P.CUSTOMER_MANAGE, P.SERVICE_WORK, P.SERVICE_MANAGE]
+const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })
+const orderDay = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+
+/** "Bought online": orders from the brand websites by the same phone number. Status is unchanged. */
+function BoughtOnline({ purchases, canOpen }) {
+  const [latest, ...older] = purchases
+  const text = (order) =>
+    `${order.number} · ${orderDay.format(new Date(`${order.day}T00:00:00Z`))} · ${rupees.format(order.total)}${order.cancelled ? ' · cancelled' : ''}`
+  return (
+    <div className="-mt-2 flex items-start gap-3 rounded-xl bg-mint px-3.5 py-3 text-mint-ink">
+      <BagIcon size={18} className="mt-0.5 flex-none" />
+      <div className="flex min-w-0 flex-col gap-0.5 text-[0.84375rem]">
+        <span className="font-semibold">Bought online: {text(latest)}</span>
+        {older.length > 0 && <span className="text-[0.78125rem]">Also {older.map((order) => order.number).join(', ')}</span>}
+        {canOpen && (
+          <Link to={`/customers/${latest.customerId}`} className="w-fit text-[0.78125rem] font-semibold underline-offset-2 hover:underline">
+            Open customer
+          </Link>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -346,7 +373,7 @@ function PendingTransferBanner({ transfer, isSender }) {
  * @param {string} [notFoundHint]  why a lead might not open, in place of the default
  */
 export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, notFoundHint }) {
-  const { can, user } = useAuth()
+  const { can, canAny, user } = useAuth()
   const leadQuery = useLead(leadId)
   const lead = leadQuery.data
   const [transferOpen, setTransferOpen] = useState(false)
@@ -529,6 +556,8 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
               )}
             </div>
           )}
+
+          {lead.purchases?.length > 0 && <BoughtOnline purchases={lead.purchases} canOpen={canAny(CUSTOMER_PAGE_READERS)} />}
 
           <Section title="Progress">
             <LeadProgress lead={lead} lookups={lookups} />

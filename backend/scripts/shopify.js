@@ -1,0 +1,190 @@
+/**
+ * Shopify stores (online orders): setup and day-to-day tools. Stores, client ids and secrets are
+ * set in .env (SHOPIFY_STORES, SHOPIFY_CLIENT_IDS, SHOPIFY_CLIENT_SECRETS).
+ *
+ *   npm run shopify -- check                 Can the CRM sign in to each store, with the right
+ *                                            permissions? Which webhooks point here? Saves nothing.
+ *   npm run shopify -- connect [--store x]   Add the order webhooks, and start the regular catch-up
+ *   npm run shopify -- sync [--store x] [--since 2026-01-01] [--apply]
+ *                                            Read past orders. Without --apply it only counts
+ *                                            (new orders, buyers already customers, no phone).
+ *   npm run shopify -- status                What has come in, and what is stuck (and why)
+ *   npm run shopify -- retry                 Try failed webhook deliveries again
+ */
+import { parseArgs } from 'node:util';
+import { config } from '#config/env.js';
+import { Order } from '#modules/customer/order.model.js';
+import { accessToken, shopifyGraphql, storeFor } from '#modules/integration/shopify/shopify.client.js';
+import { ShopifyEvent, ShopifySku, ShopifyStoreState } from '#modules/integration/shopify/shopify.models.js';
+import { linkWaitingSkus } from '#modules/integration/shopify/shopify.orders.js';
+import {
+  ensureSubscriptions,
+  listSubscriptions,
+  markConnected,
+  syncStore,
+  WEBHOOK_TOPICS,
+} from '#modules/integration/shopify/shopify.sync.js';
+import { drainShopifyEvents, retryFailedShopifyEvents } from '#modules/integration/shopify/shopify.worker.js';
+import { fail, withDatabase } from './cli.js';
+import { bad, formatDate, heading, info, ok } from './inbound-tools.js';
+
+const USAGE =
+  'npm run shopify -- <check | connect | sync | status | retry> [--store x.myshopify.com] [--since YYYY-MM-DD] [--apply]';
+const NEEDED_SCOPES = ['read_orders', 'read_all_orders', 'read_customers'];
+
+const { positionals, values: flags } = parseArgs({
+  allowPositionals: true,
+  options: {
+    store: { type: 'string' },
+    since: { type: 'string' },
+    apply: { type: 'boolean', default: false },
+  },
+});
+
+function pickStores() {
+  if (!config.shopify.enabled) {
+    fail(
+      'No Shopify stores are set up. Add SHOPIFY_STORES, SHOPIFY_CLIENT_IDS and SHOPIFY_CLIENT_SECRETS to .env.',
+    );
+    return [];
+  }
+  if (!flags.store) return config.shopify.stores;
+  const store = storeFor(flags.store);
+  if (!store) fail(`${flags.store} is not in SHOPIFY_STORES`);
+  return store ? [store] : [];
+}
+
+const SAMPLE_ORDER = `{ orders(first: 1, sortKey: CREATED_AT, reverse: true) { nodes { name createdAt
+  billingAddress { phone city } shippingAddress { phone } email } } }`;
+
+async function check() {
+  for (const store of pickStores()) {
+    heading(`${store.domain} (${store.brand})`);
+    let scopes;
+    try {
+      ({ scopes } = await accessToken(store));
+      ok('Signed in with the app (client credentials)');
+    } catch (error) {
+      bad(error.message);
+      info('Check the client id and secret, that the app is installed on this store, and that the');
+      info('app and the store are in the same Dev Dashboard organization.');
+      continue;
+    }
+    const missing = NEEDED_SCOPES.filter((scope) => !scopes.includes(scope));
+    if (missing.length)
+      bad(`Missing permissions: ${missing.join(', ')} (add them to the app, release, reinstall)`);
+    else ok(`Permissions: ${NEEDED_SCOPES.join(', ')}`);
+
+    const { data, errors } = await shopifyGraphql(store, SAMPLE_ORDER, {}, { withErrors: true });
+    const last = data?.orders?.nodes?.[0];
+    if (errors.length) {
+      bad('Shopify hides some order fields from the app:');
+      for (const error of errors.slice(0, 3)) info(error.message.slice(0, 200));
+      info('Turn on protected customer data (name, email, phone, address) in the app, then release again.');
+    } else if (last) {
+      const hasPhone = Boolean(last.billingAddress?.phone || last.shippingAddress?.phone);
+      ok(
+        `Latest order ${last.name} (${formatDate(last.createdAt)}): phone ${hasPhone ? 'readable' : 'not on this order'}`,
+      );
+    } else info('No orders yet.');
+
+    const { ours, others } = await listSubscriptions(store);
+    const missingTopics = WEBHOOK_TOPICS.filter((topic) => !ours.includes(topic));
+    if (missingTopics.length) bad(`Webhooks to this CRM missing: ${missingTopics.join(', ')} (run connect)`);
+    else ok(`Webhooks: ${ours.join(', ')} -> ${config.shopify.webhookUrl}`);
+    if (others.length) info(`${others.length} other webhook(s) on this app point elsewhere`);
+  }
+}
+
+async function connect() {
+  for (const store of pickStores()) {
+    heading(`${store.domain} (${store.brand})`);
+    try {
+      const created = await ensureSubscriptions(store);
+      ok(created.length ? `Added webhooks: ${created.join(', ')}` : 'Webhooks already in place');
+      await markConnected(store.domain);
+      ok(
+        `Connected: new and changed orders arrive live, plus a catch-up every ${config.shopify.syncIntervalMs / 60000} min`,
+      );
+      info('Past orders: npm run shopify -- sync (counts first), then sync --apply');
+    } catch (error) {
+      bad(error.message);
+    }
+  }
+}
+
+async function sync() {
+  let since = null;
+  if (flags.since) {
+    since = new Date(`${flags.since}T00:00:00+05:30`);
+    if (Number.isNaN(since.getTime())) return fail('--since must look like 2026-01-01');
+  }
+  for (const store of pickStores()) {
+    heading(
+      `${store.domain} (${store.brand}): orders ${since ? `changed since ${flags.since}` : 'all time'}${flags.apply ? '' : ' (counting only)'}`,
+    );
+    try {
+      const totals = await syncStore(store, {
+        since,
+        apply: flags.apply,
+        onProgress: (sofar) => info(`… ${sofar.orders} orders`),
+      });
+      if (flags.apply) {
+        ok(
+          `${totals.orders} orders read: ${totals.created} new, ${totals.updated} updated, ${totals.unchanged} unchanged`,
+        );
+      } else {
+        ok(`${totals.orders} orders: ${totals.created} not in the CRM yet, ${totals.updated} already in`);
+        info(
+          `Buyers: ${totals.knownCustomers} already customers, ${totals.newCustomers} new, ${totals.noPhone} without a phone`,
+        );
+        info('Nothing was saved. Run again with --apply to bring them in.');
+      }
+    } catch (error) {
+      bad(error.message);
+    }
+  }
+  if (flags.apply) {
+    await linkWaitingSkus();
+    const waiting = await ShopifySku.countDocuments({ product: null, noWarranty: false });
+    if (waiting) info(`${waiting} item code(s) wait for a product: Products -> Shopify items`);
+  }
+}
+
+async function status() {
+  for (const store of pickStores()) {
+    heading(`${store.domain} (${store.brand})`);
+    const state = await ShopifyStoreState.findOne({ store: store.domain }).lean();
+    info(`Connected:     ${state?.lastSyncedAt ? 'yes' : 'no (run connect)'}`);
+    info(`Last webhook:  ${formatDate(state?.lastWebhookAt)}`);
+    info(
+      `Last catch-up: ${formatDate(state?.lastSyncRunAt)}${state?.lastError ? `  ✖ ${state.lastError.message}` : ''}`,
+    );
+    info(`Orders:        ${await Order.countDocuments({ store: store.domain })}`);
+    const counts = await ShopifyEvent.aggregate([
+      { $match: { store: store.domain } },
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]);
+    info(`Deliveries:    ${counts.map(({ _id, count }) => `${_id} ${count}`).join(', ') || 'none yet'}`);
+    const failed = await ShopifyEvent.find({ store: store.domain, status: 'failed' })
+      .sort({ updatedAt: -1 })
+      .limit(5)
+      .lean();
+    for (const event of failed)
+      info(`  ✖ ${event.topic} ${formatDate(event.updatedAt)}: ${event.error?.message}`);
+  }
+  info(
+    `\nItem codes waiting for a product: ${await ShopifySku.countDocuments({ product: null, noWarranty: false })}`,
+  );
+}
+
+async function retry() {
+  const count = await retryFailedShopifyEvents();
+  ok(`${count} failed deliveries queued again`);
+  if (count) ok(`${await drainShopifyEvents()} processed`);
+}
+
+const COMMANDS = { check, connect, sync, status, retry };
+const command = COMMANDS[positionals[0]];
+if (!command) fail(`Usage: ${USAGE}`);
+else await withDatabase(command);

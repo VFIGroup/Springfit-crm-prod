@@ -16,6 +16,7 @@ import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { ComingSoonPage } from './pages/ComingSoonPage'
 import { DashboardPage } from './pages/dashboard/DashboardPage'
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
+import { EmailPreferencesPage } from './pages/EmailPreferencesPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { LeadsPage } from './pages/leads/LeadsPage'
 import { DistributionStudioPage } from './pages/distribution/DistributionStudioPage'
@@ -44,6 +45,9 @@ const CustomerPage = servicePage('CustomerPage')
 const CustomersPage = servicePage('CustomersPage')
 const ProductsPage = servicePage('ProductsPage')
 const WarrantiesPage = servicePage('WarrantiesPage')
+const TicketsPage = servicePage('TicketsPage')
+const TicketPage = servicePage('TicketPage')
+const NewTicketPage = servicePage('NewTicketPage')
 
 function VisitRoute({ anyOf, children }) {
   return (
@@ -78,11 +82,13 @@ const BUILT_PATHS = new Set([
   '/customers',
   '/warranties',
   '/products',
+  '/tickets',
 ])
 
 const VISIT_ANY = [P.VISIT_FIELD, P.VISIT_VIEW, P.VISIT_MANAGE]
 const VISIT_VIEWERS = [P.VISIT_VIEW, P.VISIT_MANAGE]
 const CUSTOMER_READERS = [P.CUSTOMER_VIEW, P.CUSTOMER_MANAGE, P.SERVICE_WORK, P.SERVICE_MANAGE, P.CLAIM_APPROVE, P.CLAIM_APPROVE_GOODWILL]
+const TICKET_WORKERS = [P.SERVICE_WORK, P.SERVICE_MANAGE]
 
 function App() {
   return (
@@ -94,6 +100,8 @@ function App() {
       <Route path="/forgot-password" element={<GuestOnly><ForgotPasswordPage /></GuestOnly>} />
       {/* From an email (welcome or reset). Not guest-only: the link works whoever is signed in here. */}
       <Route path="/reset-password" element={<ResetPasswordPage />} />
+      {/* From a customer email ("Stop these emails"). Public: customers have no account. */}
+      <Route path="/email-preferences" element={<EmailPreferencesPage />} />
 
       {/* Signed in */}
       <Route path="/change-password" element={<RequireAuth><ChangePasswordPage /></RequireAuth>} />
@@ -127,6 +135,9 @@ function App() {
           path="/beat-plans/:planId"
           element={<VisitRoute anyOf={VISIT_ANY}><BeatPlanEditorPage /></VisitRoute>}
         />
+        <Route path="/tickets" element={<VisitRoute anyOf={TICKET_WORKERS}><TicketsPage /></VisitRoute>} />
+        <Route path="/tickets/new" element={<VisitRoute anyOf={TICKET_WORKERS}><NewTicketPage /></VisitRoute>} />
+        <Route path="/tickets/:ticketId" element={<VisitRoute anyOf={TICKET_WORKERS}><TicketPage /></VisitRoute>} />
         <Route path="/customers" element={<VisitRoute anyOf={CUSTOMER_READERS}><CustomersPage /></VisitRoute>} />
         <Route path="/customers/import" element={<VisitRoute anyOf={[P.CUSTOMER_MANAGE]}><CustomerImportPage /></VisitRoute>} />
         <Route path="/customers/:customerId" element={<VisitRoute anyOf={CUSTOMER_READERS}><CustomerPage /></VisitRoute>} />

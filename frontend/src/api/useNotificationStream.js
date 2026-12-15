@@ -6,6 +6,7 @@ import { useToast } from '../components/toast/useToast'
 import { useEventStream } from '../lib/useEventStream'
 import {
   changesLeads,
+  isServiceNotification,
   isVisitNotification,
   notificationLink,
   toastActionLabel,
@@ -52,6 +53,7 @@ export function useNotificationStream() {
       }
 
       if (isVisitNotification(notification)) queryClient.invalidateQueries({ queryKey: queryKeys.visits })
+      if (isServiceNotification(notification)) queryClient.invalidateQueries({ queryKey: queryKeys.service })
 
       const link = notificationLink(notification)
       toast.info(

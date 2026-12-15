@@ -1,26 +1,31 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { useCustomer, useCustomerEmailPreference, useCustomerLeads, useCustomerTimeline } from '../../api/service'
+import { useCustomer, useCustomerEmailPreference, useCustomerLeads, useCustomerTimeline, useTickets } from '../../api/service'
 import { useAuth } from '../../auth/useAuth'
 import { PageHeader } from '../../components/PageHeader'
-import { AlertIcon, ChevronLeftIcon, PencilIcon, PlusIcon, ShieldCheckIcon } from '../../components/icons'
+import { AlertIcon, ChevronLeftIcon, PencilIcon, PlusIcon, ShieldCheckIcon, TicketIcon } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
 import { Button } from '../../components/ui/Button'
+import { ButtonLink } from '../../components/ui/ButtonLink'
 import { Card } from '../../components/ui/Card'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Pill } from '../../components/ui/Pill'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { Switch } from '../../components/ui/Switch'
 import { P } from '../../constants/permissions'
+import { useNow } from '../../hooks/useNow'
 import { cn } from '../../lib/cn'
-import { formatDate, formatDateTime } from '../../lib/format'
+import { formatDate } from '../../lib/format'
 import { focusRing } from '../../lib/styles'
 import { LeadViewTabs } from '../leads/LeadViewTabs'
 import { useLeadLookups } from '../leads/leadFormat'
 import { ContactReveal } from './ContactReveal'
 import { CustomerDialog } from './CustomerDialog'
+import { CustomerOrders } from './OrderBits'
 import { RegisterWarrantyDialog } from './RegisterWarrantyDialog'
-import { CUSTOMER_EDITORS, useServiceLookups } from './serviceFormat'
+import { CUSTOMER_EDITORS, TICKET_WORKERS, useServiceLookups } from './serviceFormat'
+import { ServiceTimeline } from './ServiceTimeline'
+import { SlaChip, TicketStatusPill } from './TicketBits'
 import { WarrantyCard } from './WarrantyBits'
 import { WarrantyDrawer } from './WarrantyDrawer'
 
@@ -63,8 +68,11 @@ function CustomerView({ data }) {
   const editor = canAny(CUSTOMER_EDITORS)
   const showLeads = can(P.LEAD_VIEW)
 
+  const showTickets = canAny(TICKET_WORKERS)
   const tabs = [
     { key: 'warranties', label: 'Warranties' },
+    { key: 'orders', label: 'Orders' },
+    ...(showTickets ? [{ key: 'tickets', label: 'Tickets' }] : []),
     { key: 'timeline', label: 'History' },
     ...(showLeads ? [{ key: 'leads', label: 'Leads' }] : []),
   ]
@@ -136,6 +144,8 @@ function CustomerView({ data }) {
                 ))}
               </div>
             ))}
+          {tab === 'orders' && <CustomerOrders customerId={customer.id} />}
+          {tab === 'tickets' && <CustomerTickets customerId={customer.id} />}
           {tab === 'timeline' && <Timeline customerId={customer.id} />}
           {tab === 'leads' && <CustomerLeads customerId={customer.id} />}
         </Card>
@@ -148,38 +158,48 @@ function CustomerView({ data }) {
   )
 }
 
-/** One line per event in the customer's history. */
-const EVENT_TEXT = {
-  customer_created: () => 'Added as a customer',
-  customer_imported: () => 'Imported from a spreadsheet',
-  customer_updated: (event) => `Details changed: ${(event.data?.fields ?? []).join(', ')}`,
-  contact_revealed: () => 'Contact details viewed',
-  email_preference: (event) => (event.data?.emailUpdates ? 'Service emails turned on' : 'Service emails turned off'),
-  warranty_registered: (event) => `Warranty ${event.data?.code ?? ''} registered${event.data?.product ? ` · ${event.data.product}` : ''}`,
-  warranty_updated: (event) => `Warranty ${event.warranty?.code ?? ''} changed: ${(event.data?.fields ?? []).join(', ')}`,
-  warranty_voided: (event) => `Warranty ${event.data?.code ?? ''} made void`,
-  warranty_cancelled: (event) => `Warranty ${event.data?.code ?? ''} cancelled`,
-  warranty_replaced: (event) => `Warranty ${event.data?.code ?? ''} replaced`,
-}
-
 function Timeline({ customerId }) {
   const timeline = useCustomerTimeline(customerId)
   if (timeline.isError) return <EmptyState icon={AlertIcon} tone="rose" title="Can’t load the history" description={timeline.error.message} />
   if (!timeline.data) return <Skeleton className="h-40" />
-  if (timeline.data.events.length === 0) return <p className="px-1 py-6 text-center text-[0.84375rem] text-muted">Nothing yet.</p>
+  return <ServiceTimeline events={timeline.data.events} showTicket />
+}
+
+/** The customer's tickets, newest first, with a button to log another. */
+function CustomerTickets({ customerId }) {
+  const tickets = useTickets({ customer: customerId, view: 'all', limit: 50 })
+  const now = useNow()
+  const lookups = useServiceLookups()
+  if (tickets.isError) return <EmptyState icon={AlertIcon} tone="rose" title="Can’t load tickets" description={tickets.error.message} />
+  if (!tickets.data) return <Skeleton className="h-40" />
+  const newButton = (
+    <ButtonLink to={`/tickets/new?customer=${customerId}`} variant="secondary" size="sm" className="w-fit">
+      <PlusIcon size={16} /> New ticket
+    </ButtonLink>
+  )
+  if (tickets.data.tickets.length === 0) {
+    return <EmptyState icon={TicketIcon} title="No tickets" description="Requests and complaints from this customer show up here." action={newButton} />
+  }
   return (
-    <ol className="flex flex-col">
-      {timeline.data.events.map((event) => (
-        <li key={event.id} className="relative flex gap-3 pb-4 pl-1 last:pb-0">
-          <span className="mt-1.5 size-2.5 flex-none rounded-full bg-accent/60 ring-4 ring-accent-tint" />
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-[0.875rem] text-ink">{(EVENT_TEXT[event.type] ?? (() => event.type))(event)}</span>
-            {event.note && <span className="text-[0.8125rem] text-ink-2 whitespace-pre-line">{event.note}</span>}
-            <span className="text-[0.75rem] text-muted">{[event.actor?.name ?? 'System', formatDateTime(event.at)].join(' · ')}</span>
-          </span>
-        </li>
-      ))}
-    </ol>
+    <div className="flex flex-col gap-3">
+      {newButton}
+      <ul className="flex flex-col">
+        {tickets.data.tickets.map((ticket) => (
+          <li key={ticket.id} className="border-b border-line-soft last:border-0">
+            <Link to={`/tickets/${ticket.id}`} className={cn('flex flex-col gap-1 rounded-xl px-2 py-3 hover:bg-page', focusRing)}>
+              <span className="flex items-start justify-between gap-3">
+                <span className="min-w-0 font-semibold break-words text-ink">{ticket.subject}</span>
+                <SlaChip ticket={ticket} now={now} className="flex-none" />
+              </span>
+              <span className="flex flex-wrap items-center gap-1.5 text-[0.78125rem] text-muted">
+                <span><span className="tabular-nums">{ticket.number}</span> · {lookups.ticketCategory(ticket.category)} · {formatDate(ticket.createdAt)}</span>
+                <TicketStatusPill ticket={ticket} />
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

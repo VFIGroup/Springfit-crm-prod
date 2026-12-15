@@ -6,6 +6,7 @@ import { queryKeys } from './keys'
 import { useDistributionStatus } from './distribution'
 import { useIvrSummary } from './ivr'
 import { useUnreadCount } from './notifications'
+import { useServiceCounts } from './service'
 
 const DISTRIBUTION_BADGE = { off: 'Off', dry_run: 'Dry run', live: 'Live' }
 
@@ -226,7 +227,12 @@ export function useNavCounts() {
   const unread = useUnreadCount()
   const distribution = useDistributionStatus({ enabled: can(P.LEAD_DISTRIBUTION_MANAGE) })
   const ivr = useIvrSummary({ enabled: can(P.IVR_DESK_MANAGE) || can(P.IVR_DESK_WORK) })
+  const service = useServiceCounts({ enabled: can(P.SERVICE_WORK) || can(P.SERVICE_MANAGE) || can(P.CUSTOMER_MANAGE) })
   return {
+    myTickets: service.data?.tickets.mine || undefined,
+    ticketQueue: service.data?.tickets.queue || undefined,
+    // Item codes from online orders waiting for a product (Products -> Shopify items).
+    shopifySkus: service.data?.shopifySkus || undefined,
     newLeads: summary.data?.waiting.count,
     ivrCallBacks: ivr.data?.badge || undefined,
     notifications: unread.data || undefined,

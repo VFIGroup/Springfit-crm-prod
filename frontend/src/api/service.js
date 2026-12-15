@@ -61,6 +61,14 @@ export function useCustomerLeads(id, { enabled = true } = {}) {
 }
 
 /** "Who is this?" for a typed phone number. Not cached: called when the number is complete. */
+export function useCustomerOrders(id, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.customerOrders(id),
+    queryFn: ({ signal }) => api.get(`/customers/${id}/orders`, { signal }).then((res) => res.data.orders),
+    enabled: Boolean(id) && enabled,
+  })
+}
+
 export const lookupCustomer = (phone) => api.get('/customers/lookup', { query: { phone } }).then(data)
 
 export const useCreateCustomer = () =>
@@ -105,6 +113,33 @@ export const useCreateProduct = () =>
 export const useUpdateProduct = () =>
   useServiceMutation(({ id, ...changes }) => api.patch(`/products/${id}`, changes).then((res) => res.data.product))
 export const useImportProducts = () => useServiceMutation((body) => api.post('/products/import', body).then(data))
+
+// ---- Online store orders (Shopify): item codes waiting for a product ----
+
+export function useShopifySkus(filters, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.shopifySkus(filters),
+    queryFn: ({ signal }) => api.get('/shopify/skus', { query: filters, signal }).then(data),
+    placeholderData: keepPreviousData,
+    enabled,
+  })
+}
+
+export const useUpdateShopifySku = () =>
+  useServiceMutation(({ id, ...body }) => api.patch(`/shopify/skus/${id}`, body).then(data))
+export const useCreateProductForSku = () =>
+  useServiceMutation(({ id, ...body }) => api.post(`/shopify/skus/${id}/product`, body).then(data))
+
+export function useOrdersWithoutCustomer({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.shopifyNoCustomer,
+    queryFn: ({ signal }) => api.get('/shopify/orders/no-customer', { signal }).then((res) => res.data.orders),
+    enabled,
+  })
+}
+
+export const useAttachOrderCustomer = () =>
+  useServiceMutation(({ id, customerId }) => api.post(`/shopify/orders/${id}/customer`, { customerId }).then(data))
 
 // ---- Warranties ----
 
@@ -152,3 +187,67 @@ export const uploadServiceFile = (blob, { kind = 'photo', name } = {}) =>
 
 /** A short-lived link to open a service file. */
 export const serviceFileLink = (id) => api.get(`/service/files/${id}`).then((res) => res.data.file)
+
+// ---- Tickets ----
+
+export function useTickets(filters, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.ticketList(filters),
+    queryFn: ({ signal }) => api.get('/tickets', { query: filters, signal }).then(data),
+    placeholderData: keepPreviousData,
+    enabled,
+  })
+}
+
+/** { ticket (with actions), customer, events, files, otherOpen, reopenWindowDays } */
+export function useTicket(id) {
+  return useQuery({
+    queryKey: queryKeys.ticket(id),
+    queryFn: ({ signal }) => api.get(`/tickets/${id}`, { signal }).then(data),
+    enabled: Boolean(id),
+  })
+}
+
+/** Menu badges: { tickets: { mine, queue, overdue } }. Refreshed every minute while open. */
+export function useServiceCounts({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.serviceCounts,
+    queryFn: ({ signal }) => api.get('/service/counts', { signal }).then(data),
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    enabled,
+  })
+}
+
+export function useServicePeople({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.servicePeople,
+    queryFn: ({ signal }) => api.get('/service/people', { signal }).then((res) => res.data.people),
+    staleTime: 60_000,
+    enabled,
+  })
+}
+
+export const useCreateTicket = () => useServiceMutation((body) => api.post('/tickets', body).then(data))
+export const useUpdateTicket = () =>
+  useServiceMutation(({ id, ...changes }) => api.patch(`/tickets/${id}`, changes).then(data))
+/** take, assign, notes, wait, resume, close, reopen, attachments. Resolves to the fresh ticket page data. */
+export const useTicketAction = () =>
+  useServiceMutation(({ id, action, body = {} }) => api.post(`/tickets/${id}/${action}`, body).then(data))
+
+// ---- Service settings ----
+
+export function useServiceSettings({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.serviceSettings,
+    queryFn: ({ signal }) => api.get('/service/settings', { signal }).then((res) => res.data.settings),
+    enabled,
+  })
+}
+
+export const useSaveServiceSettings = () =>
+  useServiceMutation((changes) => api.patch('/service/settings', changes).then((res) => res.data.settings))
+
+/** The public unsubscribe page (no sign-in): turns a customer's service emails off. */
+export const unsubscribeCustomerEmails = (token) =>
+  api.post('/customer-emails/unsubscribe', { token }).then(data)

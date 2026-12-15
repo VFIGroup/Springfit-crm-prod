@@ -27,6 +27,7 @@ export function isLeadWorker(canAny) {
 const OTHER_HOMES = [
   { path: '/field', anyOf: [P.VISIT_FIELD] },
   { path: '/visits', anyOf: [P.VISIT_VIEW, P.VISIT_MANAGE] },
+  { path: '/tickets', anyOf: [P.SERVICE_WORK, P.SERVICE_MANAGE] },
   { path: '/customers', anyOf: [P.CUSTOMER_VIEW, P.CUSTOMER_MANAGE] },
 ]
 

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { useProducts } from '../../api/service'
+import { useProducts, useServiceCounts } from '../../api/service'
 import { useAuth } from '../../auth/useAuth'
 import { PageHeader } from '../../components/PageHeader'
 import { SearchField } from '../../components/SearchField'
@@ -18,6 +18,8 @@ import { cn } from '../../lib/cn'
 import { focusRing } from '../../lib/styles'
 import { ImportProductsDialog } from './ImportProductsDialog'
 import { ProductDialog } from './ProductDialog'
+import { ShopifyItemsPanel } from './ShopifyItemsPanel'
+import { LeadViewTabs } from '../leads/LeadViewTabs'
 import { formatMoney, termLabel, useServiceLookups } from './serviceFormat'
 
 const cell = 'border-b border-line-soft px-3 py-3 align-middle'
@@ -32,7 +34,10 @@ export function ProductsPage() {
   const query = useDebouncedValue(search.trim(), 300)
   const brand = params.get('brand') ?? ''
   const page = Number(params.get('page') ?? 1)
-  const list = useProducts({ q: query || undefined, brand: brand || undefined, page, limit: 50 })
+  const tab = params.get('tab') === 'shopify' ? 'shopify' : 'catalog'
+  const list = useProducts({ q: query || undefined, brand: brand || undefined, page, limit: 50 }, { enabled: tab === 'catalog' })
+  const counts = useServiceCounts()
+  const waiting = counts.data?.shopifySkus ?? 0
   const [dialog, setDialog] = useState(null) // 'add' | 'import' | product
   const data = list.data
   const setParam = (changes) =>
@@ -60,6 +65,18 @@ export function ProductsPage() {
           )
         }
       />
+      <LeadViewTabs
+        label="Products sections"
+        views={[{ key: 'catalog', label: 'Catalog' }, { key: 'shopify', label: 'Shopify items' }]}
+        value={tab}
+        onChange={(key) => setParam({ tab: key === 'shopify' ? 'shopify' : null })}
+        counts={waiting ? { shopify: { count: waiting } } : undefined}
+      />
+      {tab === 'shopify' ? (
+        <Card className="min-w-0 flex-1 gap-4 px-0 py-4 lg:min-h-0 lg:overflow-auto">
+          <ShopifyItemsPanel manager={manager} />
+        </Card>
+      ) : (
       <Card className="min-w-0 flex-1 gap-4 px-0 pt-4 pb-3 lg:min-h-0">
         <div className="flex flex-wrap items-center gap-2 px-5">
           <SearchField label="Search products" placeholder="Name or code" value={search} onChange={(event) => { setSearch(event.target.value); setParam({ page: null }) }} className="h-10 basis-64 gap-2 px-3.5 [&_input]:text-[0.8125rem]" />
@@ -120,6 +137,7 @@ export function ProductsPage() {
           </div>
         )}
       </Card>
+      )}
       {dialog === 'add' && <ProductDialog open onClose={() => setDialog(null)} />}
       {dialog === 'import' && <ImportProductsDialog open onClose={() => setDialog(null)} />}
       {dialog && typeof dialog === 'object' && <ProductDialog open product={dialog} onClose={() => setDialog(null)} />}

@@ -1,5 +1,5 @@
 /**
- * Webhooks from lead sources, mounted at /api/v1/webhooks.
+ * Webhooks from lead sources and online stores (Shopify), mounted at /api/v1/webhooks.
  *
  * They are called by Meta's and Google's servers, not by signed-in users, so each source
  * checks its own signature or key instead of a login. app.js mounts them before the JSON
@@ -10,6 +10,7 @@ import { Router } from 'express';
 import googleWebhookRoutes from './google/google.routes.js';
 import metaWebhookRoutes from './meta/meta.routes.js';
 import myOperatorRoutes from './myoperator/myoperator.routes.js';
+import shopifyRoutes from './shopify/shopify.routes.js';
 import websiteRoutes from './website/website.routes.js';
 
 const router = Router();
@@ -18,5 +19,6 @@ router.use('/meta', metaWebhookRoutes);
 router.use('/google', googleWebhookRoutes);
 router.use('/website', websiteRoutes);
 router.use('/myoperator', myOperatorRoutes);
+router.use('/shopify', shopifyRoutes);
 
 export default router;

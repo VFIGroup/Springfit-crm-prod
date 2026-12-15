@@ -1,0 +1,177 @@
+/**
+ * Turns a Shopify order, from a webhook (REST JSON, snake_case) or the Admin API (GraphQL),
+ * into one plain shape that shopify.orders.js applies:
+ *
+ *   { shopifyId, number, placedAt, updatedAt, cancelledAt, financialStatus, fulfillmentStatus,
+ *     total, currency, contact: { name, phone, altPhone, email, address, city, state, pincode },
+ *     items: [{ lineId, sku, title, variant, quantity, unitPrice }] }
+ *
+ * Phones: the first Indian number among billing, shipping, order and customer phone is the main
+ * one (any valid number if none is Indian); a second, different number becomes the alternate.
+ */
+import { normalizeEmail } from '#utils/contact.js';
+import { normalizePhone } from '#utils/phone.js';
+
+const text = (value, max) =>
+  String(value ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, max);
+
+const amount = (value) => {
+  const number = Number.parseFloat(value);
+  return Number.isFinite(number) && number >= 0 ? Math.round(number * 100) / 100 : null;
+};
+
+const date = (value) => {
+  const parsed = value ? new Date(value) : null;
+  return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
+};
+
+/** "gid://shopify/LineItem/123" or 123 -> "123". */
+const numericId = (value) => {
+  const match = String(value ?? '').match(/(\d+)$/);
+  return match ? match[1] : String(value ?? '');
+};
+
+const lower = (value, fallback) => (value ? String(value).toLowerCase() : fallback);
+
+function pickPhones(candidates) {
+  const valid = [];
+  for (const raw of candidates) {
+    const e164 = raw ? normalizePhone(String(raw).replace(/^'+/, '')) : null;
+    if (e164 && !valid.includes(e164)) valid.push(e164);
+  }
+  const indian = valid.filter((phone) => phone.startsWith('+91'));
+  const ordered = [...indian, ...valid.filter((phone) => !phone.startsWith('+91'))];
+  return { phone: ordered[0] ?? null, altPhone: ordered[1] ?? null };
+}
+
+function addressOf(address) {
+  if (!address) return {};
+  const line = [address.address1, address.address2]
+    .map((part) => text(part, 150))
+    .filter(Boolean)
+    .join(', ');
+  const pincode = String(address.zip ?? '')
+    .replace(/\D/g, '')
+    .slice(0, 6);
+  return {
+    name: text(
+      address.name ??
+        [address.first_name ?? address.firstName, address.last_name ?? address.lastName]
+          .filter(Boolean)
+          .join(' '),
+      120,
+    ),
+    address: text(line, 300),
+    city: text(address.city, 80),
+    state: text(address.province, 80),
+    pincode: pincode.length === 6 ? pincode : '',
+  };
+}
+
+function contactOf({ billing, shipping, phones, emails, customerName }) {
+  const bill = addressOf(billing);
+  const ship = addressOf(shipping);
+  const where = bill.address || bill.city ? bill : ship;
+  const email = emails
+    .map((value) => normalizeEmail(value ?? ''))
+    .find((value) => value && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value));
+  return {
+    name: bill.name || ship.name || text(customerName, 120) || '',
+    ...pickPhones(phones),
+    email: email ?? '',
+    address: where.address ?? '',
+    city: where.city ?? '',
+    state: where.state ?? '',
+    pincode: where.pincode ?? '',
+  };
+}
+
+/** A webhook body (orders/create, orders/updated, orders/paid, orders/cancelled…). */
+export function fromWebhook(order) {
+  const customer = order.customer ?? {};
+  return {
+    shopifyId: numericId(order.id),
+    number: text(order.name || `#${order.order_number ?? order.id}`, 40),
+    placedAt: date(order.processed_at) ?? date(order.created_at) ?? new Date(),
+    updatedAt: date(order.updated_at) ?? date(order.created_at) ?? new Date(),
+    cancelledAt: date(order.cancelled_at),
+    financialStatus: lower(order.financial_status, 'pending'),
+    fulfillmentStatus: lower(order.fulfillment_status, 'unfulfilled'),
+    total: amount(order.current_total_price ?? order.total_price) ?? 0,
+    currency: text(order.currency || 'INR', 3),
+    contact: contactOf({
+      billing: order.billing_address,
+      shipping: order.shipping_address,
+      phones: [
+        order.billing_address?.phone,
+        order.shipping_address?.phone,
+        order.phone,
+        customer.phone,
+        customer.default_address?.phone,
+      ],
+      emails: [order.email, order.contact_email, customer.email],
+      customerName: [customer.first_name, customer.last_name].filter(Boolean).join(' '),
+    }),
+    items: (order.line_items ?? []).map((line) => ({
+      lineId: numericId(line.id),
+      sku: text(line.sku, 80),
+      title: text(line.title || line.name, 250),
+      variant: text(line.variant_title, 120),
+      quantity: Math.max(0, Number(line.current_quantity ?? line.quantity) || 0),
+      unitPrice: amount(line.price),
+    })),
+  };
+}
+
+/** The fields shopify.sync.js asks for; fromGraphql reads exactly these. */
+export const ORDER_FIELDS = `
+  id legacyResourceId name createdAt processedAt updatedAt cancelledAt
+  displayFinancialStatus displayFulfillmentStatus
+  currentTotalPriceSet { shopMoney { amount currencyCode } }
+  phone email
+  customer { displayName }
+  billingAddress { name firstName lastName address1 address2 city province zip phone }
+  shippingAddress { name firstName lastName address1 address2 city province zip phone }
+  lineItems(first: 30) {
+    pageInfo { hasNextPage endCursor }
+    nodes { id sku title name variantTitle quantity currentQuantity originalUnitPriceSet { shopMoney { amount } } }
+  }
+`;
+
+export function fromGraphqlLine(line) {
+  return {
+    lineId: numericId(line.id),
+    sku: text(line.sku, 80),
+    title: text(line.title || line.name, 250),
+    variant: text(line.variantTitle, 120),
+    quantity: Math.max(0, Number(line.currentQuantity ?? line.quantity) || 0),
+    unitPrice: amount(line.originalUnitPriceSet?.shopMoney?.amount),
+  };
+}
+
+/** An order node from the Admin API (GraphQL). */
+export function fromGraphql(order) {
+  const money = order.currentTotalPriceSet?.shopMoney ?? {};
+  return {
+    shopifyId: String(order.legacyResourceId ?? numericId(order.id)),
+    number: text(order.name, 40),
+    placedAt: date(order.processedAt) ?? date(order.createdAt) ?? new Date(),
+    updatedAt: date(order.updatedAt) ?? date(order.createdAt) ?? new Date(),
+    cancelledAt: date(order.cancelledAt),
+    financialStatus: lower(order.displayFinancialStatus, 'pending'),
+    fulfillmentStatus: lower(order.displayFulfillmentStatus, 'unfulfilled'),
+    total: amount(money.amount) ?? 0,
+    currency: text(money.currencyCode || 'INR', 3),
+    contact: contactOf({
+      billing: order.billingAddress,
+      shipping: order.shippingAddress,
+      phones: [order.billingAddress?.phone, order.shippingAddress?.phone, order.phone],
+      emails: [order.email],
+      customerName: order.customer?.displayName,
+    }),
+    items: (order.lineItems?.nodes ?? []).map(fromGraphqlLine),
+  };
+}

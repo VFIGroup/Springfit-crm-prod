@@ -1,7 +1,8 @@
 /**
  * Which in-app notifications also go out by email, and what that email says. Only things a
- * person should act on (or know about) even when they're not in the CRM: lead transfers, and
- * changes a manager makes to a field executive's visits or beat plan.
+ * person should act on (or know about) even when they're not in the CRM: lead transfers,
+ * changes a manager makes to a field executive's visits or beat plan, tickets assigned to them
+ * and overdue tickets. Ticket emails carry the ticket number, customer name and city only.
  * Each lead's new-lead notification stays in-app only, so inboxes don't fill up.
  *
  * A notification may carry `email.days` (not stored): the visits, day by day, for the email to
@@ -51,6 +52,16 @@ const EMAILS = {
     buttonLabel: 'Open the beat plan',
     link: frontendLinks.page(payload.data?.link ?? '/beat-plans'),
     footnote: 'Make the changes and send it again for approval.',
+  }),
+  [NOTIFICATION_TYPES.TICKET_ASSIGNED]: (payload) => ({
+    buttonLabel: 'Open the ticket',
+    link: frontendLinks.page(payload.data?.link ?? '/tickets'),
+  }),
+  [NOTIFICATION_TYPES.TICKET_ESCALATED]: (payload) => ({
+    buttonLabel: 'Open the ticket',
+    link: frontendLinks.page(payload.data?.link ?? '/tickets'),
+    footnote:
+      'It has passed its time to resolve. Update the customer, or put it on hold if you are waiting for someone.',
   }),
 };
 

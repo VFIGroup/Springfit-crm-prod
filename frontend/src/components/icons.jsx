@@ -629,3 +629,31 @@ export function FileIcon(props) {
     </Icon>
   )
 }
+
+export function TicketIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <path d="M4 7.5A1.5 1.5 0 0 1 5.5 6h13A1.5 1.5 0 0 1 20 7.5V10a2 2 0 0 0 0 4v2.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 16.5V14a2 2 0 0 0 0-4z" />
+      <path d="M14 6v2.5M14 11v2M14 15.5V18" />
+    </Icon>
+  )
+}
+
+
+export function BagIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M5 8h14l-1 12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1z" />
+      <path d="M9 10V6a3 3 0 0 1 6 0v4" />
+    </Icon>
+  )
+}
+
+export function ExternalLinkIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M14 4h6v6M20 4l-9 9" />
+      <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+    </Icon>
+  )
+}

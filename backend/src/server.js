@@ -6,6 +6,8 @@ import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { startGoogleAdsReader, stopGoogleAdsReader } from '#modules/integration/google/google-ads.reader.js';
 import { startInboundLeadWorker, stopInboundLeadWorker } from '#modules/integration/inbound-lead.worker.js';
+import { startShopifySync, stopShopifySync } from '#modules/integration/shopify/shopify.sync.js';
+import { startShopifyWorker, stopShopifyWorker } from '#modules/integration/shopify/shopify.worker.js';
 import { backfillIvrCalls } from '#modules/ivr/ivr-backfill.js';
 import { getIvrDesk } from '#modules/ivr/ivr-desk.js';
 import { triggerIvrAssignment } from '#modules/ivr/ivr.service.js';
@@ -14,6 +16,7 @@ import { startFollowUpReminders } from '#modules/lead/follow-up-reminder.js';
 import { expireStaleTransfers } from '#modules/lead/lead-transfer.service.js';
 import { ensureDefaultRoles } from '#modules/role/role.service.js';
 import { markServerStarted, markServerStopped, startSystemMonitor } from '#modules/system/system-monitor.js';
+import { startTicketJobs } from '#modules/service/ticket-jobs.js';
 import { startMorningVisitEmails } from '#modules/visit/visit-emails.js';
 import { startVisitJobs } from '#modules/visit/visit-jobs.js';
 import { logStorageSetup } from '#services/file-storage.js';
@@ -74,6 +77,16 @@ async function start() {
     );
   }
 
+  // Online store orders: webhooks are applied in the background, and every few hours a catch-up
+  // reads what changed in each store (picks up anything a webhook missed).
+  if (startShopifyWorker() && startShopifySync()) {
+    const { stores, syncIntervalMs } = config.shopify;
+    logger.info(
+      `Shopify orders: ${stores.length} store(s) (${stores.map((store) => store.brand).join(', ')}), ` +
+        `catch-up every ${syncIntervalMs / 60000} min`,
+    );
+  }
+
   // Emails Super Admins when something breaks (integrations, lead queue, database, crashes).
   markServerStarted().catch((error) => logger.error({ err: error }, 'Could not record server start'));
   startSystemMonitor();
@@ -83,6 +96,7 @@ async function start() {
 
   // Field visits: planned visits from beat plans, missed visits, and closing days left open.
   startVisitJobs();
+  startTicketJobs();
 
   // 8 am IST: each field executive with planned visits today gets the list by email.
   startMorningVisitEmails();
@@ -136,6 +150,8 @@ async function start() {
       try {
         await stopGoogleAdsReader();
         await stopInboundLeadWorker();
+        stopShopifySync();
+        await stopShopifyWorker();
         await stopped;
         await disconnectDatabase();
       } finally {

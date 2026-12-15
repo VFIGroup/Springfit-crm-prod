@@ -21,6 +21,16 @@ export function useMetaIntegration({ enabled = true } = {}) {
   })
 }
 
+/** Shopify stores: brand, connected or not, last order and last catch-up. No secrets. */
+export function useShopifyIntegration({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.shopifyIntegration,
+    queryFn: ({ signal }) => api.get('/integrations/shopify', { signal }).then((res) => res.data),
+    enabled,
+    refetchInterval: 60_000,
+  })
+}
+
 /** Starts Facebook Login: resolves with the URL to send the browser to. */
 export function useStartMetaLogin() {
   return useMutation({

@@ -241,7 +241,7 @@ Routes with a fixed path (`/travel-plans`, `/team-map`, `/people`…) must stay 
 | Page / file                                    | Route                  | Notes                                                    |
 | ---------------------------------------------- | ---------------------- | -------------------------------------------------------- |
 | `MyDayPage.jsx`, `FieldVisitPage.jsx`          | `/field`, `/field/visits/:id` | Field app: day, map, check-in (camera), feedback |
-| `VisitsPage.jsx`                               | `/visits`              | Managers: day by person, week grid, tiles, filters       |
+| `VisitsPage.jsx`                               | `/visits`              | Managers: day by person, week grid, custom dates (up to 62 days, `view=range&from&to`), tiles, filters |
 | `TravelPlansPage.jsx`, `TravelPlanHistory.jsx`, `travelPlanLogic.js` | `/visits/travel-plans` | Upload, review, schedule, withdraw |
 | `TeamMapPage.jsx`                              | `/visits/map`          | Live map of the team                                     |
 | `DealersPage.jsx`, `DealerDialog.jsx`, `DealerDrawer.jsx`, `ImportDealersDialog.jsx` | `/dealers` | Table (only the table scrolls), map, import CSV |
@@ -300,6 +300,9 @@ public: never commit real dealer contacts, staff lists or uploaded plans.
 
 ## Changes
 
+- **2026-12-15**: Visits page has a Custom view: pick any From and To dates (up to 62 days,
+  the same limit as the API), with 7 days / 30 days / This month shortcuts. Visits are listed by
+  person with the date on each row. The dates are kept in the link, so a view can be shared.
 - **2026-12-15**: The home page rule moved to `auth/home.js` and now knows Account management
   staff (see `docs/account-management.md`). No change for field staff.
 - **2026-12-14**: Emails to field executives: travel plan schedules (day by day), visits added,

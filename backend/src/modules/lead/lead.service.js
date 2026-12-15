@@ -21,6 +21,7 @@ import { SCOPES } from '#constants/scopes.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { recordAudit } from '#modules/audit/audit.service.js';
 import { checkRevealLimit } from '#modules/audit/reveal-limit.js';
+import { purchasesForPhoneHash } from '#modules/customer/order.service.js';
 import { isOnline } from '#modules/notification/presence.js';
 import { TEAM_KINDS, Team } from '#modules/org/team.model.js';
 import { getCachedRole } from '#modules/role/role.cache.js';
@@ -290,7 +291,13 @@ export async function getFutureSummary(actor, filters) {
 
 export async function getLead(actor, leadId) {
   const lead = await findLeadInScope(actor, leadId, { populate: LEAD_DETAIL_POPULATE });
-  return { ...toLeadDTO(lead, actor, { detail: true }), pendingTransfer: await pendingTransferFor(lead._id) };
+  const [pendingTransfer, purchases] = await Promise.all([
+    pendingTransferFor(lead._id),
+    // Online store orders from the same phone number ("Bought online"). The lead's status is
+    // left to the salesperson.
+    purchasesForPhoneHash(lead.phoneHash),
+  ]);
+  return { ...toLeadDTO(lead, actor, { detail: true }), pendingTransfer, purchases };
 }
 
 export async function listActivity(actor, leadId, { page, limit }) {

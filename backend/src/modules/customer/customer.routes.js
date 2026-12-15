@@ -9,6 +9,7 @@ import { CUSTOMER_EDITORS, CUSTOMER_READERS } from './customer.access.js';
 import * as importService from './customer-import.service.js';
 import * as customerService from './customer.service.js';
 import * as v from './customer.validation.js';
+import { customerOrders } from './order.service.js';
 import * as productService from './product.service.js';
 import * as warrantyService from './warranty.service.js';
 
@@ -56,6 +57,9 @@ customerRouter.post('/:id/reveal', readers, validate(v.customerIdSchema), async 
 customerRouter.post('/:id/email-preference', editors, validate(v.emailPreferenceSchema), async (req, res) => {
   const customer = await customerService.setEmailPreference(req.user, req.params.id, req.body.emailUpdates);
   sendSuccess(res, { data: { customer } });
+});
+customerRouter.get('/:id/orders', readers, validate(v.customerIdSchema), async (req, res) => {
+  sendSuccess(res, { data: await customerOrders(req.user, req.params.id) });
 });
 customerRouter.get('/:id/timeline', readers, validate(v.timelineSchema), async (req, res) => {
   sendSuccess(res, { data: await customerService.customerTimeline(req.user, req.params.id, req.query) });

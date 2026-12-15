@@ -8,8 +8,10 @@ import { authenticate } from '#middlewares/authenticate.js';
 import { requirePermission } from '#middlewares/authorize.js';
 import { authLimiter, emailLimiter } from '#middlewares/rate-limiter.js';
 import { validate } from '#middlewares/validate.js';
+import { sendSuccess } from '#utils/api-response.js';
 import * as emailSettings from './email/email-settings.controller.js';
 import * as metaPages from './meta/meta-pages.controller.js';
+import { storeStatus } from './shopify/shopify.service.js';
 import {
   connectPagesSchema,
   importSchema,
@@ -35,5 +37,11 @@ router.post('/meta/pages', validate(connectPagesSchema), metaPages.connectPages)
 router.post('/meta/pages/:pageId/check', validate(pageParamsSchema), metaPages.checkPage);
 router.post('/meta/pages/:pageId/import', validate(importSchema), metaPages.startImport);
 router.delete('/meta/pages/:pageId', validate(pageParamsSchema), metaPages.disconnectPage);
+
+// Online stores (Shopify): each store's status. Setup is in .env and `npm run shopify`.
+router.get('/shopify', async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  sendSuccess(res, { data: await storeStatus() });
+});
 
 export default router;

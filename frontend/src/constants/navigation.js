@@ -3,6 +3,7 @@ import {
   BoxIcon,
   ContactIcon,
   ShieldCheckIcon,
+  TicketIcon,
   ChartIcon,
   ClockIcon,
   CalendarIcon,
@@ -111,6 +112,13 @@ export const NAV_SECTIONS = [
     title: 'Account management',
     items: [
       {
+        label: 'Tickets',
+        path: '/tickets',
+        icon: TicketIcon,
+        permissions: ['service.work', 'service.manage'],
+        count: { key: 'ticketQueue', style: 'pill', suffix: 'new', tone: 'sky' },
+      },
+      {
         label: 'Customers',
         path: '/customers',
         icon: ContactIcon,
@@ -122,7 +130,13 @@ export const NAV_SECTIONS = [
         icon: ShieldCheckIcon,
         permissions: ['customer.view', 'customer.manage', 'service.work', 'service.manage', 'claim.approve', 'claim.approve.goodwill'],
       },
-      { label: 'Products', path: '/products', icon: BoxIcon, permissions: ['customer.manage', 'service.manage'] },
+      {
+        label: 'Products',
+        path: '/products',
+        icon: BoxIcon,
+        permissions: ['customer.manage', 'service.manage'],
+        count: { key: 'shopifySkus', style: 'plain' },
+      },
     ],
   },
   {

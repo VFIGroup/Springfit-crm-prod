@@ -21,6 +21,7 @@ const SAFE_PATHS = new Set([
   '/beat-plans',
   '/notifications',
   '/customers',
+  '/tickets',
   '/warranties',
   '/products',
 ])

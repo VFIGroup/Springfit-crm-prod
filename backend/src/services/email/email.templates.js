@@ -266,3 +266,69 @@ export function visitScheduleTemplate({
     ),
   };
 }
+
+/**
+ * Emails to customers (after-sales). Their own layout: the brand's name, its care line and an
+ * unsubscribe link. No CRM name or links, and nothing staff-only (internal notes never come here).
+ */
+function customerLayout({ brandName, title, bodyHtml, care, unsubscribeLink }) {
+  const careParts = [care?.phone && `Call ${escapeHtml(care.phone)}`, care?.email && escapeHtml(care.email)]
+    .filter(Boolean)
+    .join(' · ');
+  return `<!doctype html>
+<html>
+  <body style="margin:0;padding:32px 16px;background:#F6F6FB;font-family:-apple-system,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;color:${INK};">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;">
+      <tr><td style="padding:0 8px 16px;font-size:16px;font-weight:700;color:${ACCENT};">${escapeHtml(brandName)}</td></tr>
+      <tr><td style="background:#FFFFFF;border:1px solid #EEEEF4;border-radius:16px;padding:32px;">
+        <h1 style="margin:0 0 16px;font-size:20px;line-height:1.3;color:${INK};">${escapeHtml(title)}</h1>
+        <div style="font-size:15px;line-height:1.6;color:#3F3E55;">${bodyHtml}</div>
+      </td></tr>
+      <tr><td style="padding:16px 8px 0;font-size:12px;line-height:1.6;color:${MUTED};">
+        ${escapeHtml(brandName)} · VFI Group${careParts ? `<br>Customer care: ${careParts}` : ''}
+        ${unsubscribeLink ? `<br><a href="${escapeHtml(unsubscribeLink)}" style="color:${MUTED};">Stop these emails</a>` : ''}
+      </td></tr>
+    </table>
+  </body>
+</html>`;
+}
+
+const CUSTOMER_EMAILS = {
+  ticket_logged: ({ brandName, number, topic, dueDay }) => ({
+    subject: `${brandName}: your request ${number} is logged`,
+    title: `We've logged your request`,
+    lines: [
+      `Thank you for contacting ${brandName}. Your request about "${topic}" is logged under the number ${number}.`,
+      dueDay
+        ? `Our team will work on it and aims to sort it out by ${dueDay}.`
+        : 'Our team will get back to you soon.',
+      `Please keep the number ${number} handy if you contact us about it.`,
+    ],
+  }),
+  ticket_closed: ({ brandName, number, message, reopenDays }) => ({
+    subject: `${brandName}: your request ${number} is closed`,
+    title: `Your request ${number} is closed`,
+    lines: [
+      ...(message ? String(message).split(/\n{2,}/) : [`We have closed your request ${number}.`]),
+      `If anything is still not right, contact us within ${reopenDays} days quoting ${number} and we'll look at it again.`,
+    ],
+  }),
+};
+
+/** { subject, text, html } for one customer email. `kind` is a CUSTOMER_EMAIL_KINDS key. */
+export function customerServiceTemplate({ name, kind, brandName, care, unsubscribeLink, ...details }) {
+  const content = CUSTOMER_EMAILS[kind]({ brandName, ...details });
+  const greeting = name ? `Dear ${name},` : 'Hello,';
+  const careText = [care?.phone, care?.email].filter(Boolean).join(' · ');
+  return {
+    subject: content.subject,
+    text: `${greeting}\n\n${content.lines.join('\n\n')}\n\n${brandName} · VFI Group${careText ? `\nCustomer care: ${careText}` : ''}${unsubscribeLink ? `\nStop these emails: ${unsubscribeLink}` : ''}`,
+    html: customerLayout({
+      brandName,
+      title: content.title,
+      bodyHtml: `<p>${escapeHtml(greeting)}</p>${content.lines.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}`,
+      care,
+      unsubscribeLink,
+    }),
+  };
+}

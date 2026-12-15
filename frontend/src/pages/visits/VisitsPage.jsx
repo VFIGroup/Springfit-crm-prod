@@ -49,6 +49,22 @@ import {
 } from './visitFormat'
 
 const panel = 'rounded-2xl border border-line bg-surface shadow-card'
+const MAX_RANGE_DAYS = 62 // the server's limit for one request
+const VIEWS = [
+  { key: 'day', label: 'Day' },
+  { key: 'week', label: 'Week' },
+  { key: 'range', label: 'Custom' },
+]
+const isDay = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value ?? '')
+
+/** The custom range from the URL: last 7 days by default, never backwards, never over the limit. */
+function readRange(params, today) {
+  const from = isDay(params.get('from')) ? params.get('from') : addDays(today, -6)
+  let to = isDay(params.get('to')) ? params.get('to') : today
+  if (to < from) to = from
+  if (to > addDays(from, MAX_RANGE_DAYS)) to = addDays(from, MAX_RANGE_DAYS)
+  return { from, to }
+}
 
 /** Managers' view of field visits: a day by person, or a week at a glance. */
 export function VisitsPage() {
@@ -57,7 +73,7 @@ export function VisitsPage() {
   const ownOnly = (user?.role?.scope ?? 'own') === 'own'
   const { today, config } = useVisitLookups()
   const [params, setParams] = useSearchParams()
-  const view = params.get('view') === 'week' ? 'week' : 'day'
+  const view = VIEWS.some((item) => item.key === params.get('view')) ? params.get('view') : 'day'
   const day = params.get('day') ?? today
   const person = params.get('person') ?? ''
   const status = params.get('status') ?? ''
@@ -66,8 +82,9 @@ export function VisitsPage() {
   const [scheduling, setScheduling] = useState(false)
   const [rules, setRules] = useState(false)
 
-  const from = view === 'week' ? weekStart(day) : day
-  const to = view === 'week' ? addDays(from, 6) : day
+  const range = readRange(params, today)
+  const from = view === 'week' ? weekStart(day) : view === 'range' ? range.from : day
+  const to = view === 'week' ? addDays(from, 6) : view === 'range' ? range.to : day
   const visits = useVisits({ from, to, assignedTo: person || undefined, status: status || undefined, flag: flag || undefined })
   const people = useFieldPeople()
   const data = visits.data
@@ -90,7 +107,7 @@ export function VisitsPage() {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Visits"
-        eyebrow={view === 'week' ? `Week of ${shortDay(from)}` : longDay(day)}
+        eyebrow={view === 'week' ? `Week of ${shortDay(from)}` : view === 'range' ? `${shortDay(from)} – ${shortDay(to)}` : longDay(day)}
         actions={
           <>
             {!ownOnly && (
@@ -119,42 +136,46 @@ export function VisitsPage() {
 
       <div className="flex flex-wrap items-center gap-2.5">
         <div className="flex rounded-control border border-line bg-surface p-1 shadow-xs">
-          {['day', 'week'].map((key) => (
+          {VIEWS.map(({ key, label }) => (
             <button
               key={key}
               type="button"
               aria-pressed={view === key}
               onClick={() => setParam({ view: key === 'day' ? null : key })}
               className={cn(
-                'h-9 cursor-pointer rounded-[0.65rem] px-4 text-sm font-semibold capitalize transition-colors',
+                'h-9 cursor-pointer rounded-[0.65rem] px-3.5 text-sm font-semibold transition-colors sm:px-4',
                 view === key ? 'bg-accent text-white' : 'text-ink-3 hover:text-ink',
                 focusRing,
               )}
             >
-              {key}
+              {label}
             </button>
           ))}
         </div>
-        <div className="flex items-center rounded-control border border-line bg-surface shadow-xs">
-          <button type="button" onClick={() => step(-1)} aria-label="Earlier" className={cn('flex size-11 cursor-pointer items-center justify-center text-ink-2 hover:text-ink', focusRing)}>
-            <ChevronLeftIcon size={18} />
-          </button>
-          <label className="relative flex h-11 items-center gap-2 px-2 text-sm font-semibold">
-            <CalendarIcon size={16} className="text-muted" />
-            {view === 'week' ? `${shortDay(from)} – ${shortDay(to)}` : dayLabel(day, today)}
-            <input
-              type="date"
-              value={day}
-              onChange={(event) => event.target.value && setParam({ day: event.target.value })}
-              className="absolute inset-0 cursor-pointer opacity-0"
-              aria-label="Pick a day"
-            />
-          </label>
-          <button type="button" onClick={() => step(1)} aria-label="Later" className={cn('flex size-11 cursor-pointer items-center justify-center text-ink-2 hover:text-ink', focusRing)}>
-            <ChevronRightIcon size={18} />
-          </button>
-        </div>
-        {day !== today && (
+        {view === 'range' ? (
+          <RangePicker from={from} to={to} today={today} onChange={(next) => setParam(next)} />
+        ) : (
+          <div className="flex items-center rounded-control border border-line bg-surface shadow-xs">
+            <button type="button" onClick={() => step(-1)} aria-label="Earlier" className={cn('flex size-11 cursor-pointer items-center justify-center text-ink-2 hover:text-ink', focusRing)}>
+              <ChevronLeftIcon size={18} />
+            </button>
+            <label className="relative flex h-11 items-center gap-2 px-2 text-sm font-semibold">
+              <CalendarIcon size={16} className="text-muted" />
+              {view === 'week' ? `${shortDay(from)} – ${shortDay(to)}` : dayLabel(day, today)}
+              <input
+                type="date"
+                value={day}
+                onChange={(event) => event.target.value && setParam({ day: event.target.value })}
+                className="absolute inset-0 cursor-pointer opacity-0"
+                aria-label="Pick a day"
+              />
+            </label>
+            <button type="button" onClick={() => step(1)} aria-label="Later" className={cn('flex size-11 cursor-pointer items-center justify-center text-ink-2 hover:text-ink', focusRing)}>
+              <ChevronRightIcon size={18} />
+            </button>
+          </div>
+        )}
+        {view !== 'range' && day !== today && (
           <Button variant="ghost" size="sm" onClick={() => setParam({ day: null })}>
             Today
           </Button>
@@ -203,7 +224,7 @@ export function VisitsPage() {
         <div className={panel}>
           <EmptyState
             icon={CalendarIcon}
-            title={view === 'week' ? 'No visits this week' : `No visits ${day === today ? 'today' : 'on this day'}`}
+            title={view === 'week' ? 'No visits this week' : view === 'range' ? 'No visits on these dates' : `No visits ${day === today ? 'today' : 'on this day'}`}
             description="Visits appear here from approved beat plans, and when someone adds one."
             action={
               can(P.VISIT_MANAGE) && (
@@ -217,12 +238,12 @@ export function VisitsPage() {
       ) : view === 'week' ? (
         <WeekGrid visits={data.visits} from={from} today={today} onOpenDay={(value, personId) => setParam({ view: null, day: value, person: personId })} />
       ) : (
-        <DayByPerson visits={data.visits} onOpen={setOpenId} />
+        <DayByPerson visits={data.visits} onOpen={setOpenId} showDate={view === 'range'} />
       )}
       {data?.truncated && <p className="text-center text-[0.8125rem] text-muted">Showing the first 500 visits. Pick one person to see the rest.</p>}
 
       <VisitDrawer visitId={openId} onClose={() => setOpenId(null)} />
-      {scheduling && <ScheduleVisitDialog open onClose={() => setScheduling(false)} initial={{ assignedTo: person, plannedDate: day }} />}
+      {scheduling && <ScheduleVisitDialog open onClose={() => setScheduling(false)} initial={{ assignedTo: person, plannedDate: view === 'range' ? today : day }} />}
       {rules && <VisitRulesDialog open onClose={() => setRules(false)} />}
     </div>
   )
@@ -297,7 +318,7 @@ function groupByPerson(visits) {
   return [...groups.values()].sort((a, b) => (a.person?.name ?? '').localeCompare(b.person?.name ?? ''))
 }
 
-function DayByPerson({ visits, onOpen }) {
+function DayByPerson({ visits, onOpen, showDate = false }) {
   const groups = useMemo(() => groupByPerson(visits), [visits])
   // grid-cols-1 is minmax(0, 1fr): each card stays as wide as the screen and long names truncate.
   return (
@@ -337,7 +358,13 @@ function DayByPerson({ visits, onOpen }) {
                       onClick={() => onOpen(visit.id)}
                       className={cn('flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-page', cancelled && 'opacity-55', focusRing)}
                     >
-                      {cancelled ? <span className="size-8 flex-none rounded-full border-2 border-dashed border-line" /> : <StopBubble number={number} status={visit.status} />}
+                      {showDate ? (
+                        <DateChip day={visit.plannedDate} status={visit.status} />
+                      ) : cancelled ? (
+                        <span className="size-8 flex-none rounded-full border-2 border-dashed border-line" />
+                      ) : (
+                        <StopBubble number={number} status={visit.status} />
+                      )}
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className={cn('truncate font-semibold', cancelled && 'line-through')}>{visit.dealer.name}</span>
                         <span className="flex flex-wrap items-center gap-x-2 truncate text-[0.78125rem] text-muted">
@@ -368,6 +395,60 @@ function DayByPerson({ visits, onOpen }) {
           </section>
         )
       })}
+    </div>
+  )
+}
+
+const chipDay = new Intl.DateTimeFormat('en-GB', { day: 'numeric', timeZone: 'UTC' })
+const chipMonth = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' })
+
+/** The visit's date in place of the stop number, when the list covers several days. */
+function DateChip({ day, status }) {
+  const date = new Date(`${day}T00:00:00Z`)
+  return (
+    <span className="relative flex size-10 flex-none flex-col items-center justify-center rounded-xl bg-page leading-none" title={shortDay(day)}>
+      <span className="text-sm font-bold tabular-nums">{chipDay.format(date)}</span>
+      <span className="text-[0.625rem] font-semibold text-muted uppercase">{chipMonth.format(date)}</span>
+      <span className={cn('absolute -top-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-surface', STATUS_DOT[status])} />
+    </span>
+  )
+}
+
+/** From and To for the custom view. Choosing a From past To moves To along, and the other way round. */
+function RangePicker({ from, to, today, onChange }) {
+  const field =
+    'h-11 w-full min-w-0 rounded-control border border-line bg-surface px-3 text-sm font-semibold text-ink shadow-xs outline-none focus:border-focus focus:ring-3 focus:ring-focus-ring sm:w-40'
+  const setFrom = (value) => {
+    if (!isDay(value)) return
+    let nextTo = to < value ? value : to
+    if (nextTo > addDays(value, MAX_RANGE_DAYS)) nextTo = addDays(value, MAX_RANGE_DAYS)
+    onChange({ from: value, to: nextTo })
+  }
+  const setTo = (value) => {
+    if (!isDay(value)) return
+    let nextFrom = from > value ? value : from
+    if (nextFrom < addDays(value, -MAX_RANGE_DAYS)) nextFrom = addDays(value, -MAX_RANGE_DAYS)
+    onChange({ from: nextFrom, to: value })
+  }
+  const preset = (days) => onChange({ from: addDays(today, -(days - 1)), to: today })
+  return (
+    <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+      <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:flex sm:w-auto">
+        <input type="date" value={from} onChange={(event) => setFrom(event.target.value)} className={field} aria-label="From" />
+        <span className="text-sm text-muted">to</span>
+        <input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} className={field} aria-label="To" />
+      </div>
+      <div className="flex gap-1">
+        <Button variant="ghost" size="sm" onClick={() => preset(7)}>
+          7 days
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => preset(30)}>
+          30 days
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => onChange({ from: `${today.slice(0, 8)}01`, to: today })}>
+          This month
+        </Button>
+      </div>
     </div>
   )
 }

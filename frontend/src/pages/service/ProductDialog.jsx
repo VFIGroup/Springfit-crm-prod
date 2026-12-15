@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useCreateProduct, useUpdateProduct } from '../../api/service'
+import { useCreateProduct, useCreateProductForSku, useUpdateProduct } from '../../api/service'
 import { useToast } from '../../components/toast/useToast'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
@@ -12,19 +12,30 @@ import { termLabel, useServiceLookups } from './serviceFormat'
 
 const numberOrNull = (value) => (value === '' || value === null || value === undefined ? null : Number(value))
 
-/** Add or edit a catalog product. Its warranty applies to warranties registered from now on. */
-export function ProductDialog({ open, onClose, product }) {
+/** "Ortho Plus · 72x36x6" -> { name: 'Ortho Plus', size: '72x36x6' } */
+function fromTitle(title = '') {
+  const [name, ...rest] = title.split(' · ')
+  return { name: name.trim(), size: rest.join(' ').trim() }
+}
+
+/**
+ * Add or edit a catalog product. Its warranty applies to warranties registered from now on.
+ * With `sku` (an item code from online orders), the product is added for that code's brand and the
+ * code is linked to it, so its orders get their warranties.
+ */
+export function ProductDialog({ open, onClose, product, sku }) {
   const { config } = useServiceLookups()
   const create = useCreateProduct()
+  const createForSku = useCreateProductForSku()
   const update = useUpdateProduct()
   const toast = useToast()
   const editing = Boolean(product)
   const [form, setForm] = useState(() => ({
-    brand: product?.brand ?? 'springfit',
-    code: product?.code ?? '',
-    name: product?.name ?? '',
+    brand: product?.brand ?? sku?.brand ?? 'springfit',
+    code: product?.code ?? sku?.sku ?? '',
+    name: product?.name ?? fromTitle(sku?.title).name,
     category: product?.category ?? 'mattress',
-    size: product?.size ?? '',
+    size: product?.size ?? fromTitle(sku?.title).size,
     warrantyMonths: product?.warrantyMonths ?? '',
     fullCoverMonths: product?.fullCoverMonths ?? '',
     mrp: product?.mrp ?? '',
@@ -32,7 +43,7 @@ export function ProductDialog({ open, onClose, product }) {
   }))
   const [errors, setErrors] = useState({})
   const [problem, setProblem] = useState(null)
-  const busy = create.isPending || update.isPending
+  const busy = create.isPending || update.isPending || createForSku.isPending
   const set = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }))
   const months = Number(form.warrantyMonths) || 0
 
@@ -50,10 +61,11 @@ export function ProductDialog({ open, onClose, product }) {
       mrp: numberOrNull(form.mrp),
       active: form.active,
     }
-    if (!editing) body.brand = form.brand
+    if (!editing && !sku) body.brand = form.brand
+    if (sku) delete body.active
     const done = {
       onSuccess: (saved) => {
-        toast.success(editing ? 'Product saved' : 'Product added', saved.name)
+        toast.success(editing ? 'Product saved' : sku ? 'Product added and linked' : 'Product added', saved.name ?? saved.sku?.product?.name)
         onClose()
       },
       onError: (error) => {
@@ -62,6 +74,7 @@ export function ProductDialog({ open, onClose, product }) {
       },
     }
     if (editing) update.mutate({ id: product.id, ...body }, done)
+    else if (sku) createForSku.mutate({ id: sku.id, ...body }, done)
     else create.mutate(body, done)
   }
 
@@ -70,7 +83,13 @@ export function ProductDialog({ open, onClose, product }) {
       open={open}
       onClose={onClose}
       title={editing ? `Edit ${product.name}` : 'Add a product'}
-      description={editing ? 'Changes apply to warranties registered from now on. Existing warranties keep their term.' : undefined}
+      description={
+        editing
+          ? 'Changes apply to warranties registered from now on. Existing warranties keep their term.'
+          : sku
+            ? `Online orders with “${sku.title || sku.sku}” get this product’s warranty.`
+            : undefined
+      }
       size="md"
       busy={busy}
       dismissOnBackdrop={false}
@@ -80,7 +99,7 @@ export function ProductDialog({ open, onClose, product }) {
         {problem && <Alert>{problem}</Alert>}
         <div className="grid grid-cols-2 gap-4">
           <FormField id="product-brand" label="Brand">
-            <Select id="product-brand" value={form.brand} onChange={set('brand')} disabled={editing}>
+            <Select id="product-brand" value={form.brand} onChange={set('brand')} disabled={editing || Boolean(sku)}>
               {(config?.brands ?? []).map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
             </Select>
           </FormField>

@@ -22,6 +22,7 @@ import { Skeleton } from '../../../components/ui/Skeleton'
 import { cn } from '../../../lib/cn'
 import { formatDate, formatRelativeTime, plural } from '../../../lib/format'
 import { EmailCard } from './EmailCard'
+import { ShopifyCard } from './ShopifyCard'
 import { problemLine, statusInfo } from './metaStatus'
 
 /** Sends the browser to Facebook Login. Used by "Connect a page" and "Reconnect". */
@@ -253,6 +254,7 @@ export function IntegrationsPage() {
   return (
     <div className="flex flex-col gap-5">
       <EmailCard />
+      <ShopifyCard />
       <Card className="gap-5 px-0 py-0">
         <CardHeader
           className="px-6 pt-6"

@@ -8,8 +8,8 @@ Each larger module has a doc in `docs/`. Read it before changing that module, an
 (including its "Changes" list) in the same commit:
 
 - `docs/field-visits.md`: dealers, visits, beat plans, travel plans, My day, team map.
-- `docs/account-management.md`: customers, products, warranties, customer import (tickets,
-  claims, approvals and service reports next).
+- `docs/account-management.md`: customers, products, warranties, customer import, tickets
+  (claims, approvals and service reports next).
 
 ## Checks before a commit
 

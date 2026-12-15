@@ -1,0 +1,586 @@
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import http from 'node:http';
+import { after, before, describe, it } from 'node:test';
+import request from 'supertest';
+import { API, startTestServer } from './helpers.js';
+
+// Made-up store, app credentials and buyers only.
+const SHOP = 'demo-store.myshopify.com';
+const SECRET = 'demo_secret_for_tests_only_1234567890';
+
+let server;
+let admin;
+let cce;
+let models;
+let sync;
+let fake;
+
+let phoneCounter = 0;
+const nextPhone = () => `+91 98765 6${String((phoneCounter += 1)).padStart(4, '0')}`;
+let idCounter = 5000;
+const nextId = () => (idCounter += 1);
+let webhookCounter = 0;
+
+// ---- A fake Shopify (Admin API) for the sync tests ----
+
+function startFakeShopify() {
+  const state = { orders: [], subscriptions: [], calls: [], throttleOnce: false, tokens: 0 };
+  const httpServer = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      const send = (status, json) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(json));
+      };
+      state.calls.push(req.url);
+      if (req.url === `/${SHOP}/admin/oauth/access_token`) {
+        const form = new URLSearchParams(body);
+        if (form.get('client_secret') !== SECRET) return send(400, { error: 'invalid_client' });
+        state.tokens += 1;
+        return send(200, {
+          access_token: `token-${state.tokens}`,
+          scope: 'read_orders,read_all_orders,read_customers',
+          expires_in: 86399,
+        });
+      }
+      if (req.url !== `/${SHOP}/admin/api/2026-10/graphql.json`) return send(404, {});
+      const { query, variables } = JSON.parse(body);
+      if (query.includes('webhookSubscriptionCreate')) {
+        state.subscriptions.push({
+          id: `gid://shopify/WebhookSubscription/${state.subscriptions.length + 1}`,
+          topic: variables.topic,
+          uri: variables.uri,
+        });
+        return send(200, {
+          data: {
+            webhookSubscriptionCreate: {
+              webhookSubscription: { id: 'x', topic: variables.topic },
+              userErrors: [],
+            },
+          },
+        });
+      }
+      if (query.includes('webhookSubscriptions')) {
+        return send(200, { data: { webhookSubscriptions: { nodes: state.subscriptions } } });
+      }
+      if (query.includes('orders(')) {
+        if (state.throttleOnce) {
+          state.throttleOnce = false;
+          return send(200, {
+            errors: [{ message: 'Throttled', extensions: { code: 'THROTTLED' } }],
+            extensions: {
+              cost: { requestedQueryCost: 60, throttleStatus: { currentlyAvailable: 50, restoreRate: 100 } },
+            },
+          });
+        }
+        const start = variables.after ? Number(variables.after) : 0;
+        const nodes = state.orders.slice(start, start + variables.first);
+        const end = start + nodes.length;
+        return send(200, {
+          data: {
+            orders: { nodes, pageInfo: { hasNextPage: end < state.orders.length, endCursor: String(end) } },
+          },
+        });
+      }
+      return send(200, { data: {} });
+    });
+  });
+  return new Promise((resolve) => {
+    httpServer.listen(0, '127.0.0.1', () =>
+      resolve({ state, httpServer, origin: `http://127.0.0.1:${httpServer.address().port}` }),
+    );
+  });
+}
+
+// ---- Webhook bodies (Shopify's REST order JSON) ----
+
+function restOrder({
+  id = nextId(),
+  phone = nextPhone(),
+  updatedAt = '2026-12-10T10:00:00+05:30',
+  financial = 'paid',
+  fulfillment = null,
+  cancelledAt = null,
+  email = 'buyer@example.com',
+  lines,
+} = {}) {
+  return {
+    id,
+    name: `#${id}`,
+    created_at: '2026-12-10T09:55:00+05:30',
+    processed_at: '2026-12-10T09:55:00+05:30',
+    updated_at: updatedAt,
+    cancelled_at: cancelledAt,
+    financial_status: financial,
+    fulfillment_status: fulfillment,
+    total_price: '24000.00',
+    currency: 'INR',
+    email,
+    phone: null,
+    billing_address: {
+      name: 'Demo Buyer',
+      address1: '1 Example Road',
+      city: 'Pune',
+      province: 'Maharashtra',
+      zip: '411001',
+      phone,
+    },
+    shipping_address: {
+      name: 'Demo Buyer',
+      address1: '1 Example Road',
+      city: 'Pune',
+      province: 'Maharashtra',
+      zip: '411001',
+      phone,
+    },
+    customer: { first_name: 'Demo', last_name: 'Buyer' },
+    line_items: lines ?? [
+      {
+        id: id * 10 + 1,
+        sku: 'SF-OP6',
+        title: 'Ortho Plus',
+        variant_title: '72x36x6',
+        quantity: 2,
+        current_quantity: 2,
+        price: '12000.00',
+      },
+    ],
+  };
+}
+
+function deliver(order, { topic = 'orders/create', webhookId, secret = SECRET, shop = SHOP } = {}) {
+  const body = JSON.stringify(order);
+  return request(server.app)
+    .post(`${API}/webhooks/shopify`)
+    .set('Content-Type', 'application/json')
+    .set('X-Shopify-Shop-Domain', shop)
+    .set('X-Shopify-Topic', topic)
+    .set('X-Shopify-Webhook-Id', webhookId ?? `wh-${(webhookCounter += 1)}`)
+    .set('X-Shopify-Hmac-Sha256', createHmac('sha256', secret).update(body).digest('base64'))
+    .send(body);
+}
+
+/** Delivers and waits until the worker has applied it. */
+async function deliverAndApply(order, options = {}) {
+  const webhookId = options.webhookId ?? `wh-${(webhookCounter += 1)}`;
+  const res = await deliver(order, { ...options, webhookId });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const { ShopifyEvent } = models;
+  let event;
+  for (let i = 0; i < 100; i += 1) {
+    event = await ShopifyEvent.findOne({ webhookId }).lean();
+    if (event && ['done', 'ignored', 'failed'].includes(event.status)) break;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+  assert.ok(event && event.status !== 'failed', `delivery not applied: ${JSON.stringify(event?.error)}`);
+  return event;
+}
+
+const orderOf = (id) => models.Order.findOne({ store: SHOP, shopifyId: String(id) }).lean();
+
+before(async () => {
+  fake = await startFakeShopify();
+  server = await startTestServer({
+    env: {
+      SHOPIFY_STORES: `${SHOP}=springfit`,
+      SHOPIFY_CLIENT_IDS: `${SHOP}=democlientid000000000001`,
+      SHOPIFY_CLIENT_SECRETS: `${SHOP}=${SECRET}`,
+      SHOPIFY_API_ORIGIN: fake.origin,
+      SHOPIFY_WEBHOOK_URL: 'https://crm.demo.test/api/v1/webhooks/shopify',
+    },
+  });
+  admin = await server.signedIn({ role: 'admin' });
+  cce = await server.signedIn({ role: 'sales-exec' });
+  const { Order } = await import('#modules/customer/order.model.js');
+  const { Customer } = await import('#modules/customer/customer.model.js');
+  const { Warranty } = await import('#modules/customer/warranty.model.js');
+  const { ServiceEvent } = await import('#modules/service/service-event.model.js');
+  const { ShopifyEvent, ShopifySku, ShopifyStoreState } =
+    await import('#modules/integration/shopify/shopify.models.js');
+  models = { Order, Customer, Warranty, ServiceEvent, ShopifyEvent, ShopifySku, ShopifyStoreState };
+  sync = await import('#modules/integration/shopify/shopify.sync.js');
+  const res = await admin.api.post('/products', {
+    brand: 'springfit',
+    code: 'SF-OP6',
+    name: 'Ortho Plus',
+    size: '72x36x6',
+    category: 'mattress',
+    warrantyMonths: 120,
+    fullCoverMonths: 24,
+  });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+});
+
+after(async () => {
+  await server?.stop();
+  fake?.httpServer.close();
+});
+
+describe('Shopify webhook', () => {
+  it('refuses a wrong signature or an unknown store, and saves nothing', async () => {
+    const order = restOrder();
+    const bad = await deliver(order, { secret: 'not-the-secret-0000000000000000' });
+    assert.equal(bad.status, 401);
+    const unknown = await deliver(order, { shop: 'someone-else.myshopify.com' });
+    assert.equal(unknown.status, 401);
+    assert.equal(await orderOf(order.id), null);
+    assert.equal(await models.ShopifyEvent.countDocuments({ store: { $ne: SHOP } }), 0);
+  });
+
+  it('a paid order makes the customer, the order and one warranty per unit', async () => {
+    const phone = nextPhone();
+    const order = restOrder({ phone });
+    const event = await deliverAndApply(order);
+    assert.equal(event.outcome, 'created');
+    assert.equal(event.payloadEnc, null, 'the buyer details are not kept once applied');
+
+    const saved = await orderOf(order.id);
+    assert.equal(saved.number, `#${order.id}`);
+    assert.equal(saved.placedDay, '2026-12-10');
+    assert.equal(saved.items[0].state, 'warranty');
+    assert.equal(saved.items[0].warranties.length, 2);
+
+    const customer = await models.Customer.findById(saved.customer).lean();
+    assert.equal(customer.source, 'shopify');
+    assert.equal(customer.name, 'Demo Buyer');
+    assert.equal(customer.city, 'Pune');
+    assert.deepEqual(customer.brands, ['springfit']);
+    assert.ok(!JSON.stringify(customer).includes('98765'), 'phone stored encrypted only');
+
+    const warranties = await models.Warranty.find({ customer: customer._id }).lean();
+    assert.equal(warranties.length, 2);
+    assert.ok(warranties.every((w) => w.registeredVia === 'shopify' && w.invoiceNo === `#${order.id}`));
+    assert.equal(warranties[0].startDay, '2026-12-10');
+    assert.equal(warranties[0].endDay, '2036-12-09');
+  });
+
+  it('a repeated delivery is saved once, and replaying the same version adds nothing', async () => {
+    const order = restOrder();
+    await deliverAndApply(order, { webhookId: 'same-delivery' });
+    const again = await deliver(order, { webhookId: 'same-delivery' });
+    assert.equal(again.status, 200);
+    assert.equal(await models.ShopifyEvent.countDocuments({ webhookId: 'same-delivery' }), 1);
+    const replay = await deliverAndApply(order);
+    assert.equal(replay.outcome, 'stale');
+    const saved = await orderOf(order.id);
+    assert.equal(await models.Warranty.countDocuments({ customer: saved.customer }), 2);
+  });
+
+  it('a known customer is found by phone and only empty fields are filled', async () => {
+    const phone = nextPhone();
+    const created = await admin.api.post('/customers', { name: 'Original Name', phone });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const order = restOrder({ phone, email: 'filled@example.com' });
+    await deliverAndApply(order);
+    const customer = await models.Customer.findById(created.body.data.customer.id).lean();
+    assert.equal(customer.name, 'Original Name');
+    assert.ok(customer.emailEnc, 'email filled in');
+    assert.equal(customer.city, 'Pune');
+    assert.equal(String((await orderOf(order.id)).customer), String(customer._id));
+  });
+
+  it('an update that arrives before the order itself still ends in the latest state', async () => {
+    const id = nextId();
+    const phone = nextPhone();
+    await deliverAndApply(
+      restOrder({ id, phone, updatedAt: '2026-12-11T10:00:00+05:30', fulfillment: 'fulfilled' }),
+      {
+        topic: 'orders/updated',
+      },
+    );
+    const late = await deliverAndApply(
+      restOrder({ id, phone, updatedAt: '2026-12-10T10:00:00+05:30', financial: 'pending' }),
+    );
+    assert.equal(late.outcome, 'stale');
+    const saved = await orderOf(id);
+    assert.equal(saved.fulfillmentStatus, 'fulfilled');
+    assert.equal(saved.financialStatus, 'paid');
+  });
+
+  it('an unpaid cash-on-delivery order waits, and gets its warranties once paid', async () => {
+    const id = nextId();
+    const phone = nextPhone();
+    await deliverAndApply(restOrder({ id, phone, financial: 'pending' }));
+    let saved = await orderOf(id);
+    assert.equal(saved.items[0].state, 'unpaid');
+    assert.equal(saved.items[0].warranties.length, 0);
+    await deliverAndApply(
+      restOrder({ id, phone, financial: 'paid', updatedAt: '2026-12-12T10:00:00+05:30' }),
+      {
+        topic: 'orders/paid',
+      },
+    );
+    saved = await orderOf(id);
+    assert.equal(saved.items[0].state, 'warranty');
+    assert.equal(saved.items[0].warranties.length, 2);
+    const events = await models.ServiceEvent.find({ customer: saved.customer }).lean();
+    assert.ok(events.some((e) => e.type === 'order_received'));
+    assert.ok(events.some((e) => e.type === 'order_updated'));
+  });
+
+  it('cancelling cancels the warranties, except one a ticket or claim uses (then it is flagged)', async () => {
+    const id = nextId();
+    const phone = nextPhone();
+    await deliverAndApply(restOrder({ id, phone }));
+    const saved = await orderOf(id);
+    const [first, second] = saved.items[0].warranties;
+    await models.Warranty.updateOne({ _id: first }, { $set: { openClaim: saved._id } }); // "in use"
+    await deliverAndApply(
+      restOrder({
+        id,
+        phone,
+        cancelledAt: '2026-12-13T10:00:00+05:30',
+        financial: 'refunded',
+        updatedAt: '2026-12-13T10:00:00+05:30',
+      }),
+      { topic: 'orders/cancelled' },
+    );
+    const after = await orderOf(id);
+    assert.equal(after.items[0].state, 'cancelled');
+    assert.deepEqual(after.flags, ['check_warranty']);
+    assert.equal((await models.Warranty.findById(first).lean()).status, 'active');
+    assert.equal((await models.Warranty.findById(second).lean()).status, 'cancelled');
+  });
+});
+
+describe('Item codes (Products -> Shopify items)', () => {
+  it('an unknown code waits; linking it to a product registers the warranties', async () => {
+    const id = nextId();
+    await deliverAndApply(
+      restOrder({
+        id,
+        lines: [
+          {
+            id: id * 10 + 1,
+            sku: 'SF-NEW1',
+            title: 'Cloud Pillow',
+            variant_title: '',
+            quantity: 1,
+            price: '1800.00',
+          },
+          {
+            id: id * 10 + 2,
+            sku: 'GIFT-WRAP',
+            title: 'Gift wrap',
+            variant_title: '',
+            quantity: 1,
+            price: '99.00',
+          },
+        ],
+      }),
+    );
+    let saved = await orderOf(id);
+    assert.deepEqual(
+      saved.items.map((item) => item.state),
+      ['pending', 'pending'],
+    );
+
+    const list = await admin.api.get('/shopify/skus?state=waiting');
+    assert.equal(list.status, 200);
+    const pillow = list.body.data.skus.find((sku) => sku.sku === 'SF-NEW1');
+    const wrap = list.body.data.skus.find((sku) => sku.sku === 'GIFT-WRAP');
+    assert.ok(pillow && wrap);
+    const counts = await admin.api.get('/service/counts');
+    assert.ok(counts.body.data.shopifySkus >= 2);
+
+    const made = await admin.api.post(`/shopify/skus/${pillow.id}/product`, {
+      name: 'Cloud Pillow',
+      category: 'pillow',
+      warrantyMonths: 12,
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.equal(made.body.data.sku.product.warrantyMonths, 12);
+    const none = await admin.api.patch(`/shopify/skus/${wrap.id}`, { noWarranty: true });
+    assert.equal(none.status, 200);
+
+    saved = await orderOf(id);
+    assert.deepEqual(
+      saved.items.map((item) => item.state),
+      ['warranty', 'no_warranty'],
+    );
+    assert.equal(saved.items[0].warranties.length, 1);
+  });
+
+  it('a CCE can see the list but not change it', async () => {
+    assert.equal((await cce.api.get('/shopify/skus')).status, 200);
+    const entry = await models.ShopifySku.findOne().lean();
+    assert.equal((await cce.api.patch(`/shopify/skus/${entry._id}`, { noWarranty: true })).status, 403);
+  });
+});
+
+describe('Orders without a phone', () => {
+  it('are kept and flagged; adding the customer registers the warranties', async () => {
+    const id = nextId();
+    const order = restOrder({ id, phone: '' });
+    order.billing_address.phone = null;
+    order.shipping_address.phone = null;
+    await deliverAndApply(order);
+    let saved = await orderOf(id);
+    assert.equal(saved.customer, null);
+    assert.deepEqual(saved.flags, ['no_phone']);
+    assert.equal(saved.items[0].state, 'no_customer');
+
+    const list = await admin.api.get('/shopify/orders/no-customer');
+    assert.ok(list.body.data.orders.some((o) => o.number === `#${id}`));
+    const customer = await admin.api.post('/customers', { name: 'Walk In Buyer', phone: nextPhone() });
+    const res = await admin.api.post(`/shopify/orders/${saved._id}/customer`, {
+      customerId: customer.body.data.customer.id,
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    saved = await orderOf(id);
+    assert.deepEqual(saved.flags, []);
+    assert.equal(saved.items[0].warranties.length, 2);
+  });
+});
+
+describe('Where orders show', () => {
+  it("on the customer's page, without contact details", async () => {
+    const phone = nextPhone();
+    const order = restOrder({ phone });
+    await deliverAndApply(order);
+    const saved = await orderOf(order.id);
+    const res = await cce.api.get(`/customers/${saved.customer}/orders`);
+    assert.equal(res.status, 200);
+    const [shown] = res.body.data.orders;
+    assert.equal(shown.number, `#${order.id}`);
+    assert.equal(shown.items[0].warranties.length, 2);
+    assert.match(shown.items[0].warranties[0].code, /^W-\d{6}$/);
+    assert.equal(shown.adminUrl, `https://admin.shopify.com/store/demo-store/orders/${order.id}`);
+    const text = JSON.stringify(res.body);
+    assert.ok(!text.includes('98765') && !text.includes('example.com') && !text.includes('Example Road'));
+  });
+
+  it('on a lead with the same phone, which keeps its status', async () => {
+    const phone = nextPhone();
+    const lead = await admin.api.post('/leads', { name: 'Online Shopper', phone, brand: 'springfit' });
+    assert.equal(lead.status, 201, JSON.stringify(lead.body));
+    const leadId = lead.body.data.lead.id;
+    const statusBefore = lead.body.data.lead.status;
+    const order = restOrder({ phone });
+    await deliverAndApply(order);
+    const res = await admin.api.get(`/leads/${leadId}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.lead.purchases.length, 1);
+    assert.equal(res.body.data.lead.purchases[0].number, `#${order.id}`);
+    assert.equal(res.body.data.lead.status, statusBefore);
+  });
+
+  it('the timeline names the order, never the buyer contact', async () => {
+    const events = await models.ServiceEvent.find({
+      type: { $in: ['order_received', 'order_updated', 'customer_created'] },
+    }).lean();
+    const text = JSON.stringify(events);
+    assert.ok(events.length > 0);
+    assert.ok(!text.includes('98765') && !text.includes('@example.com'));
+  });
+});
+
+describe('Catch-up sync through the Admin API', () => {
+  const gqlOrder = (id, phone) => ({
+    id: `gid://shopify/Order/${id}`,
+    legacyResourceId: String(id),
+    name: `#${id}`,
+    createdAt: '2026-12-01T05:00:00Z',
+    processedAt: '2026-12-01T05:00:00Z',
+    updatedAt: '2026-12-01T06:00:00Z',
+    cancelledAt: null,
+    displayFinancialStatus: 'PAID',
+    displayFulfillmentStatus: 'FULFILLED',
+    currentTotalPriceSet: { shopMoney: { amount: '12000.0', currencyCode: 'INR' } },
+    phone: null,
+    email: 'synced@example.com',
+    customer: { displayName: 'Synced Buyer' },
+    billingAddress: {
+      name: 'Synced Buyer',
+      address1: '2 Example Lane',
+      city: 'Mumbai',
+      province: 'Maharashtra',
+      zip: '400050',
+      phone,
+    },
+    shippingAddress: null,
+    lineItems: {
+      pageInfo: { hasNextPage: false, endCursor: null },
+      nodes: [
+        {
+          id: `gid://shopify/LineItem/${id}1`,
+          sku: 'SF-OP6',
+          title: 'Ortho Plus',
+          variantTitle: '72x36x6',
+          quantity: 1,
+          currentQuantity: 1,
+          originalUnitPriceSet: { shopMoney: { amount: '12000.0' } },
+        },
+      ],
+    },
+  });
+
+  it('counts first without saving, then brings in every page once (waiting out a throttle)', async () => {
+    fake.state.orders = Array.from({ length: 23 }, (_, i) => gqlOrder(900000 + i, nextPhone()));
+    const store = {
+      domain: SHOP,
+      brand: 'springfit',
+      clientId: 'democlientid000000000001',
+      clientSecret: SECRET,
+    };
+
+    const counted = await sync.syncStore(store, { apply: false });
+    assert.equal(counted.orders, 23);
+    assert.equal(counted.created, 23);
+    assert.equal(counted.newCustomers, 23);
+    assert.equal(await models.Order.countDocuments({ shopifyId: /^9000/ }), 0, 'counting saves nothing');
+
+    fake.state.throttleOnce = true;
+    const applied = await sync.syncStore(store);
+    assert.equal(applied.created, 23);
+    const again = await sync.syncStore(store);
+    assert.equal(again.unchanged, 23);
+    assert.equal(await models.Order.countDocuments({ shopifyId: /^9000/ }), 23);
+    assert.equal(await models.Warranty.countDocuments({ importKey: /:9000/ }), 23);
+  });
+
+  it('adds missing webhooks, and only runs a catch-up for a connected store that nobody else is running', async () => {
+    const store = {
+      domain: SHOP,
+      brand: 'springfit',
+      clientId: 'democlientid000000000001',
+      clientSecret: SECRET,
+    };
+    const skipped = await sync.catchUpStore(store);
+    assert.equal(skipped.skipped, 'not_connected');
+
+    const created = await sync.ensureSubscriptions(store);
+    assert.deepEqual(created, ['ORDERS_CREATE', 'ORDERS_UPDATED']);
+    assert.deepEqual(await sync.ensureSubscriptions(store), []);
+    assert.ok(
+      fake.state.subscriptions.every((s) => s.uri === 'https://crm.demo.test/api/v1/webhooks/shopify'),
+    );
+
+    await sync.markConnected(SHOP, new Date(Date.now() - 60 * 60 * 1000));
+    fake.state.subscriptions = []; // Shopify removed them after failed deliveries
+    const result = await sync.catchUpStore(store);
+    assert.equal(result.orders, 23);
+    assert.equal(fake.state.subscriptions.length, 2, 'webhooks put back');
+
+    await models.ShopifyStoreState.updateOne(
+      { store: SHOP },
+      { $set: { lockedUntil: new Date(Date.now() + 60_000) } },
+    );
+    assert.equal((await sync.catchUpStore(store)).skipped, 'locked');
+  });
+
+  it('shows each store on Admin -> Integrations', async () => {
+    await models.ShopifyStoreState.updateOne({ store: SHOP }, { $set: { lockedUntil: null } });
+    const superAdmin = await server.signedIn({ role: 'super-admin' });
+    const res = await superAdmin.api.get('/integrations/shopify');
+    assert.equal(res.status, 200);
+    const [store] = res.body.data.stores;
+    assert.equal(store.domain, SHOP);
+    assert.equal(store.connected, true);
+    assert.ok(store.orders > 23);
+    assert.ok(!JSON.stringify(res.body).includes(SECRET));
+    assert.equal((await admin.api.get('/integrations/shopify')).status, 403);
+  });
+});

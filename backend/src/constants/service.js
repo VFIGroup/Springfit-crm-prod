@@ -17,6 +17,7 @@ export const CUSTOMER_SOURCES = Object.freeze([
   { key: 'ticket', label: 'From a ticket' },
   { key: 'warranty', label: 'Warranty registration' },
   { key: 'lead', label: 'From a sale lead' },
+  { key: 'shopify', label: 'Online store order' },
 ]);
 export const CUSTOMER_SOURCE_KEYS = keys(CUSTOMER_SOURCES);
 
@@ -69,8 +70,37 @@ export const WARRANTY_CHANNELS = Object.freeze([
   { key: 'dealer', label: 'Dealer' },
   { key: 'website', label: 'Website' },
   { key: 'replacement', label: 'Replacement' },
+  { key: 'shopify', label: 'Online store' },
 ]);
 export const WARRANTY_CHANNEL_KEYS = keys(WARRANTY_CHANNELS);
+
+// ---- Online store orders (Shopify) ---------------------------------------------------------
+
+/**
+ * What happened to each item of an order:
+ *   pending      its product isn't known yet (map the SKU under Products -> Shopify items)
+ *   unpaid       product known; the warranty starts once the order is paid or shipped
+ *   no_customer  ready, but the order has no usable phone number to make the customer from
+ *   warranty     registered (one warranty per unit)
+ *   no_warranty  the product carries no warranty (marked on its SKU)
+ *   cancelled    the order (or this item) was cancelled or refunded
+ */
+export const ORDER_ITEM_STATES = Object.freeze([
+  { key: 'pending', label: 'Product not linked', tone: 'sun' },
+  { key: 'unpaid', label: 'Waiting for payment', tone: 'sky' },
+  { key: 'no_customer', label: 'Needs the buyer', tone: 'sun' },
+  { key: 'warranty', label: 'Warranty registered', tone: 'mint' },
+  { key: 'no_warranty', label: 'No warranty', tone: 'neutral' },
+  { key: 'cancelled', label: 'Cancelled', tone: 'neutral' },
+]);
+export const ORDER_ITEM_STATE_KEYS = keys(ORDER_ITEM_STATES);
+
+/** Flags on an order that need a person: no usable phone, or a cancelled warranty still in use. */
+export const ORDER_FLAGS = Object.freeze([
+  { key: 'no_phone', label: 'No phone number' },
+  { key: 'check_warranty', label: 'Cancelled, but a warranty is in use' },
+]);
+export const ORDER_FLAG_KEYS = keys(ORDER_FLAGS);
 
 // ---- Tickets --------------------------------------------------------------------------------
 
@@ -138,6 +168,27 @@ export const TICKET_RESOLUTIONS = Object.freeze([
   { key: 'other', label: 'Other' },
 ]);
 export const TICKET_RESOLUTION_KEYS = keys(TICKET_RESOLUTIONS);
+
+/** Tabs on the Tickets page. */
+export const TICKET_VIEWS = Object.freeze(['mine', 'queue', 'waiting', 'overdue', 'open', 'closed', 'all']);
+
+/** How a logged call went. A call (either way) is the first response to the customer. */
+export const TICKET_CALL_OUTCOMES = Object.freeze([
+  { key: 'reached', label: 'Spoke to the customer' },
+  { key: 'no_answer', label: 'No answer' },
+  { key: 'busy', label: 'Busy or switched off' },
+  { key: 'callback', label: 'Asked to call back' },
+]);
+export const TICKET_CALL_OUTCOME_KEYS = keys(TICKET_CALL_OUTCOMES);
+
+/** Channels where the customer is talking to us as the ticket is logged (counts as first response). */
+export const TICKET_LIVE_CHANNELS = Object.freeze(['phone', 'ivr', 'walk_in']);
+
+/** Who a new ticket goes to. A person's id is also accepted (managers). */
+export const TICKET_ASSIGN_MODES = Object.freeze(['me', 'queue', 'auto']);
+
+/** Customer emails about tickets (and later claims). */
+export const CUSTOMER_EMAIL_KINDS = Object.freeze(['ticket_logged', 'ticket_closed']);
 
 // ---- Warranty claims ------------------------------------------------------------------------
 

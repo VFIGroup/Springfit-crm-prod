@@ -25,7 +25,7 @@ export const warrantyIdSchema = { params: idParams('Warranty id') };
 
 // ---- Customers ----
 
-const customerFields = {
+export const customerFields = {
   name: text(120).min(1, 'Name is required'),
   phone: text(32).min(1, 'Phone number is required'),
   altPhone: text(32).optional(),
@@ -127,7 +127,7 @@ export const importCustomersSchema = {
 
 // ---- Products ----
 
-const productFields = {
+export const productFields = {
   brand,
   code: text(40).optional(),
   name: text(120).min(1, 'Name is required'),

@@ -77,6 +77,10 @@ export async function startTestServer({ env = {} } = {}) {
     outbox.push({ type: 'notice', to: user.email, ...notice });
     return true;
   });
+  mock.method(emailService, 'sendCustomerEmail', async (recipient, message) => {
+    outbox.push({ type: 'customer-email', to: recipient.email, ...message });
+    return true;
+  });
   mock.method(emailService, 'sendVisitSchedule', async (user, schedule) => {
     outbox.push({ type: 'visit-schedule', to: user.email, ...schedule });
     return true;

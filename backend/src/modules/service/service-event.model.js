@@ -18,7 +18,22 @@ export const SERVICE_EVENT_TYPES = Object.freeze([
   'warranty_voided',
   'warranty_cancelled',
   'warranty_replaced',
-  // Tickets and claims (later stages) add their own types here.
+  'ticket_created',
+  'ticket_assigned',
+  'ticket_taken',
+  'ticket_updated',
+  'ticket_note',
+  'ticket_call',
+  'ticket_waiting',
+  'ticket_resumed',
+  'ticket_escalated',
+  'ticket_closed',
+  'ticket_reopened',
+  'ticket_attachment',
+  'email_sent',
+  'order_received',
+  'order_updated',
+  // Claims (stage 3) add their own types here.
 ]);
 
 const serviceEventSchema = new mongoose.Schema({

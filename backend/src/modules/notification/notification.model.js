@@ -15,6 +15,9 @@ export const NOTIFICATION_TYPES = Object.freeze({
   BEAT_PLAN_SUBMITTED: 'beat_plan_submitted',
   BEAT_PLAN_APPROVED: 'beat_plan_approved',
   BEAT_PLAN_REJECTED: 'beat_plan_rejected',
+  TICKET_ASSIGNED: 'ticket_assigned',
+  TICKET_ESCALATED: 'ticket_escalated',
+  TICKET_REOPENED: 'ticket_reopened',
 });
 
 const KEEP_DAYS = 90;
