@@ -11,12 +11,18 @@
  *
  * Products are grouped by name, so a draft and a live copy of the same product make one row.
  * A store without `read_products` keeps the name-only grouping (shopify.groups.js).
+ *
+ * Each such product is also a catalog product (Products -> Catalog, `source: 'shopify'`), made
+ * without a warranty term; its codes are linked to it, and its orders get their warranties once
+ * someone sets the term. Gift cards are left out (they wait for "No warranty").
  */
 import { logger } from '#config/logger.js';
+import { Product } from '#modules/customer/product.model.js';
+import { escapeRegex } from '#utils/string.js';
 import { shopifyGraphql } from './shopify.client.js';
 import { categoryOf, groupKeyOf, productNameOf } from './shopify.groups.js';
-import { ShopifyProduct, ShopifyStoreState } from './shopify.models.js';
-import { skuKeyFor } from './shopify.orders.js';
+import { ShopifyProduct, ShopifySku, ShopifyStoreState } from './shopify.models.js';
+import { applyResolvedSoon, skuKeyFor } from './shopify.orders.js';
 
 const PRODUCTS = `query($after: String) { products(first: 100, after: $after) {
   pageInfo { hasNextPage endCursor } nodes { id title productType status } } }`;
@@ -79,7 +85,99 @@ export async function syncProducts(store) {
     { $set: { productsSyncedAt: now } },
     { upsert: true },
   );
-  return { products: products.length, variants: variants.length };
+  forgetCatalogIndex();
+  const catalog = await syncCatalog(store.brand);
+  return { products: products.length, variants: variants.length, ...catalog };
+}
+
+/**
+ * Makes a catalog product for each of the brand's Shopify products (one per name), and links the
+ * brand's waiting codes to them. A product already in the catalog under the same name is used
+ * (and remembered) instead of a new one. Names and terms set by staff are never overwritten.
+ */
+export async function syncCatalog(brand) {
+  const index = await loadProductIndex([brand]);
+  const rows = [...(index.rows.get(brand)?.values() ?? [])].filter((row) => !row.giftCard);
+  let added = 0;
+  for (const row of rows) {
+    if (await Product.exists({ brand, shopifyKey: row.key })) continue;
+    const sameName = await Product.findOneAndUpdate(
+      { brand, shopifyKey: null, name: new RegExp(`^${escapeRegex(row.name)}$`, 'i') },
+      { $set: { shopifyKey: row.key } },
+    );
+    if (sameName) continue;
+    try {
+      await Product.create({
+        brand,
+        name: row.name,
+        category: row.category,
+        source: 'shopify',
+        shopifyKey: row.key,
+        warrantyMonths: null,
+        fullCoverMonths: null,
+      });
+      added += 1;
+    } catch (error) {
+      if (error?.code !== 11000) throw error; // another run made it first
+    }
+  }
+  const linked = await linkShopifyCodes(brand, index);
+  if (added || linked)
+    logger.info(`Shopify ${brand}: ${added} product(s) added to the catalog, ${linked} code(s) linked`);
+  if (linked) applyResolvedSoon();
+  return { added, linked };
+}
+
+/** Links the brand's waiting codes that belong to a Shopify product to its catalog product. */
+async function linkShopifyCodes(brand, index) {
+  const products = new Map(
+    (
+      await Product.find({ brand, shopifyKey: { $ne: null } })
+        .select('_id shopifyKey')
+        .lean()
+    ).map((product) => [product.shopifyKey, product._id]),
+  );
+  const waiting = await ShopifySku.find({ brand, product: null, noWarranty: false })
+    .select('_id brand sku skuKey title')
+    .lean();
+  let linked = 0;
+  for (const entry of waiting) {
+    const row = rowOf(index, entry);
+    const productId = row.shopify && !row.giftCard ? products.get(row.key) : null;
+    if (!productId) continue;
+    const done = await ShopifySku.updateOne(
+      { _id: entry._id, product: null, noWarranty: false },
+      { $set: { product: productId, auto: true } },
+    );
+    linked += done.modifiedCount;
+  }
+  return linked;
+}
+
+let catalogIndex = { at: 0, index: null, products: null };
+const forgetCatalogIndex = () => {
+  catalogIndex = { at: 0, index: null, products: null };
+};
+
+/**
+ * The catalog product a new code belongs to through its Shopify product (used when an order
+ * brings a code not seen before), or null. The index is kept for five minutes.
+ */
+export async function catalogProductFor(entry) {
+  if (!catalogIndex.index || Date.now() - catalogIndex.at > 5 * 60 * 1000) {
+    const [index, products] = await Promise.all([
+      loadProductIndex(),
+      Product.find({ shopifyKey: { $ne: null } }).lean(),
+    ]);
+    catalogIndex = {
+      at: Date.now(),
+      index,
+      products: new Map(products.map((product) => [`${product.brand}|${product.shopifyKey}`, product])),
+    };
+  }
+  const row = rowOf(catalogIndex.index, entry);
+  if (!row.shopify || row.giftCard) return null;
+  return catalogIndex.products.get(`${entry.brand}|${row.key}`) ?? null;
 }
 
 /** Refreshes products for every connected store; a store without the permission is skipped. */
@@ -161,6 +259,7 @@ export function buildProductIndex(products) {
         key,
         name: productNameOf(product.title) || product.title,
         category: categoryOf(`${product.productType} ${product.title}`),
+        giftCard: /gift\s*card/i.test(`${product.productType} ${product.title}`),
         status: product.status,
         words: key.split(' '),
       });

@@ -200,7 +200,10 @@ async function products() {
       const result = await syncProducts(store);
       if (result.skipped)
         info('Not allowed to read products: add read_products to the app, release, approve in the store.');
-      else ok(`${result.products} products, ${result.variants} sizes read`);
+      else {
+        ok(`${result.products} products, ${result.variants} sizes read`);
+        ok(`Catalog: ${result.added} product(s) added, ${result.linked} item code(s) linked`);
+      }
     } catch (error) {
       bad(error.message);
     }

@@ -87,6 +87,7 @@ export const WARRANTY_CHANNEL_KEYS = keys(WARRANTY_CHANNELS);
  */
 export const ORDER_ITEM_STATES = Object.freeze([
   { key: 'pending', label: 'Product not linked', tone: 'sun' },
+  { key: 'no_term', label: 'Waiting for warranty', tone: 'sun' }, // product has no term yet
   { key: 'unpaid', label: 'Waiting for payment', tone: 'sky' },
   { key: 'no_customer', label: 'Needs the buyer', tone: 'sun' },
   { key: 'warranty', label: 'Warranty registered', tone: 'mint' },

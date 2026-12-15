@@ -108,7 +108,12 @@ async function skuInfo(brand, items, { seen = false } = {}) {
     if (entry.product || entry.noWarranty) continue;
     const item = firstByKey.get(entry.skuKey);
     matcher ??= await productMatcher();
-    const product = matcher.find(brand, { code: item.sku, name: item.title, size: item.variant });
+    let product = matcher.find(brand, { code: item.sku, name: item.title, size: item.variant });
+    if (!product) {
+      // Through the store's Shopify product (imported lazily: that module uses this one).
+      const { catalogProductFor } = await import('./shopify.products.js');
+      product = await catalogProductFor({ ...entry, brand });
+    }
     if (product) {
       await ShopifySku.updateOne(
         { _id: entry._id, product: null },
@@ -167,6 +172,7 @@ export async function reconcileOrder(orderId) {
       item.state = 'cancelled';
     else if (info?.noWarranty) item.state = 'no_warranty';
     else if (!product) item.state = 'pending';
+    else if (!product.warrantyMonths) item.state = 'no_term';
     else if (!due) item.state = 'unpaid';
     else if (!order.customer) item.state = 'no_customer';
     else {
@@ -395,9 +401,13 @@ export async function linkWaitingSkus() {
 
 // ---- Items whose code was linked: apply them in the background ----
 
-/** Orders with an item still waiting on a code that now has a product or "no warranty". */
+/**
+ * Orders with an item still waiting (no product, or a product without a term) on a code that now
+ * has a product with a term, or "no warranty".
+ */
 async function resolvedItemsFilter() {
-  const resolved = await ShopifySku.find({ $or: [{ product: { $ne: null } }, { noWarranty: true }] })
+  const withTerm = await Product.find({ warrantyMonths: { $ne: null } }).distinct('_id');
+  const resolved = await ShopifySku.find({ $or: [{ product: { $in: withTerm } }, { noWarranty: true }] })
     .select('brand skuKey')
     .lean();
   if (resolved.length === 0) return null;
@@ -406,7 +416,7 @@ async function resolvedItemsFilter() {
   return {
     $or: [...byBrand].map(([brand, skuKeys]) => ({
       brand,
-      items: { $elemMatch: { state: 'pending', skuKey: { $in: skuKeys } } },
+      items: { $elemMatch: { state: { $in: ['pending', 'no_term'] }, skuKey: { $in: skuKeys } } },
     })),
   };
 }

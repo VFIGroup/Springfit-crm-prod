@@ -488,6 +488,24 @@ describe('Importing customers', () => {
     assert.ok(after.emailEnc);
   });
 
+  it('a product whose warranty is not set yet (from Shopify) is an error, not a warranty', async () => {
+    const { Product } = await import('#modules/customer/product.model.js');
+    await Product.create({
+      brand: 'springfit',
+      name: 'Quiet Cloud',
+      source: 'shopify',
+      shopifyKey: 'quiet cloud',
+    });
+    const check = await admin.api.post('/customers/import', {
+      rows: [row({ product: 'Quiet Cloud' })],
+      startRow: 2,
+    });
+    assert.equal(check.status, 200, JSON.stringify(check.body));
+    const [result] = check.body.data.results;
+    assert.equal(result.outcome, 'error');
+    assert.match(result.errors.join(' '), /no warranty set yet/);
+  });
+
   it('names the right spreadsheet row in errors, across chunks', async () => {
     const res = await admin.api.post('/customers/import', {
       rows: [row(), row({ phone: '12' }), row({ purchaseDate: 'next week' }), row({ brand: 'Acme' })],

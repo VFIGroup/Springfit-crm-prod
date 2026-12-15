@@ -101,7 +101,10 @@ function readRow(row, { defaultBrand, products, findDealer, today }) {
   let product = brand ? products.find(brand, { code: productCode, name: productName, size }) : null;
   let snapshot = null;
   let unknownProduct = null;
-  if (product) {
+  if (product && !product.warrantyMonths) {
+    errors.push(`"${product.name}" has no warranty set yet: set it under Products`);
+    product = null;
+  } else if (product) {
     snapshot = {
       name: product.name,
       code: product.code ?? '',

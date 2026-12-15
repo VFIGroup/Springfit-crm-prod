@@ -88,6 +88,8 @@ async function productFor(brand, { productId, product }) {
   if (productId) {
     const found = await Product.findById(productId).lean();
     if (!found || found.brand !== brand) throw invalid('productId', 'Pick a product of this brand');
+    if (!found.warrantyMonths)
+      throw invalid('productId', `${found.name} has no warranty set yet. Set it under Products first.`);
     return {
       product: found._id,
       productSnapshot: {

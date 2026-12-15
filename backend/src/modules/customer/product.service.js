@@ -20,7 +20,7 @@ function codeTaken() {
 }
 
 function checkCover(warrantyMonths, fullCoverMonths) {
-  if (fullCoverMonths > warrantyMonths) {
+  if (warrantyMonths && fullCoverMonths && fullCoverMonths > warrantyMonths) {
     throw ApiError.badRequest('Validation failed', {
       code: 'VALIDATION_ERROR',
       details: [{ field: 'fullCoverMonths', message: "Can't be longer than the warranty" }],
@@ -33,6 +33,8 @@ export async function listProducts(_actor, query) {
   if (query.brand) filter.brand = query.brand;
   if (query.category) filter.category = query.category;
   if (query.active !== undefined) filter.active = query.active;
+  if (query.term === 'missing') filter.warrantyMonths = null;
+  else if (query.term === 'set') filter.warrantyMonths = { $ne: null };
   const q = query.q?.trim();
   if (q) {
     const pattern = new RegExp(escapeRegex(q), 'i');
@@ -65,13 +67,17 @@ export async function createProduct(_actor, body) {
 export async function updateProduct(_actor, id, updates) {
   const product = await Product.findById(id);
   if (!product) throw ApiError.notFound('Product not found');
+  const termBefore = product.warrantyMonths;
   const next = { ...updates };
   if (updates.code !== undefined) next.codeKey = codeKeyFor(updates.code);
   if (updates.aliases) next.aliases = [...new Set(updates.aliases.map(nameKey).filter(Boolean))];
   product.set(next);
   // A shorter term pulls the free-replacement months down with it.
   if (updates.warrantyMonths !== undefined && updates.fullCoverMonths === undefined) {
-    product.fullCoverMonths = Math.min(product.fullCoverMonths, product.warrantyMonths);
+    product.fullCoverMonths = Math.min(
+      product.fullCoverMonths ?? product.warrantyMonths,
+      product.warrantyMonths,
+    );
   }
   checkCover(product.warrantyMonths, product.fullCoverMonths);
   try {
@@ -79,6 +85,14 @@ export async function updateProduct(_actor, id, updates) {
   } catch (error) {
     if (error?.code === 11000) throw codeTaken();
     throw error;
+  }
+  // A product that just got its term: its online orders waiting for it get their warranties
+  // (in the background). Imported lazily: the Shopify module itself uses the catalog.
+  if (!termBefore && product.warrantyMonths) {
+    const { applyResolvedSoon } = await import('#modules/integration/shopify/shopify.orders.js');
+    const { forgetWaitingCount } = await import('#modules/integration/shopify/shopify.service.js');
+    forgetWaitingCount();
+    applyResolvedSoon();
   }
   return toProductDTO(product);
 }

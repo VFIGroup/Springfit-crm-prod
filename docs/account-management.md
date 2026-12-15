@@ -209,8 +209,18 @@ in any order):
      size is that product's name: the same words, allowing one typo ("Orginal"), a short form
      ("Ortho" for "Orthopedic"), or missing words that fit only one product ("Advance Protector").
      Anything less certain keeps its own row. Rows are by product name, so a draft and a live
-     copy make one row. Shopify has no warranty field, so warranties are still set by staff.
-     A store without `read_products` keeps the name-only rows.
+     copy make one row. A store without `read_products` keeps the name-only rows.
+   - **Catalog from Shopify:** each such product (gift cards left out) is also a catalog product
+     (`source: 'shopify'`, `shopifyKey` = its name key), made **without a warranty term**
+     (`warrantyMonths: null`; Shopify has no warranty field). A catalog product with the same
+     name is adopted instead of a duplicate; names and terms set by staff are never overwritten.
+     The brand's codes of that product are linked to it (also a new code from an order, through
+     `catalogProductFor`). Their items wait as `no_term` ("Waiting for warranty"). When staff set
+     the term (Catalog → edit, or **Set warranty** on the Shopify items row, which edits the same
+     product), the waiting orders get their warranties in the background.
+   - A product without a term can't be picked when registering a warranty by hand, and the
+     customer import reports it as an error. A Shopify items row linked to such a product can
+     still be set to another product or **No warranty**.
    - The orders are updated in the background (`applyResolvedSoon` in `shopify.orders.js`): the
      page shows "Creating warranties: N orders to go" until done. The catch-up runs it again, so
      a restart in the middle is picked up.
@@ -277,7 +287,8 @@ SHOPIFY_WEBHOOK_URL=...            # optional; default CLIENT_URL + /api/v1/webh
    - `npm run shopify -- sync`: only counts past orders.
    - `npm run shopify -- sync --apply`: brings them in.
    - `status` and `retry` show and re-run failed deliveries.
-   - `npm run shopify -- products`: reads the store's products now (also done at each catch-up).
+   - `npm run shopify -- products`: reads the store's products now and updates the catalog (also
+     done at each catch-up).
 5. Under **Products → Shopify items → By product**, set each product's warranty (all its sizes at
    once), or mark it **No warranty**. **Each code** still links codes one by one.
 
@@ -425,7 +436,10 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
   sizes, a whole group to a new or existing product, ticked spelling variants, hand-made links
   kept, no warranty and undo, managers only), Shopify products (codes by SKU, typed sizes by name,
   typo and short form, unsure names kept apart, a draft and live copy as one row, no
-  `read_products`), orders without a phone, customer
+  `read_products`; catalog products without a term, linked codes, a new order waits as
+  `no_term`, setting the term registers them, a second read changes nothing, gift cards left
+  out, no hand registration before the term, the row can still go to "No warranty"), orders
+  without a phone, customer
   orders and lead note without contacts, sync counts then applies every page (throttle), webhooks
   put back, lease, store status.
 - `backend/tests/shopify-install.test.js` (a fake Shopify): install link refused when unsigned, for
@@ -463,3 +477,6 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
   until the partner identity check is done.
 - **2026-12-15**: Shopify items rows follow each store's **product list** (`read_products`): codes
   by SKU, typed custom sizes by name; `npm run shopify -- products`.
+- **2026-12-15**: Shopify products are added to the **Catalog** without a warranty ("Warranty not
+  set" filter); setting the term on the product registers its online orders. Catalog products may
+  now have no term (`warrantyMonths: null`), and the order item state `no_term` is new.

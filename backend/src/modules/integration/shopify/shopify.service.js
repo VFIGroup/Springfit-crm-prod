@@ -71,21 +71,27 @@ export async function listSkus(_actor, { state = 'waiting', brand, q }) {
 
 let waitingCache = { at: 0, count: 0 };
 
+/** Catalog products still without a warranty term (Shopify products nobody has set yet). */
+const productsWithoutTerm = () => Product.find({ warrantyMonths: null }).distinct('_id');
+
 /**
  * How many products (all sizes together) wait for a warranty decision: the menu badge. Counted
  * from the codes, at most once a minute, as every signed-in page asks for it.
  */
 export async function waitingProductCount() {
   if (Date.now() - waitingCache.at < 60 * 1000) return waitingCache.count;
+  const noTerm = await productsWithoutTerm();
   const [entries, index] = await Promise.all([
-    ShopifySku.find(STATE_FILTERS.waiting).select('brand sku skuKey title').lean(),
+    ShopifySku.find({ noWarranty: false, $or: [{ product: null }, { product: { $in: noTerm } }] })
+      .select('brand sku skuKey title')
+      .lean(),
     loadProductIndex(),
   ]);
   const count = new Set(entries.map((entry) => `${entry.brand}|${rowOf(index, entry).key}`)).size;
   waitingCache = { at: Date.now(), count };
   return count;
 }
-const forgetWaitingCount = () => {
+export const forgetWaitingCount = () => {
   waitingCache = { at: 0, count: 0 };
 };
 
@@ -153,12 +159,14 @@ const groupName = (group) =>
  * orders still being updated in the background after a link.
  */
 export async function listGroups(_actor, { state = 'waiting', brand, q }) {
-  const [entries, index] = await Promise.all([
+  const [entries, index, noTermIds] = await Promise.all([
     ShopifySku.find(brand ? { brand } : {})
       .select('brand sku skuKey title product noWarranty orders lastSeenAt')
       .lean(),
     loadProductIndex(brand ? [brand] : undefined),
+    productsWithoutTerm(),
   ]);
+  const noTerm = new Set(noTermIds.map(String));
   const groups = new Map();
   for (const entry of entries) {
     const row = rowOf(index, entry);
@@ -173,6 +181,7 @@ export async function listGroups(_actor, { state = 'waiting', brand, q }) {
         names: new Map(),
         codes: 0,
         waiting: 0,
+        unlinked: 0,
         linked: 0,
       };
       Object.assign(group, {
@@ -189,11 +198,16 @@ export async function listGroups(_actor, { state = 'waiting', brand, q }) {
     if (row.shopify && row.byName) group.typed += 1;
     group.codes += 1;
     group.orders += entry.orders;
+    // Waiting: no product yet, or a product whose warranty term isn't set yet.
     if (entry.product) {
-      group.linked += 1;
       group.products.add(String(entry.product));
+      if (noTerm.has(String(entry.product))) {
+        group.waiting += 1;
+        group.waitingOrders += entry.orders;
+      } else group.linked += 1;
     } else if (!entry.noWarranty) {
       group.waiting += 1;
+      group.unlinked += 1;
       group.waitingOrders += entry.orders;
     }
     const size = entry.title.split(' · ').slice(1).join(' · ');
@@ -233,6 +247,7 @@ export async function listGroups(_actor, { state = 'waiting', brand, q }) {
       typed: group.typed,
       codes: group.codes,
       waitingCodes: group.waiting,
+      unlinkedCodes: group.unlinked,
       orders: group.orders,
       waitingOrders: group.waitingOrders,
       sizes: group.sizes,
@@ -260,8 +275,14 @@ export async function listGroups(_actor, { state = 'waiting', brand, q }) {
 export async function resolveGroups(actor, { brand, keys, action, productId, product }) {
   const wanted = new Set(keys);
   const undo = action === 'undo_no_warranty';
+  // Codes without a product, or linked to a product with no term yet (a Shopify product): a row
+  // can still be set to another product or "no warranty". Codes linked by hand stay as they are.
+  const noTerm = await productsWithoutTerm();
+  const waitingFilter = undo
+    ? { brand, product: null, noWarranty: true }
+    : { brand, noWarranty: false, $or: [{ product: null }, { product: { $in: noTerm } }] };
   const [entries, index] = await Promise.all([
-    ShopifySku.find({ brand, product: null, noWarranty: undo }).select('_id brand sku skuKey title').lean(),
+    ShopifySku.find(waitingFilter).select('_id brand sku skuKey title').lean(),
     loadProductIndex([brand]),
   ]);
   const ids = entries.filter((entry) => wanted.has(rowOf(index, entry).key)).map((entry) => entry._id);
@@ -284,11 +305,11 @@ export async function resolveGroups(actor, { brand, keys, action, productId, pro
     }
     set = { product: linked.id, noWarranty: false };
   } else {
-    set = { noWarranty: !undo };
+    set = undo ? { noWarranty: false } : { noWarranty: true, product: null };
   }
 
   const result = await ShopifySku.updateMany(
-    { _id: { $in: ids }, product: null, noWarranty: undo },
+    { _id: { $in: ids }, ...waitingFilter },
     { $set: { ...set, auto: false, updatedBy: actor.id } },
   );
   forgetWaitingCount();

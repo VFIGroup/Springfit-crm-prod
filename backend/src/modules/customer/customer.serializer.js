@@ -88,6 +88,7 @@ export function toProductDTO(product) {
     mrp: product.mrp ?? null,
     active: product.active !== false,
     aliases: product.aliases ?? [],
+    source: product.source ?? 'manual',
   };
 }
 

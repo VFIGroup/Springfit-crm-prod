@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useProducts, useResolveShopifyGroups, useShopifyGroups } from '../../api/service'
+import { useProducts, useResolveShopifyGroups, useShopifyGroups, useUpdateProduct } from '../../api/service'
 import { SearchField } from '../../components/SearchField'
 import { AlertIcon, BagIcon, CheckCircleIcon } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
@@ -164,7 +164,7 @@ export function ShopifyGroups({ manager }) {
                   {group.sizes.length > 0 && <span className="truncate text-[0.75rem] text-muted">e.g. {group.sizes.join(' · ')}</span>}
                   {group.products.length > 0 && (
                     <span className="text-[0.8125rem] text-ink-2">
-                      → {group.products.map((product) => `${product.name} · ${termLabel(product.warrantyMonths)}`).join(', ')}
+                      → {group.products.map((product) => `${product.name} · ${product.warrantyMonths ? termLabel(product.warrantyMonths) : 'warranty not set'}`).join(', ')}
                     </span>
                   )}
                 </span>
@@ -194,11 +194,18 @@ function GroupWarrantyDialog({ groups, onClose, onDone }) {
   const lookups = useServiceLookups()
   const toast = useToast()
   const resolve = useResolveShopifyGroups()
+  const updateProduct = useUpdateProduct()
   const brand = groups[0].brand
+  // Rows that are Shopify products already in the catalog, still without a warranty: setting the
+  // warranty sets it on those catalog products.
+  const termProducts = useMemo(() => {
+    const termOnly = groups.every((group) => group.unlinkedCodes === 0 && group.products.length > 0 && group.products.every((product) => !product.warrantyMonths))
+    return termOnly ? [...new Map(groups.flatMap((group) => group.products).map((product) => [product.id, product])).values()] : []
+  }, [groups])
   const top = [...groups].sort((a, b) => b.waitingOrders - a.waitingOrders)[0]
   const products = useProducts({ brand, active: true, limit: 500 })
   const existing = useMemo(() => products.data?.products ?? [], [products.data])
-  const [mode, setMode] = useState('new')
+  const [mode, setMode] = useState(termProducts.length ? 'term' : 'new')
   const [form, setForm] = useState({ name: top.name, category: top.category, warrantyMonths: '', fullCoverMonths: '' })
   const [productId, setProductId] = useState('')
   const [problem, setProblem] = useState(null)
@@ -206,14 +213,33 @@ function GroupWarrantyDialog({ groups, onClose, onDone }) {
   const orders = groups.reduce((sum, group) => sum + group.waitingOrders, 0)
   const digits = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value.replace(/\D/g, '').slice(0, 3) }))
   const options = useMemo(
-    () => existing.map((product) => ({ value: product.id, label: `${product.name}${product.size ? ` · ${product.size}` : ''}`, hint: termLabel(product.warrantyMonths), keywords: product.code })),
+    () => existing.map((product) => ({ value: product.id, label: `${product.name}${product.size ? ` · ${product.size}` : ''}`, hint: product.warrantyMonths ? termLabel(product.warrantyMonths) : 'warranty not set', keywords: product.code })),
     [existing],
   )
-  const ready = mode === 'new' ? form.name.trim() && months > 0 : Boolean(productId)
+  const ready = mode === 'term' ? months > 0 : mode === 'new' ? form.name.trim() && months > 0 : Boolean(productId)
+  const busy = resolve.isPending || updateProduct.isPending
+  const views = termProducts.length
+    ? [{ key: 'term', label: 'Set its warranty' }, { key: 'existing', label: 'Another product' }]
+    : existing.length > 0
+      ? [{ key: 'new', label: 'New product' }, { key: 'existing', label: 'Existing product' }]
+      : null
 
-  const save = (event) => {
+  const save = async (event) => {
     event.preventDefault()
     setProblem(null)
+    if (mode === 'term') {
+      try {
+        for (const product of termProducts) {
+          await updateProduct.mutateAsync({ id: product.id, warrantyMonths: months, ...(form.fullCoverMonths ? { fullCoverMonths: Number(form.fullCoverMonths) } : {}) })
+        }
+        toast.success(`${termProducts.length === 1 ? termProducts[0].name : plural(termProducts.length, 'product')}: ${termLabel(months)}`, `Warranties are being created for ${plural(orders, 'order')}.`)
+        onDone()
+        onClose()
+      } catch (error) {
+        setProblem(error.message)
+      }
+      return
+    }
     const body = { brand, keys: groups.map((group) => group.key), action: 'product' }
     if (mode === 'new') {
       body.product = { name: form.name.trim(), category: form.category, warrantyMonths: months }
@@ -236,16 +262,28 @@ function GroupWarrantyDialog({ groups, onClose, onDone }) {
       title="Set warranty"
       description={`${groups.length === 1 ? groups[0].name : plural(groups.length, 'product')} · ${lookups.brand(brand)} · ${plural(orders, 'order')}. Every order gets this warranty from its purchase date.`}
       size="sm"
-      busy={resolve.isPending}
+      busy={busy}
       dismissOnBackdrop={false}
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="group-warranty" disabled={!ready} loading={resolve.isPending}>Save</Button></>}
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="group-warranty" disabled={!ready} loading={busy}>Save</Button></>}
     >
       <form id="group-warranty" onSubmit={save} noValidate className="flex flex-col gap-4">
         {problem && <Alert>{problem}</Alert>}
-        {existing.length > 0 && (
-          <LeadViewTabs label="Product" small value={mode} onChange={setMode} views={[{ key: 'new', label: 'New product' }, { key: 'existing', label: 'Existing product' }]} />
-        )}
-        {mode === 'new' ? (
+        {views && <LeadViewTabs label="Product" small value={mode} onChange={setMode} views={views} />}
+        {mode === 'term' ? (
+          <>
+            <p className="text-[0.8125rem] text-ink-2">
+              In the catalog as <span className="font-semibold">{termProducts.map((product) => product.name).join(', ')}</span> (from Shopify). Its warranty is saved on the product.
+            </p>
+            <div className="grid grid-cols-2 gap-4">
+              <FormField id="group-term-months" label="Warranty, months" hint={months ? termLabel(months) : '120 = 10 years'}>
+                <Input id="group-term-months" inputMode="numeric" value={form.warrantyMonths} onChange={digits('warrantyMonths')} data-autofocus />
+              </FormField>
+              <FormField id="group-term-cover" label="Free replacement, months" hint="Empty = whole warranty">
+                <Input id="group-term-cover" inputMode="numeric" value={form.fullCoverMonths} onChange={digits('fullCoverMonths')} />
+              </FormField>
+            </div>
+          </>
+        ) : mode === 'new' ? (
           <>
             <FormField id="group-name" label="Product name">
               <Input id="group-name" value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} data-autofocus />

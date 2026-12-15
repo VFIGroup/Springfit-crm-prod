@@ -84,7 +84,9 @@ export function ProductDialog({ open, onClose, product, sku }) {
       onClose={onClose}
       title={editing ? `Edit ${product.name}` : 'Add a product'}
       description={
-        editing
+        editing && !product.warrantyMonths
+          ? 'From the Shopify store. Enter its warranty: every online order of it gets its warranty from the purchase date.'
+          : editing
           ? 'Changes apply to warranties registered from now on. Existing warranties keep their term.'
           : sku
             ? `Online orders with “${sku.title || sku.sku}” get this product’s warranty.`
@@ -119,7 +121,7 @@ export function ProductDialog({ open, onClose, product, sku }) {
           <FormField id="product-size" label="Size (optional)" error={errors.size}>
             <Input id="product-size" value={form.size} onChange={set('size')} placeholder="72 x 36 x 6" />
           </FormField>
-          <FormField id="product-months" label="Warranty, months" error={errors.warrantyMonths} hint={months ? termLabel(months) : undefined}>
+          <FormField id="product-months" label="Warranty, months" error={errors.warrantyMonths} hint={months ? termLabel(months) : editing && !product.warrantyMonths ? 'Not set yet: its online orders wait for it' : undefined}>
             <Input id="product-months" inputMode="numeric" value={form.warrantyMonths} onChange={(event) => setForm((c) => ({ ...c, warrantyMonths: event.target.value.replace(/\D/g, '').slice(0, 3) }))} />
           </FormField>
           <FormField id="product-cover" label="Free replacement, months" error={errors.fullCoverMonths} hint="After this, replacements are pro-rata. Empty = whole warranty.">

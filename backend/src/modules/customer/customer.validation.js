@@ -147,6 +147,7 @@ export const listProductsSchema = {
     brand: brand.optional(),
     category: z.enum(PRODUCT_CATEGORY_KEYS).optional(),
     active: flag.optional(),
+    term: z.enum(['set', 'missing']).optional(),
   }),
 };
 

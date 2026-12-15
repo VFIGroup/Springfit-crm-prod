@@ -185,7 +185,7 @@ export function CustomerImportPage() {
 
   const productOptions = (brand) =>
     (products.data?.products ?? [])
-      .filter((product) => product.brand === brand)
+      .filter((product) => product.brand === brand && product.warrantyMonths)
       .map((product) => ({ value: product.id, label: product.size ? `${product.name} · ${product.size}` : product.name, hint: termLabel(product.warrantyMonths), keywords: product.code }))
 
   const checkErrors = check?.results.filter((item) => item.outcome === 'error') ?? []

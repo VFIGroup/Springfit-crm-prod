@@ -33,9 +33,10 @@ export function ProductsPage() {
   const [search, setSearch] = useState('')
   const query = useDebouncedValue(search.trim(), 300)
   const brand = params.get('brand') ?? ''
+  const term = params.get('term') ?? ''
   const page = Number(params.get('page') ?? 1)
   const tab = params.get('tab') === 'shopify' ? 'shopify' : 'catalog'
-  const list = useProducts({ q: query || undefined, brand: brand || undefined, page, limit: 50 }, { enabled: tab === 'catalog' })
+  const list = useProducts({ q: query || undefined, brand: brand || undefined, term: term || undefined, page, limit: 50 }, { enabled: tab === 'catalog' })
   const counts = useServiceCounts()
   const waiting = counts.data?.shopifySkus ?? 0
   const [dialog, setDialog] = useState(null) // 'add' | 'import' | product
@@ -84,11 +85,19 @@ export function ProductsPage() {
             <option value="">All brands</option>
             {(lookups.config?.brands ?? []).map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
           </Select>
+          <Select variant="filter" aria-label="Warranty" value={term} onChange={(event) => setParam({ term: event.target.value })} className="h-10 text-[0.8125rem]" wrapperClassName="w-48">
+            <option value="">Any warranty</option>
+            <option value="missing">Warranty not set</option>
+            <option value="set">Warranty set</option>
+          </Select>
         </div>
+        {manager && term !== 'set' && (data?.products ?? []).some((product) => !product.warrantyMonths) && (
+          <p className="px-5 text-[0.8125rem] text-muted">Products from the Shopify stores come in without a warranty. Open one and enter its warranty: every online order of it then gets its warranty.</p>
+        )}
         {list.isError ? (
           <EmptyState icon={AlertIcon} tone="rose" title="Can’t load products" description={list.error.message} />
         ) : data && data.products.length === 0 ? (
-          <EmptyState icon={BoxIcon} title={query || brand ? 'No products match' : 'No products yet'} description={manager ? 'Add products with their warranty, or import the catalog from a spreadsheet.' : 'Ask a manager to add the product catalog.'} />
+          <EmptyState icon={BoxIcon} title={query || brand || term ? 'No products match' : 'No products yet'} description={manager ? 'Add products with their warranty, or import the catalog from a spreadsheet.' : 'Ask a manager to add the product catalog.'} />
         ) : (
           <div className="overflow-auto px-2 scrollbar-thin lg:min-h-48 lg:flex-1">
             <ul className="flex flex-col md:hidden">
@@ -97,9 +106,15 @@ export function ProductsPage() {
                   <button type="button" disabled={!manager} onClick={() => setDialog(product)} className={cn('flex w-full flex-col gap-1 rounded-xl px-3 py-3 text-left enabled:cursor-pointer enabled:hover:bg-page', focusRing)}>
                     <span className="flex items-start justify-between gap-3">
                       <span className="font-semibold">{product.name}{product.size && <span className="font-normal text-muted"> · {product.size}</span>}</span>
-                      {!product.active && <Pill size="sm">Not sold</Pill>}
+                      <span className="flex flex-none gap-1.5">
+                        {product.source === 'shopify' && <Pill size="sm" tone="sky">Shopify</Pill>}
+                        {!product.active && <Pill size="sm">Not sold</Pill>}
+                      </span>
                     </span>
-                    <span className="text-[0.8125rem] text-ink-2">{lookups.brand(product.brand)} · {termLabel(product.warrantyMonths)}{product.fullCoverMonths < product.warrantyMonths && <span className="text-muted"> (free replacement {termLabel(product.fullCoverMonths)})</span>}</span>
+                    <span className="text-[0.8125rem] text-ink-2">
+                      {lookups.brand(product.brand)} · {product.warrantyMonths ? termLabel(product.warrantyMonths) : <NotSet />}
+                      {product.warrantyMonths > 0 && product.fullCoverMonths < product.warrantyMonths && <span className="text-muted"> (free replacement {termLabel(product.fullCoverMonths)})</span>}
+                    </span>
                   </button>
                 </li>
               ))}
@@ -117,13 +132,13 @@ export function ProductsPage() {
                 {(data?.products ?? []).map((product) => (
                   <tr key={product.id} onClick={() => manager && setDialog(product)} className={cn('transition-colors', manager && 'cursor-pointer hover:bg-page', !product.active && 'opacity-60')}>
                     <td className={cn(cell, 'pl-5')}>
-                      <span className="block font-semibold">{product.name}</span>
+                      <span className="flex items-center gap-2 font-semibold">{product.name}{product.source === 'shopify' && <Pill size="sm" tone="sky">Shopify</Pill>}</span>
                       <span className="text-[0.78125rem] text-muted">{[lookups.category(product.category), product.size, !product.active && 'not sold'].filter(Boolean).join(' · ')}</span>
                     </td>
                     <td className={cn(cell, 'text-ink-2')}>{lookups.brand(product.brand)}</td>
                     <td className={cn(cell, 'text-ink-2 tabular-nums')}>{product.code || '—'}</td>
-                    <td className={cn(cell, 'text-ink-2')}>{termLabel(product.warrantyMonths)}</td>
-                    <td className={cn(cell, 'text-ink-2')}>{termLabel(product.fullCoverMonths)}</td>
+                    <td className={cn(cell, 'text-ink-2')}>{product.warrantyMonths ? termLabel(product.warrantyMonths) : <NotSet />}</td>
+                    <td className={cn(cell, 'text-ink-2')}>{product.warrantyMonths ? termLabel(product.fullCoverMonths) : '—'}</td>
                     <td className={cn(cell, 'text-ink-2 tabular-nums')}>{formatMoney(product.mrp)}</td>
                   </tr>
                 ))}
@@ -143,4 +158,9 @@ export function ProductsPage() {
       {dialog && typeof dialog === 'object' && <ProductDialog open product={dialog} onClose={() => setDialog(null)} />}
     </div>
   )
+}
+
+/** A Shopify product nobody has given a warranty yet. */
+function NotSet() {
+  return <Pill size="sm" tone="sun">Warranty not set</Pill>
 }

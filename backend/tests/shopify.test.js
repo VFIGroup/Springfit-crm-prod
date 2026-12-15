@@ -845,18 +845,20 @@ describe('Products from Shopify (rows by real product)', () => {
     assert.equal(row('Silk Pillow · 17x27').shopify, false);
   });
 
-  it('reads the products, groups codes and hand-typed sizes under them, and links a row in one go', async () => {
+  it('copies Shopify products into the catalog without a warranty; setting it registers their orders', async () => {
     fake.state.products = [
       { id: gid(1), title: 'Springfit Nimbus Ortho Mattress', productType: 'Mattress', status: 'ACTIVE' },
       { id: gid(2), title: 'Nimbus Ortho Mattress', productType: 'Mattress', status: 'DRAFT' },
       { id: gid(3), title: 'Nimbus Soft Mattress', productType: 'Mattress', status: 'ACTIVE' },
+      { id: gid(4), title: 'Springfit Happy Day Gift Card', productType: 'Gift Card', status: 'ACTIVE' },
     ];
     fake.state.variants = [
       { sku: 'SF-NB-K', product: { id: gid(1) } },
       { sku: 'SF-NB-Q', product: { id: gid(2) } },
       { sku: 'SF-NS-K', product: { id: gid(3) } },
+      { sku: 'SF-GIFT', product: { id: gid(4) } },
     ];
-    const ids = [nextId(), nextId(), nextId(), nextId()];
+    const ids = [nextId(), nextId(), nextId(), nextId(), nextId()];
     await deliverAndApply(
       restOrder({ id: ids[0], lines: line(ids[0], 'SF-NB-K', 'Nimbus Ortho Mattress', 'King') }),
     );
@@ -872,31 +874,87 @@ describe('Products from Shopify (rows by real product)', () => {
     const { syncProducts } = await import('#modules/integration/shopify/shopify.products.js');
     const { storeFor } = await import('#modules/integration/shopify/shopify.client.js');
     const result = await syncProducts(storeFor(SHOP));
-    assert.deepEqual(result, { products: 3, variants: 3 });
+    assert.deepEqual(result, { products: 4, variants: 4, added: 2, linked: 3 });
 
-    const list = (await admin.api.get('/shopify/groups?state=waiting&brand=springfit&q=nimbus')).body.data;
-    const ortho = list.groups.find((group) => group.name === 'Nimbus Ortho Mattress');
-    assert.ok(ortho, JSON.stringify(list.groups.map((group) => group.name)));
-    assert.equal(ortho.shopify, true);
-    assert.equal(ortho.waitingCodes, 3, 'two sizes by SKU (live and draft copy) and the typed custom size');
-    assert.equal(ortho.typed, 1);
-    assert.equal(ortho.category, 'mattress');
-    const unsure = list.groups.find((group) => group.name === 'Nimbus Mattress');
+    const catalog = (await admin.api.get('/products?q=nimbus&term=missing')).body.data.products;
+    assert.deepEqual(catalog.map((product) => product.name).sort(), [
+      'Nimbus Ortho Mattress',
+      'Nimbus Soft Mattress',
+    ]);
+    assert.ok(catalog.every((product) => product.source === 'shopify' && product.warrantyMonths === null));
+    assert.equal(
+      (await admin.api.get('/products?q=gift')).body.data.products.length,
+      0,
+      'gift cards stay out',
+    );
+    const ortho = catalog.find((product) => product.name === 'Nimbus Ortho Mattress');
+
+    // A new order of a known size links straight away and waits for the term.
+    await deliverAndApply(
+      restOrder({ id: ids[4], lines: line(ids[4], 'SF-NB-K', 'Nimbus Ortho Mattress', 'King') }),
+    );
+    assert.equal((await orderOf(ids[4])).items[0].state, 'no_term');
+
+    const rows = (await admin.api.get('/shopify/groups?state=waiting&brand=springfit&q=nimbus')).body.data;
+    const row = rows.groups.find((group) => group.name === 'Nimbus Ortho Mattress');
+    assert.ok(row, JSON.stringify(rows.groups.map((group) => group.name)));
+    assert.equal(row.shopify, true);
+    assert.equal(row.waitingCodes, 3, 'two sizes by SKU (live and draft copy) and the typed custom size');
+    assert.equal(row.unlinkedCodes, 0);
+    assert.equal(row.typed, 1);
+    assert.equal(row.products[0].warrantyMonths, null);
+    const unsure = rows.groups.find((group) => group.name === 'Nimbus Mattress');
     assert.equal(unsure?.shopify, false, 'could be either product: its own row');
 
-    const res = await admin.api.post('/shopify/groups/resolve', {
+    // No warranty can be registered by hand for it yet.
+    const early = await admin.api.post('/warranties', {
       brand: 'springfit',
-      keys: [ortho.key],
-      action: 'product',
-      product: { name: ortho.name, category: 'mattress', warrantyMonths: 96 },
+      purchaseDay: '2026-12-01',
+      productId: ortho.id,
+      customer: { name: 'Demo Walkin', phone: nextPhone() },
     });
-    assert.equal(res.status, 200, JSON.stringify(res.body));
-    assert.equal(res.body.data.codes, 3);
+    assert.equal(early.status, 400);
+    assert.match(JSON.stringify(early.body), /no warranty set yet/);
+
+    const set = await admin.api.patch(`/products/${ortho.id}`, { warrantyMonths: 96 });
+    assert.equal(set.status, 200, JSON.stringify(set.body));
     const { applyResolvedSoon } = await import('#modules/integration/shopify/shopify.orders.js');
     await applyResolvedSoon();
-    for (const id of ids.slice(0, 3))
+    for (const id of [ids[0], ids[1], ids[2], ids[4]])
       assert.equal((await orderOf(id)).items[0].state, 'warranty', `order ${id}`);
     assert.equal((await orderOf(ids[3])).items[0].state, 'pending');
+    const linked = (await admin.api.get('/shopify/groups?state=linked&brand=springfit&q=nimbus')).body.data;
+    assert.equal(
+      linked.groups.find((group) => group.name === 'Nimbus Ortho Mattress')?.products[0].warrantyMonths,
+      96,
+    );
+
+    // A second read adds nothing and keeps the term staff set.
+    assert.deepEqual(await syncProducts(storeFor(SHOP)), { products: 4, variants: 4, added: 0, linked: 0 });
+    assert.equal(
+      (await admin.api.get(`/products?q=nimbus%20ortho`)).body.data.products[0].warrantyMonths,
+      96,
+    );
+  });
+
+  it('a row linked to a product without a term can still go to another product or "No warranty"', async () => {
+    const rows = (await admin.api.get('/shopify/groups?state=waiting&brand=springfit&q=nimbus soft')).body
+      .data;
+    assert.equal(rows.groups.length, 0, 'nothing of it was ordered');
+    const id = nextId();
+    await deliverAndApply(restOrder({ id, lines: line(id, 'SF-NS-K', 'Nimbus Soft Mattress', 'King') }));
+    assert.equal((await orderOf(id)).items[0].state, 'no_term');
+    const soft = (await admin.api.get('/shopify/groups?state=waiting&brand=springfit&q=nimbus soft')).body
+      .data.groups[0];
+    const res = await admin.api.post('/shopify/groups/resolve', {
+      brand: 'springfit',
+      keys: [soft.key],
+      action: 'no_warranty',
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const { applyResolvedSoon } = await import('#modules/integration/shopify/shopify.orders.js');
+    await applyResolvedSoon();
+    assert.equal((await orderOf(id)).items[0].state, 'no_warranty');
   });
 
   it('a store whose app may not read products keeps the name-only rows', async () => {
@@ -909,6 +967,6 @@ describe('Products from Shopify (rows by real product)', () => {
       fake.state.denyProducts = false;
     }
     const { ShopifyProduct } = await import('#modules/integration/shopify/shopify.models.js');
-    assert.equal(await ShopifyProduct.countDocuments({ store: SHOP }), 3, 'a refused read removes nothing');
+    assert.equal(await ShopifyProduct.countDocuments({ store: SHOP }), 4, 'a refused read removes nothing');
   });
 });

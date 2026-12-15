@@ -114,7 +114,7 @@ function CodesList({ manager }) {
                 </span>
                 {sku.product && (
                   <span className="flex flex-wrap items-center gap-1.5 text-[0.8125rem] text-ink-2">
-                    → {sku.product.name}{sku.product.size && ` · ${sku.product.size}`} · {termLabel(sku.product.warrantyMonths)}
+                    → {sku.product.name}{sku.product.size && ` · ${sku.product.size}`} · {sku.product.warrantyMonths ? termLabel(sku.product.warrantyMonths) : 'warranty not set'}
                     {sku.auto && <Pill size="sm" tone="sky">matched by itself</Pill>}
                   </span>
                 )}
@@ -152,7 +152,7 @@ function LinkProductDialog({ sku, onClose }) {
       (products.data?.products ?? []).map((product) => ({
         value: product.id,
         label: `${product.name}${product.size ? ` · ${product.size}` : ''}`,
-        hint: termLabel(product.warrantyMonths),
+        hint: product.warrantyMonths ? termLabel(product.warrantyMonths) : 'warranty not set',
         keywords: product.code,
       })),
     [products.data],

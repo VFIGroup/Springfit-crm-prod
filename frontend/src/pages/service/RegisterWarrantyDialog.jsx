@@ -52,7 +52,8 @@ export function RegisterWarrantyDialog({ open, onClose, customer: preset, onSave
   const products = useProducts({ brand, active: 'true', limit: 500 }, { enabled: open })
   const productOptions = useMemo(
     () =>
-      (products.data?.products ?? []).map((product) => ({
+      // A product without a warranty (from a Shopify store, not set yet) can't be registered.
+      (products.data?.products ?? []).filter((product) => product.warrantyMonths).map((product) => ({
         value: product.id,
         label: product.size ? `${product.name} · ${product.size}` : product.name,
         hint: termLabel(product.warrantyMonths),
