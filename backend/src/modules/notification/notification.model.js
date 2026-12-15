@@ -18,6 +18,11 @@ export const NOTIFICATION_TYPES = Object.freeze({
   TICKET_ASSIGNED: 'ticket_assigned',
   TICKET_ESCALATED: 'ticket_escalated',
   TICKET_REOPENED: 'ticket_reopened',
+  TICKET_VISIT_ASSIGNED: 'ticket_visit_assigned',
+  TICKET_VISIT_CHANGED: 'ticket_visit_changed',
+  TICKET_VISIT_UPDATE: 'ticket_visit_update',
+  TICKET_VISIT_REPORTED: 'ticket_visit_reported',
+  TICKET_VISIT_MISSED: 'ticket_visit_missed',
 });
 
 const KEEP_DAYS = 90;

@@ -122,3 +122,28 @@ export const attachmentsSchema = {
   params: idParams('Ticket id'),
   body: z.object({ fileIds: fileIds.min(1, 'Add a file') }),
 };
+
+// ---- Inspection visits (ticket-visit.service.js) ----
+
+const visitDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a day');
+
+export const sendForVisitSchema = {
+  params: idParams('Ticket id'),
+  body: z.object({
+    assignedTo: objectId('Field executive'),
+    plannedDate: visitDay,
+    note: z.string().trim().max(500).optional(),
+  }),
+};
+
+export const changeVisitSchema = {
+  params: idParams('Ticket id'),
+  body: atLeastOneField(
+    z.object({ plannedDate: visitDay.optional(), assignedTo: objectId('Field executive').optional() }),
+  ),
+};
+
+export const cancelVisitSchema = {
+  params: idParams('Ticket id'),
+  body: z.object({ reason: z.string().trim().min(3, 'Say why (3 characters or more)').max(300) }),
+};

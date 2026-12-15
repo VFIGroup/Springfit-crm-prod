@@ -10,17 +10,24 @@ import {
   DEALER_STATUSES,
   DEALER_STATUS_INFO,
   DEALER_TYPE_INFO,
+  INSPECTION_OUTCOMES,
   LOCATION_SOURCES,
   MAX_STOPS_PER_DAY,
   MAX_USABLE_ACCURACY_M,
   SCHEDULE_AHEAD_DAYS,
   VISIT_FREQUENCIES,
+  VISIT_KINDS,
   VISIT_PURPOSES,
   VISIT_SOURCES,
   VISIT_STATUSES,
   VISIT_STATUS_INFO,
   WEEKDAY_INFO,
 } from '#constants/visits.js';
+import {
+  afterTicketCheckIn,
+  afterTicketReported,
+  assertInspectionReady,
+} from '#modules/service/ticket-visit.service.js';
 import { NOTIFICATION_TYPES } from '#modules/notification/notification.model.js';
 import { notify } from '#modules/notification/notification.service.js';
 import { User } from '#modules/user/user.model.js';
@@ -101,8 +108,33 @@ function storeSummary(store) {
   };
 }
 
+/**
+ * A ticket visit in the shop's shape, so lists, maps and emails show it: the customer's name and
+ * city (never their contacts), and the ticket number.
+ */
+function customerSummary(visit) {
+  const customer = visit.customer && typeof visit.customer === 'object' ? visit.customer : null;
+  const ticket = visit.ticket && typeof visit.ticket === 'object' ? visit.ticket : null;
+  return {
+    id: null,
+    code: ticket?.number ?? '',
+    name: customer?.name ?? 'Customer',
+    type: null,
+    status: null,
+    contactName: '',
+    phone: null,
+    address: '',
+    area: '',
+    city: customer?.city ?? '',
+    lat: null,
+    lng: null,
+    customerVisit: true,
+  };
+}
+
 /** The shop's name for messages, whether it's a dealer (populated) or a new store. */
-const shopName = (visit, fallback = 'the shop') => visit.dealer?.name ?? visit.store?.name ?? fallback;
+const shopName = (visit, fallback = 'the shop') =>
+  visit.dealer?.name ?? visit.store?.name ?? (visit.kind === VISIT_KINDS.TICKET ? 'the customer' : fallback);
 
 const minutesBetween = (from, to) =>
   from && to ? Math.max(0, Math.round((new Date(to) - new Date(from)) / 60_000)) : null;
@@ -129,10 +161,25 @@ export function toVisitDTO(visit, settings) {
     purpose: visit.purpose,
     note: visit.note ?? '',
     order: visit.order ?? 0,
+    kind: visit.kind ?? VISIT_KINDS.SHOP,
+    ticket:
+      visit.kind === VISIT_KINDS.TICKET && visit.ticket
+        ? { id: String(visit.ticket._id ?? visit.ticket), number: visit.ticket.number ?? '' }
+        : null,
+    inspection:
+      visit.kind === VISIT_KINDS.TICKET
+        ? {
+            outcome: visit.inspection?.outcome ?? null,
+            reportedAt: visit.inspection?.reportedAt ?? null,
+          }
+        : null,
     assignedTo: personRef(visit.assignedTo),
     team: personRef(visit.team),
-    dealer: dealerSummary(visit.dealer) ??
-      storeSummary(visit.store) ?? { id: visit.dealer ? String(visit.dealer) : null, name: 'Shop' },
+    dealer:
+      visit.kind === VISIT_KINDS.TICKET
+        ? customerSummary(visit)
+        : (dealerSummary(visit.dealer) ??
+          storeSummary(visit.store) ?? { id: visit.dealer ? String(visit.dealer) : null, name: 'Shop' }),
     checkIn: visit.checkIn?.at
       ? {
           ...fix(visit.checkIn),
@@ -185,6 +232,8 @@ function countByStatus(visits) {
 
 const VISIT_POPULATE = [
   { path: 'dealer' },
+  { path: 'ticket', select: 'number' },
+  { path: 'customer', select: 'name city' },
   { path: 'assignedTo', select: 'name' },
   { path: 'team', select: 'name' },
   { path: 'createdBy', select: 'name' },
@@ -195,6 +244,7 @@ const VISIT_POPULATE = [
 export async function getVisitConfig() {
   return {
     visitStatuses: VISIT_STATUS_INFO,
+    inspectionOutcomes: INSPECTION_OUTCOMES,
     purposes: VISIT_PURPOSES,
     dealerTypes: DEALER_TYPE_INFO,
     dealerStatuses: DEALER_STATUS_INFO,
@@ -497,6 +547,7 @@ export async function checkIn(actor, id, body) {
     throw ApiError.conflict('This visit just changed. Refresh and try again.', { code: 'VISIT_STATUS' });
 
   await VisitPhoto.updateOne({ _id: photo._id }, { $set: { visit: visit._id, dealer: visit.dealer } });
+  if (visit.kind === VISIT_KINDS.TICKET) await afterTicketCheckIn(visit, actor);
   if (setShopLocation) {
     await Dealer.updateOne(
       { _id: dealer._id, location: { $exists: false } },
@@ -528,6 +579,8 @@ export async function checkOut(actor, id, body) {
   if (visit.status !== VISIT_STATUSES.IN_PROGRESS) {
     throw ApiError.conflict(STATUS_PROBLEMS[visit.status], { code: 'VISIT_STATUS' });
   }
+  const ticketVisit = visit.kind === VISIT_KINDS.TICKET;
+  if (ticketVisit) assertInspectionReady(visit); // the report has to be complete to finish
   const position = cleanFix(body);
   const now = new Date();
   const updated = await Visit.findOneAndUpdate(
@@ -536,7 +589,7 @@ export async function checkOut(actor, id, body) {
       $set: {
         status: VISIT_STATUSES.COMPLETED,
         checkOut: { at: now, deviceAt: body.deviceAt ?? null, ...(position ?? {}), auto: false },
-        ...feedbackSet(body.feedback),
+        ...(ticketVisit ? {} : feedbackSet(body.feedback)),
       },
     },
     { returnDocument: 'after' },
@@ -546,6 +599,7 @@ export async function checkOut(actor, id, body) {
   if (visit.dealer) {
     await Dealer.updateOne({ _id: visit.dealer }, { $set: { lastVisitAt: now }, $inc: { visitCount: 1 } });
   }
+  if (ticketVisit) await afterTicketReported(visit, actor);
   if (position) {
     const workDay = await WorkDay.findOne({ user: actor.id, day: istDay() }).lean();
     if (workDay && !workDay.end?.at) await addPings(actor, workDay, [{ ...position, at: now }]);
@@ -570,6 +624,11 @@ async function changeableVisit(actor, id) {
   const mine = String(visit.assignedTo) === String(actor.id) && canDoField(actor);
   const managed = canManage(actor) && isInScope(actor, visit, VISIT_SCOPE_FIELDS);
   if (!mine && !managed) throw ApiError.notFound('Visit not found');
+  if (visit.kind === VISIT_KINDS.TICKET) {
+    throw ApiError.conflict('This is a ticket visit: the service team moves or cancels it from the ticket', {
+      code: 'TICKET_VISIT',
+    });
+  }
   return visit;
 }
 

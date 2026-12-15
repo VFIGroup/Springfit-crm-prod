@@ -258,6 +258,25 @@ export const useUpdateTicket = () =>
 export const useTicketAction = () =>
   useServiceMutation(({ id, action, body = {} }) => api.post(`/tickets/${id}/${action}`, body).then(data))
 
+/** Field executives a service manager can send to a customer: [{ id, name, team, openTicketVisits }]. */
+export function useServiceFieldPeople({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.serviceFieldPeople,
+    queryFn: ({ signal }) => api.get('/service/field-people', { signal }).then((res) => res.data.people),
+    staleTime: 60_000,
+    enabled,
+  })
+}
+
+/** The ticket's inspection visit: send ({assignedTo, plannedDate, note}), change, or cancel ({reason}). */
+export const useTicketVisitAction = () =>
+  useServiceMutation(({ id, action, body = {} }) =>
+    (action === 'change'
+      ? api.patch(`/tickets/${id}/visit`, body)
+      : api.post(`/tickets/${id}/visit${action === 'cancel' ? '/cancel' : ''}`, body)
+    ).then(data),
+  )
+
 // ---- Service settings ----
 
 export function useServiceSettings({ enabled = true } = {}) {

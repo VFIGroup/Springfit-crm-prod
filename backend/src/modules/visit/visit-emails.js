@@ -38,9 +38,20 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /**
  * One visit as an email row. `dealer` is the dealer (or null for a new store); `store` the
- * store as written in the plan.
+ * store as written in the plan. A ticket visit shows the ticket number and the customer's name
+ * and city only (their address and phone stay in the CRM).
  */
-export function emailRow({ plannedDate, dealer, store, purpose, order = 0 }) {
+export function emailRow({ plannedDate, dealer, store, purpose, order = 0, kind, ticket, customer }) {
+  if (kind === 'ticket') {
+    return {
+      day: plannedDate,
+      order,
+      name: customer?.name ?? 'Customer',
+      place: customer?.city ?? '',
+      tag: ticket?.number ? `Ticket ${ticket.number}` : 'Ticket visit',
+      purpose: 'Check the issue at the customer’s home',
+    };
+  }
   const newStore = !dealer;
   return {
     day: plannedDate,
@@ -97,8 +108,10 @@ export async function sendMorningVisitEmails(now = new Date()) {
 
   const visits = await Visit.find({ plannedDate: today, status: VISIT_STATUSES.PLANNED })
     .sort({ order: 1, createdAt: 1 })
-    .select('assignedTo dealer store plannedDate purpose order')
+    .select('assignedTo dealer store plannedDate purpose order kind ticket customer')
     .populate('dealer', 'name area city')
+    .populate('ticket', 'number')
+    .populate('customer', 'name city')
     .lean();
   const byPerson = new Map();
   for (const visit of visits) {

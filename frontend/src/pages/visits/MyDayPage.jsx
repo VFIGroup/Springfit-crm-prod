@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
-import { useEndDay, useMyDay, useStartDay } from '../../api/visits'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useEndDay, useMyDay, useStartDay, useTicketVisits } from '../../api/visits'
 import { useAuth } from '../../auth/useAuth'
 import { useConfirm } from '../../components/confirm/useConfirm'
 import {
@@ -25,7 +25,9 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { cn } from '../../lib/cn'
 import { focusRing } from '../../lib/styles'
+import { LeadViewTabs } from '../leads/LeadViewTabs'
 import { AddVisitDialog } from './AddVisitDialog'
+import { TicketVisitSections } from './TicketVisitsPage'
 import { MapView } from './MapView'
 import { getPosition, useDayTracking, useWatchPosition } from './useLocation'
 import { CheckInDistance, NewStoreTag, ProgressRing, StopBubble, VisitStatusPill } from './VisitBits'
@@ -73,15 +75,21 @@ export function MyDayPage() {
   useDayTracking(running, position)
   const [adding, setAdding] = useState(false)
   const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab') === 'tickets' ? 'tickets' : 'shops'
+  const ticketVisits = useTicketVisits()
 
-  const visits = useMemo(() => data?.visits ?? [], [data])
+  // Shops on this tab; customer visits for tickets on the Ticket visits tab.
+  const allVisits = useMemo(() => data?.visits ?? [], [data])
+  const visits = useMemo(() => allVisits.filter((visit) => visit.kind !== 'ticket'), [allVisits])
+  const ticketCount = (ticketVisits.data?.today.filter((visit) => ['planned', 'in_progress'].includes(visit.status)).length ?? 0) + (ticketVisits.data?.upcoming.length ?? 0)
   const active = visits.filter((visit) => visit.status !== 'cancelled')
   const numbered = useMemo(() => {
     const map = new Map()
     visits.filter((visit) => visit.status !== 'cancelled').forEach((visit, index) => map.set(visit.id, index + 1))
     return map
   }, [visits])
-  const atShop = visits.find((visit) => visit.status === 'in_progress')
+  const atShop = allVisits.find((visit) => visit.status === 'in_progress')
 
   // Next stop: the nearest shop still to visit (or the next in plan order without GPS).
   const next = useMemo(() => {
@@ -116,7 +124,21 @@ export function MyDayPage() {
 
       {atShop && <AtShopBanner visit={atShop} number={numbered.get(atShop.id)} />}
 
-      {!data ? (
+      <LeadViewTabs
+        label="My day sections"
+        small
+        value={tab}
+        onChange={(key) => setParams(key === 'tickets' ? { tab: 'tickets' } : {}, { replace: true })}
+        views={[
+          { key: 'shops', label: 'Shops' },
+          { key: 'tickets', label: 'Ticket visits' },
+        ]}
+        counts={{ shops: { count: visits.filter((visit) => visit.status !== 'cancelled').length }, ...(ticketCount ? { tickets: { count: ticketCount } } : {}) }}
+      />
+
+      {tab === 'tickets' ? (
+        <TicketVisitSections list={ticketVisits} showDone={false} />
+      ) : !data ? (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
           <Skeleton className="h-64 rounded-2xl" />
           <Skeleton className="h-64 rounded-2xl" />
@@ -264,7 +286,7 @@ function DayHero({ data, name, running, position }) {
       </div>
 
       <div className={cn('relative mt-5 grid grid-cols-3 gap-3 rounded-2xl p-3.5 backdrop-blur', HERO.panel)}>
-        <HeroStat icon={StoreIcon} value={`${stats.completed}/${stats.total}`} label="Shops" />
+        <HeroStat icon={StoreIcon} value={`${stats.completed}/${stats.total}`} label="Visits" />
         <HeroStat icon={ClockIcon} value={workDay ? formatMinutes(onDutyMinutes) || '0 min' : '—'} label="On duty" />
         <HeroStat icon={RouteIcon} value={workDay ? `${workDay.distanceKm} km` : '—'} label="Travelled" />
       </div>
@@ -319,13 +341,13 @@ function AtShopBanner({ visit, number }) {
   const now = useNow(1000)
   return (
     <Link
-      to={`/field/visits/${visit.id}`}
+      to={visit.kind === 'ticket' ? `/field/tickets/${visit.id}` : `/field/visits/${visit.id}`}
       className={cn(
         'flex items-center gap-3.5 rounded-2xl border border-sun-ink/20 bg-sun p-4 text-sun-ink shadow-card transition-transform hover:scale-[1.005]',
         focusRing,
       )}
     >
-      <StopBubble number={number} status="in_progress" />
+      <StopBubble number={number ?? '•'} status="in_progress" />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="text-[0.75rem] font-semibold tracking-wide uppercase opacity-80">You’re at</span>
         <span className="truncate text-base font-bold">{visit.dealer.name}</span>

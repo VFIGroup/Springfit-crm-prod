@@ -113,10 +113,24 @@ export async function removeUpcomingPlanVisits(planId, fromDay = istDay()) {
 
 /** End-of-day tidy-up for every day before `today`. */
 export async function closePastDays(today = istDay()) {
+  // Ticket visits about to be missed: the ticket's people hear about it below.
+  const missedTicketVisits = await Visit.find(
+    { status: VISIT_STATUSES.PLANNED, plannedDate: { $lt: today }, kind: 'ticket' },
+    '_id',
+  ).lean();
   const missed = await Visit.updateMany(
     { status: VISIT_STATUSES.PLANNED, plannedDate: { $lt: today } },
     { $set: { status: VISIT_STATUSES.MISSED } },
   );
+  if (missedTicketVisits.length > 0) {
+    try {
+      // Imported lazily: the ticket module builds on the visit module.
+      const { onTicketVisitsMissed } = await import('#modules/service/ticket-visit.service.js');
+      await onTicketVisitsMissed(missedTicketVisits.map((visit) => visit._id));
+    } catch (error) {
+      logger.warn({ err: error }, 'Could not tell the service team about missed ticket visits');
+    }
+  }
 
   const open = await Visit.find(
     { status: VISIT_STATUSES.IN_PROGRESS, plannedDate: { $lt: today } },

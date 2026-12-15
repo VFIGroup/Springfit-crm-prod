@@ -4,7 +4,10 @@ import { PERMISSIONS as P } from '#constants/permissions.js';
 import { authenticate } from '#middlewares/authenticate.js';
 import { requireAnyPermission, requirePermission } from '#middlewares/authorize.js';
 import { validate } from '#middlewares/validate.js';
+import { MAX_SERVICE_FILE_BYTES } from '#constants/service.js';
+import * as ticketVisits from '#modules/service/ticket-visit.service.js';
 import { sendSuccess } from '#utils/api-response.js';
+import { getRequestInfo as requestInfo } from '#utils/request.js';
 import * as planService from './beat-plan.service.js';
 import * as dealerService from './dealer.service.js';
 import * as photoService from './photo.service.js';
@@ -79,6 +82,49 @@ visitRouter.post(
 visitRouter.get('/photos/:id', anyVisitAccess, noStore, validate(v.photoIdSchema), async (req, res) => {
   sendSuccess(res, { data: { photo: await photoService.photoLink(req.user, req.params.id) } });
 });
+
+// Ticket visits: the executive's own inspection visits to customers (before '/:id').
+visitRouter.get('/ticket-visits', field, noStore, async (req, res) => {
+  sendSuccess(res, { data: await ticketVisits.myTicketVisits(req.user) });
+});
+visitRouter.get('/:id/ticket', field, noStore, validate(v.visitIdSchema), async (req, res) => {
+  sendSuccess(res, { data: await ticketVisits.ticketForVisit(req.user, req.params.id) });
+});
+visitRouter.post('/:id/contact', field, noStore, validate(v.visitIdSchema), async (req, res) => {
+  sendSuccess(res, {
+    data: { contact: await ticketVisits.revealVisitContact(req.user, req.params.id, requestInfo(req)) },
+  });
+});
+visitRouter.patch('/:id/inspection', field, validate(v.inspectionSchema), async (req, res) => {
+  sendSuccess(res, {
+    message: 'Saved',
+    data: await ticketVisits.saveInspection(req.user, req.params.id, req.body),
+  });
+});
+visitRouter.post(
+  '/:id/inspection/photos',
+  field,
+  validate(v.visitIdSchema),
+  express.raw({ type: ['image/jpeg', 'image/webp'], limit: MAX_SERVICE_FILE_BYTES }),
+  async (req, res) => {
+    sendSuccess(res, {
+      statusCode: 201,
+      message: 'Photo added',
+      data: await ticketVisits.addInspectionPhoto(req.user, req.params.id, req.body),
+    });
+  },
+);
+visitRouter.get(
+  '/:id/inspection/photos/:fileId',
+  field,
+  noStore,
+  validate(v.inspectionPhotoSchema),
+  async (req, res) => {
+    sendSuccess(res, {
+      data: { file: await ticketVisits.inspectionPhotoLink(req.user, req.params.id, req.params.fileId) },
+    });
+  },
+);
 
 visitRouter.get('/team-map', viewers, noStore, validate(v.teamMapSchema), async (req, res) => {
   sendSuccess(res, { data: await visitService.teamMap(req.user, req.query) });

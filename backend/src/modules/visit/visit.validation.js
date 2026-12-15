@@ -5,6 +5,7 @@ import {
   DEALER_SORTS,
   DEALER_STATUSES,
   DEALER_TYPES,
+  INSPECTION_OUTCOME_KEYS,
   TRAVEL_PLAN_LIMITS,
   VISIT_FREQUENCIES,
   VISIT_PURPOSE_KEYS,
@@ -319,4 +320,20 @@ export const scheduleTravelPlansSchema = {
       ]),
     ),
   }),
+};
+
+// ---- Ticket visits (inspections at a customer's home) ----
+
+export const inspectionSchema = {
+  params: idParams('Visit id'),
+  body: z
+    .object({
+      outcome: z.enum(INSPECTION_OUTCOME_KEYS).nullable().optional(),
+      findings: z.string().trim().max(2000).optional(),
+    })
+    .refine((body) => body.outcome !== undefined || body.findings !== undefined, 'Nothing to save'),
+};
+
+export const inspectionPhotoSchema = {
+  params: z.object({ id: objectId('Visit id'), fileId: objectId('File id') }),
 };

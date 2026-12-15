@@ -4,6 +4,7 @@
  * Who sees what: ticket.access.js. Escalation of overdue tickets: ticket-jobs.js.
  */
 import mongoose from 'mongoose';
+import { logger } from '#config/logger.js';
 import { PERMISSIONS as P } from '#constants/permissions.js';
 import { SCOPES } from '#constants/scopes.js';
 import { TICKET_CATEGORIES, TICKET_LIVE_CHANNELS, TICKET_STATUSES } from '#constants/service.js';
@@ -180,7 +181,7 @@ export async function ticketManagers(ticket) {
 }
 
 /** Notification text for staff: number, customer name and city. Never contacts. */
-function staffLine(ticket, customer) {
+export function staffLine(ticket, customer) {
   const where = [customer?.name, customer?.city].filter(Boolean).join(', ');
   return `${categoryLabel(ticket.category)}${where ? ` · ${where}` : ''}`;
 }
@@ -212,7 +213,8 @@ const EVENT_POPULATE = [{ path: 'actor', select: 'name' }];
 export async function getTicket(actor, id) {
   const [ticket, settings] = await Promise.all([visibleTicket(actor, id), getServiceSettings()]);
   const plain = ticket.toObject();
-  const [customer, events, files, related] = await Promise.all([
+  const { ticketVisitSummary } = await import('./ticket-visit.service.js');
+  const [customer, events, files, related, visit] = await Promise.all([
     Customer.findById(plain.customer._id).lean(),
     ServiceEvent.find({ ticket: plain._id }).sort({ at: -1 }).limit(200).populate(EVENT_POPULATE).lean(),
     filesFor('ticket', plain._id),
@@ -220,6 +222,7 @@ export async function getTicket(actor, id) {
       .select('number subject status')
       .limit(10)
       .lean(),
+    ticketVisitSummary(plain._id),
   ]);
   return {
     ticket: toTicketDTO(plain, { actions: ticketActions(actor, plain, settings) }),
@@ -233,6 +236,7 @@ export async function getTicket(actor, id) {
       status: other.status,
     })),
     reopenWindowDays: settings.reopenWindowDays,
+    visit,
   };
 }
 
@@ -465,7 +469,7 @@ function formatDay(date) {
 // ---- Working a ticket -----------------------------------------------------------------------
 
 /** Loads a ticket for an action, or throws: 404 if not visible, 409/403 if the action isn't allowed. */
-async function forAction(actor, id, action) {
+export async function forAction(actor, id, action) {
   const [ticket, settings] = await Promise.all([visibleTicket(actor, id, []), getServiceSettings()]);
   const actions = ticketActions(actor, ticket, settings);
   if (!actions[action]) {
@@ -482,8 +486,13 @@ async function forAction(actor, id, action) {
   return { ticket, settings };
 }
 
-const event = (ticket, type, actor, data, note) =>
-  recordServiceEvent({
+/**
+ * Records a timeline entry, then lets an inspection visit hear about the change (a field
+ * executive on the way gets the update; closing cancels a visit that hasn't started).
+ * Imported lazily: ticket-visit.service.js builds on this file.
+ */
+async function event(ticket, type, actor, data, note) {
+  const saved = await recordServiceEvent({
     customer: ticket.customer,
     ticket: ticket._id,
     warranty: ticket.warranty,
@@ -492,6 +501,14 @@ const event = (ticket, type, actor, data, note) =>
     data,
     note,
   });
+  try {
+    const { onTicketChanged } = await import('./ticket-visit.service.js');
+    await onTicketChanged(ticket, type, actor);
+  } catch (error) {
+    logger.warn({ err: error, ticket: String(ticket._id) }, 'Ticket visit update failed');
+  }
+  return saved;
+}
 
 /** Takes an unassigned ticket from the queue. One winner if two people tap at once. */
 export async function takeTicket(actor, id) {

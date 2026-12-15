@@ -180,3 +180,56 @@ export function useSaveVisitSettings() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.visits }),
   })
 }
+
+// ---- Ticket visits: inspections at a customer's home, sent by the service team ----
+
+/** The executive's ticket visits: { today, upcoming, done }. */
+export function useTicketVisits({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.ticketVisits,
+    queryFn: ({ signal }) => api.get('/visits/ticket-visits', { signal }).then(data),
+    refetchInterval: 60_000,
+    enabled,
+  })
+}
+
+/** One ticket visit for its executive: the ticket, the customer's address, updates, the report. */
+export function useVisitTicket(visitId) {
+  return useQuery({
+    queryKey: queryKeys.visitTicket(visitId),
+    queryFn: ({ signal }) => api.get(`/visits/${visitId}/ticket`, { signal }).then(data),
+    enabled: Boolean(visitId),
+    refetchInterval: 60_000,
+  })
+}
+
+export function useSaveInspection() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...changes }) => api.patch(`/visits/${id}/inspection`, changes).then(data),
+    onSuccess: (result, { id }) => queryClient.setQueryData(queryKeys.visitTicket(id), result),
+  })
+}
+
+export function useAddInspectionPhoto() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, photo }) => api.post(`/visits/${id}/inspection/photos`, photo).then(data),
+    onSuccess: (result, { id }) => queryClient.setQueryData(queryKeys.visitTicket(id), result),
+  })
+}
+
+/** A short-lived link to one inspection photo. */
+export function useInspectionPhoto(visitId, fileId) {
+  return useQuery({
+    queryKey: queryKeys.inspectionPhoto(visitId, fileId),
+    queryFn: ({ signal }) =>
+      api.get(`/visits/${visitId}/inspection/photos/${fileId}`, { signal }).then((res) => res.data.file),
+    staleTime: 4 * 60_000,
+  })
+}
+
+/** The customer's phone for an open ticket visit (each reveal is recorded on the ticket). */
+export const useRevealVisitContact = () =>
+  useMutation({ mutationFn: (id) => api.post(`/visits/${id}/contact`).then((res) => res.data.contact) })
+

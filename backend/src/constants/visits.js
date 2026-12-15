@@ -55,8 +55,26 @@ export const VISIT_STATUS_INFO = Object.freeze([
   { key: VISIT_STATUSES.CANCELLED, label: 'Cancelled', tone: 'neutral' },
 ]);
 
-// plan: made by an approved beat plan; manual: added by hand; travel_plan: from an uploaded Excel travel plan.
-export const VISIT_SOURCES = Object.freeze({ PLAN: 'plan', MANUAL: 'manual', TRAVEL_PLAN: 'travel_plan' });
+// plan: made by an approved beat plan; manual: added by hand; travel_plan: from an uploaded Excel
+// travel plan; ticket: an inspection visit the service team sent from a ticket.
+export const VISIT_SOURCES = Object.freeze({
+  PLAN: 'plan',
+  MANUAL: 'manual',
+  TRAVEL_PLAN: 'travel_plan',
+  TICKET: 'ticket',
+});
+
+/** A visit to a shop (dealer or new store), or to a customer's home to check a ticket's issue. */
+export const VISIT_KINDS = Object.freeze({ SHOP: 'shop', TICKET: 'ticket' });
+
+/** What the field executive found at the customer's place. */
+export const INSPECTION_OUTCOMES = Object.freeze([
+  { key: 'confirmed', label: 'Issue confirmed', tone: 'rose' },
+  { key: 'not_found', label: 'No issue found', tone: 'mint' },
+  { key: 'not_available', label: 'Customer not available', tone: 'sun' },
+  { key: 'other', label: 'Other', tone: 'neutral' },
+]);
+export const INSPECTION_OUTCOME_KEYS = Object.freeze(INSPECTION_OUTCOMES.map((outcome) => outcome.key));
 
 /** An uploaded travel plan stays "active" until a manager withdraws it (cancelling its planned visits). */
 export const TRAVEL_PLAN_STATUSES = Object.freeze({ ACTIVE: 'active', WITHDRAWN: 'withdrawn' });

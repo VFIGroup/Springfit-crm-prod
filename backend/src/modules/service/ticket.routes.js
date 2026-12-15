@@ -4,6 +4,7 @@ import { requireAnyPermission } from '#middlewares/authorize.js';
 import { validate } from '#middlewares/validate.js';
 import { sendSuccess } from '#utils/api-response.js';
 import { TICKET_WORKERS } from './ticket.access.js';
+import * as visits from './ticket-visit.service.js';
 import * as tickets from './ticket.service.js';
 import * as v from './ticket.validation.js';
 
@@ -41,6 +42,26 @@ ticketRouter.post('/:id/assign', validate(v.assignTicketSchema), async (req, res
   sendSuccess(res, {
     message: 'Ticket assigned',
     data: await tickets.assignTicket(req.user, req.params.id, req.body),
+  });
+});
+// Inspection visit: a field executive goes to the customer (service managers).
+ticketRouter.post('/:id/visit', validate(v.sendForVisitSchema), async (req, res) => {
+  sendSuccess(res, {
+    statusCode: 201,
+    message: 'Visit planned',
+    data: await visits.sendTicketForVisit(req.user, req.params.id, req.body),
+  });
+});
+ticketRouter.patch('/:id/visit', validate(v.changeVisitSchema), async (req, res) => {
+  sendSuccess(res, {
+    message: 'Visit moved',
+    data: await visits.changeTicketVisit(req.user, req.params.id, req.body),
+  });
+});
+ticketRouter.post('/:id/visit/cancel', validate(v.cancelVisitSchema), async (req, res) => {
+  sendSuccess(res, {
+    message: 'Visit cancelled',
+    data: await visits.cancelTicketVisit(req.user, req.params.id, req.body),
   });
 });
 ticketRouter.post('/:id/notes', validate(v.noteSchema), async (req, res) => {

@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import { formatDateTime } from '../../lib/format'
-import { useServiceLookups } from './serviceFormat'
+import { formatDay, useServiceLookups } from './serviceFormat'
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
@@ -32,6 +32,12 @@ const EVENT_TEXT = {
   ticket_closed: (event, lookups) => `Closed · ${lookups.resolution(event.data?.resolution)}${event.data?.met === false ? ' · late' : ''}`,
   ticket_reopened: () => 'Reopened',
   ticket_attachment: (event) => `Added ${plural(event.data?.count ?? 1, 'file')}`,
+  visit_scheduled: (event) => `Visit planned · ${event.data?.to ?? 'field executive'}${event.data?.day ? ` · ${formatDay(event.data.day)}` : ''}`,
+  visit_changed: (event) => `Visit moved · ${event.data?.to ?? 'field executive'}${event.data?.day ? ` · ${formatDay(event.data.day)}` : ''}`,
+  visit_cancelled: () => 'Visit cancelled',
+  visit_checked_in: () => 'Field executive checked in at the customer',
+  visit_reported: (event) => `Visit report · ${event.data?.outcomeLabel ?? 'sent'}${event.data?.photos ? ` · ${plural(event.data.photos, 'photo')}` : ''}`,
+  visit_missed: (event) => `Visit missed${event.data?.who ? ` · ${event.data.who}` : ''}${event.data?.day ? ` · ${formatDay(event.data.day)}` : ''}`,
   order_received: (event, lookups) =>
     `Online order ${event.data?.number ?? ''} · ${lookups.brand(event.data?.brand)}${event.data?.items?.length ? ` · ${event.data.items.join(', ')}` : ''}`,
   order_updated: (event) =>
@@ -47,6 +53,9 @@ const TONES = {
   ticket_call: 'bg-sky-solid/70 ring-sky',
   email_sent: 'bg-sky-solid/70 ring-sky',
   ticket_waiting: 'bg-sun-solid/70 ring-sun',
+  visit_reported: 'bg-mint-solid/70 ring-mint',
+  visit_missed: 'bg-rose-solid/70 ring-rose',
+  visit_scheduled: 'bg-sky-solid/70 ring-sky',
   order_received: 'bg-mint-solid/70 ring-mint',
 }
 

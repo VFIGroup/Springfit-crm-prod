@@ -128,6 +128,15 @@ email). It fires once per due time (`sla.escalatedFor`), so running the job twic
 `reopenWindowDays` (default 7) of closing; later, 409 `REOPEN_WINDOW_PASSED` and the page offers a
 **follow-up** ticket linked to the old one (`previousTicket`).
 
+**Inspection visit** (`ticket-visit.service.js`): a service manager (action `inspect`) sends a
+field executive (`visit.field`, in scope; `GET /service/field-people`) to the customer on a day,
+with a note. The ticket page's **Inspection visit** card shows the person, day and status, then
+the report (outcome, findings, photo count; the photos are files of the ticket). Move (day or
+person), Cancel (with a reason), or Send again after it ends; one open visit per ticket. Closing
+the ticket cancels a planned visit. The field executive works it from the field app, never
+`/tickets`, and gets the ticket's updates while the visit is open. Details:
+`docs/field-visits.md`, "Ticket visits". The SLA keeps running during a visit.
+
 **Notifications**: `ticket_assigned`, `ticket_escalated` (both also by email) and
 `ticket_reopened`. Staff messages carry the ticket number, category and customer name, never
 contacts.
@@ -362,6 +371,8 @@ All under `/api/v1`, all `no-store`.
 | `POST /tickets/:id/take`                       | same                                | Take from the queue (409 `TICKET_TAKEN` if someone was faster)             |
 | `POST /tickets/:id/assign`                     | `service.manage`                    | Give to someone, or back to the queue                                      |
 | `POST /tickets/:id/notes`                      | same as view                        | A note, or a call with its outcome                                          |
+| `POST /tickets/:id/visit`, `PATCH /tickets/:id/visit`, `POST /tickets/:id/visit/cancel` | `service.manage` | Send a field executive to the customer; move it; cancel it |
+| `GET /service/field-people`                    | `service.manage`                    | Field executives a manager can send, with their open ticket visits         |
 | `POST /tickets/:id/wait`, `/resume`            | assignee or manager                 | On hold (reason, who it waits on) and back                                 |
 | `POST /tickets/:id/close`, `/reopen`           | assignee or manager                 | Close with resolution, note and customer message; reopen within the window |
 | `POST /tickets/:id/attachments`                | same as view                        | Attach uploaded files                                                      |
@@ -497,3 +508,5 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
   warranty from an online order records the size's MRP. Unused draft and test products are left
   out. `npm run shopify -- import-products` reads a Shopify product export for a store without API
   access (Amore).
+- **2026-12-15**: Tickets can send a field executive to the customer (**inspection visit**): the
+  report (outcome, findings, photos) comes back to the ticket. See `docs/field-visits.md`.

@@ -15,6 +15,7 @@ import { unsubscribeCustomer } from './customer-emails.js';
 import { findShops, getServiceConfig } from './service.config.js';
 import * as fileService from './service-file.service.js';
 import { getServiceSettings, saveServiceSettings } from './service-settings.model.js';
+import { fieldPeopleForTickets } from './ticket-visit.service.js';
 import { ticketCounts, ticketPeople } from './ticket.service.js';
 import * as v from './service.validation.js';
 
@@ -99,6 +100,11 @@ serviceRouter.get('/counts', anyServiceAccess, noStore, async (req, res) => {
 // People a service manager can give tickets to.
 serviceRouter.get('/people', requirePermission(P.SERVICE_MANAGE), noStore, async (req, res) => {
   sendSuccess(res, { data: await ticketPeople(req.user) });
+});
+
+// Field executives a service manager can send to a customer (inspection visits).
+serviceRouter.get('/field-people', requirePermission(P.SERVICE_MANAGE), noStore, async (req, res) => {
+  sendSuccess(res, { data: { people: await fieldPeopleForTickets(req.user) } });
 });
 
 // ---- /customer-emails (public: the unsubscribe link in customer emails) ---------------------

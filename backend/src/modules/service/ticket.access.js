@@ -71,5 +71,7 @@ export function ticketActions(actor, ticket, { reopenWindowDays, now = new Date(
     close: visible && handles,
     reopen: visible && reopenable,
     followUp: visible && !open && !reopenable,
+    // Send a field executive to the customer to check the issue (ticket-visit.service.js).
+    inspect: visible && open && manager,
   };
 }

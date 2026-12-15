@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, Navigate, useParams } from 'react-router'
 import { useCancelVisit, useCheckIn, useCheckOut, useSaveFeedback, useVisit } from '../../api/visits'
 import {
   AlertIcon,
@@ -54,6 +54,7 @@ export function FieldVisitPage() {
   const data = visit.data
   const live = data && ['planned', 'in_progress'].includes(data.status)
   const { position, error: locationError } = useWatchPosition(Boolean(live))
+  if (data?.kind === 'ticket') return <Navigate to={`/field/tickets/${data.id}`} replace />
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">

@@ -57,6 +57,24 @@ const EMAILS = {
     buttonLabel: 'Open the ticket',
     link: frontendLinks.page(payload.data?.link ?? '/tickets'),
   }),
+  [NOTIFICATION_TYPES.TICKET_VISIT_ASSIGNED]: (payload) => ({
+    buttonLabel: 'Open the visit',
+    link: frontendLinks.page(payload.data?.link ?? '/field/tickets'),
+    footnote: 'The customer’s address and phone are in the CRM, on the visit.',
+  }),
+  [NOTIFICATION_TYPES.TICKET_VISIT_CHANGED]: (payload) => ({
+    buttonLabel: 'Open Ticket visits',
+    link: frontendLinks.page(payload.data?.link ?? '/field/tickets'),
+  }),
+  [NOTIFICATION_TYPES.TICKET_VISIT_REPORTED]: (payload) => ({
+    buttonLabel: 'Open the ticket',
+    link: frontendLinks.page(payload.data?.link ?? '/tickets'),
+  }),
+  [NOTIFICATION_TYPES.TICKET_VISIT_MISSED]: (payload) => ({
+    buttonLabel: 'Open the ticket',
+    link: frontendLinks.page(payload.data?.link ?? '/tickets'),
+    footnote: 'Send the visit again for another day, or follow up with the field executive.',
+  }),
   [NOTIFICATION_TYPES.TICKET_ESCALATED]: (payload) => ({
     buttonLabel: 'Open the ticket',
     link: frontendLinks.page(payload.data?.link ?? '/tickets'),

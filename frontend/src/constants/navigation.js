@@ -89,7 +89,8 @@ export const NAV_SECTIONS = [
     id: 'visits',
     title: 'Field visits',
     items: [
-      { label: 'My day', path: '/field', icon: SunriseIcon, permissions: ['visit.field'], fieldOnly: true },
+      { label: 'My day', path: '/field', icon: SunriseIcon, permissions: ['visit.field'], fieldOnly: true, end: true },
+      { label: 'Ticket visits', path: '/field/tickets', icon: TicketIcon, permissions: ['visit.field'], fieldOnly: true },
       { label: 'Visits', path: '/visits', icon: CalendarIcon, permissions: ['visit.view', 'visit.manage'], end: true },
       {
         label: 'Team map',

@@ -211,6 +211,46 @@ with that key exists in scope) comes back as **new**: the manager already said i
 - Shop keys are `NAME|CITY` with only A–Z, 0–9 and spaces, because the body sanitizer drops
   object keys containing `.` or starting with `$`.
 
+## Ticket visits (inspections at a customer's home)
+
+The service team sends a field executive to a customer to check a ticket's issue (the code is
+`backend/src/modules/service/ticket-visit.service.js`).
+
+- **The visit:** a `Visit` with `kind: 'ticket'`, `ticket` and `customer` (no dealer or store),
+  `source: 'ticket'`, order 2000 (after the day's shops). It goes through the usual check-in: live
+  photo and GPS, but with no distance rule (homes have no saved pin). Instead of dealer feedback,
+  the executive fills `inspection`:
+  - an **outcome**: Issue confirmed, No issue found, Customer not available, or Other;
+  - **findings** (autosaved);
+  - **photos**, saved as `ServiceFile`s attached to the **ticket**.
+  Finishing (check-out) needs an outcome and findings, and a photo when the issue is confirmed.
+- **Who:**
+  - Service managers send, move or cancel the visit from the ticket (ticket action `inspect`).
+    Only one open visit per ticket.
+  - The executive works only their own ticket visits, through `/visits`, and still has no access
+    to `/tickets`.
+  - Shop routes (`/visits/:id/cancel`, `/reschedule`) refuse ticket visits with 409
+    `TICKET_VISIT`.
+- **Contacts:** the customer's address is shown on the visit while it is planned or under way, so
+  the executive can find the home. The phone comes from **Call customer**, which is audited
+  (`customer.contact_reveal` plus a `contact_revealed` event on the ticket). Lists, the team map,
+  emails and notifications carry only the ticket number and the customer's name and city.
+- **Updates:**
+  - the ticket's timeline gets `visit_scheduled`, `visit_changed`, `visit_cancelled`,
+    `visit_checked_in`, `visit_reported` and `visit_missed`;
+  - the executive gets `ticket_visit_assigned` and `ticket_visit_changed` (by email too), and
+    `ticket_visit_update` (in the app) for every note or status change while the visit is open;
+  - the ticket's assignee and the service managers get `ticket_visit_reported`, and
+    `ticket_visit_missed` (from `closePastDays`).
+- **Closing the ticket** cancels a visit that hasn't started.
+- **Morning email:** lists a ticket visit as "Ticket T-… · Name, City".
+- **Field app:**
+  - My day has tabs **Shops | Ticket visits**;
+  - **Ticket visits** (`/field/tickets`) shows Today, Coming up, and Done and past;
+  - `/field/tickets/:visitId` is the visit itself: the customer, Directions, Call customer, the
+    ticket, check-in, the report, and the ticket's updates;
+  - `/field/visits/:id` redirects there for a ticket visit.
+
 ## API
 
 All under `/api/v1`. `field` = `visit.field`; `viewers` = view or manage; `managers` = `visit.manage`.
@@ -218,6 +258,12 @@ All under `/api/v1`. `field` = `visit.field`; `viewers` = view or manage; `manag
 | Method and path                          | Who          | What                                     |
 | ---------------------------------------- | ------------ | ---------------------------------------- |
 | GET `/visits/config`                     | any visit    | Labels, purposes, settings, today        |
+| GET `/visits/ticket-visits`              | field        | My ticket visits: today, upcoming, done  |
+| GET `/visits/:id/ticket`                 | field (own)  | The ticket, address, updates, report     |
+| POST `/visits/:id/contact`               | field (own)  | The customer's phone (audited)           |
+| PATCH `/visits/:id/inspection`           | field (own)  | Outcome and findings (after check-in)    |
+| POST `/visits/:id/inspection/photos`     | field (own)  | A photo (raw JPEG/WebP), on the ticket   |
+| GET `/visits/:id/inspection/photos/:fileId` | field (own) | Short-lived link to one photo          |
 | GET `/visits/people`                     | viewers      | Field executives in scope                |
 | GET/PATCH `/visits/settings`             | any / Super Admin | Check-in radius, short-visit minutes |
 | GET `/visits/my-day`, POST `/my-day/start`, `/my-day/end`, `/my-day/pings` | field | The field app |
@@ -292,7 +338,9 @@ The field team uses the CRM on phones, so check every change at 390 px wide:
 
 `backend/tests/visits.test.js` (dealers, visits, beat plans, photos, jobs) and
 `backend/tests/travel-plans.test.js` (sheet reading, matching, check/schedule/withdraw, scope) and
-`backend/tests/visit-emails.test.js` (the morning list).
+`backend/tests/visit-emails.test.js` (the morning list) and
+`backend/tests/ticket-visits.test.js` (sending, the executive's view and report, contacts,
+updates, missed and cancelled visits, the email row).
 They run on an in-memory MongoDB: `cd backend && npm test`.
 
 Use made-up names and numbers in tests and examples (`example.com`, `demo.test`). This repo is
@@ -300,6 +348,9 @@ public: never commit real dealer contacts, staff lists or uploaded plans.
 
 ## Changes
 
+- **2026-12-15**: Ticket visits: the service team sends a field executive to a customer to
+  check a ticket's issue; My day tabs Shops | Ticket visits, `/field/tickets`, inspection report
+  with photos on the ticket.
 - **2026-12-15**: Visits page has a Custom view: pick any From and To dates (up to 62 days,
   the same limit as the API), with 7 days / 30 days / This month shortcuts. Visits are listed by
   person with the date on each row. The dates are kept in the link, so a view can be shared.

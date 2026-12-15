@@ -50,6 +50,11 @@ const TYPE_STYLE = {
   ticket_assigned: { icon: TicketIcon, tile: 'bg-sky text-sky-ink' },
   ticket_escalated: { icon: FlagIcon, tile: 'bg-rose text-rose-ink' },
   ticket_reopened: { icon: TicketIcon, tile: 'bg-sun text-sun-ink' },
+  ticket_visit_assigned: { icon: CalendarIcon, tile: 'bg-sky text-sky-ink' },
+  ticket_visit_changed: { icon: CalendarIcon, tile: 'bg-neutral text-neutral-ink' },
+  ticket_visit_update: { icon: TicketIcon, tile: 'bg-lavender text-lavender-ink' },
+  ticket_visit_reported: { icon: TicketIcon, tile: 'bg-mint text-mint-ink' },
+  ticket_visit_missed: { icon: FlagIcon, tile: 'bg-rose text-rose-ink' },
 }
 
 const TRANSFER_STATUS = {

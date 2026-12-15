@@ -22,6 +22,7 @@ import { ServiceTimeline } from './ServiceTimeline'
 import { spanLabel, useServiceLookups } from './serviceFormat'
 import { PriorityPill, SlaChip, TicketStatusPill } from './TicketBits'
 import { AssignTicketDialog, CloseTicketDialog, ReopenTicketDialog, WaitTicketDialog } from './TicketDialogs'
+import { TicketVisitCard } from './TicketVisitCard'
 
 /** One ticket: what's wrong, who it's for, how long is left, and everything done so far. */
 export function TicketPage() {
@@ -52,7 +53,7 @@ function Detail({ label, children }) {
 }
 
 function TicketView({ data }) {
-  const { ticket, customer, events, files, otherOpen } = data
+  const { ticket, customer, events, files, otherOpen, visit } = data
   const lookups = useServiceLookups()
   const navigate = useNavigate()
   const toast = useToast()
@@ -194,6 +195,7 @@ function TicketView({ data }) {
             </div>
             {actions.edit && <EditBits ticket={ticket} />}
           </Card>
+          <TicketVisitCard ticket={ticket} visit={visit} canInspect={Boolean(actions.inspect)} />
         </div>
 
         <div className="flex min-w-0 flex-col gap-5">

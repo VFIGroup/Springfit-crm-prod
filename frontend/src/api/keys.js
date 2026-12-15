@@ -58,6 +58,10 @@ export const queryKeys = {
   planOverview: ['visits', 'plans', 'people'],
   plan: (id) => ['visits', 'plan', id],
   travelPlans: ['visits', 'travel-plans'],
+  ticketVisits: ['visits', 'ticket-visits'],
+  visitTicket: (id) => ['visits', 'ticket', id],
+  inspectionPhoto: (visitId, fileId) => ['visits', 'inspection-photo', visitId, fileId],
+  serviceFieldPeople: ['service', 'field-people'],
   // Account management: everything under ['service'] refreshes together after a change.
   service: ['service'],
   serviceConfig: ['service', 'config'],
