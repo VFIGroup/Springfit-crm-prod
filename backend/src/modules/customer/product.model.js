@@ -1,0 +1,37 @@
+import mongoose from 'mongoose';
+import { MAX_WARRANTY_MONTHS, PRODUCT_CATEGORY_KEYS, SERVICE_BRAND_KEYS } from '#constants/service.js';
+
+/**
+ * What we sell, with its warranty term. A warranty copies the term when it is registered
+ * (Warranty.productSnapshot), so changing a product later never changes existing warranties.
+ *
+ * `fullCoverMonths`: the months in which a defect gets a free replacement. After that, and
+ * until `warrantyMonths`, a replacement is pro-rata. Defaults to the whole term.
+ */
+const productSchema = new mongoose.Schema(
+  {
+    brand: { type: String, enum: SERVICE_BRAND_KEYS, required: true },
+    code: { type: String, trim: true, maxlength: 40, default: '' }, // SKU, as the brand writes it
+    codeKey: { type: String, default: null }, // lower case, for matching; null when there's no code
+    name: { type: String, required: true, trim: true, maxlength: 120 },
+    category: { type: String, enum: PRODUCT_CATEGORY_KEYS, default: 'mattress' },
+    size: { type: String, trim: true, maxlength: 40, default: '' },
+    warrantyMonths: { type: Number, required: true, min: 1, max: MAX_WARRANTY_MONTHS },
+    fullCoverMonths: { type: Number, required: true, min: 1, max: MAX_WARRANTY_MONTHS },
+    mrp: { type: Number, min: 0, default: null },
+    active: { type: Boolean, default: true },
+    // Other names this product goes by in imported files (lower case), saved when someone maps
+    // a name to it, so the next file with that name matches by itself.
+    aliases: { type: [String], default: [] },
+  },
+  { timestamps: true },
+);
+
+productSchema.index(
+  { brand: 1, codeKey: 1 },
+  { unique: true, partialFilterExpression: { codeKey: { $type: 'string' } } },
+);
+productSchema.index({ brand: 1, name: 1 });
+productSchema.index({ aliases: 1 });
+
+export const Product = mongoose.model('Product', productSchema);

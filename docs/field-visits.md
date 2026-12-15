@@ -253,10 +253,11 @@ Long pickers use `components/ui/SearchSelect.jsx` (searchable, works inside dial
 
 ### Home page and Dashboard for field staff
 
-`HomeRedirect.jsx` picks the home page. Someone with no lead work (`lead.view`, `report.view`,
-`ivr.desk.work`, `ivr.desk.manage`) never sees the Dashboard: the menu item needs one of those
-permissions, and `/` or `/dashboard` sends them to `/field` (with `visit.field`) or `/visits`
-(managers). "Back to home" links point at `/` so they land in the right place.
+`HomeRedirect.jsx` picks the home page, using the rule in `frontend/src/auth/home.js`. Someone
+with no lead work (`lead.view`, `ivr.desk.work`, `ivr.desk.manage`, or `report.view` without any
+Account management permission) never sees the Dashboard: the menu item is `leadsOnly`, and `/` or
+`/dashboard` sends them to `/field` (with `visit.field`), `/visits` (managers) or `/customers`
+(service staff). "Back to home" links point at `/` so they land in the right place.
 
 On the Visits page, people with `own` scope (field executives) don't get the Team map button or
 the "whose visits" filter; they only ever see their own visits.
@@ -299,6 +300,8 @@ public: never commit real dealer contacts, staff lists or uploaded plans.
 
 ## Changes
 
+- **2026-12-15**: The home page rule moved to `auth/home.js` and now knows Account management
+  staff (see `docs/account-management.md`). No change for field staff.
 - **2026-12-14**: Emails to field executives: travel plan schedules (day by day), visits added,
   moved or cancelled by a manager, beat plans approved or sent back, and an 8 am "visits today"
   list. Open tabs reload into a new deploy by themselves (`useAppUpdate`).

@@ -28,8 +28,18 @@ export const PERMISSIONS = Object.freeze({
   VISIT_VIEW: 'visit.view',
   VISIT_MANAGE: 'visit.manage',
 
+  // Account management: customers, warranties, tickets and claims (limited by scope)
+  CUSTOMER_VIEW: 'customer.view',
+  CUSTOMER_MANAGE: 'customer.manage',
+  CUSTOMER_CONTACT_VIEW: 'customer.contact.view',
+  SERVICE_WORK: 'service.work',
+  SERVICE_MANAGE: 'service.manage',
+  CLAIM_APPROVE: 'claim.approve',
+  CLAIM_APPROVE_GOODWILL: 'claim.approve.goodwill',
+
   // Reports and dashboards (limited by scope)
   REPORT_VIEW: 'report.view',
+  REPORT_EXPORT: 'report.export',
 
   // Lead configuration
   LEAD_CONFIG_MANAGE: 'lead_config.manage',
@@ -112,8 +122,43 @@ export const PERMISSION_GROUPS = Object.freeze([
     ],
   },
   {
+    group: 'Account management',
+    permissions: [
+      {
+        key: PERMISSIONS.CUSTOMER_VIEW,
+        description: 'See customers, warranties and products (phone, email and address masked)',
+      },
+      {
+        key: PERMISSIONS.CUSTOMER_MANAGE,
+        description: 'Add and edit customers, products and warranties; import customers',
+      },
+      {
+        key: PERMISSIONS.CUSTOMER_CONTACT_VIEW,
+        description: 'See full customer phone, email and address without revealing one at a time',
+      },
+      {
+        key: PERMISSIONS.SERVICE_WORK,
+        description:
+          'Log and work tickets (their own and their team queue), raise warranty claims, ' +
+          'record inspections and propose decisions',
+      },
+      {
+        key: PERMISSIONS.SERVICE_MANAGE,
+        description: 'Assign tickets and claims, see every ticket in their scope, set service rules',
+      },
+      { key: PERMISSIONS.CLAIM_APPROVE, description: 'Approve or send back claim decisions' },
+      {
+        key: PERMISSIONS.CLAIM_APPROVE_GOODWILL,
+        description: 'Second approval for goodwill decisions (out of warranty or void)',
+      },
+    ],
+  },
+  {
     group: 'Reports',
-    permissions: [{ key: PERMISSIONS.REPORT_VIEW, description: 'View dashboards and reports' }],
+    permissions: [
+      { key: PERMISSIONS.REPORT_VIEW, description: 'View dashboards and reports' },
+      { key: PERMISSIONS.REPORT_EXPORT, description: 'Download reports as CSV (every download is logged)' },
+    ],
   },
   {
     group: 'Lead configuration',

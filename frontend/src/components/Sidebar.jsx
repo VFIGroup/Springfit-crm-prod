@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, useLocation } from 'react-router'
+import { isLeadWorker } from '../auth/home'
 import { useAuth } from '../auth/useAuth'
 import { NAV_SECTIONS } from '../constants/navigation'
 import { SCOPE_RANK } from '../constants/permissions'
@@ -217,7 +218,8 @@ export function Sidebar({ collapsed = false, onToggleCollapse, onNavigate, onClo
         !item.hidden &&
         (!item.permissions || canAny(item.permissions)) &&
         (!item.minScope || scopeRank >= SCOPE_RANK[item.minScope]) &&
-        !(item.fieldOnly && user?.role?.isSystem),
+        !(item.fieldOnly && user?.role?.isSystem) &&
+        !(item.leadsOnly && !isLeadWorker(canAny)),
     ),
   })).filter((section) => section.items.length > 0)
 

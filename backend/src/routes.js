@@ -4,6 +4,7 @@
 import { Router } from 'express';
 import auditRoutes from '#modules/audit/audit.routes.js';
 import authRoutes from '#modules/auth/auth.routes.js';
+import { customerRouter, productRouter, warrantyRouter } from '#modules/customer/customer.routes.js';
 import distributionRoutes from '#modules/distribution/distribution.routes.js';
 import integrationRoutes from '#modules/integration/integration.routes.js';
 import ivrRoutes from '#modules/ivr/ivr.routes.js';
@@ -12,6 +13,7 @@ import leadRoutes from '#modules/lead/lead.routes.js';
 import notificationRoutes from '#modules/notification/notification.routes.js';
 import orgRoutes from '#modules/org/org.routes.js';
 import roleRoutes from '#modules/role/role.routes.js';
+import { serviceRouter } from '#modules/service/service.routes.js';
 import userRoutes from '#modules/user/user.routes.js';
 import { beatPlanRouter, dealerRouter, visitRouter } from '#modules/visit/visit.routes.js';
 import { sendDiskFile } from '#services/file-storage.js';
@@ -32,6 +34,10 @@ router.use('/ivr', ivrRoutes);
 router.use('/visits', visitRouter);
 router.use('/dealers', dealerRouter);
 router.use('/beat-plans', beatPlanRouter);
+router.use('/service', serviceRouter);
+router.use('/customers', customerRouter);
+router.use('/products', productRouter);
+router.use('/warranties', warrantyRouter);
 // Short-lived signed links to uploaded files (disk storage only; S3 links go straight to S3).
 router.get('/files', sendDiskFile);
 

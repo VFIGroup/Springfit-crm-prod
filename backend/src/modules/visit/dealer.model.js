@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { LEAD_BRAND_KEYS } from '#constants/leads.js';
 import { DEALER_STATUSES, DEALER_TYPES, LOCATION_SOURCES, VISIT_FREQUENCIES } from '#constants/visits.js';
+import { formatCode } from '#modules/system/counter.model.js';
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -89,18 +90,8 @@ export function fromPoint(point) {
   return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
 }
 
-const counterSchema = new mongoose.Schema({ _id: String, seq: { type: Number, default: 0 } });
-const Counter = mongoose.models.VisitCounter ?? mongoose.model('VisitCounter', counterSchema);
-
-/** Next number in a named sequence ("dealer" -> 1, 2, 3…). */
-export async function nextSequence(name, count = 1) {
-  const doc = await Counter.findOneAndUpdate(
-    { _id: name },
-    { $inc: { seq: count } },
-    { upsert: true, returnDocument: 'after' },
-  ).lean();
-  return doc.seq - count + 1;
-}
+// The code counter moved to the system module; dealers still use the "dealer" sequence.
+export { nextSequence } from '#modules/system/counter.model.js';
 
 /** "D-0042" */
-export const dealerCode = (number) => `D-${String(number).padStart(4, '0')}`;
+export const dealerCode = (number) => formatCode('D', number, 4);

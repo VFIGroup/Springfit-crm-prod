@@ -9,25 +9,11 @@ import { User } from '#modules/user/user.model.js';
 import { hasPermission, isInScope, scopeFilter } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
 
-const IST_OFFSET_MS = 330 * 60 * 1000;
-
-/** "2026-12-14": the IST calendar day `date` falls on. */
-export const istDay = (date = new Date()) =>
-  new Date(date.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
-
-/** "2026-12-14" + 3 -> "2026-12-17" */
-export function addDays(day, count) {
-  const date = new Date(`${day}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + count);
-  return date.toISOString().slice(0, 10);
-}
+// Day helpers are shared with the rest of the app (utils/days.js); re-exported for visit code.
+export { addDays, endOfIstDay, istDay } from '#utils/days.js';
 
 /** "2026-12-14" -> "mon" */
 export const weekdayOf = (day) => WEEKDAYS[(new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7];
-
-/** The last moment of an IST day, as a Date (23:59:59.999 IST). */
-export const endOfIstDay = (day) =>
-  new Date(new Date(`${day}T00:00:00Z`).getTime() - IST_OFFSET_MS + 86_400_000 - 1);
 
 /** Metres between two { lat, lng } points (haversine). */
 export function distanceM(a, b) {

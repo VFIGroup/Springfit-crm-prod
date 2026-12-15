@@ -26,6 +26,9 @@ const LARGER_JSON_BODIES = [
   { prefix: `${API_PREFIX}/visits/travel-plans`, limit: '3mb' },
   { prefix: `${API_PREFIX}/beat-plans`, limit: '100kb' },
   { prefix: `${API_PREFIX}/visits/my-day/pings`, limit: '64kb' },
+  // Customer and product spreadsheets arrive in chunks (IMPORT_CHUNK_ROWS rows of customers).
+  { prefix: `${API_PREFIX}/customers/import`, limit: '1mb' },
+  { prefix: `${API_PREFIX}/products/import`, limit: '1mb' },
 ].map((route) => ({ ...route, parse: express.json({ limit: route.limit }) }));
 const parseJson = express.json({ limit: JSON_BODY_LIMIT });
 

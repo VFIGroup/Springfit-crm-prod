@@ -37,6 +37,14 @@ const TeamMapPage = visitPage('TeamMapPage')
 const TravelPlansPage = visitPage('TravelPlansPage')
 const VisitsPage = visitPage('VisitsPage')
 
+// Account management pages, also loaded only when opened.
+const servicePage = (name) => lazy(() => import('./pages/service/routes').then((module) => ({ default: module[name] })))
+const CustomerImportPage = servicePage('CustomerImportPage')
+const CustomerPage = servicePage('CustomerPage')
+const CustomersPage = servicePage('CustomersPage')
+const ProductsPage = servicePage('ProductsPage')
+const WarrantiesPage = servicePage('WarrantiesPage')
+
 function VisitRoute({ anyOf, children }) {
   return (
     <RequirePermission anyOf={anyOf}>
@@ -67,10 +75,14 @@ const BUILT_PATHS = new Set([
   '/visits/travel-plans',
   '/dealers',
   '/beat-plans',
+  '/customers',
+  '/warranties',
+  '/products',
 ])
 
 const VISIT_ANY = [P.VISIT_FIELD, P.VISIT_VIEW, P.VISIT_MANAGE]
 const VISIT_VIEWERS = [P.VISIT_VIEW, P.VISIT_MANAGE]
+const CUSTOMER_READERS = [P.CUSTOMER_VIEW, P.CUSTOMER_MANAGE, P.SERVICE_WORK, P.SERVICE_MANAGE, P.CLAIM_APPROVE, P.CLAIM_APPROVE_GOODWILL]
 
 function App() {
   return (
@@ -115,6 +127,11 @@ function App() {
           path="/beat-plans/:planId"
           element={<VisitRoute anyOf={VISIT_ANY}><BeatPlanEditorPage /></VisitRoute>}
         />
+        <Route path="/customers" element={<VisitRoute anyOf={CUSTOMER_READERS}><CustomersPage /></VisitRoute>} />
+        <Route path="/customers/import" element={<VisitRoute anyOf={[P.CUSTOMER_MANAGE]}><CustomerImportPage /></VisitRoute>} />
+        <Route path="/customers/:customerId" element={<VisitRoute anyOf={CUSTOMER_READERS}><CustomerPage /></VisitRoute>} />
+        <Route path="/warranties" element={<VisitRoute anyOf={CUSTOMER_READERS}><WarrantiesPage /></VisitRoute>} />
+        <Route path="/products" element={<VisitRoute anyOf={CUSTOMER_READERS}><ProductsPage /></VisitRoute>} />
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route
           path="/people/:userId"

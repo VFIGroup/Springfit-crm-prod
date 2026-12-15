@@ -111,7 +111,7 @@ function columnIndex(ref) {
 /** "worksheets/sheet1.xml" or "/xl/worksheets/sheet1.xml" -> "xl/worksheets/sheet1.xml" */
 const sheetPath = (target) => (target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`)
 
-async function readXlsx(buffer) {
+async function readXlsx(buffer, maxRows) {
   const zip = readZip(buffer)
   if (!zip['xl/workbook.xml']) throw new Error('This file isn’t a readable Excel file.')
   const workbook = xml(await zip['xl/workbook.xml']())
@@ -131,7 +131,7 @@ async function readXlsx(buffer) {
     const rows = []
     for (const row of all(doc, 'row')) {
       const number = Number(row.getAttribute('r')) || rows.length + 1
-      if (number > MAX_ROWS) break
+      if (number > maxRows) break
       const cells = []
       for (const cell of all(row, 'c')) {
         const ref = cell.getAttribute('r')
@@ -156,8 +156,11 @@ async function readXlsx(buffer) {
   return sheets
 }
 
-/** Reads a chosen file. Throws an Error with a message for people when it can't. */
-export async function readSpreadsheet(file) {
+/**
+ * Reads a chosen file. Throws an Error with a message for people when it can't.
+ * `maxRows`: rows read per sheet (500 unless a page needs more, e.g. customer imports).
+ */
+export async function readSpreadsheet(file, { maxRows = MAX_ROWS } = {}) {
   const name = file.name ?? 'file'
   const buffer = await file.arrayBuffer()
   const head = new Uint8Array(buffer.slice(0, 4))
@@ -166,12 +169,12 @@ export async function readSpreadsheet(file) {
   }
   if (head[0] === 0x50 && head[1] === 0x4b) {
     if (typeof DecompressionStream === 'undefined') throw new Error('This browser can’t read Excel files. Update it, or use Chrome.')
-    return { name, sheets: await readXlsx(buffer) }
+    return { name, sheets: await readXlsx(buffer, maxRows) }
   }
   if (/\.csv$/i.test(name) || file.type === 'text/csv') {
     const text = new TextDecoder().decode(buffer).replace(/^﻿/, '')
     const rows = parseCsv(text)
-      .slice(0, MAX_ROWS)
+      .slice(0, maxRows)
       .map((row) => row.slice(0, MAX_COLUMNS).map((cell) => cell.slice(0, 500)))
     return { name, sheets: [{ name: name.replace(/\.csv$/i, ''), rows }] }
   }

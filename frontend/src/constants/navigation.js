@@ -1,5 +1,8 @@
 import {
   BellIcon,
+  BoxIcon,
+  ContactIcon,
+  ShieldCheckIcon,
   ChartIcon,
   ClockIcon,
   CalendarIcon,
@@ -25,6 +28,7 @@ import {
  * `end`: highlight only on this exact path (not on pages below it, e.g. /visits vs /visits/map).
  * `minScope`: hide for roles with a narrower data scope (a team map is pointless for "own").
  * `fieldOnly`: hide for Super Admin (it has every permission but doesn't visit shops).
+ * `leadsOnly`: only for people who work leads (auth/home.js isLeadWorker), e.g. the lead dashboard.
  * `hidden`: not in the menu for now (the page still opens from links, e.g. the dashboard).
  * `count` names a number from useNavCounts() (api/leads.js); numbers that don't exist yet aren't shown:
  *   'pill'  -> shown as a highlighted "24 new" badge (`suffix` and `tone` change the word and colour)
@@ -35,13 +39,8 @@ export const NAV_SECTIONS = [
   {
     id: 'main',
     items: [
-      // Leads people only: field staff start on My day (pages/visits/HomeRedirect.jsx).
-      {
-        label: 'Dashboard',
-        path: '/dashboard',
-        icon: GridIcon,
-        permissions: ['lead.view', 'report.view', 'ivr.desk.work', 'ivr.desk.manage'],
-      },
+      // Leads people only: field staff start on My day, service staff on their pages (auth/home.js).
+      { label: 'Dashboard', path: '/dashboard', icon: GridIcon, leadsOnly: true },
       {
         label: 'Leads',
         path: '/leads',
@@ -105,6 +104,25 @@ export const NAV_SECTIONS = [
         icon: RouteIcon,
         permissions: ['visit.field', 'visit.view', 'visit.manage'],
       },
+    ],
+  },
+  {
+    id: 'service',
+    title: 'Account management',
+    items: [
+      {
+        label: 'Customers',
+        path: '/customers',
+        icon: ContactIcon,
+        permissions: ['customer.view', 'customer.manage', 'service.work', 'service.manage', 'claim.approve', 'claim.approve.goodwill'],
+      },
+      {
+        label: 'Warranties',
+        path: '/warranties',
+        icon: ShieldCheckIcon,
+        permissions: ['customer.view', 'customer.manage', 'service.work', 'service.manage', 'claim.approve', 'claim.approve.goodwill'],
+      },
+      { label: 'Products', path: '/products', icon: BoxIcon, permissions: ['customer.manage', 'service.manage'] },
     ],
   },
   {

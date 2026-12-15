@@ -1,5 +1,5 @@
 /**
- * Where uploaded files (visit photos) are kept. FILE_STORAGE picks one of two places:
+ * Where uploaded files (visit photos, service photos and PDFs) are kept. FILE_STORAGE picks one of two places:
  *   - disk: config.uploads.dir. Local development and tests.
  *   - s3:   a private S3 bucket. Production. The server's IAM role gives access, so no keys in .env.
  * Keys look the same in both: "visit-photos/2026/12/<uuid>.jpg".
@@ -24,7 +24,7 @@ const LINK_WINDOW_MS = 10 * 60_000;
 const LINK_LIFETIME_S = 20 * 60;
 const CACHE_SECONDS = 600;
 
-const TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
+const TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', pdf: 'application/pdf' };
 
 let client = null;
 const isS3 = () => config.uploads.driver === 's3';

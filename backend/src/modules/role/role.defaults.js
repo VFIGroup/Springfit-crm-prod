@@ -1,6 +1,9 @@
 /**
  * Roles created on the very first start. After that they live in the database and admins can
  * edit them, except Super Admin, which is a locked system role that always has every permission.
+ *
+ * New permissions reach existing roles only through ROLE_GRANTS below: each grant runs once ever
+ * (see migration.model.js), so a permission an admin later removes is never put back.
  */
 import { ALL_PERMISSIONS, PERMISSIONS as P } from '#constants/permissions.js';
 import { SCOPES } from '#constants/scopes.js';
@@ -14,6 +17,31 @@ export const SUPER_ADMIN_ROLE = Object.freeze({
   scope: SCOPES.ALL,
   permissions: ALL_PERMISSIONS,
   isSystem: true,
+});
+
+/** Everything in Account management. Admin holds all of it so it can assign the roles below. */
+const ACCOUNT_MANAGEMENT = Object.freeze([
+  P.CUSTOMER_VIEW,
+  P.CUSTOMER_MANAGE,
+  P.CUSTOMER_CONTACT_VIEW,
+  P.SERVICE_WORK,
+  P.SERVICE_MANAGE,
+  P.CLAIM_APPROVE,
+  P.CLAIM_APPROVE_GOODWILL,
+  P.REPORT_EXPORT,
+]);
+
+/** CCEs work tickets and claims as well as leads. */
+const SERVICE_WORKER = Object.freeze([P.CUSTOMER_VIEW, P.SERVICE_WORK]);
+
+export const SERVICE_MANAGER_ROLE = Object.freeze({
+  slug: 'service-manager',
+  name: 'Service Manager',
+  description:
+    'Runs customer service: assigns tickets and claims, approves claim decisions, service reports. ' +
+    'Goodwill decisions still need a second approval from Admin.',
+  scope: SCOPES.ALL,
+  permissions: [...ACCOUNT_MANAGEMENT.filter((key) => key !== P.CLAIM_APPROVE_GOODWILL), P.REPORT_VIEW],
 });
 
 export const DEFAULT_ROLES = Object.freeze([
@@ -42,8 +70,10 @@ export const DEFAULT_ROLES = Object.freeze([
       P.VISIT_FIELD,
       P.VISIT_VIEW,
       P.VISIT_MANAGE,
+      ...ACCOUNT_MANAGEMENT,
     ],
   },
+  SERVICE_MANAGER_ROLE,
   {
     slug: 'sales-manager',
     name: 'Sales Manager',
@@ -80,7 +110,14 @@ export const DEFAULT_ROLES = Object.freeze([
     name: 'Sales Exec / Telecaller',
     description: 'Calls leads assigned to them, updates status, adds notes and follow-ups.',
     scope: SCOPES.OWN,
-    permissions: [P.LEAD_VIEW, P.LEAD_CREATE, P.LEAD_UPDATE, P.LEAD_TRANSFER, P.LEAD_PHONE_REVEAL],
+    permissions: [
+      P.LEAD_VIEW,
+      P.LEAD_CREATE,
+      P.LEAD_UPDATE,
+      P.LEAD_TRANSFER,
+      P.LEAD_PHONE_REVEAL,
+      ...SERVICE_WORKER,
+    ],
   },
   {
     slug: 'field-exec',
@@ -102,5 +139,19 @@ export const DEFAULT_ROLES = Object.freeze([
     description: 'Dashboards across the business. Read-only.',
     scope: SCOPES.ALL,
     permissions: [P.REPORT_VIEW],
+  },
+]);
+
+/**
+ * One-time changes to roles that already exist. Each runs once ever, keyed by `key`:
+ *   add     permissions added to existing roles, by slug (a missing role is skipped)
+ *   create  roles created if no role has that slug or name yet
+ * Never edit a grant that has shipped; add a new one with a new key.
+ */
+export const ROLE_GRANTS = Object.freeze([
+  {
+    key: 'grant-2026-12-account-management',
+    add: { admin: ACCOUNT_MANAGEMENT, 'sales-exec': SERVICE_WORKER },
+    create: [SERVICE_MANAGER_ROLE],
   },
 ]);

@@ -2,11 +2,12 @@ import { PERMISSION_GROUPS } from '#constants/permissions.js';
 import { SCOPE_DESCRIPTIONS, SCOPE_RANK } from '#constants/scopes.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { diffChanges, recordAudit } from '#modules/audit/audit.service.js';
+import { runOnce } from '#modules/system/migration.model.js';
 import { User } from '#modules/user/user.model.js';
 import { canGrantRole } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
 import { invalidateRoleCache } from './role.cache.js';
-import { DEFAULT_ROLES, SUPER_ADMIN_ROLE } from './role.defaults.js';
+import { DEFAULT_ROLES, ROLE_GRANTS, SUPER_ADMIN_ROLE } from './role.defaults.js';
 import { Role } from './role.model.js';
 
 const toSlug = (name) =>
@@ -27,6 +28,7 @@ const roleSnapshot = (role) => ({
  *  - Super Admin always exists and always has every permission (including newly added ones).
  *  - The other default roles are only created on the very first start, so roles that admins
  *    later edit or delete are never overwritten.
+ *  - Each of ROLE_GRANTS runs once ever (applyRoleGrant).
  */
 export async function ensureDefaultRoles() {
   await Role.init(); // make sure unique indexes exist before upserting
@@ -54,7 +56,44 @@ export async function ensureDefaultRoles() {
   }
 
   await Role.bulkWrite(operations);
+  for (const grant of ROLE_GRANTS) await runOnce(grant.key, () => applyRoleGrant(grant));
   invalidateRoleCache();
+}
+
+const NAME_COLLATION = { locale: 'en', strength: 2 };
+
+/**
+ * Adds permissions to existing roles and creates new ones, as one system change in the audit log.
+ * Safe to repeat: permissions are added with $addToSet and a role is only created if neither its
+ * slug nor its name is taken.
+ */
+async function applyRoleGrant({ key, add = {}, create = [] }) {
+  for (const [slug, permissions] of Object.entries(add)) {
+    const role = await Role.findOne({ slug, isSystem: false });
+    if (!role) continue;
+    const missing = permissions.filter((permission) => !role.permissions.includes(permission));
+    if (missing.length === 0) continue;
+    await Role.updateOne({ _id: role._id }, { $addToSet: { permissions: { $each: missing } } });
+    await recordAudit({
+      actor: null,
+      action: AUDIT_ACTIONS.ROLE_UPDATE,
+      target: { type: 'role', id: role._id },
+      changes: { permissions: { added: missing }, grant: key },
+    });
+  }
+  for (const definition of create) {
+    const taken = await Role.findOne({ $or: [{ slug: definition.slug }, { name: definition.name }] })
+      .collation(NAME_COLLATION)
+      .lean();
+    if (taken) continue;
+    const role = await Role.create({ ...definition, permissions: [...definition.permissions] });
+    await recordAudit({
+      actor: null,
+      action: AUDIT_ACTIONS.ROLE_CREATE,
+      target: { type: 'role', id: role._id },
+      changes: { ...roleSnapshot(role), grant: key },
+    });
+  }
 }
 
 export function getPermissionCatalog() {

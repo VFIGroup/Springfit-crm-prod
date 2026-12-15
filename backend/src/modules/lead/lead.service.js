@@ -18,8 +18,9 @@ import {
 } from '#constants/leads.js';
 import { PERMISSIONS } from '#constants/permissions.js';
 import { SCOPES } from '#constants/scopes.js';
-import { AUDIT_ACTIONS, AuditLog } from '#modules/audit/audit-log.model.js';
+import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { recordAudit } from '#modules/audit/audit.service.js';
+import { checkRevealLimit } from '#modules/audit/reveal-limit.js';
 import { isOnline } from '#modules/notification/presence.js';
 import { TEAM_KINDS, Team } from '#modules/org/team.model.js';
 import { getCachedRole } from '#modules/role/role.cache.js';
@@ -814,23 +815,8 @@ export async function revealPhone(actor, leadId, requestInfo) {
   const limit = config.leads.phoneRevealDailyLimit;
   const unlimited = hasPermission(actor, PERMISSIONS.LEAD_PHONE_VIEW);
 
-  let remaining = null;
-  if (!unlimited) {
-    const revealedIds = await AuditLog.distinct('targetId', {
-      actor: actor.id,
-      action: AUDIT_ACTIONS.LEAD_PHONE_REVEAL,
-      createdAt: { $gte: new Date(Date.now() - DAY_MS) },
-    });
-    const alreadyRevealed = revealedIds.some((id) => sameId(id, lead._id));
-    const used = revealedIds.length + (alreadyRevealed ? 0 : 1);
-    if (used > limit) {
-      throw ApiError.tooManyRequests(
-        `You've revealed ${limit} phone numbers in the last 24 hours, the most allowed. Ask a manager if you need more.`,
-        { code: 'REVEAL_LIMIT_REACHED' },
-      );
-    }
-    remaining = limit - used;
-  }
+  // One daily allowance shared with customer contacts (audit/reveal-limit.js).
+  const remaining = unlimited ? null : (await checkRevealLimit(actor, lead._id)).remaining;
 
   await recordAudit({
     actor,

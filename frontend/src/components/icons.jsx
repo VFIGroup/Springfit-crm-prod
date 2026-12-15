@@ -592,3 +592,40 @@ export function GripIcon(props) {
     </Icon>
   )
 }
+
+export function ShieldCheckIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M12 3l8 3v6c0 4.5-3.4 7.8-8 9-4.6-1.2-8-4.5-8-9V6z" />
+      <path d="M8.5 12.2l2.4 2.3 4.6-4.8" />
+    </Icon>
+  )
+}
+
+export function BoxIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M21 8l-9-5-9 5v8l9 5 9-5z" />
+      <path d="M3 8l9 5 9-5M12 13v8" />
+    </Icon>
+  )
+}
+
+export function ContactIcon(props) {
+  return (
+    <Icon {...props}>
+      <rect x="3" y="4.5" width="18" height="15" rx="2.5" />
+      <circle cx="9" cy="11" r="2.3" />
+      <path d="M5.5 16.5c.6-1.6 1.9-2.4 3.5-2.4s2.9.8 3.5 2.4M15 10h3M15 13.5h3" />
+    </Icon>
+  )
+}
+
+export function FileIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5M9 13h6M9 17h4" />
+    </Icon>
+  )
+}

@@ -12,7 +12,18 @@ const CHECK_EVERY_MS = 10 * 60 * 1000
 const MIN_GAP_MS = 60 * 1000
 const BUILD_PATTERN = /\/assets\/index-[\w-]+\.js/
 // Pages that hold nothing unsaved (forms live in dialogs, which are checked separately).
-const SAFE_PATHS = new Set(['/', '/dashboard', '/field', '/visits', '/dealers', '/beat-plans', '/notifications'])
+const SAFE_PATHS = new Set([
+  '/',
+  '/dashboard',
+  '/field',
+  '/visits',
+  '/dealers',
+  '/beat-plans',
+  '/notifications',
+  '/customers',
+  '/warranties',
+  '/products',
+])
 const TRIED_KEY = 'vfi.updateTried'
 
 /** "/assets/index-abc.js" of the code running now; null on the dev server. */

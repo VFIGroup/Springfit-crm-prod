@@ -1,0 +1,70 @@
+/**
+ * Labels and small helpers for the Account management pages. Labels come from
+ * GET /service/config; the fallbacks keep screens readable while it loads.
+ */
+import { useServiceConfig } from '../../api/service'
+import { P } from '../../constants/permissions'
+
+export { addDays, todayIST } from '../visits/visitFormat'
+
+const find = (list, key) => list?.find((item) => item.key === key)
+
+export function useServiceLookups() {
+  const config = useServiceConfig()
+  const data = config.data
+  return {
+    config: data,
+    brand: (key) => find(data?.brands, key)?.label ?? key,
+    category: (key) => find(data?.productCategories, key)?.label ?? key,
+    warrantyState: (key) => find(data?.warrantyStates, key) ?? { key, label: key, tone: 'neutral' },
+    channel: (key) => find(data?.warrantyChannels, key)?.label ?? key,
+    voidReason: (key) => find(data?.voidReasons, key)?.label ?? key,
+    source: (key) => find(data?.customerSources, key)?.label ?? key,
+  }
+}
+
+/** People who see customers and warranties (same list as the API). */
+export const CUSTOMER_READERS = [
+  P.CUSTOMER_VIEW,
+  P.CUSTOMER_MANAGE,
+  P.SERVICE_WORK,
+  P.SERVICE_MANAGE,
+  P.CLAIM_APPROVE,
+  P.CLAIM_APPROVE_GOODWILL,
+]
+/** People who add customers and register warranties. */
+export const CUSTOMER_EDITORS = [P.CUSTOMER_MANAGE, P.SERVICE_WORK]
+
+const dayFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+/** "2026-12-14" -> "14 Dec 2026" */
+export const formatDay = (day) => (day ? dayFormat.format(new Date(`${day}T00:00:00Z`)) : '—')
+
+const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })
+/** 12500 -> "₹12,500" */
+export const formatMoney = (amount) => (amount === null || amount === undefined ? '—' : money.format(amount))
+
+/** "60 months" -> "5 years", 18 -> "18 months" */
+export function termLabel(months) {
+  if (!months) return '—'
+  if (months % 12 === 0) return `${months / 12} year${months === 12 ? '' : 's'}`
+  return `${months} month${months === 1 ? '' : 's'}`
+}
+
+/** Whole days from one "YYYY-MM-DD" to another (negative when `to` is earlier). */
+export const daysBetween = (from, to) =>
+  Math.round((new Date(`${to}T00:00:00Z`) - new Date(`${from}T00:00:00Z`)) / 86_400_000)
+
+/** "Ends in 12 days", "Ended 3 months ago", for a warranty's end day. */
+export function endsLabel(endDay, today) {
+  const days = daysBetween(today, endDay)
+  if (days === 0) return 'Ends today'
+  const abs = Math.abs(days)
+  const amount = abs < 45 ? `${abs} day${abs === 1 ? '' : 's'}` : abs < 700 ? `${Math.round(abs / 30)} months` : `${Math.round(abs / 365)} years`
+  return days > 0 ? `Ends in ${amount}` : `Ended ${amount} ago`
+}
+
+/** Error from the API as { formError, fieldErrors }, with nested fields ("customer.phone") kept. */
+export function errorsOf(error) {
+  return { problem: error?.message ?? 'Something went wrong.', fields: error?.fieldErrors ?? {} }
+}

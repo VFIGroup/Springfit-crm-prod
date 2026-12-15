@@ -16,7 +16,8 @@
 import { LEAD_SOURCES, LEAD_STATUSES, LEAD_TYPES, isOnIvrDesk, leadTypeFor } from '#constants/leads.js';
 import { isIvrDeskMember, ivrDeskId } from '#modules/ivr/ivr-desk.js';
 import { ApiError } from '#utils/api-error.js';
-import { blindIndex, encryptField } from '#utils/field-encryption.js';
+import { emailHashFor, nameKeysFor, phoneHashFor } from '#utils/contact.js';
+import { encryptField } from '#utils/field-encryption.js';
 import { maskEmail } from '#utils/mask.js';
 import { maskE164, normalizePhone } from '#utils/phone.js';
 import { LEAD_ACTIVITY_TYPES, LeadActivity } from './lead-activity.model.js';
@@ -34,15 +35,8 @@ const DUPLICATE_KEY = 11000;
 
 const WAITING_STATUSES = new Set([LEAD_STATUSES.FOLLOW_UP, LEAD_STATUSES.FUTURE]);
 
-/** "  Priya   Sharma " -> ["priya sharma", "priya", "sharma"] */
-export function nameKeysFor(name) {
-  const full = name.trim().replace(/\s+/g, ' ').toLowerCase();
-  return [...new Set([full, ...full.split(' ')])].filter(Boolean);
-}
-
-/** Lookup key for the phone blind index. Also used by search. */
-export const phoneHashFor = (e164) => blindIndex(`phone:${e164}`);
-const emailHashFor = (email) => blindIndex(`email:${email}`);
+// Shared with customers (utils/contact.js); still exported here for existing callers.
+export { nameKeysFor, phoneHashFor };
 
 function invalid(field, message) {
   return ApiError.badRequest('Validation failed', {

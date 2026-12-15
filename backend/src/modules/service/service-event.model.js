@@ -1,0 +1,62 @@
+import mongoose from 'mongoose';
+
+const { ObjectId } = mongoose.Schema.Types;
+
+/**
+ * One timeline for customer service: everything that happened to a customer, their warranties,
+ * tickets and claims, newest first on each page. `data` holds small facts for the line
+ * ("status: waiting → in progress"), never contact details.
+ */
+export const SERVICE_EVENT_TYPES = Object.freeze([
+  'customer_created',
+  'customer_updated',
+  'customer_imported',
+  'contact_revealed',
+  'email_preference',
+  'warranty_registered',
+  'warranty_updated',
+  'warranty_voided',
+  'warranty_cancelled',
+  'warranty_replaced',
+  // Tickets and claims (later stages) add their own types here.
+]);
+
+const serviceEventSchema = new mongoose.Schema({
+  customer: { type: ObjectId, ref: 'Customer', required: true },
+  warranty: { type: ObjectId, ref: 'Warranty', default: null },
+  ticket: { type: ObjectId, ref: 'Ticket', default: null },
+  claim: { type: ObjectId, ref: 'WarrantyClaim', default: null },
+  type: { type: String, enum: SERVICE_EVENT_TYPES, required: true },
+  actor: { type: ObjectId, ref: 'User', default: null },
+  data: { type: mongoose.Schema.Types.Mixed, default: undefined },
+  note: { type: String, trim: true, maxlength: 2000, default: '' },
+  at: { type: Date, default: Date.now },
+});
+
+serviceEventSchema.index({ customer: 1, at: -1 });
+serviceEventSchema.index({ warranty: 1, at: -1 });
+serviceEventSchema.index({ ticket: 1, at: -1 });
+serviceEventSchema.index({ claim: 1, at: -1 });
+
+export const ServiceEvent = mongoose.model('ServiceEvent', serviceEventSchema);
+
+/** A user id from req.user ({ id }), a document id or a string. (An ObjectId has its own `.id`.) */
+function actorId(actor) {
+  if (!actor) return null;
+  if (actor instanceof mongoose.Types.ObjectId || typeof actor === 'string') return actor;
+  return actor.id ?? actor._id ?? null;
+}
+
+/** Adds one line to the timeline. `actor` is the signed-in user, a user id, or null (system). */
+export function recordServiceEvent({ customer, warranty, ticket, claim, type, actor, data, note }) {
+  return ServiceEvent.create({
+    customer,
+    warranty: warranty ?? null,
+    ticket: ticket ?? null,
+    claim: claim ?? null,
+    type,
+    actor: actorId(actor),
+    data,
+    note: note ?? '',
+  });
+}

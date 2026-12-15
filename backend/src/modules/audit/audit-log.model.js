@@ -27,6 +27,13 @@ export const AUDIT_ACTIONS = Object.freeze({
   LEAD_BULK_ASSIGN: 'lead.bulk_assign',
   DISTRIBUTION_UPDATE: 'lead.distribution_update',
 
+  // Account management
+  CUSTOMER_CONTACT_REVEAL: 'customer.contact_reveal',
+  CUSTOMER_UPDATE: 'customer.update',
+  CUSTOMER_IMPORT: 'customer.import',
+  WARRANTY_VOID: 'warranty.void',
+  WARRANTY_CANCEL: 'warranty.cancel',
+
   // Integrations
   META_PAGE_CONNECT: 'integration.meta_page_connect',
   META_PAGE_DISCONNECT: 'integration.meta_page_disconnect',
