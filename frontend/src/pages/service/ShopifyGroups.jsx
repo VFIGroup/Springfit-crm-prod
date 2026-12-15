@@ -10,6 +10,7 @@ import { Dialog } from '../../components/ui/Dialog'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { FormField } from '../../components/ui/FormField'
 import { Input } from '../../components/ui/Input'
+import { Pill } from '../../components/ui/Pill'
 import { SearchSelect } from '../../components/ui/SearchSelect'
 import { Select } from '../../components/ui/Select'
 import { Skeleton } from '../../components/ui/Skeleton'
@@ -101,7 +102,7 @@ export function ShopifyGroups({ manager }) {
 
       {state === 'waiting' && (
         <p className="px-5 text-[0.8125rem] text-muted">
-          Each row is one product with all its sizes. Set its warranty once and every order of it gets its warranties. The same product spelled differently? Tick the rows and set them together.
+          Each row is one product with all its sizes, including custom sizes typed by hand. Rows marked “Shopify product” follow the store’s own product list. Set a warranty once and every order of it gets its warranties. The same product on two rows? Tick them and set them together.
         </p>
       )}
       {data?.applying > 0 && (
@@ -148,13 +149,17 @@ export function ShopifyGroups({ manager }) {
               <label className={`flex min-w-0 items-start gap-3 ${selectable ? 'cursor-pointer' : ''}`}>
                 {selectable && <Checkbox checked={selected.has(group.id)} onChange={() => toggle(group)} aria-label={`Tick ${group.name}`} className="mt-0.5" />}
                 <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="font-semibold break-words">{group.name}</span>
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-semibold break-words">{group.name}</span>
+                    {group.shopify && <Pill size="sm" tone="sky">Shopify product</Pill>}
+                  </span>
                   <span className="text-[0.78125rem] text-muted">
                     {[
                       lookups.brand(group.brand),
                       plural(state === 'waiting' ? group.waitingOrders : group.orders, 'order'),
                       plural(state === 'waiting' ? group.waitingCodes : group.codes, 'size'),
-                    ].join(' · ')}
+                      group.typed > 0 && `${group.typed.toLocaleString('en-IN')} typed by hand`,
+                    ].filter(Boolean).join(' · ')}
                   </span>
                   {group.sizes.length > 0 && <span className="truncate text-[0.75rem] text-muted">e.g. {group.sizes.join(' · ')}</span>}
                   {group.products.length > 0 && (

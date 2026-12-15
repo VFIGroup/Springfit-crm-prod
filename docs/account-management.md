@@ -202,6 +202,15 @@ in any order):
      Mattress · King - 78x72 IN" are one row). Setting a row's warranty links all its waiting
      codes to one product, new or existing. Several rows (spelling variants) can be ticked and set
      together. Codes already linked are never changed by a row.
+   - **Shopify's product list** (`shopify.products.js`, needs `read_products`): each catch-up
+     (and `npm run shopify -- products`) reads the store's products and their sizes' SKUs into
+     `ShopifyProduct`. A code whose SKU is a product's size joins that product's row. A code
+     without one (a typed custom size, an old code) joins a product when its name without the
+     size is that product's name: the same words, allowing one typo ("Orginal"), a short form
+     ("Ortho" for "Orthopedic"), or missing words that fit only one product ("Advance Protector").
+     Anything less certain keeps its own row. Rows are by product name, so a draft and a live
+     copy make one row. Shopify has no warranty field, so warranties are still set by staff.
+     A store without `read_products` keeps the name-only rows.
    - The orders are updated in the background (`applyResolvedSoon` in `shopify.orders.js`): the
      page shows "Creating warranties: N orders to go" until done. The catch-up runs it again, so
      a restart in the middle is picked up.
@@ -255,7 +264,8 @@ SHOPIFY_WEBHOOK_URL=...            # optional; default CLIENT_URL + /api/v1/webh
    organization**. Create an app named "VFI CRM".
    - The app and the store must be in the same organization, or the token request is refused.
 2. In the app's version settings:
-   - Add the scopes `read_orders`, `read_all_orders` and `read_customers`.
+   - Add the scopes `read_orders`, `read_all_orders`, `read_customers` and `read_products`
+     (products only group item codes by product; the store works without it).
    - Under protected customer data, turn on **name, email, phone and address**.
    - Release the version, then **install** the app on the store.
 3. Copy the app's client id and secret into the server `.env` (the three lines above), then
@@ -267,6 +277,7 @@ SHOPIFY_WEBHOOK_URL=...            # optional; default CLIENT_URL + /api/v1/webh
    - `npm run shopify -- sync`: only counts past orders.
    - `npm run shopify -- sync --apply`: brings them in.
    - `status` and `retry` show and re-run failed deliveries.
+   - `npm run shopify -- products`: reads the store's products now (also done at each catch-up).
 5. Under **Products → Shopify items → By product**, set each product's warranty (all its sizes at
    once), or mark it **No warranty**. **Each code** still links codes one by one.
 
@@ -412,7 +423,9 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
   deliveries, known customer only filled in, out-of-order updates, unpaid COD waits, cancel with a
   warranty in use, item codes (link, new product, no warranty), codes by product (names without
   sizes, a whole group to a new or existing product, ticked spelling variants, hand-made links
-  kept, no warranty and undo, managers only), orders without a phone, customer
+  kept, no warranty and undo, managers only), Shopify products (codes by SKU, typed sizes by name,
+  typo and short form, unsure names kept apart, a draft and live copy as one row, no
+  `read_products`), orders without a phone, customer
   orders and lead note without contacts, sync counts then applies every page (throttle), webhooks
   put back, lease, store status.
 - `backend/tests/shopify-install.test.js` (a fake Shopify): install link refused when unsigned, for
@@ -448,3 +461,5 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
   distribution, authorization code grant with expiring tokens), for Amore.
 - **2026-12-15**: Documented live orders through store admin webhooks (no app), used for Amore
   until the partner identity check is done.
+- **2026-12-15**: Shopify items rows follow each store's **product list** (`read_products`): codes
+  by SKU, typed custom sizes by name; `npm run shopify -- products`.

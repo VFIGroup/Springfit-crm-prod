@@ -12,6 +12,7 @@ import { shopifyGraphql } from './shopify.client.js';
 import { fromGraphql, fromGraphqlLine, ORDER_FIELDS } from './shopify.mapper.js';
 import { ShopifyStoreState } from './shopify.models.js';
 import { applyResolvedSoon, linkWaitingSkus, upsertOrder } from './shopify.orders.js';
+import { syncAllProducts } from './shopify.products.js';
 
 const MINUTE = 60 * 1000;
 // Each page costs about 20 × (30 lines + a few) points: well under Shopify's 1,000 per query.
@@ -215,6 +216,7 @@ export async function catchUpAllStores() {
       );
     }
   }
+  await syncAllProducts(config.shopify.stores);
   await linkWaitingSkus().catch((error) =>
     logger.error({ err: error }, 'Shopify: linking waiting items failed'),
   );

@@ -10,6 +10,8 @@
  *                                            (new orders, buyers already customers, no phone).
  *   npm run shopify -- status                What has come in, and what is stuck (and why)
  *   npm run shopify -- retry                 Try failed webhook deliveries again
+ *   npm run shopify -- products [--store x]  Read each store's products (needs read_products), used to
+ *                                            group item codes by product (also done at each catch-up)
  */
 import { parseArgs } from 'node:util';
 import { config } from '#config/env.js';
@@ -18,6 +20,7 @@ import { accessToken, shopifyGraphql, storeFor } from '#modules/integration/shop
 import { callbackUrl, installUrl } from '#modules/integration/shopify/shopify.oauth.js';
 import { ShopifyEvent, ShopifySku, ShopifyStoreState } from '#modules/integration/shopify/shopify.models.js';
 import { linkWaitingSkus } from '#modules/integration/shopify/shopify.orders.js';
+import { syncProducts } from '#modules/integration/shopify/shopify.products.js';
 import {
   ensureSubscriptions,
   listSubscriptions,
@@ -30,7 +33,7 @@ import { fail, withDatabase } from './cli.js';
 import { bad, formatDate, heading, info, ok } from './inbound-tools.js';
 
 const USAGE =
-  'npm run shopify -- <check | connect | sync | status | retry> [--store x.myshopify.com] [--since YYYY-MM-DD] [--apply]';
+  'npm run shopify -- <check | connect | sync | status | retry | products> [--store x.myshopify.com] [--since YYYY-MM-DD] [--apply]';
 const NEEDED_SCOPES = ['read_orders', 'read_all_orders', 'read_customers'];
 
 const { positionals, values: flags } = parseArgs({
@@ -190,7 +193,21 @@ async function retry() {
   if (count) ok(`${await drainShopifyEvents()} processed`);
 }
 
-const COMMANDS = { check, connect, sync, status, retry };
+async function products() {
+  for (const store of pickStores()) {
+    heading(`${store.domain} (${store.brand})`);
+    try {
+      const result = await syncProducts(store);
+      if (result.skipped)
+        info('Not allowed to read products: add read_products to the app, release, approve in the store.');
+      else ok(`${result.products} products, ${result.variants} sizes read`);
+    } catch (error) {
+      bad(error.message);
+    }
+  }
+}
+
+const COMMANDS = { check, connect, sync, status, retry, products };
 const command = COMMANDS[positionals[0]];
 if (!command) fail(`Usage: ${USAGE}`);
 else await withDatabase(command);

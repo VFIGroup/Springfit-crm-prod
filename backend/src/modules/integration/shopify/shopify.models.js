@@ -75,6 +75,31 @@ shopifySkuSchema.index({ product: 1, noWarranty: 1, lastSeenAt: -1 });
 
 export const ShopifySku = mongoose.model('ShopifySku', shopifySkuSchema);
 
+// ---- Products from Shopify ----
+
+/**
+ * A store's products as Shopify lists them, with the codes (SKUs) of their sizes, refreshed with
+ * each catch-up when the app may read products. Used only to group item codes by product.
+ */
+const shopifyProductSchema = new mongoose.Schema(
+  {
+    store: { type: String, required: true },
+    brand: { type: String, enum: SERVICE_BRAND_KEYS, required: true },
+    shopifyId: { type: String, required: true },
+    title: { type: String, default: '' },
+    productType: { type: String, default: '' },
+    status: { type: String, default: '' }, // active, draft, archived
+    skuKeys: { type: [String], default: [] },
+    seenAt: { type: Date, default: Date.now },
+  },
+  { timestamps: true },
+);
+
+shopifyProductSchema.index({ store: 1, shopifyId: 1 }, { unique: true });
+shopifyProductSchema.index({ brand: 1 });
+
+export const ShopifyProduct = mongoose.model('ShopifyProduct', shopifyProductSchema);
+
 // ---- Store state ----------------------------------------------------------------------------
 
 /**
@@ -87,6 +112,7 @@ const shopifyStoreStateSchema = new mongoose.Schema(
     lastSyncedAt: { type: Date, default: null }, // catch-up covered changes up to here
     lastSyncRunAt: { type: Date, default: null },
     lastWebhookAt: { type: Date, default: null },
+    productsSyncedAt: { type: Date, default: null }, // last read of the store's products
     lastError: {
       type: new mongoose.Schema({ code: String, message: String, at: Date }, { _id: false }),
       default: null,

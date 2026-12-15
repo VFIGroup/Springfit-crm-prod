@@ -25,7 +25,16 @@ let webhookCounter = 0;
 // ---- A fake Shopify (Admin API) for the sync tests ----
 
 function startFakeShopify() {
-  const state = { orders: [], subscriptions: [], calls: [], throttleOnce: false, tokens: 0 };
+  const state = {
+    orders: [],
+    subscriptions: [],
+    calls: [],
+    throttleOnce: false,
+    tokens: 0,
+    products: [],
+    variants: [],
+    denyProducts: false,
+  };
   const httpServer = http.createServer((req, res) => {
     let body = '';
     req.on('data', (chunk) => (body += chunk));
@@ -64,6 +73,16 @@ function startFakeShopify() {
       }
       if (query.includes('webhookSubscriptions')) {
         return send(200, { data: { webhookSubscriptions: { nodes: state.subscriptions } } });
+      }
+      if (query.includes('productVariants(') || query.includes('products(')) {
+        if (state.denyProducts)
+          return send(200, {
+            errors: [{ message: 'Access denied for products field.', extensions: { code: 'ACCESS_DENIED' } }],
+            data: null,
+          });
+        const field = query.includes('productVariants(') ? 'productVariants' : 'products';
+        const nodes = field === 'products' ? state.products : state.variants;
+        return send(200, { data: { [field]: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } });
       }
       if (query.includes('orders(')) {
         if (state.throttleOnce) {
@@ -762,5 +781,134 @@ describe('Catch-up sync through the Admin API', () => {
     assert.ok(store.orders > 23);
     assert.ok(!JSON.stringify(res.body).includes(SECRET));
     assert.equal((await admin.api.get('/integrations/shopify')).status, 403);
+  });
+});
+
+describe('Products from Shopify (rows by real product)', () => {
+  const gid = (n) => `gid://shopify/Product/${n}`;
+  const line = (id, sku, title, variant = '') => [
+    { id: id * 10 + 1, sku, title, variant_title: variant, quantity: 1, price: '15000.00' },
+  ];
+
+  it('treats a typo, a short form or a fitting subset as the same name, nothing looser', async () => {
+    const { sameWord, buildProductIndex, rowOf } =
+      await import('#modules/integration/shopify/shopify.products.js');
+    assert.ok(sameWord('orginal', 'original'));
+    assert.ok(sameWord('orignal', 'original'));
+    assert.ok(sameWord('ortho', 'orthopedic'));
+    assert.ok(!sameWord('soft', 'sofa'));
+    assert.ok(!sameWord('firm', 'form'));
+    const index = buildProductIndex([
+      {
+        brand: 'durfi',
+        title: 'Durfi Original Ortho Memory Foam Mattress',
+        productType: 'Mattress',
+        status: 'draft',
+        skuKeys: ['dfi-1'],
+      },
+      {
+        brand: 'durfi',
+        title: 'Original Ortho Memory Foam Mattress',
+        productType: 'Mattress',
+        status: 'active',
+        skuKeys: [],
+      },
+      {
+        brand: 'durfi',
+        title: 'Natural Latex Ortho Mattress',
+        productType: 'Mattress',
+        status: 'active',
+        skuKeys: [],
+      },
+      {
+        brand: 'durfi',
+        title: 'Advanced Mattress Protector',
+        productType: 'Mattress Protector',
+        status: 'active',
+        skuKeys: [],
+      },
+    ]);
+    const row = (title, skuKey = 'none') => rowOf(index, { brand: 'durfi', title, skuKey, sku: '' });
+    assert.equal(
+      row('Old name · King', 'dfi-1').name,
+      'Original Ortho Memory Foam Mattress',
+      'by SKU, live name',
+    );
+    assert.equal(
+      row('Durfi Orginal Orthopedic Memory Foam Mattress, 72*69*5 Inch').name,
+      'Original Ortho Memory Foam Mattress',
+    );
+    assert.equal(row('Advance Protector 83x75x7').name, 'Advanced Mattress Protector');
+    assert.equal(row('Advance Protector 83x75x7').category, 'protector');
+    const unsure = row('Orthopedic mattress 72x36');
+    assert.equal(unsure.shopify, false, 'fits two products: keeps its own row');
+    assert.equal(row('Silk Pillow · 17x27').shopify, false);
+  });
+
+  it('reads the products, groups codes and hand-typed sizes under them, and links a row in one go', async () => {
+    fake.state.products = [
+      { id: gid(1), title: 'Springfit Nimbus Ortho Mattress', productType: 'Mattress', status: 'ACTIVE' },
+      { id: gid(2), title: 'Nimbus Ortho Mattress', productType: 'Mattress', status: 'DRAFT' },
+      { id: gid(3), title: 'Nimbus Soft Mattress', productType: 'Mattress', status: 'ACTIVE' },
+    ];
+    fake.state.variants = [
+      { sku: 'SF-NB-K', product: { id: gid(1) } },
+      { sku: 'SF-NB-Q', product: { id: gid(2) } },
+      { sku: 'SF-NS-K', product: { id: gid(3) } },
+    ];
+    const ids = [nextId(), nextId(), nextId(), nextId()];
+    await deliverAndApply(
+      restOrder({ id: ids[0], lines: line(ids[0], 'SF-NB-K', 'Nimbus Ortho Mattress', 'King') }),
+    );
+    // An old name for the queen size: its SKU still says which product it is.
+    await deliverAndApply(
+      restOrder({ id: ids[1], lines: line(ids[1], 'SF-NB-Q', 'Nimbus Orthopaedic Bed', 'Queen') }),
+    );
+    await deliverAndApply(
+      restOrder({ id: ids[2], lines: line(ids[2], '', 'Springfit Nimbus Orthopedic Matress, 74x60x6 Inch') }),
+    );
+    await deliverAndApply(restOrder({ id: ids[3], lines: line(ids[3], '', 'Nimbus Mattress 72x36') }));
+
+    const { syncProducts } = await import('#modules/integration/shopify/shopify.products.js');
+    const { storeFor } = await import('#modules/integration/shopify/shopify.client.js');
+    const result = await syncProducts(storeFor(SHOP));
+    assert.deepEqual(result, { products: 3, variants: 3 });
+
+    const list = (await admin.api.get('/shopify/groups?state=waiting&brand=springfit&q=nimbus')).body.data;
+    const ortho = list.groups.find((group) => group.name === 'Nimbus Ortho Mattress');
+    assert.ok(ortho, JSON.stringify(list.groups.map((group) => group.name)));
+    assert.equal(ortho.shopify, true);
+    assert.equal(ortho.waitingCodes, 3, 'two sizes by SKU (live and draft copy) and the typed custom size');
+    assert.equal(ortho.typed, 1);
+    assert.equal(ortho.category, 'mattress');
+    const unsure = list.groups.find((group) => group.name === 'Nimbus Mattress');
+    assert.equal(unsure?.shopify, false, 'could be either product: its own row');
+
+    const res = await admin.api.post('/shopify/groups/resolve', {
+      brand: 'springfit',
+      keys: [ortho.key],
+      action: 'product',
+      product: { name: ortho.name, category: 'mattress', warrantyMonths: 96 },
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.data.codes, 3);
+    const { applyResolvedSoon } = await import('#modules/integration/shopify/shopify.orders.js');
+    await applyResolvedSoon();
+    for (const id of ids.slice(0, 3))
+      assert.equal((await orderOf(id)).items[0].state, 'warranty', `order ${id}`);
+    assert.equal((await orderOf(ids[3])).items[0].state, 'pending');
+  });
+
+  it('a store whose app may not read products keeps the name-only rows', async () => {
+    const { syncProducts } = await import('#modules/integration/shopify/shopify.products.js');
+    const { storeFor } = await import('#modules/integration/shopify/shopify.client.js');
+    fake.state.denyProducts = true;
+    try {
+      assert.deepEqual(await syncProducts(storeFor(SHOP)), { skipped: true });
+    } finally {
+      fake.state.denyProducts = false;
+    }
+    const { ShopifyProduct } = await import('#modules/integration/shopify/shopify.models.js');
+    assert.equal(await ShopifyProduct.countDocuments({ store: SHOP }), 3, 'a refused read removes nothing');
   });
 });

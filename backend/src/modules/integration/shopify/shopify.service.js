@@ -11,10 +11,9 @@ import { createProduct } from '#modules/customer/product.service.js';
 import { ApiError } from '#utils/api-error.js';
 import { escapeRegex } from '#utils/string.js';
 import { ShopifyEvent, ShopifySku, ShopifyStoreState, SHOPIFY_EVENT_STATUSES } from './shopify.models.js';
-import { categoryOf, groupKeyOf, productNameOf } from './shopify.groups.js';
 import { applyResolvedSoon, ordersWaitingToApply, reapplySku, reconcileOrder } from './shopify.orders.js';
-
-const groupKeyFor = (entry) => groupKeyOf(entry.title) || `code:${entry.sku || entry.skuKey}`;
+import { categoryOf } from './shopify.groups.js';
+import { loadProductIndex, rowOf } from './shopify.products.js';
 
 const STATE_FILTERS = {
   waiting: { product: null, noWarranty: false },
@@ -78,8 +77,11 @@ let waitingCache = { at: 0, count: 0 };
  */
 export async function waitingProductCount() {
   if (Date.now() - waitingCache.at < 60 * 1000) return waitingCache.count;
-  const entries = await ShopifySku.find(STATE_FILTERS.waiting).select('brand sku skuKey title').lean();
-  const count = new Set(entries.map((entry) => `${entry.brand}|${groupKeyFor(entry)}`)).size;
+  const [entries, index] = await Promise.all([
+    ShopifySku.find(STATE_FILTERS.waiting).select('brand sku skuKey title').lean(),
+    loadProductIndex(),
+  ]);
+  const count = new Set(entries.map((entry) => `${entry.brand}|${rowOf(index, entry).key}`)).size;
   waitingCache = { at: Date.now(), count };
   return count;
 }
@@ -141,7 +143,9 @@ export async function createProductForSku(actor, id, body) {
 // ---- Item codes grouped by product (every size of a product in one row) ----
 
 const groupStateOf = (group) => (group.waiting ? 'waiting' : group.linked ? 'linked' : 'no_warranty');
-const mostUsed = (counts) => [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+// A Shopify product row takes the product's name; any other row its most used spelling.
+const groupName = (group) =>
+  group.row.shopify ? group.row.name : [...group.names].sort((a, b) => b[1] - a[1])[0][0];
 
 /**
  * Item codes by product: a group is "waiting" while any of its codes waits, "linked" once they
@@ -149,21 +153,40 @@ const mostUsed = (counts) => [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 
  * orders still being updated in the background after a link.
  */
 export async function listGroups(_actor, { state = 'waiting', brand, q }) {
-  const entries = await ShopifySku.find(brand ? { brand } : {})
-    .select('brand sku skuKey title product noWarranty orders lastSeenAt')
-    .lean();
+  const [entries, index] = await Promise.all([
+    ShopifySku.find(brand ? { brand } : {})
+      .select('brand sku skuKey title product noWarranty orders lastSeenAt')
+      .lean(),
+    loadProductIndex(brand ? [brand] : undefined),
+  ]);
   const groups = new Map();
   for (const entry of entries) {
-    const key = groupKeyFor(entry);
-    const id = `${entry.brand}|${key}`;
+    const row = rowOf(index, entry);
+    const id = `${entry.brand}|${row.key}`;
     let group = groups.get(id);
     if (!group) {
-      group = { id, brand: entry.brand, key, names: new Map(), codes: 0, waiting: 0, linked: 0, orders: 0 };
-      Object.assign(group, { waitingOrders: 0, products: new Set(), sizes: [], lastSeenAt: null });
+      group = {
+        id,
+        brand: entry.brand,
+        key: row.key,
+        row,
+        names: new Map(),
+        codes: 0,
+        waiting: 0,
+        linked: 0,
+      };
+      Object.assign(group, {
+        orders: 0,
+        waitingOrders: 0,
+        typed: 0,
+        products: new Set(),
+        sizes: [],
+        lastSeenAt: null,
+      });
       groups.set(id, group);
     }
-    const name = productNameOf(entry.title) || entry.sku;
-    group.names.set(name, (group.names.get(name) ?? 0) + (entry.orders || 1));
+    group.names.set(row.name, (group.names.get(row.name) ?? 0) + (entry.orders || 1));
+    if (row.shopify && row.byName) group.typed += 1;
     group.codes += 1;
     group.orders += entry.orders;
     if (entry.product) {
@@ -184,7 +207,11 @@ export async function listGroups(_actor, { state = 'waiting', brand, q }) {
   const needle = q?.toLowerCase();
   const shown = all
     .filter((group) => groupStateOf(group) === state)
-    .filter((group) => !needle || [...group.names.keys()].some((name) => name.toLowerCase().includes(needle)))
+    .filter(
+      (group) =>
+        !needle ||
+        [...group.names.keys(), group.row.name].some((name) => name.toLowerCase().includes(needle)),
+    )
     .sort((a, b) => (state === 'waiting' ? b.waitingOrders - a.waitingOrders : b.orders - a.orders))
     .slice(0, 400);
 
@@ -195,14 +222,15 @@ export async function listGroups(_actor, { state = 'waiting', brand, q }) {
       product,
     ]),
   );
-  const name = (group) => mostUsed(group.names);
   return {
     groups: shown.map((group) => ({
       id: group.id,
       brand: group.brand,
       key: group.key,
-      name: name(group),
-      category: categoryOf(name(group)),
+      name: groupName(group),
+      category: group.row.shopify ? group.row.category : categoryOf(groupName(group)),
+      shopify: group.row.shopify,
+      typed: group.typed,
       codes: group.codes,
       waitingCodes: group.waiting,
       orders: group.orders,
@@ -232,10 +260,11 @@ export async function listGroups(_actor, { state = 'waiting', brand, q }) {
 export async function resolveGroups(actor, { brand, keys, action, productId, product }) {
   const wanted = new Set(keys);
   const undo = action === 'undo_no_warranty';
-  const entries = await ShopifySku.find({ brand, product: null, noWarranty: undo })
-    .select('_id sku skuKey title')
-    .lean();
-  const ids = entries.filter((entry) => wanted.has(groupKeyFor(entry))).map((entry) => entry._id);
+  const [entries, index] = await Promise.all([
+    ShopifySku.find({ brand, product: null, noWarranty: undo }).select('_id brand sku skuKey title').lean(),
+    loadProductIndex([brand]),
+  ]);
+  const ids = entries.filter((entry) => wanted.has(rowOf(index, entry).key)).map((entry) => entry._id);
   if (ids.length === 0)
     throw ApiError.conflict('Nothing in these groups is waiting any more. Refresh the list.', {
       code: 'NOTHING_WAITING',
