@@ -1,5 +1,7 @@
 /**
  * POST /api/v1/webhooks/shopify: order webhooks from the brand stores.
+ * GET  /api/v1/webhooks/shopify/install, /callback: connecting a store by install link
+ *      (shopify.oauth.js); the browser is sent here by Shopify.
  *
  * Shopify signs each delivery with the store app's client secret (HMAC-SHA256 of the raw body,
  * base64, in X-Shopify-Hmac-Sha256) and waits at most 5 seconds. So this only checks the
@@ -10,8 +12,10 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import express, { Router } from 'express';
 import { ApiError } from '#utils/api-error.js';
 import { encryptField } from '#utils/field-encryption.js';
+import { config } from '#config/env.js';
 import { storeFor } from './shopify.client.js';
 import { ShopifyEvent, ShopifyStoreState } from './shopify.models.js';
+import { finishInstall, startInstall } from './shopify.oauth.js';
 import { processShopifyEventsSoon } from './shopify.worker.js';
 
 // An order with many lines stays far below this (and nginx allows 1 MB).
@@ -69,8 +73,35 @@ async function receive(req, res) {
   if (queued) processShopifyEventsSoon();
 }
 
+// The browser lands on these, so problems are shown as a short plain page, not JSON.
+const page = (handler) => async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    await handler(req, res);
+  } catch (error) {
+    const status = error instanceof ApiError ? error.statusCode : 500;
+    if (status >= 500) req.log.error({ err: error }, 'Shopify install failed');
+    else req.log.warn({ code: error.code }, 'Shopify install refused');
+    res
+      .status(status)
+      .type('text/plain')
+      .send(status >= 500 ? 'Something went wrong. Try again from Shopify.' : error.message);
+  }
+};
+
 const router = Router();
 // Raw bytes: the signature is checked against the exact body Shopify sent.
 router.post('/', express.raw({ type: () => true, limit: BODY_LIMIT }), receive);
+router.get(
+  '/install',
+  page(async (req, res) => res.redirect(302, await startInstall(req.query))),
+);
+router.get(
+  '/callback',
+  page(async (req, res) => {
+    const store = await finishInstall(req.query);
+    res.redirect(302, `${config.clientUrl}/admin/integrations?shopify=${encodeURIComponent(store.brand)}`);
+  }),
+);
 
 export default router;

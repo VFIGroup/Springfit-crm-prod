@@ -15,6 +15,7 @@ import { parseArgs } from 'node:util';
 import { config } from '#config/env.js';
 import { Order } from '#modules/customer/order.model.js';
 import { accessToken, shopifyGraphql, storeFor } from '#modules/integration/shopify/shopify.client.js';
+import { callbackUrl, installUrl } from '#modules/integration/shopify/shopify.oauth.js';
 import { ShopifyEvent, ShopifySku, ShopifyStoreState } from '#modules/integration/shopify/shopify.models.js';
 import { linkWaitingSkus } from '#modules/integration/shopify/shopify.orders.js';
 import {
@@ -62,12 +63,17 @@ async function check() {
     heading(`${store.domain} (${store.brand})`);
     let scopes;
     try {
-      ({ scopes } = await accessToken(store));
-      ok('Signed in with the app (client credentials)');
+      let linked;
+      ({ scopes, linked } = await accessToken(store));
+      ok(`Signed in with the app (${linked ? 'install link, renews itself' : 'client credentials'})`);
     } catch (error) {
       bad(error.message);
       info('Check the client id and secret, that the app is installed on this store, and that the');
       info('app and the store are in the same Dev Dashboard organization.');
+      info('If the app had to be made in another organization, connect it by install link instead:');
+      info(`  App URL: ${installUrl()}`);
+      info(`  Allowed redirection URL: ${callbackUrl()}`);
+      info("  Then open the app's custom install link and approve it.");
       continue;
     }
     const missing = NEEDED_SCOPES.filter((scope) => !scopes.includes(scope));

@@ -93,6 +93,27 @@ const shopifyStoreStateSchema = new mongoose.Schema(
     },
     subscriptions: { type: [String], default: [] }, // topics seen at the last check
     lockedUntil: { type: Date, default: null },
+    // A store connected by an install link (its app is in another Dev Dashboard organization, so
+    // the client credentials grant can't be used): the access token and the token that renews
+    // it, both encrypted. Null for every other store.
+    oauth: {
+      type: new mongoose.Schema(
+        {
+          accessEnc: String,
+          accessExpiresAt: Date, // null: the token doesn't expire
+          refreshEnc: String,
+          refreshExpiresAt: Date,
+          scopes: [String],
+          installedAt: Date,
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    // The one-time value of an install in progress (hashed), checked when Shopify sends the
+    // browser back.
+    installState: { type: String, default: null },
+    installStateExpiresAt: { type: Date, default: null },
   },
   { timestamps: true },
 );

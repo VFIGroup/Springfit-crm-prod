@@ -270,6 +270,31 @@ SHOPIFY_WEBHOOK_URL=...            # optional; default CLIENT_URL + /api/v1/webh
 5. Under **Products → Shopify items → By product**, set each product's warranty (all its sizes at
    once), or mark it **No warranty**. **Each code** still links codes one by one.
 
+**A store in another organization (install link).** If your login can open the store's admin but
+can't reach the store's Dev Dashboard organization, step 1 fails ("app may not be available for
+this store"). Connect it by install link instead (`shopify.oauth.js`):
+
+1. In an organization you can reach, create a new app (for example "VFI CRM Amore"). Use a new app:
+   the distribution method can't be changed later.
+2. In the app's version settings:
+   - Scopes `read_orders`, `read_all_orders`, `read_customers`, and protected customer data as
+     above.
+   - App URL: `<CLIENT_URL>/api/v1/webhooks/shopify/install`.
+   - Allowed redirection URL: `<CLIENT_URL>/api/v1/webhooks/shopify/callback`.
+   - Release the version.
+3. App **Settings → IP allowlist**: add the API server's public IP. Shopify requires it for custom
+   apps installed outside their organization (from 2026-11-20).
+4. Put the store, client id and secret in the server `.env` and restart, as in step 3 above.
+5. App home → **Distribution → Select distribution method → Custom distribution**, enter the
+   store's domain, **Generate link**. Open the link signed in to the store's admin and approve.
+6. Shopify opens the App URL; the CRM sends the browser to the approval page and back to the
+   callback, checks Shopify's signature (hex HMAC of the sorted query) and a one-time `state`,
+   and swaps the code for an access token (1 hour) and a refresh token (`expiring=1`). Both are
+   saved encrypted on the store's `ShopifyStoreState.oauth`; `shopify.client.js` renews the access
+   token by itself (one renewal at a time, as each one rotates the refresh token). If Shopify
+   refuses a renewal, the saved tokens are cleared and the link has to be opened again.
+7. Then `check`, `connect` and `sync` as above. `check` says "install link" for such a store.
+
 ## API
 
 All under `/api/v1`, all `no-store`.
@@ -310,6 +335,7 @@ All under `/api/v1`, all `no-store`.
 | `GET /shopify/orders/no-customer`, `POST /shopify/orders/:id/customer` | `customer.manage` | Orders without a usable phone; give one its customer         |
 | `GET /integrations/shopify`                    | `integration.manage`                | Each store: connected, last webhook, last catch-up, failed deliveries, orders |
 | `POST /webhooks/shopify`                       | Shopify (HMAC)                      | Order webhooks                                                             |
+| `GET /webhooks/shopify/install`, `/callback`   | Shopify (signed query)              | Connecting a store by install link; the browser lands here                 |
 | `GET /products`                                | `customer.view`                     | Catalog                                                                    |
 | `POST /products`, `PATCH /products/:id`, `POST /products/import` | `customer.manage`  | Add, edit, import                                                          |
 | `GET /warranties?state=&brand=&q=`             | `customer.view`                     | List with counts per tab (all, active, expiring, expired, void, replaced, cancelled) |
@@ -374,6 +400,10 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
   kept, no warranty and undo, managers only), orders without a phone, customer
   orders and lead note without contacts, sync counts then applies every page (throttle), webhooks
   put back, lease, store status.
+- `backend/tests/shopify-install.test.js` (a fake Shopify): install link refused when unsigned, for
+  an unknown store or too old; approval page with our scopes, callback and a hashed one-time state;
+  callback needs the state once, asks for an expiring token, stores both tokens encrypted; API calls
+  use the saved token; one renewal for two callers at once; a refused renewal clears the tokens.
 
 ## Coming next
 
@@ -399,3 +429,5 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
 - **2026-12-15**: Shopify items **by product**: every size of a product (and hand-typed custom
   sizes) in one row; set the warranty for a whole row or several ticked rows at once, with a new or
   existing product. Orders are updated in the background. The menu badge counts products, not codes.
+- **2026-12-15**: Shopify stores in another organization connect by **install link** (custom
+  distribution, authorization code grant with expiring tokens), for Amore.

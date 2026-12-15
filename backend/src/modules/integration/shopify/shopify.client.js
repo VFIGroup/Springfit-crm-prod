@@ -1,10 +1,18 @@
 /**
- * Shopify Admin API for one store: an access token from the store's private app (client
- * credentials grant: client id + secret -> a token for about 24 hours, kept in memory only),
- * and GraphQL calls that wait out Shopify's rate limit. Tokens and secrets are never logged.
+ * Shopify Admin API for one store, and GraphQL calls that wait out Shopify's rate limit.
+ *
+ * The access token comes one of two ways:
+ *   - Client credentials (most stores): the app is in the store's own Dev Dashboard organization,
+ *     so client id + secret give a token for about 24 hours, kept in memory only.
+ *   - Install link (shopify.oauth.js): the app is in another organization. The token saved at
+ *     install lasts an hour and is renewed with the saved refresh token; both are kept encrypted
+ *     on the store's ShopifyStoreState.
+ * Tokens and secrets are never logged.
  */
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
+import { decryptField, encryptField } from '#utils/field-encryption.js';
+import { ShopifyStoreState } from './shopify.models.js';
 
 const TIMEOUT_MS = 20_000;
 const MAX_TRIES = 5;
@@ -27,14 +35,14 @@ export function storeFor(domain) {
   return config.shopify.stores.find((store) => store.domain === key) ?? null;
 }
 
-const shopUrl = (store, path) =>
+export const shopUrl = (store, path) =>
   config.shopify.apiOrigin
     ? `${config.shopify.apiOrigin}/${store.domain}${path}`
     : `https://${store.domain}${path}`;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function post(url, init) {
+export async function post(url, init) {
   try {
     return await fetch(url, { method: 'POST', signal: AbortSignal.timeout(TIMEOUT_MS), ...init });
   } catch (error) {
@@ -45,10 +53,121 @@ async function post(url, init) {
   }
 }
 
-/** A valid access token for the store (fetched again an hour before it runs out). */
+const splitScopes = (scope) =>
+  String(scope ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+const RENEW_EARLY_MS = 5 * 60 * 1000;
+
+/**
+ * Saves the tokens Shopify gave for an install-link store (encrypted) and returns the access
+ * token. Without `expires_in` the token doesn't expire.
+ */
+export async function saveLinkedTokens(store, body, { installed = false } = {}) {
+  const now = Date.now();
+  const accessExpiresAt = body.expires_in ? new Date(now + Number(body.expires_in) * 1000) : null;
+  const scopes = splitScopes(body.scope);
+  const oauth = {
+    accessEnc: encryptField(body.access_token),
+    accessExpiresAt,
+    refreshEnc: body.refresh_token ? encryptField(body.refresh_token) : null,
+    refreshExpiresAt: body.refresh_token_expires_in
+      ? new Date(now + Number(body.refresh_token_expires_in) * 1000)
+      : null,
+    scopes,
+  };
+  // A new install replaces the whole record; a renewal updates it and keeps the install date.
+  const set = installed
+    ? { oauth: { ...oauth, installedAt: new Date(now) }, lastError: null }
+    : Object.fromEntries(Object.entries(oauth).map(([key, value]) => [`oauth.${key}`, value]));
+  await ShopifyStoreState.updateOne({ store: store.domain }, { $set: set }, { upsert: true });
+  const entry = {
+    token: body.access_token,
+    scopes,
+    expiresAt: accessExpiresAt ? accessExpiresAt.getTime() - RENEW_EARLY_MS : Infinity,
+    linked: true,
+  };
+  tokens.set(store.domain, entry);
+  return entry;
+}
+
+async function renewLinkedToken(store, oauth) {
+  const res = await post(shopUrl(store, '/admin/oauth/access_token'), {
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+    body: new URLSearchParams({
+      client_id: store.clientId,
+      client_secret: store.clientSecret,
+      grant_type: 'refresh_token',
+      refresh_token: decryptField(oauth.refreshEnc),
+    }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (res.ok && body.access_token) return saveLinkedTokens(store, body);
+  if (res.status === 400 || res.status === 401) {
+    // The renewal token ran out or the app was removed: the install link has to be opened again.
+    await ShopifyStoreState.updateOne({ store: store.domain }, { $set: { oauth: null } });
+    throw new ShopifyError(
+      'AUTH_FAILED',
+      `${store.domain}: the install-link access has ended; open the app's install link again`,
+      { retryable: false, status: res.status },
+    );
+  }
+  throw new ShopifyError(
+    'AUTH_FAILED',
+    `${store.domain}: could not renew the access token (HTTP ${res.status})`,
+    {
+      retryable: true,
+      status: res.status,
+    },
+  );
+}
+
+const renewing = new Map(); // domain -> promise: one renewal at a time (each renewal rotates the token)
+
+async function linkedToken(store, oauth) {
+  const expiresAt = oauth.accessExpiresAt
+    ? new Date(oauth.accessExpiresAt).getTime() - RENEW_EARLY_MS
+    : Infinity;
+  if (expiresAt > Date.now()) {
+    const entry = {
+      token: decryptField(oauth.accessEnc),
+      scopes: oauth.scopes ?? [],
+      expiresAt,
+      linked: true,
+    };
+    tokens.set(store.domain, entry);
+    return entry;
+  }
+  if (!oauth.refreshEnc) {
+    throw new ShopifyError(
+      'AUTH_FAILED',
+      `${store.domain}: the access token ran out; open the install link again`,
+      {
+        retryable: false,
+      },
+    );
+  }
+  if (!renewing.has(store.domain)) {
+    renewing.set(
+      store.domain,
+      renewLinkedToken(store, oauth).finally(() => renewing.delete(store.domain)),
+    );
+  }
+  return renewing.get(store.domain);
+}
+
+/**
+ * A valid access token for the store: the install-link token if the store has one, otherwise
+ * one from the client credentials grant (fetched again an hour before it runs out).
+ */
 export async function accessToken(store) {
   const cached = tokens.get(store.domain);
   if (cached && cached.expiresAt > Date.now()) return cached;
+
+  const state = await ShopifyStoreState.findOne({ store: store.domain }).select('oauth').lean();
+  if (state?.oauth?.accessEnc) return linkedToken(store, state.oauth);
 
   const res = await post(shopUrl(store, '/admin/oauth/access_token'), {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
@@ -73,10 +192,7 @@ export async function accessToken(store) {
   const lifetimeMs = Math.max(Number(body.expires_in) || 86_399, 120) * 1000;
   const entry = {
     token: body.access_token,
-    scopes: String(body.scope ?? '')
-      .split(',')
-      .map((scope) => scope.trim())
-      .filter(Boolean),
+    scopes: splitScopes(body.scope),
     expiresAt: Date.now() + Math.max(lifetimeMs - 60 * 60 * 1000, lifetimeMs / 2),
   };
   tokens.set(store.domain, entry);
