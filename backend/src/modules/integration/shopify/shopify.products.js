@@ -13,11 +13,15 @@
  * A store without `read_products` keeps the name-only grouping (shopify.groups.js).
  *
  * Each such product is also a catalog product (Products -> Catalog, `source: 'shopify'`), made
- * without a warranty term; its codes are linked to it, and its orders get their warranties once
- * someone sets the term. Gift cards are left out (they wait for "No warranty").
+ * without a warranty term, with its sizes (code, MRP = Shopify's "compare at" price, selling
+ * price); its codes are linked to it, and its orders get their warranties once someone sets the
+ * term. Left out: gift cards (they wait for "No warranty"), and draft or archived products that
+ * never had an order (tests, copies, old drafts).
  */
 import { logger } from '#config/logger.js';
+import { Order } from '#modules/customer/order.model.js';
 import { Product } from '#modules/customer/product.model.js';
+import { Warranty } from '#modules/customer/warranty.model.js';
 import { escapeRegex } from '#utils/string.js';
 import { shopifyGraphql } from './shopify.client.js';
 import { categoryOf, groupKeyOf, productNameOf } from './shopify.groups.js';
@@ -27,7 +31,21 @@ import { applyResolvedSoon, skuKeyFor } from './shopify.orders.js';
 const PRODUCTS = `query($after: String) { products(first: 100, after: $after) {
   pageInfo { hasNextPage endCursor } nodes { id title productType status } } }`;
 const VARIANTS = `query($after: String) { productVariants(first: 250, after: $after) {
-  pageInfo { hasNextPage endCursor } nodes { sku product { id } } } }`;
+  pageInfo { hasNextPage endCursor } nodes { sku title price compareAtPrice product { id } } } }`;
+
+const amount = (value) => {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : null;
+};
+
+/** One Shopify size as we keep it. */
+export const sizeOf = ({ sku, title, price, compareAtPrice }) => ({
+  skuKey: sku ? skuKeyFor({ sku }) : '',
+  sku: sku ?? '',
+  size: title && title !== 'Default Title' ? title : '',
+  price: amount(price),
+  mrp: amount(compareAtPrice),
+});
 
 async function readAll(store, query, field) {
   const nodes = [];
@@ -54,35 +72,27 @@ export async function syncProducts(store) {
     if (error.code === 'ACCESS_DENIED') return { skipped: true };
     throw error;
   }
-  const skuKeys = new Map();
+  const sizes = new Map();
   for (const variant of variants) {
-    if (!variant.sku || !variant.product) continue;
-    const list = skuKeys.get(variant.product.id) ?? [];
-    list.push(skuKeyFor({ sku: variant.sku }));
-    skuKeys.set(variant.product.id, list);
+    if (!variant.product) continue;
+    const list = sizes.get(variant.product.id) ?? [];
+    list.push(sizeOf(variant));
+    sizes.set(variant.product.id, list);
   }
-  const now = new Date();
-  for (const product of products) {
-    await ShopifyProduct.updateOne(
-      { store: store.domain, shopifyId: product.id },
-      {
-        $set: {
-          brand: store.brand,
-          title: product.title,
-          productType: product.productType ?? '',
-          status: String(product.status ?? '').toLowerCase(),
-          skuKeys: [...new Set(skuKeys.get(product.id) ?? [])],
-          seenAt: now,
-        },
-      },
-      { upsert: true },
-    );
-  }
-  // Products deleted in Shopify since the last full read.
-  await ShopifyProduct.deleteMany({ store: store.domain, seenAt: { $lt: now } });
+  await saveStoreProducts(
+    store.domain,
+    store.brand,
+    products.map((product) => ({
+      shopifyId: product.id,
+      title: product.title,
+      productType: product.productType ?? '',
+      status: String(product.status ?? '').toLowerCase(),
+      variants: sizes.get(product.id) ?? [],
+    })),
+  );
   await ShopifyStoreState.updateOne(
     { store: store.domain },
-    { $set: { productsSyncedAt: now } },
+    { $set: { productsSyncedAt: new Date() } },
     { upsert: true },
   );
   forgetCatalogIndex();
@@ -91,19 +101,105 @@ export async function syncProducts(store) {
 }
 
 /**
- * Makes a catalog product for each of the brand's Shopify products (one per name), and links the
- * brand's waiting codes to them. A product already in the catalog under the same name is used
- * (and remembered) instead of a new one. Names and terms set by staff are never overwritten.
+ * Replaces a store's saved products with the ones given (`shopifyId, title, productType, status,
+ * variants`), from the Admin API or from a product export file.
+ */
+export async function saveStoreProducts(storeKey, brand, products) {
+  const now = new Date();
+  for (const product of products) {
+    await ShopifyProduct.updateOne(
+      { store: storeKey, shopifyId: product.shopifyId },
+      {
+        $set: {
+          brand,
+          title: product.title,
+          productType: product.productType,
+          status: product.status,
+          variants: product.variants,
+          skuKeys: [...new Set(product.variants.map((variant) => variant.skuKey).filter(Boolean))],
+          seenAt: now,
+        },
+      },
+      { upsert: true },
+    );
+  }
+  // Products deleted in Shopify since the last full read.
+  await ShopifyProduct.deleteMany({ store: storeKey, seenAt: { $lt: now } });
+}
+
+/**
+ * Products from a Shopify product export (Admin -> Products -> Export, CSV rows already read): one
+ * product per Handle, its sizes from the variant rows. For a store the CRM can't read through
+ * the API (see `import-products` in scripts/shopify.js).
+ */
+export function productsFromExport(rows) {
+  const products = new Map();
+  for (const row of rows) {
+    const handle = row.Handle?.trim();
+    if (!handle) continue;
+    let product = products.get(handle);
+    if (!product) {
+      product = { shopifyId: `handle:${handle}`, title: '', productType: '', status: '', variants: [] };
+      products.set(handle, product);
+    }
+    if (row.Title) {
+      product.title = row.Title.trim();
+      product.productType = row.Type?.trim() ?? '';
+      product.status = (row.Status || 'active').trim().toLowerCase();
+    }
+    if (row['Variant Price'] || row['Variant SKU']) {
+      const size = [row['Option1 Value'], row['Option2 Value'], row['Option3 Value']]
+        .filter((value) => value && value !== 'Default Title')
+        .join(' / ');
+      product.variants.push(
+        sizeOf({
+          sku: row['Variant SKU']?.trim(),
+          title: size,
+          price: row['Variant Price'],
+          compareAtPrice: row['Variant Compare At Price'],
+        }),
+      );
+    }
+  }
+  return [...products.values()].filter((product) => product.title);
+}
+
+/** A row's sizes, live copies first, each code once. */
+function sizesOf(row) {
+  const seen = new Set();
+  return row.variants.filter((variant) => {
+    const key = variant.skuKey || `size:${variant.size}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
+ * Makes a catalog product for each of the brand's Shopify products (one per name) and keeps its
+ * sizes and prices current; links the brand's waiting codes to them. A product already in the
+ * catalog under the same name is used (and remembered) instead of a new one. Names and terms set
+ * by staff are never overwritten. Draft or archived products that never had an order are left
+ * out, and removed if they were added before (only while nothing uses them).
  */
 export async function syncCatalog(brand) {
   const index = await loadProductIndex([brand]);
-  const rows = [...(index.rows.get(brand)?.values() ?? [])].filter((row) => !row.giftCard);
+  const ordered = new Set();
+  for (const entry of await ShopifySku.find({ brand }).select('brand sku skuKey title').lean()) {
+    const row = rowOf(index, entry);
+    if (row.shopify) ordered.add(row.key);
+  }
+  const rows = [...(index.rows.get(brand)?.values() ?? [])].filter(
+    (row) => !row.giftCard && (row.active || ordered.has(row.key)),
+  );
   let added = 0;
   for (const row of rows) {
-    if (await Product.exists({ brand, shopifyKey: row.key })) continue;
+    const shopifyFields = { sizes: sizesOf(row), shopifyStatus: row.active ? 'active' : row.status };
+    const known = await Product.updateOne({ brand, shopifyKey: row.key }, { $set: shopifyFields });
+    if (known.matchedCount) continue;
     const sameName = await Product.findOneAndUpdate(
       { brand, shopifyKey: null, name: new RegExp(`^${escapeRegex(row.name)}$`, 'i') },
-      { $set: { shopifyKey: row.key } },
+      { $set: { shopifyKey: row.key, ...shopifyFields } },
     );
     if (sameName) continue;
     try {
@@ -115,17 +211,44 @@ export async function syncCatalog(brand) {
         shopifyKey: row.key,
         warrantyMonths: null,
         fullCoverMonths: null,
+        ...shopifyFields,
       });
       added += 1;
     } catch (error) {
       if (error?.code !== 11000) throw error; // another run made it first
     }
   }
+  const removed = await removeUnusedShopifyProducts(
+    brand,
+    rows.map((row) => row.key),
+  );
   const linked = await linkShopifyCodes(brand, index);
-  if (added || linked)
-    logger.info(`Shopify ${brand}: ${added} product(s) added to the catalog, ${linked} code(s) linked`);
+  if (added || linked || removed)
+    logger.info(`Shopify ${brand}: catalog ${added} added, ${removed} removed, ${linked} code(s) linked`);
   if (linked) applyResolvedSoon();
-  return { added, linked };
+  return { added, removed, linked };
+}
+
+/** Catalog products made from Shopify that are no longer kept, have no term and are used nowhere. */
+async function removeUnusedShopifyProducts(brand, keptKeys) {
+  const candidates = await Product.find({
+    brand,
+    source: 'shopify',
+    warrantyMonths: null,
+    shopifyKey: { $nin: keptKeys },
+  })
+    .select('_id')
+    .lean();
+  let removed = 0;
+  for (const { _id } of candidates) {
+    const used =
+      (await ShopifySku.exists({ product: _id })) ||
+      (await Warranty.exists({ product: _id })) ||
+      (await Order.exists({ 'items.product': _id }));
+    if (used) continue;
+    removed += (await Product.deleteOne({ _id, warrantyMonths: null })).deletedCount;
+  }
+  return removed;
 }
 
 /** Links the brand's waiting codes that belong to a Shopify product to its catalog product. */
@@ -239,7 +362,7 @@ function covers(target, words) {
 export async function loadProductIndex(brands) {
   const filter = brands ? { brand: { $in: brands } } : {};
   return buildProductIndex(
-    await ShopifyProduct.find(filter).select('brand title productType status skuKeys').lean(),
+    await ShopifyProduct.find(filter).select('brand title productType status skuKeys variants').lean(),
   );
 }
 
@@ -252,18 +375,23 @@ export function buildProductIndex(products) {
     if (!key) continue;
     const brandRows = rows.get(product.brand) ?? new Map();
     rows.set(product.brand, brandRows);
-    const row = brandRows.get(key);
-    // A live product names the row over a draft copy.
-    if (!row || (row.status !== 'active' && product.status === 'active')) {
-      brandRows.set(key, {
-        key,
-        name: productNameOf(product.title) || product.title,
-        category: categoryOf(`${product.productType} ${product.title}`),
-        giftCard: /gift\s*card/i.test(`${product.productType} ${product.title}`),
-        status: product.status,
-        words: key.split(' '),
-      });
+    const named = {
+      name: productNameOf(product.title) || product.title,
+      category: categoryOf(`${product.productType} ${product.title}`),
+      giftCard: /gift\s*card/i.test(`${product.productType} ${product.title}`),
+      status: product.status,
+    };
+    let row = brandRows.get(key);
+    if (!row) {
+      row = { key, ...named, words: key.split(' '), active: false, variants: [] };
+      brandRows.set(key, row);
+    } else if (row.status !== 'active' && product.status === 'active') {
+      Object.assign(row, named); // a live product names the row over a draft copy
     }
+    const live = product.status === 'active';
+    if (live) row.active = true;
+    const variants = product.variants ?? [];
+    row.variants = live ? [...variants, ...row.variants] : [...row.variants, ...variants];
     for (const skuKey of product.skuKeys) bySku.set(`${product.brand}|${skuKey}`, key);
   }
   return { rows, bySku, cache: new Map() };

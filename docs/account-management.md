@@ -218,6 +218,17 @@ in any order):
      `catalogProductFor`). Their items wait as `no_term` ("Waiting for warranty"). When staff set
      the term (Catalog → edit, or **Set warranty** on the Shopify items row, which edits the same
      product), the waiting orders get their warranties in the background.
+   - **Sizes and MRP:** each catalog product from Shopify keeps its sizes (`Product.sizes`: code,
+     size, MRP = Shopify's "compare at" price, selling price), refreshed with the products. The
+     Catalog shows the MRP range; the product dialog lists every size (`GET /products/:id`). A
+     warranty from an online order records the size bought and its MRP. Serta's store has no
+     "compare at" prices, so its MRP stays empty.
+   - **Left out:** gift cards, and draft or archived products that never had an order (tests,
+     copies, old drafts). One added earlier that becomes such a product is removed, as long as no
+     code, order or warranty uses it and it has no term.
+   - **A store the CRM can't read** (Amore, webhooks only): `npm run shopify -- import-products
+     --brand amore --file products_export.csv` reads a Shopify product export (Products → Export)
+     the same way; it counts first, `--apply` saves.
    - A product without a term can't be picked when registering a warranty by hand, and the
      customer import reports it as an error. A Shopify items row linked to such a product can
      still be set to another product or **No warranty**.
@@ -372,6 +383,7 @@ All under `/api/v1`, all `no-store`.
 | `GET /shopify/orders/no-customer`, `POST /shopify/orders/:id/customer` | `customer.manage` | Orders without a usable phone; give one its customer         |
 | `GET /integrations/shopify`                    | `integration.manage`                | Each store: connected, last webhook, last catch-up, failed deliveries, orders |
 | `POST /webhooks/shopify`                       | Shopify (HMAC)                      | Order webhooks                                                             |
+| `GET /products/:id`                            | `customer.view`                     | One product with its sizes (code, size, MRP, price)                        |
 | `GET /webhooks/shopify/install`, `/callback`   | Shopify (signed query)              | Connecting a store by install link; the browser lands here                 |
 | `GET /products`                                | `customer.view`                     | Catalog                                                                    |
 | `POST /products`, `PATCH /products/:id`, `POST /products/import` | `customer.manage`  | Add, edit, import                                                          |
@@ -438,8 +450,9 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
   typo and short form, unsure names kept apart, a draft and live copy as one row, no
   `read_products`; catalog products without a term, linked codes, a new order waits as
   `no_term`, setting the term registers them, a second read changes nothing, gift cards left
-  out, no hand registration before the term, the row can still go to "No warranty"), orders
-  without a phone, customer
+  out, no hand registration before the term, the row can still go to "No warranty", sizes with
+  MRP and price, the MRP of the size bought on the warranty, unused drafts left out and removed,
+  a product export file), orders without a phone, customer
   orders and lead note without contacts, sync counts then applies every page (throttle), webhooks
   put back, lease, store status.
 - `backend/tests/shopify-install.test.js` (a fake Shopify): install link refused when unsigned, for
@@ -480,3 +493,7 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
 - **2026-12-15**: Shopify products are added to the **Catalog** without a warranty ("Warranty not
   set" filter); setting the term on the product registers its online orders. Catalog products may
   now have no term (`warrantyMonths: null`), and the order item state `no_term` is new.
+- **2026-12-15**: Catalog products from Shopify carry their **sizes with MRP and price**; the
+  warranty from an online order records the size's MRP. Unused draft and test products are left
+  out. `npm run shopify -- import-products` reads a Shopify product export for a store without API
+  access (Amore).

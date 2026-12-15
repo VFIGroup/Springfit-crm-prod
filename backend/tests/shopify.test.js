@@ -851,12 +851,39 @@ describe('Products from Shopify (rows by real product)', () => {
       { id: gid(2), title: 'Nimbus Ortho Mattress', productType: 'Mattress', status: 'DRAFT' },
       { id: gid(3), title: 'Nimbus Soft Mattress', productType: 'Mattress', status: 'ACTIVE' },
       { id: gid(4), title: 'Springfit Happy Day Gift Card', productType: 'Gift Card', status: 'ACTIVE' },
+      // Drafts nobody ever ordered (a test, a copy) stay out of the catalog.
+      { id: gid(5), title: 'Copy of Mattress Sample', productType: 'Mattress', status: 'DRAFT' },
     ];
     fake.state.variants = [
-      { sku: 'SF-NB-K', product: { id: gid(1) } },
-      { sku: 'SF-NB-Q', product: { id: gid(2) } },
-      { sku: 'SF-NS-K', product: { id: gid(3) } },
-      { sku: 'SF-GIFT', product: { id: gid(4) } },
+      {
+        sku: 'SF-NB-K',
+        title: 'King / 6 inch',
+        price: '27000.00',
+        compareAtPrice: '30000.00',
+        product: { id: gid(1) },
+      },
+      {
+        sku: 'SF-NB-Q',
+        title: 'Queen / 6 inch',
+        price: '22500.00',
+        compareAtPrice: '25000.00',
+        product: { id: gid(2) },
+      },
+      { sku: 'SF-NS-K', title: 'King', price: '18000.00', compareAtPrice: null, product: { id: gid(3) } },
+      {
+        sku: 'SF-GIFT',
+        title: 'Default Title',
+        price: '1000.00',
+        compareAtPrice: null,
+        product: { id: gid(4) },
+      },
+      {
+        sku: 'SF-COPY',
+        title: 'Default Title',
+        price: '1.00',
+        compareAtPrice: null,
+        product: { id: gid(5) },
+      },
     ];
     const ids = [nextId(), nextId(), nextId(), nextId(), nextId()];
     await deliverAndApply(
@@ -874,7 +901,7 @@ describe('Products from Shopify (rows by real product)', () => {
     const { syncProducts } = await import('#modules/integration/shopify/shopify.products.js');
     const { storeFor } = await import('#modules/integration/shopify/shopify.client.js');
     const result = await syncProducts(storeFor(SHOP));
-    assert.deepEqual(result, { products: 4, variants: 4, added: 2, linked: 3 });
+    assert.deepEqual(result, { products: 5, variants: 5, added: 2, removed: 0, linked: 3 });
 
     const catalog = (await admin.api.get('/products?q=nimbus&term=missing')).body.data.products;
     assert.deepEqual(catalog.map((product) => product.name).sort(), [
@@ -887,7 +914,17 @@ describe('Products from Shopify (rows by real product)', () => {
       0,
       'gift cards stay out',
     );
+    assert.equal(
+      (await admin.api.get('/products?q=copy')).body.data.products.length,
+      0,
+      'unused drafts stay out',
+    );
     const ortho = catalog.find((product) => product.name === 'Nimbus Ortho Mattress');
+    assert.equal(ortho.sizeCount, 2, 'the live and the draft copy’s sizes');
+    assert.deepEqual(ortho.mrpRange, { min: 25000, max: 30000 });
+    assert.deepEqual(ortho.priceRange, { min: 22500, max: 27000 });
+    const detail = (await admin.api.get(`/products/${ortho.id}`)).body.data.product;
+    assert.deepEqual(detail.sizes[0], { sku: 'SF-NB-K', size: 'King / 6 inch', mrp: 30000, price: 27000 });
 
     // A new order of a known size links straight away and waits for the term.
     await deliverAndApply(
@@ -923,6 +960,10 @@ describe('Products from Shopify (rows by real product)', () => {
     for (const id of [ids[0], ids[1], ids[2], ids[4]])
       assert.equal((await orderOf(id)).items[0].state, 'warranty', `order ${id}`);
     assert.equal((await orderOf(ids[3])).items[0].state, 'pending');
+    const king = await models.Warranty.findById((await orderOf(ids[0])).items[0].warranties[0]).lean();
+    assert.equal(king.productSnapshot.mrp, 30000, 'the MRP of the size bought');
+    assert.equal(king.productSnapshot.size, 'King / 6 inch');
+    assert.equal(king.productSnapshot.code, 'SF-NB-K');
     const linked = (await admin.api.get('/shopify/groups?state=linked&brand=springfit&q=nimbus')).body.data;
     assert.equal(
       linked.groups.find((group) => group.name === 'Nimbus Ortho Mattress')?.products[0].warrantyMonths,
@@ -930,7 +971,13 @@ describe('Products from Shopify (rows by real product)', () => {
     );
 
     // A second read adds nothing and keeps the term staff set.
-    assert.deepEqual(await syncProducts(storeFor(SHOP)), { products: 4, variants: 4, added: 0, linked: 0 });
+    assert.deepEqual(await syncProducts(storeFor(SHOP)), {
+      products: 5,
+      variants: 5,
+      added: 0,
+      removed: 0,
+      linked: 0,
+    });
     assert.equal(
       (await admin.api.get(`/products?q=nimbus%20ortho`)).body.data.products[0].warrantyMonths,
       96,
@@ -967,6 +1014,51 @@ describe('Products from Shopify (rows by real product)', () => {
       fake.state.denyProducts = false;
     }
     const { ShopifyProduct } = await import('#modules/integration/shopify/shopify.models.js');
-    assert.equal(await ShopifyProduct.countDocuments({ store: SHOP }), 4, 'a refused read removes nothing');
+    assert.equal(await ShopifyProduct.countDocuments({ store: SHOP }), 5, 'a refused read removes nothing');
+  });
+
+  it('a product added before that became an unused draft leaves the catalog; one in use stays', async () => {
+    const { syncProducts } = await import('#modules/integration/shopify/shopify.products.js');
+    const { storeFor } = await import('#modules/integration/shopify/shopify.client.js');
+    fake.state.products.find((product) => product.id === gid(3)).status = 'DRAFT';
+    fake.state.products.push({ id: gid(6), title: 'Lonely Pillow', productType: 'Pillow', status: 'ACTIVE' });
+    await syncProducts(storeFor(SHOP));
+    assert.equal((await admin.api.get('/products?q=lonely')).body.data.products.length, 1);
+    fake.state.products.find((product) => product.id === gid(6)).status = 'ARCHIVED';
+    const result = await syncProducts(storeFor(SHOP));
+    assert.equal(result.removed, 1);
+    assert.equal((await admin.api.get('/products?q=lonely')).body.data.products.length, 0);
+    assert.equal(
+      (await admin.api.get('/products?q=nimbus%20soft')).body.data.products.length,
+      1,
+      'a draft that was ordered stays',
+    );
+  });
+
+  it('reads a Shopify product export file for a store without API access', async () => {
+    const { parseCsv } = await import('#utils/csv.js');
+    const { productsFromExport, saveStoreProducts, syncCatalog } =
+      await import('#modules/integration/shopify/shopify.products.js');
+    const csv = [
+      '﻿Handle,Title,Type,Status,Option1 Value,Option2 Value,Variant SKU,Variant Price,Variant Compare At Price',
+      'dream-latex,"Demo Dream Latex Mattress, Firm",Mattress,active,King,6 inch,DL-K6,9000,20000',
+      'dream-latex,,,,Queen,6 inch,DL-Q6,8000,18000',
+      'dream-pillow,Demo Dream Pillow,Pillow,draft,Default Title,,DP-1,500,',
+    ].join('\r\n');
+    const products = productsFromExport(parseCsv(csv));
+    assert.equal(products.length, 2);
+    assert.equal(products[0].title, 'Demo Dream Latex Mattress, Firm');
+    assert.deepEqual(products[0].variants[1], {
+      skuKey: 'dl-q6',
+      sku: 'DL-Q6',
+      size: 'Queen / 6 inch',
+      price: 8000,
+      mrp: 18000,
+    });
+    await saveStoreProducts('file:durfi', 'durfi', products);
+    const result = await syncCatalog('durfi');
+    assert.equal(result.added, 1, 'the unused draft pillow stays out');
+    const [latex] = (await admin.api.get('/products?brand=durfi&q=dream')).body.data.products;
+    assert.deepEqual(latex.mrpRange, { min: 18000, max: 20000 });
   });
 });

@@ -47,6 +47,13 @@ export async function listProducts(_actor, query) {
   return { products: products.map(toProductDTO), pagination: paginationMeta(query, total) };
 }
 
+/** One product with its sizes (MRP and price of each). */
+export async function getProduct(_actor, id) {
+  const product = await Product.findById(id).lean();
+  if (!product) throw ApiError.notFound('Product not found');
+  return toProductDTO(product, { withSizes: true });
+}
+
 export async function createProduct(_actor, body) {
   const fullCoverMonths = body.fullCoverMonths ?? body.warrantyMonths;
   checkCover(body.warrantyMonths, fullCoverMonths);

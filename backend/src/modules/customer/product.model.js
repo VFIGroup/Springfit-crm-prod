@@ -10,6 +10,18 @@ import { MAX_WARRANTY_MONTHS, PRODUCT_CATEGORY_KEYS, SERVICE_BRAND_KEYS } from '
  * `fullCoverMonths`: the months in which a defect gets a free replacement. After that, and
  * until `warrantyMonths`, a replacement is pro-rata. Defaults to the whole term.
  */
+// One size of a product as the brand's online store sells it (a Shopify variant).
+const productSizeSchema = new mongoose.Schema(
+  {
+    sku: { type: String, default: '' },
+    skuKey: { type: String, default: '' }, // lower case, for matching order items
+    size: { type: String, default: '' }, // "King / 6 inch"
+    mrp: { type: Number, default: null }, // Shopify's "compare at" price
+    price: { type: Number, default: null }, // selling price
+  },
+  { _id: false },
+);
+
 const productSchema = new mongoose.Schema(
   {
     brand: { type: String, enum: SERVICE_BRAND_KEYS, required: true },
@@ -27,6 +39,8 @@ const productSchema = new mongoose.Schema(
     aliases: { type: [String], default: [] },
     source: { type: String, enum: ['manual', 'shopify'], default: 'manual' },
     shopifyKey: { type: String, default: null }, // the Shopify product's name key (shopify.groups.js)
+    shopifyStatus: { type: String, default: null }, // active, draft or archived in the store
+    sizes: { type: [productSizeSchema], default: [] }, // from the store; replaced at each refresh
   },
   { timestamps: true },
 );

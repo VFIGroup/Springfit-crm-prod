@@ -71,6 +71,7 @@ export const queryKeys = {
   shopifyGroups: (filters) => ['service', 'shopify-groups', filters],
   shopifyNoCustomer: ['service', 'shopify-no-customer'],
   productList: (filters) => ['service', 'products', filters],
+  product: (id) => ['service', 'product', id],
   warrantyList: (filters) => ['service', 'warranties', filters],
   warranty: (id) => ['service', 'warranty', id],
   serviceShops: (q) => ['service', 'shops', q],

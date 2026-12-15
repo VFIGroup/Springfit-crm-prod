@@ -75,7 +75,14 @@ export const customerRef = (customer) =>
     ? { id: String(customer._id), code: customer.code, name: customer.name, city: customer.city ?? '' }
     : null;
 
-export function toProductDTO(product) {
+const range = (values) => {
+  const list = values.filter((value) => value > 0);
+  return list.length ? { min: Math.min(...list), max: Math.max(...list) } : null;
+};
+
+/** A catalog product. The sizes themselves only with `withSizes` (a product can have 80). */
+export function toProductDTO(product, { withSizes = false } = {}) {
+  const sizes = product.sizes ?? [];
   return {
     id: idOf(product),
     brand: product.brand,
@@ -89,6 +96,20 @@ export function toProductDTO(product) {
     active: product.active !== false,
     aliases: product.aliases ?? [],
     source: product.source ?? 'manual',
+    shopifyStatus: product.shopifyStatus ?? null,
+    sizeCount: sizes.length,
+    mrpRange: range(sizes.map((size) => size.mrp)),
+    priceRange: range(sizes.map((size) => size.price)),
+    ...(withSizes
+      ? {
+          sizes: sizes.map(({ sku, size, mrp, price }) => ({
+            sku: sku ?? '',
+            size: size ?? '',
+            mrp: mrp ?? null,
+            price: price ?? null,
+          })),
+        }
+      : {}),
   };
 }
 

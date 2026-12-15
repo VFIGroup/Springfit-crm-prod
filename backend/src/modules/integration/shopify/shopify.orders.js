@@ -140,15 +140,19 @@ async function skuInfo(brand, items, { seen = false } = {}) {
   );
 }
 
-const snapshotOf = (product) => ({
-  name: product.name,
-  code: product.code ?? '',
-  category: product.category,
-  size: product.size ?? '',
-  warrantyMonths: product.warrantyMonths,
-  fullCoverMonths: product.fullCoverMonths ?? product.warrantyMonths,
-  mrp: product.mrp ?? null,
-});
+/** The product as sold on this line: its size and MRP when the catalog knows the size's code. */
+const snapshotOf = (product, item) => {
+  const size = item.skuKey ? product.sizes?.find((entry) => entry.skuKey === item.skuKey) : null;
+  return {
+    name: product.name,
+    code: size?.sku || product.code || item.sku || '',
+    category: product.category,
+    size: size?.size || product.size || item.variant || '',
+    warrantyMonths: product.warrantyMonths,
+    fullCoverMonths: product.fullCoverMonths ?? product.warrantyMonths,
+    mrp: size?.mrp ?? product.mrp ?? null,
+  };
+};
 
 const inUse = async (warranty) =>
   Boolean(warranty.openClaim) || Boolean(await Ticket.exists({ warranty: warranty._id }));
@@ -196,7 +200,7 @@ export async function reconcileOrder(orderId) {
           customer: order.customer,
           brand: order.brand,
           product: product._id,
-          productSnapshot: snapshotOf(product),
+          productSnapshot: snapshotOf(product, item),
           serialNo: '',
           invoiceNo: order.number,
           purchaseDay: order.placedDay,

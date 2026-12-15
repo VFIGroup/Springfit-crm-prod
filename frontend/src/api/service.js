@@ -108,6 +108,15 @@ export function useProducts(filters, { enabled = true } = {}) {
   })
 }
 
+/** One product with its sizes (MRP and price of each, from the online store). */
+export function useProduct(id, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.product(id),
+    queryFn: ({ signal }) => api.get(`/products/${id}`, { signal }).then((res) => res.data.product),
+    enabled: Boolean(id) && enabled,
+  })
+}
+
 export const useCreateProduct = () =>
   useServiceMutation((body) => api.post('/products', body).then((res) => res.data.product))
 export const useUpdateProduct = () =>

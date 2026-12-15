@@ -10,9 +10,13 @@
  *                                            (new orders, buyers already customers, no phone).
  *   npm run shopify -- status                What has come in, and what is stuck (and why)
  *   npm run shopify -- retry                 Try failed webhook deliveries again
+ *   npm run shopify -- import-products --brand amore --file products_export.csv [--apply]
+ *                                            Products from a Shopify export file, for a store the CRM
+ *                                            can't read (counts first; --apply saves them)
  *   npm run shopify -- products [--store x]  Read each store's products (needs read_products), used to
  *                                            group item codes by product (also done at each catch-up)
  */
+import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { config } from '#config/env.js';
 import { Order } from '#modules/customer/order.model.js';
@@ -20,7 +24,13 @@ import { accessToken, shopifyGraphql, storeFor } from '#modules/integration/shop
 import { callbackUrl, installUrl } from '#modules/integration/shopify/shopify.oauth.js';
 import { ShopifyEvent, ShopifySku, ShopifyStoreState } from '#modules/integration/shopify/shopify.models.js';
 import { linkWaitingSkus } from '#modules/integration/shopify/shopify.orders.js';
-import { syncProducts } from '#modules/integration/shopify/shopify.products.js';
+import {
+  productsFromExport,
+  saveStoreProducts,
+  syncCatalog,
+  syncProducts,
+} from '#modules/integration/shopify/shopify.products.js';
+import { parseCsv } from '#utils/csv.js';
 import {
   ensureSubscriptions,
   listSubscriptions,
@@ -33,13 +43,15 @@ import { fail, withDatabase } from './cli.js';
 import { bad, formatDate, heading, info, ok } from './inbound-tools.js';
 
 const USAGE =
-  'npm run shopify -- <check | connect | sync | status | retry | products> [--store x.myshopify.com] [--since YYYY-MM-DD] [--apply]';
+  'npm run shopify -- <check | connect | sync | status | retry | products | import-products> [--brand x] [--file x.csv] [--store x.myshopify.com] [--since YYYY-MM-DD] [--apply]';
 const NEEDED_SCOPES = ['read_orders', 'read_all_orders', 'read_customers'];
 
 const { positionals, values: flags } = parseArgs({
   allowPositionals: true,
   options: {
     store: { type: 'string' },
+    brand: { type: 'string' },
+    file: { type: 'string' },
     since: { type: 'string' },
     apply: { type: 'boolean', default: false },
   },
@@ -210,7 +222,32 @@ async function products() {
   }
 }
 
-const COMMANDS = { check, connect, sync, status, retry, products };
+async function importProducts() {
+  const { brand, file } = flags;
+  if (!brand || !file) return fail('Give --brand and --file');
+  const products = productsFromExport(parseCsv(readFileSync(file, 'utf8')));
+  const store = config.shopify.stores.find((item) => item.brand === brand)?.domain ?? `file:${brand}`;
+  heading(`${brand}: ${products.length} products in the file`);
+  for (const product of products) {
+    const mrps = product.variants.map((variant) => variant.mrp).filter(Boolean);
+    const range = mrps.length ? `MRP ₹${Math.min(...mrps)}–₹${Math.max(...mrps)}` : 'no MRP';
+    info(`${product.status.padEnd(8)} ${product.title}: ${product.variants.length} sizes, ${range}`);
+  }
+  if (!flags.apply) return info('\nNothing was saved. Run again with --apply to add them to the catalog.');
+  await saveStoreProducts(store, brand, products);
+  const result = await syncCatalog(brand);
+  ok(`Catalog: ${result.added} added, ${result.removed} removed, ${result.linked} item code(s) linked`);
+}
+
+const COMMANDS = {
+  check,
+  connect,
+  sync,
+  status,
+  retry,
+  products,
+  'import-products': importProducts,
+};
 const command = COMMANDS[positionals[0]];
 if (!command) fail(`Usage: ${USAGE}`);
 else await withDatabase(command);

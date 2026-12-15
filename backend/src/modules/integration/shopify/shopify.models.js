@@ -90,6 +90,16 @@ const shopifyProductSchema = new mongoose.Schema(
     productType: { type: String, default: '' },
     status: { type: String, default: '' }, // active, draft, archived
     skuKeys: { type: [String], default: [] },
+    // Each size: its code, name ("King / 6 inch"), selling price and MRP ("compare at" price).
+    variants: {
+      type: [
+        new mongoose.Schema(
+          { skuKey: String, sku: String, size: String, price: Number, mrp: Number },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     seenAt: { type: Date, default: Date.now },
   },
   { timestamps: true },

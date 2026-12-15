@@ -55,6 +55,10 @@ const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR
 /** 12500 -> "₹12,500" */
 export const formatMoney = (amount) => (amount === null || amount === undefined ? '—' : money.format(amount))
 
+/** "₹18,000–₹42,000" for a product's sizes, or one amount when they're all the same. */
+export const moneyRange = (range) =>
+  !range ? '—' : range.min === range.max ? formatMoney(range.min) : `${formatMoney(range.min)}–${formatMoney(range.max)}`
+
 /** "60 months" -> "5 years", 18 -> "18 months" */
 export function termLabel(months) {
   if (!months) return '—'

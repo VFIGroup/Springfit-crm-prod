@@ -5,6 +5,7 @@ import { requireAnyPermission, requirePermission } from '#middlewares/authorize.
 import { validate } from '#middlewares/validate.js';
 import { sendSuccess } from '#utils/api-response.js';
 import { getRequestInfo as requestInfo } from '#utils/request.js';
+import { idParams } from '#utils/validation.js';
 import { CUSTOMER_EDITORS, CUSTOMER_READERS } from './customer.access.js';
 import * as importService from './customer-import.service.js';
 import * as customerService from './customer.service.js';
@@ -75,6 +76,9 @@ productRouter.use(authenticate, noStore);
 
 productRouter.get('/', readers, validate(v.listProductsSchema), async (req, res) => {
   sendSuccess(res, { data: await productService.listProducts(req.user, req.query) });
+});
+productRouter.get('/:id', readers, validate({ params: idParams('Product id') }), async (req, res) => {
+  sendSuccess(res, { data: { product: await productService.getProduct(req.user, req.params.id) } });
 });
 productRouter.post('/', managers, validate(v.createProductSchema), async (req, res) => {
   const product = await productService.createProduct(req.user, req.body);

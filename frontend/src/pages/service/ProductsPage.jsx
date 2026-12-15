@@ -20,7 +20,7 @@ import { ImportProductsDialog } from './ImportProductsDialog'
 import { ProductDialog } from './ProductDialog'
 import { ShopifyItemsPanel } from './ShopifyItemsPanel'
 import { LeadViewTabs } from '../leads/LeadViewTabs'
-import { formatMoney, termLabel, useServiceLookups } from './serviceFormat'
+import { formatMoney, moneyRange, termLabel, useServiceLookups } from './serviceFormat'
 
 const cell = 'border-b border-line-soft px-3 py-3 align-middle'
 
@@ -115,6 +115,11 @@ export function ProductsPage() {
                       {lookups.brand(product.brand)} · {product.warrantyMonths ? termLabel(product.warrantyMonths) : <NotSet />}
                       {product.warrantyMonths > 0 && product.fullCoverMonths < product.warrantyMonths && <span className="text-muted"> (free replacement {termLabel(product.fullCoverMonths)})</span>}
                     </span>
+                    {(product.mrp || product.mrpRange || product.sizeCount > 0) && (
+                      <span className="text-[0.78125rem] text-muted">
+                        {[product.mrp ? `MRP ${formatMoney(product.mrp)}` : product.mrpRange && `MRP ${moneyRange(product.mrpRange)}`, product.sizeCount > 0 && `${product.sizeCount} sizes`].filter(Boolean).join(' · ')}
+                      </span>
+                    )}
                   </button>
                 </li>
               ))}
@@ -133,13 +138,13 @@ export function ProductsPage() {
                   <tr key={product.id} onClick={() => manager && setDialog(product)} className={cn('transition-colors', manager && 'cursor-pointer hover:bg-page', !product.active && 'opacity-60')}>
                     <td className={cn(cell, 'pl-5')}>
                       <span className="flex items-center gap-2 font-semibold">{product.name}{product.source === 'shopify' && <Pill size="sm" tone="sky">Shopify</Pill>}</span>
-                      <span className="text-[0.78125rem] text-muted">{[lookups.category(product.category), product.size, !product.active && 'not sold'].filter(Boolean).join(' · ')}</span>
+                      <span className="text-[0.78125rem] text-muted">{[lookups.category(product.category), product.size, product.sizeCount > 0 && `${product.sizeCount} sizes`, !product.active && 'not sold'].filter(Boolean).join(' · ')}</span>
                     </td>
                     <td className={cn(cell, 'text-ink-2')}>{lookups.brand(product.brand)}</td>
                     <td className={cn(cell, 'text-ink-2 tabular-nums')}>{product.code || '—'}</td>
                     <td className={cn(cell, 'text-ink-2')}>{product.warrantyMonths ? termLabel(product.warrantyMonths) : <NotSet />}</td>
                     <td className={cn(cell, 'text-ink-2')}>{product.warrantyMonths ? termLabel(product.fullCoverMonths) : '—'}</td>
-                    <td className={cn(cell, 'text-ink-2 tabular-nums')}>{formatMoney(product.mrp)}</td>
+                    <td className={cn(cell, 'text-ink-2 tabular-nums')}>{product.mrp ? formatMoney(product.mrp) : moneyRange(product.mrpRange)}</td>
                   </tr>
                 ))}
               </tbody>
