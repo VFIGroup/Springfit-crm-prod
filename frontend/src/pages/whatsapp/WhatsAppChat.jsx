@@ -7,6 +7,7 @@ import {
   useSendWhatsAppFile,
   useSendWhatsAppTemplate,
   useSendWhatsAppText,
+  useWhatsAppLive,
   useWhatsAppTemplates,
 } from '../../api/whatsapp'
 import { useAuth } from '../../auth/useAuth'
@@ -500,10 +501,12 @@ function Composer({ leadId, leadName, chat }) {
  * @param {string} leadName       to start templates with their first name
  * @param {string} brandLabel     for "No WhatsApp number for X"
  * @param {string} [className]    the message list's height (e.g. 'max-h-[28rem]' or 'flex-1')
+ * @param {boolean} [live]        listen for new messages itself (off when the page already does)
  */
-export function WhatsAppChat({ leadId, leadName, brandLabel, className }) {
+export function WhatsAppChat({ leadId, leadName, brandLabel, className, live = true }) {
   const { can } = useAuth()
   const query = useLeadChat(leadId)
+  useWhatsAppLive({ enabled: live })
   const markRead = useMarkChatRead(leadId)
   const listRef = useRef(null)
   const lastIdRef = useRef(null)

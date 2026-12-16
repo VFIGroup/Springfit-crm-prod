@@ -1,10 +1,12 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback } from 'react'
 import { api } from '../lib/api'
+import { useEventStream } from '../lib/useEventStream'
 import { queryKeys } from './keys'
 
-// The owner's tabs are told about new messages live (notification stream); everyone else polls.
-const CHAT_POLL_MS = 15_000
-const INBOX_POLL_MS = 20_000
+// Changes arrive live (useWhatsAppLive); polling is only the fallback if the stream drops.
+const CHAT_POLL_MS = 60_000
+const INBOX_POLL_MS = 60_000
 const NAV_POLL_MS = 60_000
 
 /** For the menu badge: the viewer's chats with unread messages. */
@@ -103,4 +105,27 @@ export function useMarkChatRead(leadId) {
       queryClient.invalidateQueries({ queryKey: queryKeys.whatsappSummary })
     },
   })
+}
+
+/**
+ * Live updates while a chat or the inbox is on screen: the server says "lead X's chat changed"
+ * (only for leads this person can see), and that chat, the inbox and the badge reload at once.
+ */
+export function useWhatsAppLive({ enabled = true } = {}) {
+  const queryClient = useQueryClient()
+  const onEvent = useCallback(
+    (event, { reconnected }) => {
+      if (event.type === 'ready') {
+        // Something may have changed while we were reconnecting.
+        if (reconnected) queryClient.invalidateQueries({ queryKey: queryKeys.whatsapp })
+        return
+      }
+      if (event.type !== 'whatsapp') return
+      if (event.leadId) queryClient.invalidateQueries({ queryKey: queryKeys.whatsappChat(event.leadId) })
+      queryClient.invalidateQueries({ queryKey: ['whatsapp', 'inbox'] })
+      queryClient.invalidateQueries({ queryKey: queryKeys.whatsappSummary })
+    },
+    [queryClient],
+  )
+  useEventStream('/whatsapp/stream', onEvent, { enabled })
 }

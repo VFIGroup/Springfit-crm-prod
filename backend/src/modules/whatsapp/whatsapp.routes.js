@@ -9,6 +9,12 @@ import { PERMISSIONS } from '#constants/permissions.js';
 import { authenticate } from '#middlewares/authenticate.js';
 import { requirePermission } from '#middlewares/authorize.js';
 import { validate } from '#middlewares/validate.js';
+import { LEAD_SCOPE_FIELDS } from '#modules/lead/lead.access.js';
+import { canUseIvrDesk } from '#modules/ivr/ivr-desk.js';
+import { subscribeTopic, topicListenerCount } from '#modules/notification/notification.bus.js';
+import { isInScope } from '#utils/access-control.js';
+import { ApiError } from '#utils/api-error.js';
+import { openEventStream } from '#utils/sse.js';
 import { sendSuccess } from '#utils/api-response.js';
 import { objectId, paginationQuery } from '#utils/validation.js';
 import * as service from './whatsapp.service.js';
@@ -80,6 +86,25 @@ router.use(authenticate, requirePermission(PERMISSIONS.LEAD_VIEW));
 router.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
+});
+
+// Live: "lead X's chat changed", for the leads this person can see. One per open tab.
+const MAX_STREAMS = 1000;
+router.get('/stream', (req, res) => {
+  if (topicListenerCount(service.WHATSAPP_TOPIC) >= MAX_STREAMS) {
+    throw ApiError.tooManyRequests('Too many live chats open. Close some and reload.', {
+      code: 'TOO_MANY_STREAMS',
+    });
+  }
+  const seesIvrDesk = canUseIvrDesk(req.user);
+  let unsubscribe = () => {};
+  const send = openEventStream(req, res, () => unsubscribe());
+  send({ type: 'ready' });
+  unsubscribe = subscribeTopic(service.WHATSAPP_TOPIC, (event) => {
+    if (seesIvrDesk || isInScope(req.user, event.lead, LEAD_SCOPE_FIELDS)) {
+      send({ type: 'whatsapp', leadId: event.leadId });
+    }
+  });
 });
 
 router.get('/summary', async (req, res) => {

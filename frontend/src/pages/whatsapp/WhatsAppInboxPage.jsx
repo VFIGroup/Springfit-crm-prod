@@ -1,5 +1,5 @@
 import { useLead } from '../../api/leads'
-import { useWhatsAppInbox } from '../../api/whatsapp'
+import { useWhatsAppInbox, useWhatsAppLive } from '../../api/whatsapp'
 import { useAuth } from '../../auth/useAuth'
 import { ChatIcon, ChevronLeftIcon, ExternalLinkIcon } from '../../components/icons'
 import { PageHeader } from '../../components/PageHeader'
@@ -132,6 +132,8 @@ export function WhatsAppInboxPage() {
     brand: brand || undefined,
   })
   const chats = inbox.data?.chats ?? []
+  // One live stream for the whole page (list and open chat).
+  useWhatsAppLive({ enabled: connected })
   // The open chat's lead: from the list, or (opened from a link, on another page) fetched on its own.
   const listed = chats.find((chat) => chat.lead.id === chatId) ?? null
   const fetched = useLead(listed || inbox.isPending ? null : chatId)
@@ -274,6 +276,7 @@ export function WhatsAppInboxPage() {
                   leadName={selected?.lead.name}
                   brandLabel={selected ? lookups.brand(selected.lead.brand) : 'this brand'}
                   className="flex-1"
+                  live={false}
                 />
               </div>
             </>

@@ -58,8 +58,12 @@ const TEMPLATES = [
 const json = (status, body) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
+const realFetch = globalThis.fetch;
+
 async function fakeGraph(input, init = {}) {
   const url = new URL(input);
+  // The test's own calls to the API (live stream) go through.
+  if (url.hostname === '127.0.0.1') return realFetch(input, init);
   const body = typeof init.body === 'string' ? JSON.parse(init.body) : init.body;
   graphCalls.push({ url, method: init.method ?? 'GET', body, headers: init.headers ?? {} });
   if (url.hostname === 'lookaside.fbsbx.com') return new Response(JPEG, { status: 200 });
@@ -507,6 +511,54 @@ describe('WhatsApp chats in the CRM', () => {
     const link = await owner.api.get(`/whatsapp/messages/${messageId}/media`).expect(200);
     assert.ok(link.body.data.file.url);
     await other.api.get(`/whatsapp/messages/${messageId}/media`).expect(404);
+  });
+
+  it('streams chat changes live, only to people who can see the lead', async () => {
+    const http = server.app.listen(0);
+    const { port } = http.address();
+    const controller = new AbortController();
+    const open = async (session) => {
+      const res = await fetch(`http://127.0.0.1:${port}${API}/whatsapp/stream`, {
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+        signal: controller.signal,
+      });
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      const stream = { text: '' };
+      (async () => {
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            stream.text += decoder.decode(value, { stream: true });
+          }
+        } catch {
+          // aborted at the end of the test
+        }
+      })();
+      return stream;
+    };
+    const until = async (check) => {
+      const deadline = Date.now() + 3000;
+      while (!check()) {
+        if (Date.now() > deadline) throw new Error('timed out');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    };
+    try {
+      const leadId = await chatWithOwner();
+      const mine = await open(owner);
+      const theirs = await open(other);
+      await until(() => mine.text.includes('"ready"') && theirs.text.includes('"ready"'));
+
+      await owner.api.post(`/whatsapp/leads/${leadId}/messages`, { text: 'Live?' }).expect(201);
+      await until(() => mine.text.includes(`"leadId":"${leadId}"`));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.ok(!theirs.text.includes(leadId), 'someone who can’t see the lead hears nothing');
+    } finally {
+      controller.abort();
+      http.close();
+    }
   });
 
   it('tells the screens which brands have WhatsApp', async () => {

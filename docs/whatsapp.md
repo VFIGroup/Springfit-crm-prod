@@ -38,8 +38,11 @@ leads (`inbound-lead.*`), so nothing is lost if the database or Meta is slow.
     old one, and the chat moves to the new lead.
 - **Click-to-WhatsApp ads:** the first message carries the ad. The lead gets campaign "Click to
   WhatsApp", the ad id, the ad headline, and the ad link as an answer.
-- **The lead's owner** gets one notification per unread spell, not one per message, and their open
-  tabs refresh live.
+- **The lead's owner** gets one notification per unread spell, not one per message.
+- **Open chats and the inbox update live** for everyone who can see the lead
+  (`GET /whatsapp/stream`). The server only sends "lead X changed", filtered by the viewer's lead
+  scope; the screen then reloads that chat through the normal API. If the stream drops, the screens
+  reload every minute.
 
 ## Replying
 
@@ -113,6 +116,8 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 
 - `GET  /webhooks/whatsapp`: Meta's verification handshake.
 - `POST /webhooks/whatsapp`: messages and statuses. Must be signed with `META_APP_SECRET`.
+- `GET  /whatsapp/stream`: live events `{ type: 'whatsapp', leadId }` for leads in the viewer's
+  scope (Server-Sent Events).
 - `GET  /whatsapp/summary`: `{ enabled, mine }`. `mine` is the number of the viewer's chats with
   unread messages (the menu badge).
 - `GET  /whatsapp/inbox?page&limit&unread&mine&brand`: chats, latest first, with a preview.
@@ -154,6 +159,9 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - Templates.
 
 ## Changes
+
+- **2026-12-16**: Chats and the inbox update live for everyone who can see the lead (not only its
+  owner), with no page refresh.
 
 - **2026-12-16**: Stage 1. Chats become leads, the WhatsApp inbox, chat on the lead drawer, replies,
   files, templates, ticks and live updates.

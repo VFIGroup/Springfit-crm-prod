@@ -20,7 +20,7 @@ import { ingestInboundLead } from '#modules/integration/inbound-lead.service.js'
 import { MetaGraphError } from '#modules/integration/meta/meta.graph.js';
 import { findLeadInScope, leadAccessFilter } from '#modules/lead/lead.access.js';
 import { Lead } from '#modules/lead/lead.model.js';
-import { publish } from '#modules/notification/notification.bus.js';
+import { publish, publishTopic } from '#modules/notification/notification.bus.js';
 import { NOTIFICATION_TYPES } from '#modules/notification/notification.model.js';
 import { notify } from '#modules/notification/notification.service.js';
 import { extensionFor, fileLink, saveFile } from '#services/file-storage.js';
@@ -184,9 +184,25 @@ const isWindowOpen = (conversation) => (windowOpenUntil(conversation)?.getTime()
 // ---- Live updates ----
 
 /** Tells the lead owner's open tabs that the chat changed (new message, ticks). */
+/** Live updates for open chats and inboxes (GET /whatsapp/stream filters them by lead scope). */
+export const WHATSAPP_TOPIC = 'whatsapp';
+
+/**
+ * Tells every open WhatsApp screen that may show this lead that its chat changed (new message,
+ * ticks, read). The lead's owner also hears it on their notification stream (menu badge).
+ * Only the lead id reaches the browser; it then reloads the chat through the scoped API.
+ *
+ * @param {object} lead  with assignedTo, team and region (for the scope check)
+ */
 function publishChat(lead) {
-  if (lead?.assignedTo)
-    publish(String(lead.assignedTo._id ?? lead.assignedTo), { type: 'whatsapp', leadId: String(lead._id) });
+  if (!lead) return;
+  const leadId = String(lead._id);
+  const idOf = (value) => (value ? String(value._id ?? value) : null);
+  publishTopic(WHATSAPP_TOPIC, {
+    leadId,
+    lead: { assignedTo: idOf(lead.assignedTo), team: idOf(lead.team), region: idOf(lead.region) },
+  });
+  if (lead.assignedTo) publish(idOf(lead.assignedTo), { type: 'whatsapp', leadId });
 }
 
 // ---- Conversations ----
@@ -352,7 +368,10 @@ export async function receiveMessage({ phoneNumberId, brand, phone, profileName,
   const updated = await Lead.findOneAndUpdate(
     { _id: lead._id },
     { $max: { whatsappAt: at }, $inc: { whatsappUnread: 1 } },
-    { returnDocument: 'after', projection: { name: 1, brand: 1, assignedTo: 1, whatsappUnread: 1 } },
+    {
+      returnDocument: 'after',
+      projection: { name: 1, brand: 1, assignedTo: 1, team: 1, region: 1, whatsappUnread: 1 },
+    },
   );
 
   if (saved.media?.waMediaId) await storeMedia(saved);
@@ -407,7 +426,7 @@ export async function applyStatuses(statuses) {
     if (!message) continue;
     applied += 1;
     const chat = await WhatsAppConversation.findById(message.conversation).select('lead').lean();
-    if (chat?.lead) publishChat(await Lead.findById(chat.lead).select('assignedTo').lean());
+    if (chat?.lead) publishChat(await Lead.findById(chat.lead).select('assignedTo team region').lean());
   }
   return applied;
 }
