@@ -142,10 +142,13 @@ status, close, reopen, followUp, inspect) so the page only shows what will work.
    - The checks: dates can't be in the future, and something can't be made after it was bought.
 3. **Nature of complaint** chips, "In a few words", details, how they contacted us, priority and
    photos.
-4. **Who handles it** (below).
 
 A summary on the side ticks each step and holds **Log ticket**. The line next to the button says
-what's still missing. "Who handles it":
+what's still missing.
+
+**Who handles it.** For now only the service manager logs tickets, so the form doesn't ask: a
+ticket stays with whoever logs it (`assign: 'me'`), and they can reassign it from the ticket page.
+The API still accepts the other choices for later:
 
 - **Me** (default for a CCE on a call).
 - **Team queue**: the brand's queue team (`brandTeams` in settings, otherwise the brand's sales
@@ -594,3 +597,5 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
   shops, dealers, users, leads and care lines (shared `PhoneField`). Landlines whose area code
   starts with 1 (011, 0172) are accepted. Searchable people pickers for assigning tickets and
   sending visits.
+- **2026-12-16**: New ticket no longer asks "Who handles it?" (only the service manager logs
+  tickets for now); a ticket stays with whoever logs it.

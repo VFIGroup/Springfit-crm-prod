@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { lookupCustomer, useCreateTicket, useCustomer, useServicePeople, useTickets } from '../../api/service'
+import { lookupCustomer, useCreateTicket, useCustomer, useTickets } from '../../api/service'
 import { checkPhone } from '../../lib/phone'
 import { PhoneField } from '../../components/PhoneField'
-import { useAuth } from '../../auth/useAuth'
 import { PageHeader } from '../../components/PageHeader'
 import { CheckCircleIcon, CheckIcon, ChevronLeftIcon, ContactIcon, TicketIcon } from '../../components/icons'
 import { Alert } from '../../components/ui/Alert'
@@ -13,10 +12,8 @@ import { Card } from '../../components/ui/Card'
 import { CopyButton } from '../../components/ui/CopyButton'
 import { FormField } from '../../components/ui/FormField'
 import { Input } from '../../components/ui/Input'
-import { SearchSelect } from '../../components/ui/SearchSelect'
 import { Select } from '../../components/ui/Select'
 import { Textarea } from '../../components/ui/Textarea'
-import { P } from '../../constants/permissions'
 import { cn } from '../../lib/cn'
 import { focusRing } from '../../lib/styles'
 import { FilesUpload } from './FileUpload'
@@ -68,7 +65,7 @@ function Section({ number, title, children, done }) {
 /**
  * Logging a ticket while the customer is on the line: who raised it and their number (finds
  * them, or adds them), the product (size, quantity, dates, invoice value), the nature of
- * complaint and who handles it. A summary on the side shows what's left. Ends on a big ticket
+ * complaint. The ticket stays with whoever logs it. A summary on the side shows what's left. Ends on a big ticket
  * number to read out.
  */
 export function NewTicketPage() {
@@ -90,14 +87,11 @@ const EMPTY_ITEM = {
 function NewTicketForm({ onAnother }) {
   const lookups = useServiceLookups()
   const config = lookups.config ?? {}
-  const { can } = useAuth()
-  const manager = can(P.SERVICE_MANAGE)
   const [params] = useSearchParams()
   const presetId = params.get('customer')
   const previousId = params.get('previous')
   const preset = useCustomer(presetId)
   const create = useCreateTicket()
-  const people = useServicePeople({ enabled: manager })
   const today = todayIST()
 
   const [source, setSource] = useState('customer')
@@ -114,8 +108,6 @@ function NewTicketForm({ onAnother }) {
   const [subject, setSubject] = useState('')
   const [description, setDescription] = useState('')
   const [files, setFiles] = useState([])
-  const [assign, setAssign] = useState('me')
-  const [person, setPerson] = useState('')
   const [errors, setErrors] = useState({})
   const [problem, setProblem] = useState(null)
   const [tried, setTried] = useState(false)
@@ -186,7 +178,6 @@ function NewTicketForm({ onAnother }) {
     { key: 'who', label: 'Who it is', done: Boolean(customer || (phoneValid && !lookupError && newCustomer.name.trim())) },
     { key: 'product', label: 'Product', done: Boolean((brand || warrantyId) && !itemErrors.quantity && !itemErrors.purchaseDay && !itemErrors.manufactureDay) },
     { key: 'complaint', label: 'Complaint', done: Boolean(category && subject.trim().length >= 3) },
-    { key: 'handles', label: 'Who handles it', done: assign !== 'person' || Boolean(person) },
   ]
   // What still stops "Log ticket", said next to the button (a grey button alone explains nothing).
   const missing = [
@@ -197,7 +188,6 @@ function NewTicketForm({ onAnother }) {
     itemErrors.purchaseDay && 'the date of purchase',
     !category && 'the nature of complaint',
     subject.trim().length < 3 && 'a few words about the problem',
-    assign === 'person' && !person && 'who handles it',
   ].filter(Boolean)
   const ready = steps.every((step) => step.done) && !Object.values(itemErrors).some(Boolean)
 
@@ -227,7 +217,8 @@ function NewTicketForm({ onAnother }) {
       priority,
       subject: subject.trim(),
       description: description.trim() || undefined,
-      assign: assign === 'person' ? person : assign,
+      // For now only the service team's manager logs tickets, so they stay with whoever logs them.
+      assign: 'me',
       attachments: files.length ? files.map((file) => file.id) : undefined,
       previousTicketId: previousId || undefined,
     }
@@ -430,37 +421,6 @@ function NewTicketForm({ onAnother }) {
             </FormField>
           </Section>
 
-          <Section number={4} title="Who handles it?" done={steps[3].done}>
-            <Chips
-              label="Who handles it"
-              value={assign}
-              onChange={setAssign}
-              options={[
-                { key: 'me', label: 'Me', hint: 'I’ll work on it' },
-                { key: 'queue', label: 'Team queue', hint: 'Someone in the brand team takes it' },
-                { key: 'auto', label: 'Share it out', hint: 'Whoever has the fewest open' },
-                ...(manager ? [{ key: 'person', label: 'Someone else', hint: 'Choose the person' }] : []),
-              ]}
-            />
-            {assign === 'person' && (
-              <FormField id="ticket-person" label="Give it to" error={errors.assign ?? (tried && !person ? 'Choose the person' : null)}>
-                <SearchSelect
-                  id="ticket-person"
-                  label="Give it to"
-                  value={person}
-                  onChange={setPerson}
-                  placeholder={people.isPending ? 'Loading people…' : 'Choose a person'}
-                  disabled={people.isPending}
-                  options={(people.data ?? []).map((entry) => ({
-                    value: entry.id,
-                    label: entry.name,
-                    hint: [entry.team, `${entry.openTickets} open`].filter(Boolean).join(' · '),
-                  }))}
-                  searchPlaceholder="Search by name or team"
-                />
-              </FormField>
-            )}
-          </Section>
         </div>
 
         {/* Summary: fills in as the form does, and holds the button (desktop) */}
