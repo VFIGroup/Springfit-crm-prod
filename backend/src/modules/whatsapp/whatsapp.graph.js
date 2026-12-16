@@ -101,10 +101,22 @@ export async function downloadMedia(waMediaId) {
   };
 }
 
-/** Every message template of the WhatsApp Business Account (any status). */
-export async function fetchTemplates() {
+/** The phone number ids in a WhatsApp Business Account. */
+export async function fetchAccountNumbers(wabaId) {
+  const ids = [];
+  for await (const number of graphList(`${wabaId}/phone_numbers`, {
+    token: token(),
+    params: { fields: 'id', limit: 100 },
+  })) {
+    ids.push(String(number.id));
+  }
+  return ids;
+}
+
+/** Every message template of a WhatsApp Business Account (any status). */
+export async function fetchTemplates(wabaId) {
   const templates = [];
-  for await (const template of graphList(`${config.whatsapp.wabaId}/message_templates`, {
+  for await (const template of graphList(`${wabaId}/message_templates`, {
     token: token(),
     params: { fields: 'name,language,status,category,components', limit: 100 },
   })) {

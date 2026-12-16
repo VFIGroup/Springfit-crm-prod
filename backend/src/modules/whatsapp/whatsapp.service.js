@@ -558,7 +558,7 @@ export async function getLeadChat(actor, leadId, { before } = {}) {
       profileName: conversation?.profileName ?? null,
       windowOpenUntil: windowOpenUntil(conversation),
       unread: lead.whatsappUnread ?? 0,
-      templatesAvailable: Boolean(config.whatsapp.wabaId),
+      templatesAvailable: config.whatsapp.wabaIds.length > 0,
     },
     messages: await (async () => {
       const page = messages.slice(0, PAGE_SIZE).reverse();
@@ -921,11 +921,35 @@ export async function sendFile(actor, leadId, buffer, { mimeType, filename, capt
 
 // ---- Templates ----
 
-let templateCache = { at: 0, templates: null };
+// Templates belong to a WhatsApp Business Account, so each number uses its own account's.
+let templateCache = new Map(); // wabaId -> { at, templates }
+let accountOfNumber = { at: 0, map: new Map() }; // phone number id -> wabaId
 
 /** For tests. */
 export function resetTemplateCache() {
-  templateCache = { at: 0, templates: null };
+  templateCache = new Map();
+  accountOfNumber = { at: 0, map: new Map() };
+}
+
+/** The WhatsApp Business Account (from WHATSAPP_WABA_ID) a number of ours is in, or null. */
+async function accountFor(phoneNumberId) {
+  const { wabaIds } = config.whatsapp;
+  if (wabaIds.length === 1) return wabaIds[0];
+  if (
+    !accountOfNumber.map.has(String(phoneNumberId)) ||
+    Date.now() - accountOfNumber.at > TEMPLATE_CACHE_MS
+  ) {
+    const map = new Map();
+    for (const wabaId of wabaIds) {
+      try {
+        for (const id of await graph.fetchAccountNumbers(wabaId)) map.set(id, wabaId);
+      } catch (error) {
+        logger.warn({ err: error, wabaId }, 'Could not list the numbers of a WhatsApp account');
+      }
+    }
+    accountOfNumber = { at: Date.now(), map };
+  }
+  return accountOfNumber.map.get(String(phoneNumberId)) ?? null;
 }
 
 /** "Hi {{1}}, your {{2}}" -> ['1', '2']; "Hi {{name}}" -> ['name']. In order, once each. */
@@ -970,26 +994,39 @@ function toTemplateDTO(template) {
   };
 }
 
-/** Approved templates the CRM can send (cached for a few minutes). */
-export async function listTemplates({ fresh = false } = {}) {
-  if (!config.whatsapp.enabled || !config.whatsapp.wabaId) return { configured: false, templates: [] };
-  if (fresh || !templateCache.templates || Date.now() - templateCache.at > TEMPLATE_CACHE_MS) {
+/** Approved templates a number can send (its account's; cached for a few minutes). */
+async function templatesForNumber(phoneNumberId, { fresh = false } = {}) {
+  if (!config.whatsapp.enabled || config.whatsapp.wabaIds.length === 0)
+    return { configured: false, templates: [] };
+  const wabaId = await accountFor(phoneNumberId);
+  if (!wabaId) return { configured: true, templates: [] };
+  const cached = templateCache.get(wabaId);
+  if (fresh || !cached || Date.now() - cached.at > TEMPLATE_CACHE_MS) {
     let all;
     try {
-      all = await graph.fetchTemplates();
+      all = await graph.fetchTemplates(wabaId);
     } catch (error) {
       throw sendError(error);
     }
-    templateCache = {
+    templateCache.set(wabaId, {
       at: Date.now(),
       templates: all
         .filter((template) => template.status === 'APPROVED')
         .map(toTemplateDTO)
         .filter(Boolean)
         .sort((a, b) => a.name.localeCompare(b.name)),
-    };
+    });
   }
-  return { configured: true, templates: templateCache.templates };
+  return { configured: true, templates: templateCache.get(wabaId).templates };
+}
+
+/** Approved templates the CRM can send to this lead (from its brand's WhatsApp account). */
+export async function listTemplates(actor, leadId, { fresh = false } = {}) {
+  const lead = await findLeadInScope(actor, leadId);
+  const conversation = await conversationForLead(lead);
+  const phoneNumberId = conversation?.phoneNumberId ?? numberForBrand(lead.brand);
+  if (!phoneNumberId) return { configured: config.whatsapp.wabaIds.length > 0, templates: [] };
+  return templatesForNumber(phoneNumberId, { fresh });
 }
 
 const parameter = (key, value) => ({
@@ -1001,7 +1038,7 @@ const parameter = (key, value) => ({
 /** Sends an approved template: works outside the 24-hour window and to people who never wrote. */
 export async function sendTemplate(actor, leadId, { name, language, params = {} }) {
   const target = await replyTarget(actor, leadId);
-  const { templates } = await listTemplates();
+  const { templates } = await templatesForNumber(target.phoneNumberId);
   const template = templates.find((item) => item.name === name && item.language === language);
   if (!template)
     throw ApiError.badRequest('This template is not available (it may not be approved yet).', {

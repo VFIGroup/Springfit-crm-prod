@@ -430,7 +430,9 @@ describe('WhatsApp chats in the CRM', () => {
   });
 
   it('lists only approved templates the CRM can fill in', async () => {
-    const res = await owner.api.get('/whatsapp/templates').expect(200);
+    const leadId = await chatWithOwner();
+    await owner.api.get('/whatsapp/templates').expect(400); // which lead (so which brand's account)
+    const res = await owner.api.get(`/whatsapp/templates?leadId=${leadId}`).expect(200);
     assert.deepEqual(
       res.body.data.templates.map((template) => template.name),
       ['follow_up'],

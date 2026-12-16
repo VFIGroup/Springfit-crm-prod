@@ -71,7 +71,7 @@ const schemas = {
       })
       .strict(),
   },
-  templates: { query: z.object({ fresh: flag }) },
+  templates: { query: z.object({ leadId: objectId('Lead'), fresh: flag }) },
   media: { params: z.object({ messageId: objectId('Message') }) },
 };
 
@@ -122,7 +122,9 @@ router.get('/inbox', validate(schemas.inbox), async (req, res) => {
   sendSuccess(res, { data: await service.listInbox(req.user, req.query) });
 });
 router.get('/templates', validate(schemas.templates), async (req, res) => {
-  sendSuccess(res, { data: await service.listTemplates({ fresh: req.query.fresh }) });
+  sendSuccess(res, {
+    data: await service.listTemplates(req.user, req.query.leadId, { fresh: req.query.fresh }),
+  });
 });
 router.get('/messages/:messageId/media', validate(schemas.media), async (req, res) => {
   sendSuccess(res, { data: { file: await service.mediaLink(req.user, req.params.messageId) } });

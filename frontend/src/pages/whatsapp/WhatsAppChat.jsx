@@ -463,7 +463,7 @@ function fillTemplate(text, values) {
 }
 
 function TemplateDialog({ leadId, leadName, onClose }) {
-  const templates = useWhatsAppTemplates()
+  const templates = useWhatsAppTemplates(leadId)
   const send = useSendWhatsAppTemplate(leadId)
   const toast = useToast()
   const selectId = useId()

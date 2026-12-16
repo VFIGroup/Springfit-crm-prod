@@ -103,7 +103,7 @@ WhatsApp still keeps it (about 30 days).
    - `WHATSAPP_VERIFY_TOKEN`
    - `WHATSAPP_ACCESS_TOKEN`
    - `WHATSAPP_NUMBER_BRANDS` (`<phone number id>=<brand>`, comma-separated)
-   - `WHATSAPP_WABA_ID`
+   - `WHATSAPP_WABA_ID` (comma-separated when the numbers are in several WhatsApp accounts)
 
    `META_APP_SECRET` must also be set. Then restart. Restart the Mac's local server too, because
    it shares the company database and its worker also processes messages.
@@ -144,7 +144,8 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
   it), within 24 h.
 - `POST /whatsapp/leads/:leadId/files`: the file's bytes with its own `Content-Type`. The caption
   and file name go URI-encoded in `X-Caption` and `X-Filename`.
-- `GET  /whatsapp/templates`: approved templates the CRM can send (cached 5 min; `?fresh=true`).
+- `GET  /whatsapp/templates?leadId=`: approved templates the CRM can send to that lead, from its brand's
+  WhatsApp account (cached 5 min; `&fresh=true`).
 - `POST /whatsapp/leads/:leadId/templates` `{ name, language, params: { header, body } }`.
 - `GET  /whatsapp/messages/:messageId/media`: a short-lived link to a message's file.
 - `GET  /leads/config` now includes `whatsapp.brands`: the brands with a connected number.

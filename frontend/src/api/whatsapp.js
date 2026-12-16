@@ -45,10 +45,11 @@ export function useLeadChat(leadId, { enabled = true } = {}) {
   })
 }
 
-export function useWhatsAppTemplates({ enabled = true } = {}) {
+/** Approved templates for this lead's brand (each brand's WhatsApp account has its own). */
+export function useWhatsAppTemplates(leadId, { enabled = true } = {}) {
   return useQuery({
-    queryKey: queryKeys.whatsappTemplates,
-    queryFn: ({ signal }) => api.get('/whatsapp/templates', { signal }).then((res) => res.data),
+    queryKey: [...queryKeys.whatsappTemplates, leadId],
+    queryFn: ({ signal }) => api.get('/whatsapp/templates', { query: { leadId }, signal }).then((res) => res.data),
     staleTime: 5 * 60_000,
     enabled,
   })

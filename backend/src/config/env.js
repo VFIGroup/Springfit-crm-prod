@@ -275,10 +275,23 @@ const envSchema = z
     // Which brand each WhatsApp number belongs to: <phone number id>=<brand>, comma-separated.
     // The phone number id is shown in WhatsApp Manager / the app's API setup (not the number itself).
     WHATSAPP_NUMBER_BRANDS: idBrandMap,
-    // The WhatsApp Business Account the numbers are in (its message templates are listed from here).
-    WHATSAPP_WABA_ID: optional(
-      z.string().regex(/^\d{1,32}$/, 'WHATSAPP_WABA_ID must be the numeric account id'),
-    ),
+    // The WhatsApp Business Accounts the numbers are in, comma-separated (each brand's message
+    // templates are read from the account its number is in).
+    WHATSAPP_WABA_ID: z
+      .string()
+      .optional()
+      .transform((value, ctx) => {
+        const ids = (value ?? '')
+          .split(',')
+          .map((id) => id.trim())
+          .filter(Boolean);
+        const wrong = ids.find((id) => !/^\d{1,32}$/.test(id));
+        if (wrong) {
+          ctx.addIssue({ code: 'custom', message: `"${wrong}" is not a WhatsApp Business Account id` });
+          return z.NEVER;
+        }
+        return [...new Set(ids)];
+      }),
 
     // ---- Website enquiry forms (lead capture script on the brand websites). ----
     // Which website sends leads for which brand. Empty: website leads are off.
@@ -602,7 +615,7 @@ export const config = Object.freeze({
     enabled: Boolean(env.META_APP_SECRET && env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_NUMBER_BRANDS.size > 0),
     accessToken: env.WHATSAPP_ACCESS_TOKEN,
     numberBrands: env.WHATSAPP_NUMBER_BRANDS,
-    wabaId: env.WHATSAPP_WABA_ID,
+    wabaIds: env.WHATSAPP_WABA_ID,
   },
 
   myOperator: {
