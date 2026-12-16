@@ -3,6 +3,8 @@ import { useCallback } from 'react'
 import { useNavigate } from 'react-router'
 import { useAuth } from '../auth/useAuth'
 import { useToast } from '../components/toast/useToast'
+import { api } from '../lib/api'
+import { isChatOpen } from '../lib/openChats'
 import { useEventStream } from '../lib/useEventStream'
 import {
   changesLeads,
@@ -40,13 +42,19 @@ export function useNotificationStream() {
         return
       }
       // A WhatsApp message arrived, or ticks changed, on one of the person's chats.
+      // (An open chat refreshes itself from the WhatsApp live stream, after marking itself read.)
       if (event.type === 'whatsapp') {
-        queryClient.invalidateQueries({ queryKey: queryKeys.whatsapp })
+        if (!isChatOpen(event.leadId)) queryClient.invalidateQueries({ queryKey: queryKeys.whatsapp })
         return
       }
       if (event.type !== 'notification' || !event.notification) return
 
       const notification = event.notification
+      // A WhatsApp message in a chat you're looking at: no pop-up, and it's already read.
+      if (notification.type === 'whatsapp_message' && isChatOpen(notification.lead?.id)) {
+        api.post(`/notifications/${notification.id}/read`).catch(() => {})
+        return
+      }
       queryClient.setQueryData(queryKeys.unreadCount, event.unreadCount)
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications, refetchType: 'active' })
       if (TRANSFER_TYPES.has(notification.type)) queryClient.invalidateQueries({ queryKey: queryKeys.transfers })

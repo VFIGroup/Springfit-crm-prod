@@ -31,6 +31,7 @@ const schemas = {
       ...paginationQuery,
       unread: flag,
       mine: flag,
+      q: z.string().trim().max(100).optional(),
       brand: z.enum(LEAD_BRAND_KEYS).optional(),
     }),
   },
@@ -45,8 +46,15 @@ const schemas = {
           .trim()
           .min(1, 'Write a message')
           .max(4096, 'A WhatsApp message can be at most 4096 characters'),
+        // Reply to this message of the chat (shown quoted, like in WhatsApp).
+        replyTo: objectId('Message').optional(),
       })
       .strict(),
+  },
+  react: {
+    params: z.object({ leadId: objectId('Lead'), messageId: objectId('Message') }),
+    // An emoji, or '' to remove our reaction.
+    body: z.object({ emoji: z.string().max(16, 'Pick one emoji') }).strict(),
   },
   sendTemplate: {
     params: leadParams,
@@ -102,7 +110,7 @@ router.get('/stream', (req, res) => {
   send({ type: 'ready' });
   unsubscribe = subscribeTopic(service.WHATSAPP_TOPIC, (event) => {
     if (seesIvrDesk || isInScope(req.user, event.lead, LEAD_SCOPE_FIELDS)) {
-      send({ type: 'whatsapp', leadId: event.leadId });
+      send({ type: 'whatsapp', leadId: event.leadId, kind: event.kind });
     }
   });
 });
@@ -130,6 +138,15 @@ router.post('/leads/:leadId/messages', canWrite, validate(schemas.sendText), asy
   const message = await service.sendText(req.user, req.params.leadId, req.body);
   sendSuccess(res, { statusCode: 201, message: 'Sent', data: { message } });
 });
+router.post(
+  '/leads/:leadId/messages/:messageId/reaction',
+  canWrite,
+  validate(schemas.react),
+  async (req, res) => {
+    const reactions = await service.sendReaction(req.user, req.params.leadId, req.params.messageId, req.body);
+    sendSuccess(res, { data: { reactions } });
+  },
+);
 router.post('/leads/:leadId/templates', canWrite, validate(schemas.sendTemplate), async (req, res) => {
   const message = await service.sendTemplate(req.user, req.params.leadId, req.body);
   sendSuccess(res, { statusCode: 201, message: 'Sent', data: { message } });

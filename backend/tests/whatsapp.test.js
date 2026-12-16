@@ -174,7 +174,8 @@ async function receive(payload) {
     if (item && item.status !== 'pending' && item.status !== 'processing') return item;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  throw new Error('message not processed');
+  const item = await InboundLead.findOne({ externalId: id }).lean();
+  throw new Error(`message not processed: ${JSON.stringify(item?.error ?? item?.status ?? 'not queued')}`);
 }
 
 before(async () => {
@@ -374,16 +375,9 @@ describe('WhatsApp chats in the CRM', () => {
     assert.deepEqual(summary.body.data, { enabled: true, mine: 1 });
   });
 
-  it('clears unread only for the owner, and sends blue ticks', async () => {
+  it('marks the chat read for everyone when anyone opens it, and sends blue ticks', async () => {
     const leadId = await chatWithOwner();
     await admin.api.post(`/whatsapp/leads/${leadId}/read`).expect(200);
-    assert.equal(
-      (await Lead.findById(leadId).lean()).whatsappUnread,
-      1,
-      'a manager looking in keeps it unread',
-    );
-
-    await owner.api.post(`/whatsapp/leads/${leadId}/read`).expect(200);
     assert.equal((await Lead.findById(leadId).lean()).whatsappUnread, 0);
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.ok(graphCalls.some((call) => call.body?.status === 'read'));
@@ -559,6 +553,97 @@ describe('WhatsApp chats in the CRM', () => {
       controller.abort();
       http.close();
     }
+  });
+
+  it('puts a customer’s reaction on the message, without a new message or unread count', async () => {
+    const from = nextPhone();
+    const item = await receive(incoming({ from }));
+    await Lead.updateOne({ _id: item.lead }, { $set: { assignedTo: owner.user._id } });
+    const leadId = String(item.lead);
+    await owner.api.post(`/whatsapp/leads/${leadId}/read`).expect(200);
+    await owner.api.post(`/whatsapp/leads/${leadId}/messages`, { text: 'We have a sale on' }).expect(201);
+    const ours = await WhatsAppMessage.findOne({ direction: 'out' }).lean();
+    const count = await WhatsAppMessage.countDocuments();
+    const react = (emoji) =>
+      receive(
+        incoming({
+          from,
+          type: 'reaction',
+          text: undefined,
+          reaction: { message_id: ours.waMessageId, emoji },
+        }),
+      );
+
+    await react('👍');
+    assert.equal(await WhatsAppMessage.countDocuments(), count, 'no new message');
+    let chat = await owner.api.get(`/whatsapp/leads/${leadId}`).expect(200);
+    let reacted = chat.body.data.messages.find((message) => message.id === String(ours._id));
+    assert.equal(reacted.reactions.customer, '👍');
+    assert.equal(chat.body.data.chat.unread, 0, 'a reaction is not unread');
+    const inbox = await owner.api.get('/whatsapp/inbox').expect(200);
+    assert.match(inbox.body.data.chats[0].preview, /^Reacted 👍 to “We have a sale on”/);
+
+    await react('❤️');
+    chat = await owner.api.get(`/whatsapp/leads/${leadId}`).expect(200);
+    reacted = chat.body.data.messages.find((message) => message.id === String(ours._id));
+    assert.equal(reacted.reactions.customer, '❤️', 'replaced');
+
+    await react('');
+    chat = await owner.api.get(`/whatsapp/leads/${leadId}`).expect(200);
+    reacted = chat.body.data.messages.find((message) => message.id === String(ours._id));
+    assert.equal(reacted.reactions.customer, null, 'removed');
+  });
+
+  it('shows the quoted message when the customer replies to one, and lets us reply and react', async () => {
+    const from = nextPhone();
+    const item = await receive(incoming({ from, text: { body: 'Do you have queen size?' } }));
+    await Lead.updateOne({ _id: item.lead }, { $set: { assignedTo: owner.user._id } });
+    const leadId = String(item.lead);
+    const theirs = await WhatsAppMessage.findOne({ direction: 'in' }).lean();
+
+    // We reply to their message, quoting it.
+    const reply = await owner.api.post(`/whatsapp/leads/${leadId}/messages`, {
+      text: 'Yes, in stock',
+      replyTo: String(theirs._id),
+    });
+    assert.equal(reply.status, 201);
+    assert.equal(reply.body.data.message.replyTo.text, 'Do you have queen size?');
+    const sent = graphCalls.find((call) => call.body?.text?.body === 'Yes, in stock');
+    assert.deepEqual(sent.body.context, { message_id: theirs.waMessageId });
+
+    // They reply to ours.
+    const ours = await WhatsAppMessage.findOne({ direction: 'out' }).lean();
+    await receive(
+      incoming({ from, text: { body: 'Great, what price?' }, context: { from: '1', id: ours.waMessageId } }),
+    );
+    const chat = await owner.api.get(`/whatsapp/leads/${leadId}`).expect(200);
+    const last = chat.body.data.messages.at(-1);
+    assert.equal(last.text, 'Great, what price?');
+    assert.equal(last.replyTo.text, 'Yes, in stock');
+    assert.equal(last.replyTo.direction, 'out');
+
+    // We react to their message, then take it back.
+    const lastId = last.id;
+    const reacted = await owner.api.post(`/whatsapp/leads/${leadId}/messages/${lastId}/reaction`, {
+      emoji: '👍',
+    });
+    assert.equal(reacted.status, 200);
+    assert.equal(reacted.body.data.reactions.business, '👍');
+    const reaction = graphCalls.find((call) => call.body?.type === 'reaction');
+    assert.equal(reaction.body.reaction.emoji, '👍');
+    await owner.api.post(`/whatsapp/leads/${leadId}/messages/${lastId}/reaction`, { emoji: '' }).expect(200);
+    const after = await WhatsAppMessage.findById(lastId).lean();
+    assert.equal(after.reactions.business, null);
+  });
+
+  it('finds chats by name', async () => {
+    await chatWithOwner({ name: 'Zubin Mehta' });
+    await chatWithOwner({ name: 'Asha Rao' });
+    const res = await owner.api.get('/whatsapp/inbox?q=zub').expect(200);
+    assert.deepEqual(
+      res.body.data.chats.map((chat) => chat.lead.name),
+      ['Zubin Mehta'],
+    );
   });
 
   it('tells the screens which brands have WhatsApp', async () => {

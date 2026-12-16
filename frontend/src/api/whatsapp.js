@@ -1,6 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { api } from '../lib/api'
+import { isChatOpen } from '../lib/openChats'
 import { useEventStream } from '../lib/useEventStream'
 import { queryKeys } from './keys'
 
@@ -70,10 +71,44 @@ function useChatMutation(leadId, send) {
   })
 }
 
+/** `replyTo`: the id of the chat message this one answers (shown quoted). */
 export function useSendWhatsAppText(leadId) {
-  return useChatMutation(leadId, (text) =>
-    api.post(`/whatsapp/leads/${leadId}/messages`, { text }).then((res) => res.data.message),
+  return useChatMutation(leadId, ({ text, replyTo }) =>
+    api.post(`/whatsapp/leads/${leadId}/messages`, { text, replyTo }).then((res) => res.data.message),
   )
+}
+
+/** Our reaction on a message ('' removes it). Shows at once; undone if WhatsApp refuses it. */
+export function useSendWhatsAppReaction(leadId) {
+  const queryClient = useQueryClient()
+  const key = queryKeys.whatsappChat(leadId)
+  const setReaction = (messageId, emoji) =>
+    queryClient.setQueryData(key, (data) =>
+      data
+        ? {
+            ...data,
+            pages: data.pages.map((page) => ({
+              ...page,
+              messages: page.messages.map((message) =>
+                message.id === messageId
+                  ? { ...message, reactions: { ...message.reactions, business: emoji || null } }
+                  : message,
+              ),
+            })),
+          }
+        : data,
+    )
+  return useMutation({
+    mutationFn: ({ messageId, emoji }) =>
+      api.post(`/whatsapp/leads/${leadId}/messages/${messageId}/reaction`, { emoji }).then((res) => res.data.reactions),
+    onMutate: async ({ messageId, emoji, previous }) => {
+      await queryClient.cancelQueries({ queryKey: key })
+      setReaction(messageId, emoji)
+      return { messageId, previous }
+    },
+    onError: (_error, _vars, context) => context && setReaction(context.messageId, context.previous),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+  })
 }
 
 export function useSendWhatsAppTemplate(leadId) {
@@ -121,9 +156,16 @@ export function useWhatsAppLive({ enabled = true } = {}) {
         return
       }
       if (event.type !== 'whatsapp') return
-      if (event.leadId) queryClient.invalidateQueries({ queryKey: queryKeys.whatsappChat(event.leadId) })
-      queryClient.invalidateQueries({ queryKey: ['whatsapp', 'inbox'] })
-      queryClient.invalidateQueries({ queryKey: queryKeys.whatsappSummary })
+      const refresh = () => {
+        if (event.leadId) queryClient.invalidateQueries({ queryKey: queryKeys.whatsappChat(event.leadId) })
+        queryClient.invalidateQueries({ queryKey: ['whatsapp', 'inbox'] })
+        queryClient.invalidateQueries({ queryKey: queryKeys.whatsappSummary })
+      }
+      // A new message in a chat that's on screen: it has been seen. Mark it read first, so the
+      // list and the menu never count it as unread.
+      if (event.kind === 'message' && isChatOpen(event.leadId)) {
+        api.post(`/whatsapp/leads/${event.leadId}/read`).catch(() => {}).finally(refresh)
+      } else refresh()
     },
     [queryClient],
   )

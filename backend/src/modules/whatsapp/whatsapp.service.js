@@ -21,13 +21,14 @@ import { MetaGraphError } from '#modules/integration/meta/meta.graph.js';
 import { findLeadInScope, leadAccessFilter } from '#modules/lead/lead.access.js';
 import { Lead } from '#modules/lead/lead.model.js';
 import { publish, publishTopic } from '#modules/notification/notification.bus.js';
-import { NOTIFICATION_TYPES } from '#modules/notification/notification.model.js';
+import { Notification, NOTIFICATION_TYPES } from '#modules/notification/notification.model.js';
 import { notify } from '#modules/notification/notification.service.js';
 import { extensionFor, fileLink, saveFile } from '#services/file-storage.js';
 import { ApiError } from '#utils/api-error.js';
 import { phoneHashFor } from '#utils/contact.js';
 import { decryptField, encryptField } from '#utils/field-encryption.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
+import { escapeRegex } from '#utils/string.js';
 import * as graph from './whatsapp.graph.js';
 import { MESSAGE_STATUSES, STATUS_RANK, WhatsAppConversation, WhatsAppMessage } from './whatsapp.model.js';
 
@@ -39,6 +40,8 @@ export const ENQUIRY_GAP_MS = 72 * HOUR;
 const PAGE_SIZE = 40;
 const DUPLICATE_KEY = 11000;
 const TEMPLATE_CACHE_MS = 5 * 60 * 1000;
+// At most one "new WhatsApp message" notification per chat in this time, however much they write.
+const NOTIFY_EVERY_MS = 10 * 60 * 1000;
 
 const brandLabel = (key) => LEAD_BRANDS.find((brand) => brand.key === key)?.label ?? key;
 const clip = (value, max) => (typeof value === 'string' && value ? value.slice(0, max) : undefined);
@@ -145,7 +148,29 @@ function previewText(type, content) {
   return (text ?? label ?? 'Message').slice(0, 120);
 }
 
-function toMessageDTO(message) {
+/** What a quoted (replied-to) message shows: who wrote it and a short text. */
+function toQuoteDTO(message) {
+  const content = readContent(message);
+  return {
+    id: String(message._id),
+    direction: message.direction,
+    type: message.type,
+    text: (content.text ?? content.filename ?? content.location?.name ?? '').slice(0, 160) || null,
+  };
+}
+
+/** Quotes for the messages' replyTo ids, looked up in one go: Map(waMessageId -> quote). */
+async function quotesFor(messages, conversationId) {
+  const ids = [...new Set(messages.map((message) => message.replyTo).filter(Boolean))];
+  if (ids.length === 0) return new Map();
+  const quoted = await WhatsAppMessage.find({
+    conversation: conversationId,
+    waMessageId: { $in: ids },
+  }).lean();
+  return new Map(quoted.map((message) => [message.waMessageId, toQuoteDTO(message)]));
+}
+
+function toMessageDTO(message, quotes = new Map()) {
   const content = readContent(message);
   const sentBy = message.sentBy?._id ? { id: String(message.sentBy._id), name: message.sentBy.name } : null;
   return {
@@ -170,6 +195,13 @@ function toMessageDTO(message) {
     referral: message.referral
       ? { headline: message.referral.headline ?? null, sourceUrl: message.referral.sourceUrl ?? null }
       : null,
+    reactions: {
+      customer: message.reactions?.customer ?? null,
+      business: message.reactions?.business ?? null,
+    },
+    replyTo: message.replyTo
+      ? (quotes.get(message.replyTo) ?? { id: null, text: null, deleted: true })
+      : null,
     status: message.status,
     error: message.error ? { code: message.error.code ?? null, title: message.error.title ?? null } : null,
     sentBy,
@@ -183,7 +215,6 @@ const isWindowOpen = (conversation) => (windowOpenUntil(conversation)?.getTime()
 
 // ---- Live updates ----
 
-/** Tells the lead owner's open tabs that the chat changed (new message, ticks). */
 /** Live updates for open chats and inboxes (GET /whatsapp/stream filters them by lead scope). */
 export const WHATSAPP_TOPIC = 'whatsapp';
 
@@ -193,16 +224,19 @@ export const WHATSAPP_TOPIC = 'whatsapp';
  * Only the lead id reaches the browser; it then reloads the chat through the scoped API.
  *
  * @param {object} lead  with assignedTo, team and region (for the scope check)
+ * @param {'message'|'sent'|'status'|'reaction'|'read'} [kind]  what changed: only a new customer
+ *   message makes an open chat mark itself read
  */
-function publishChat(lead) {
+function publishChat(lead, kind = 'message') {
   if (!lead) return;
   const leadId = String(lead._id);
   const idOf = (value) => (value ? String(value._id ?? value) : null);
   publishTopic(WHATSAPP_TOPIC, {
     leadId,
+    kind,
     lead: { assignedTo: idOf(lead.assignedTo), team: idOf(lead.team), region: idOf(lead.region) },
   });
-  if (lead.assignedTo) publish(idOf(lead.assignedTo), { type: 'whatsapp', leadId });
+  if (lead.assignedTo) publish(idOf(lead.assignedTo), { type: 'whatsapp', leadId, kind });
 }
 
 // ---- Conversations ----
@@ -309,6 +343,9 @@ export async function receiveMessage({ phoneNumberId, brand, phone, profileName,
   const parsed = parseIncoming(message);
   const phoneHash = phoneHashFor(phone);
 
+  // A reaction changes the message it's on, like in WhatsApp; it is not a message of its own.
+  if (parsed.type === 'reaction') return receiveReaction({ phoneNumberId, phoneHash, message, at });
+
   const stored = await WhatsAppMessage.findOne({ waMessageId }).select('conversation').lean();
   if (stored) {
     const chat = await WhatsAppConversation.findById(stored.conversation).select('lead').lean();
@@ -323,7 +360,7 @@ export async function receiveMessage({ phoneNumberId, brand, phone, profileName,
   // A new chat, a chat from an ad, or a message after a quiet spell is an enquiry.
   const quiet = !conversation.lastInboundAt || at - conversation.lastInboundAt > ENQUIRY_GAP_MS;
   let outcome = 'message';
-  if (!lead || !lead.isOpen || parsed.referral || (quiet && parsed.type !== 'reaction')) {
+  if (!lead || !lead.isOpen || parsed.referral || quiet) {
     const result = await ingestInboundLead(
       leadInput({ brand, phone, profileName, waMessageId, at, referral: parsed.referral }),
     );
@@ -342,6 +379,7 @@ export async function receiveMessage({ phoneNumberId, brand, phone, profileName,
       contentEnc: encryptJson(parsed.content),
       media: parsed.media,
       referral: parsed.referral,
+      replyTo: clip(message.context?.id, 256) ?? null,
       status: MESSAGE_STATUSES.RECEIVED,
       at,
     });
@@ -376,18 +414,71 @@ export async function receiveMessage({ phoneNumberId, brand, phone, profileName,
 
   if (saved.media?.waMediaId) await storeMedia(saved);
 
-  // One notification per unread spell, not one per message.
+  // One notification per unread spell (and at most one per chat every 10 minutes), not one per message.
   if (updated?.assignedTo && updated.whatsappUnread === 1) {
-    notify([updated.assignedTo], {
-      type: NOTIFICATION_TYPES.WHATSAPP_MESSAGE,
-      title: `WhatsApp message from ${updated.name}`,
-      body: brandLabel(updated.brand),
+    const recent = await Notification.exists({
+      user: updated.assignedTo,
       lead: updated._id,
-      data: { link: `/whatsapp?chat=${updated._id}` },
+      type: NOTIFICATION_TYPES.WHATSAPP_MESSAGE,
+      createdAt: { $gte: new Date(Date.now() - NOTIFY_EVERY_MS) },
     });
+    if (!recent) {
+      notify([updated.assignedTo], {
+        type: NOTIFICATION_TYPES.WHATSAPP_MESSAGE,
+        title: `WhatsApp message from ${updated.name}`,
+        body: brandLabel(updated.brand),
+        lead: updated._id,
+        data: { link: `/whatsapp?chat=${updated._id}` },
+      });
+    }
   }
   publishChat(updated);
   return { lead: lead._id, outcome };
+}
+
+/**
+ * The customer reacted to a message (or removed their reaction: empty emoji). Updates that
+ * message; a new reaction also moves the chat up, without counting as unread.
+ */
+async function receiveReaction({ phoneNumberId, phoneHash, message, at }) {
+  const targetId = clip(message.reaction?.message_id, 256);
+  const emoji = clip(message.reaction?.emoji, 16) ?? null;
+  const conversation = await WhatsAppConversation.findOne({ phoneNumberId, phoneHash });
+  if (!conversation || !targetId) return { lead: conversation?.lead ?? null, outcome: 'reaction_ignored' };
+
+  const target = await WhatsAppMessage.findOne({ conversation: conversation._id, waMessageId: targetId });
+  if (!target) return { lead: conversation.lead, outcome: 'reaction_ignored' };
+  // The whole object is written: messages stored before reactions existed have `reactions: null`.
+  await WhatsAppMessage.updateOne(
+    { _id: target._id },
+    {
+      $set: {
+        reactions: {
+          customer: emoji,
+          business: target.reactions?.business ?? null,
+          businessBy: target.reactions?.businessBy ?? null,
+        },
+      },
+    },
+  );
+
+  if (emoji) {
+    const quoted = toQuoteDTO(target).text;
+    await WhatsAppConversation.updateOne(
+      { _id: conversation._id, $or: [{ lastMessageAt: null }, { lastMessageAt: { $lte: at } }] },
+      {
+        $set: {
+          lastMessageAt: at,
+          lastDirection: 'in',
+          previewEnc: encryptField(`Reacted ${emoji}${quoted ? ` to “${quoted}”` : ''}`.slice(0, 120)),
+        },
+      },
+    );
+    if (conversation.lead) await Lead.updateOne({ _id: conversation.lead }, { $max: { whatsappAt: at } });
+  }
+  if (conversation.lead)
+    publishChat(await Lead.findById(conversation.lead).select('assignedTo team region').lean(), 'reaction');
+  return { lead: conversation.lead, outcome: 'reaction' };
 }
 
 /**
@@ -426,7 +517,8 @@ export async function applyStatuses(statuses) {
     if (!message) continue;
     applied += 1;
     const chat = await WhatsAppConversation.findById(message.conversation).select('lead').lean();
-    if (chat?.lead) publishChat(await Lead.findById(chat.lead).select('assignedTo team region').lean());
+    if (chat?.lead)
+      publishChat(await Lead.findById(chat.lead).select('assignedTo team region').lean(), 'status');
   }
   return applied;
 }
@@ -468,20 +560,22 @@ export async function getLeadChat(actor, leadId, { before } = {}) {
       unread: lead.whatsappUnread ?? 0,
       templatesAvailable: Boolean(config.whatsapp.wabaId),
     },
-    messages: messages.slice(0, PAGE_SIZE).reverse().map(toMessageDTO),
+    messages: await (async () => {
+      const page = messages.slice(0, PAGE_SIZE).reverse();
+      const quotes = conversation ? await quotesFor(page, conversation._id) : new Map();
+      return page.map((message) => toMessageDTO(message, quotes));
+    })(),
     hasMore,
   };
 }
 
 /**
- * Marks a lead's chat as read. Only the lead's owner (or anyone, while it has none) clears the
- * unread count, so a manager looking in doesn't hide new messages from the owner. The customer
- * then sees blue ticks.
+ * Marks a lead's chat as read, for everyone (one shared inbox, like one WhatsApp phone): whoever
+ * opens the chat has seen it. The customer then sees blue ticks.
  */
 export async function markChatRead(actor, leadId) {
   const lead = await findLeadInScope(actor, leadId);
-  const isOwner = !lead.assignedTo || String(lead.assignedTo) === String(actor.id);
-  if (!isOwner || !lead.whatsappUnread) return { unread: lead.whatsappUnread ?? 0 };
+  if (!lead.whatsappUnread) return { unread: 0 };
 
   await Lead.updateOne({ _id: lead._id }, { $set: { whatsappUnread: 0 } });
   const conversation = await conversationForLead(lead);
@@ -495,16 +589,18 @@ export async function markChatRead(actor, leadId) {
       .markMessageRead(conversation.phoneNumberId, last.waMessageId)
       .catch((error) => logger.warn({ err: error }, 'Could not mark the WhatsApp message as read'));
   }
-  publishChat(lead);
+  publishChat(lead, 'read');
   return { unread: 0 };
 }
 
 /** Chats the viewer can see (through their leads), latest message first. */
-export async function listInbox(actor, { page, limit, unread, brand, mine }) {
+export async function listInbox(actor, { page, limit, unread, brand, mine, q }) {
   const conditions = [leadAccessFilter(actor), { whatsappAt: { $type: 'date' } }];
   if (unread) conditions.push({ whatsappUnread: { $gt: 0 } });
   if (brand) conditions.push({ brand });
   if (mine) conditions.push({ assignedTo: actor.id });
+  // Search by name, like the lead search (name words start with what was typed).
+  if (q) conditions.push({ nameKeys: { $regex: `^${escapeRegex(q.trim().toLowerCase())}` } });
   const filter = { $and: conditions };
 
   const [leads, total] = await Promise.all([
@@ -656,7 +752,7 @@ function requireOpenWindow(conversation) {
 async function deliver(
   actor,
   { lead, conversation, phoneNumberId },
-  { type, content, media = null, template = null, payload },
+  { type, content, media = null, template = null, replyTo = null, payload },
 ) {
   let waMessageId;
   try {
@@ -664,7 +760,9 @@ async function deliver(
   } catch (error) {
     throw sendError(error);
   }
-  const now = new Date();
+  // To the second, like WhatsApp's timestamps on incoming messages, so a quick reply from the
+  // customer never sorts before the message it answers (same second: stored order decides).
+  const now = new Date(Math.floor(Date.now() / 1000) * 1000);
   const chat =
     conversation ??
     (await upsertConversation({
@@ -682,6 +780,7 @@ async function deliver(
     contentEnc: encryptJson(content),
     media,
     template,
+    replyTo: replyTo?.waMessageId ?? null,
     status: MESSAGE_STATUSES.PENDING,
     sentBy: actor.id,
     at: now,
@@ -701,18 +800,61 @@ async function deliver(
     { _id: lead._id },
     { $set: { whatsappAt: now, whatsappUnread: 0, lastActivityAt: now } },
   );
-  publishChat(lead);
-  return toMessageDTO({ ...message.toObject(), sentBy: { _id: actor.id, name: actor.name } });
+  publishChat(lead, 'sent');
+  const quotes = replyTo ? new Map([[replyTo.waMessageId, toQuoteDTO(replyTo)]]) : new Map();
+  return toMessageDTO({ ...message.toObject(), sentBy: { _id: actor.id, name: actor.name } }, quotes);
 }
 
-export async function sendText(actor, leadId, { text }) {
+/** A message of this lead's chat that can be replied or reacted to (it has a WhatsApp id). */
+async function chatMessage(conversation, messageId) {
+  const message = conversation
+    ? await WhatsAppMessage.findOne({ _id: messageId, conversation: conversation._id })
+    : null;
+  if (!message?.waMessageId) throw ApiError.notFound('Message not found');
+  return message;
+}
+
+/** Free text, optionally as a reply to one of the chat's messages (`replyTo`: our message id). */
+export async function sendText(actor, leadId, { text, replyTo }) {
   const target = await replyTarget(actor, leadId);
   requireOpenWindow(target.conversation);
+  const quoted = replyTo ? await chatMessage(target.conversation, replyTo) : null;
   return deliver(actor, target, {
     type: 'text',
     content: { text },
-    payload: { type: 'text', text: { body: text, preview_url: true } },
+    replyTo: quoted,
+    payload: {
+      type: 'text',
+      text: { body: text, preview_url: true },
+      ...(quoted && { context: { message_id: quoted.waMessageId } }),
+    },
   });
+}
+
+/**
+ * Our reaction on one of the chat's messages, like in WhatsApp: one emoji per message, replaced
+ * by a new one, removed with an empty emoji. Within the 24-hour window only (WhatsApp's rule).
+ */
+export async function sendReaction(actor, leadId, messageId, { emoji }) {
+  const target = await replyTarget(actor, leadId);
+  requireOpenWindow(target.conversation);
+  const message = await chatMessage(target.conversation, messageId);
+  try {
+    await graph.sendMessage(target.phoneNumberId, decryptField(target.lead.phoneEnc), {
+      type: 'reaction',
+      reaction: { message_id: message.waMessageId, emoji: emoji ?? '' },
+    });
+  } catch (error) {
+    throw sendError(error);
+  }
+  const reactions = {
+    customer: message.reactions?.customer ?? null,
+    business: emoji || null,
+    businessBy: emoji ? actor.id : null,
+  };
+  await WhatsAppMessage.updateOne({ _id: message._id }, { $set: { reactions } });
+  publishChat(target.lead, 'reaction');
+  return { customer: reactions.customer, business: reactions.business };
 }
 
 // What a file is sent as. WhatsApp's limits: photos 5 MB, video and audio 16 MB.

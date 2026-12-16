@@ -113,6 +113,20 @@ const messageSchema = new mongoose.Schema(
       ),
       default: null,
     },
+    // Emoji reactions, as in WhatsApp: one from the customer, one from us (null when removed).
+    reactions: {
+      type: new mongoose.Schema(
+        {
+          customer: { type: String, maxlength: 16, default: null },
+          business: { type: String, maxlength: 16, default: null },
+          businessBy: { type: ObjectId, ref: 'User', default: null },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    // A reply to an earlier message: that message's WhatsApp id (shown quoted above this one).
+    replyTo: { type: String, maxlength: 256, default: null },
     // Who sent it from the CRM (outgoing).
     sentBy: { type: ObjectId, ref: 'User', default: null },
     // When it was sent (WhatsApp's timestamp for incoming messages).

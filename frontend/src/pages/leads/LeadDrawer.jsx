@@ -572,7 +572,7 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
                 leadId={lead.id}
                 leadName={lead.name}
                 brandLabel={lookups.brand(lead.brand)}
-                className="max-h-[26rem]"
+                className="h-[30rem] rounded-section border border-line"
               />
             </Section>
           )}

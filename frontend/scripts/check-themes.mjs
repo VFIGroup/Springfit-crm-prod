@@ -79,12 +79,20 @@ function pairs(t) {
   ui(t['chart-1'], t.surface, 'chart-1 on surface')
   text(t.surface, t['chart-1'], 'surface on chart-1 (current person chip)')
   text(t['chart-1'], t.neutral, 'chart-1 on neutral (profile initials)')
+  // WhatsApp chats
+  for (const bubble of ['bubble-in', 'bubble-out']) {
+    text(t['bubble-ink'], t[bubble], `bubble-ink on ${bubble}`)
+    text(t['bubble-meta'], t[bubble], `bubble-meta on ${bubble} (time, quotes)`)
+    ui(t['tick-read'], t[bubble], `tick-read on ${bubble}`)
+  }
+  text(WHITE, t['chat-unread'], 'white on chat-unread (unread count)')
   return list
 }
 
 const REQUIRED = [
   'page', 'surface', 'field', 'ink', 'ink-2', 'ink-3', 'muted', 'accent', 'accent-hover', 'accent-tint',
   'accent-ink', 'focus', 'night', 'night-ink', 'chart-1',
+  'chat-wall', 'chat-pattern', 'bubble-in', 'bubble-out', 'bubble-ink', 'bubble-meta', 'tick-read', 'chat-unread',
   ...TONES.flatMap((tone) => [tone, `${tone}-ink`, `${tone}-solid`]),
 ]
 

@@ -55,8 +55,22 @@ leads (`inbound-lead.*`), so nothing is lost if the database or Meta is slow.
   audio, up to 16 MB.
 - **Ticks** arrive by webhook: clock (sending), one tick, two ticks, blue ticks. A failed message
   shows WhatsApp's reason.
-- **Reading:** opening the chat marks it read and sends the customer blue ticks, but only for the
-  lead's owner (or anyone, while the lead has no owner).
+- **Reading:** whoever opens a chat marks it read for everyone (one shared inbox, like one phone),
+  and the customer sees blue ticks. While a chat is open, new messages in it are read straight away:
+  no unread count, no badge and no pop-up for it. Notifications: at most one per chat every 10
+  minutes.
+- **Reactions** work like WhatsApp: a customer's reaction shows as a small emoji on the message it's
+  on (changing it replaces it, removing it clears it), never as a message of its own, and it moves
+  the chat up without counting as unread. Within the 24-hour window, the CRM can react too (hover a
+  message → 🙂).
+- **Replies:** when the customer replies to a message, the quoted message shows above theirs (click
+  it to jump there). Hover a message → reply arrow to answer it the same way.
+- **The look** follows WhatsApp: the chat wall, green and white bubbles with the time and ticks
+  inside, date chips, a chat list with search and unread badges. Colours are theme tokens
+  (`chat-wall`, `bubble-in`, `bubble-out`, `bubble-ink`, `bubble-meta`, `tick-read`, `chat-unread`)
+  in every theme, checked by `npm run check:themes`.
+- **Order:** WhatsApp gives incoming times to the second, so the CRM stores its own messages to the
+  second too; a quick reply never shows above the message it answers.
 
 ## What's stored, and where
 
@@ -116,15 +130,18 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 
 - `GET  /webhooks/whatsapp`: Meta's verification handshake.
 - `POST /webhooks/whatsapp`: messages and statuses. Must be signed with `META_APP_SECRET`.
-- `GET  /whatsapp/stream`: live events `{ type: 'whatsapp', leadId }` for leads in the viewer's
+- `GET  /whatsapp/stream`: live events `{ type: 'whatsapp', leadId, kind }` for leads in the viewer's
   scope (Server-Sent Events).
 - `GET  /whatsapp/summary`: `{ enabled, mine }`. `mine` is the number of the viewer's chats with
   unread messages (the menu badge).
-- `GET  /whatsapp/inbox?page&limit&unread&mine&brand`: chats, latest first, with a preview.
+- `GET  /whatsapp/inbox?page&limit&unread&mine&brand&q`: chats, latest first, with a preview.
 - `GET  /whatsapp/leads/:leadId?before=<messageId>`: the chat (40 messages a page) and whether a
   reply is possible now.
 - `POST /whatsapp/leads/:leadId/read`: marks the chat read (owner only).
-- `POST /whatsapp/leads/:leadId/messages` `{ text }`: free text, within 24 h.
+- `POST /whatsapp/leads/:leadId/messages` `{ text, replyTo? }`: free text, within 24 h; `replyTo` is the
+  id of the message it answers.
+- `POST /whatsapp/leads/:leadId/messages/:messageId/reaction` `{ emoji }`: our reaction (`''` removes
+  it), within 24 h.
 - `POST /whatsapp/leads/:leadId/files`: the file's bytes with its own `Content-Type`. The caption
   and file name go URI-encoded in `X-Caption` and `X-Filename`.
 - `GET  /whatsapp/templates`: approved templates the CRM can send (cached 5 min; `?fresh=true`).
@@ -159,6 +176,11 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - Templates.
 
 ## Changes
+
+- **2026-12-16**: Looks and behaves like WhatsApp: bubbles, wall, date chips, reactions on messages
+  (both ways), quoted replies (both ways), chat search. An open chat never counts as unread or pops
+  up a notification; reading is shared; one notification per chat per 10 minutes; messages keep
+  WhatsApp's order.
 
 - **2026-12-16**: Chats and the inbox update live for everyone who can see the lead (not only its
   owner), with no page refresh.

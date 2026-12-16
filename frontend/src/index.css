@@ -61,6 +61,11 @@
   --color-src-web: #4FB394;
   --color-chart-1: #4B5BA0;  /* profile charts */
   --color-chart-2: #C0874E;
+  /* WhatsApp chats: wall, bubbles (in = customer, out = us), ticks, unread badge */
+  --color-chat-wall: #EFEAE2;  --color-chat-pattern: #E3DCD2;
+  --color-bubble-in: #FFFFFF;  --color-bubble-out: #D9FDD3;
+  --color-bubble-ink: #111B21;  --color-bubble-meta: #54656F;
+  --color-tick-read: #027EB5;  --color-chat-unread: #0E8345;
 
   /* Shape */
   --radius-control: 0.875rem; /* rounded-control: buttons, inputs (14px at 100%) */

@@ -50,6 +50,11 @@
   --color-logo: #2B3A8C;
   --color-chart-1: #4B5BA0;
   --color-chart-2: #C0874E;
+  /* WhatsApp chats: wall, bubbles (in = customer, out = us), ticks, unread badge */
+  --color-chat-wall: #EFEAE2;  --color-chat-pattern: #E3DCD2;
+  --color-bubble-in: #FFFFFF;  --color-bubble-out: #D9FDD3;
+  --color-bubble-ink: #111B21;  --color-bubble-meta: #54656F;
+  --color-tick-read: #027EB5;  --color-chat-unread: #0E8345;
   --shadow-card: 0 1px 2px rgb(29 27 47 / 0.04), 0 10px 30px -14px rgb(29 27 47 / 0.10);
   --shadow-accent: 0 8px 20px -8px rgb(88 86 214 / 0.5);
 }
@@ -89,6 +94,11 @@
   --color-logo: #2B3A8C;
   --color-chart-1: #4B5BA0;
   --color-chart-2: #B57A42;
+  /* WhatsApp chats: wall, bubbles (in = customer, out = us), ticks, unread badge */
+  --color-chat-wall: #EBE3D5;  --color-chat-pattern: #DED4C3;
+  --color-bubble-in: #FFFDF8;  --color-bubble-out: #D9F5CF;
+  --color-bubble-ink: #111B21;  --color-bubble-meta: #54656F;
+  --color-tick-read: #027EB5;  --color-chat-unread: #0E8345;
   --shadow-card: 0 1px 2px rgb(60 45 20 / 0.05), 0 10px 30px -14px rgb(60 45 20 / 0.14);
   --shadow-accent: 0 8px 20px -8px rgb(85 82 207 / 0.45);
 }
@@ -128,6 +138,11 @@
   --color-logo: #BCC3F7;
   --color-chart-1: #8C9BE6;
   --color-chart-2: #D9A36B;
+  /* WhatsApp chats: wall, bubbles (in = customer, out = us), ticks, unread badge */
+  --color-chat-wall: #0B141A;  --color-chat-pattern: #13202A;
+  --color-bubble-in: #202C33;  --color-bubble-out: #005C4B;
+  --color-bubble-ink: #E9EDEF;  --color-bubble-meta: #C5D0D6;
+  --color-tick-read: #53BDEB;  --color-chat-unread: #0E8345;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 10px 30px -14px rgb(0 0 0 / 0.65);
   --shadow-accent: 0 8px 20px -8px rgb(0 0 0 / 0.6);
 }
@@ -167,6 +182,11 @@
   --color-logo: #B8C7F5;
   --color-chart-1: #7FA3E8;
   --color-chart-2: #D9A36B;
+  /* WhatsApp chats: wall, bubbles (in = customer, out = us), ticks, unread badge */
+  --color-chat-wall: #0B141A;  --color-chat-pattern: #13202A;
+  --color-bubble-in: #202C33;  --color-bubble-out: #005C4B;
+  --color-bubble-ink: #E9EDEF;  --color-bubble-meta: #C5D0D6;
+  --color-tick-read: #53BDEB;  --color-chat-unread: #0E8345;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.25), 0 10px 30px -14px rgb(0 0 0 / 0.5);
   --shadow-accent: 0 8px 20px -8px rgb(0 0 0 / 0.5);
 }
@@ -206,6 +226,11 @@
   --color-logo: #A6C8FF;
   --color-chart-1: #6FA8F5;
   --color-chart-2: #E0A86E;
+  /* WhatsApp chats: wall, bubbles (in = customer, out = us), ticks, unread badge */
+  --color-chat-wall: #0B141A;  --color-chat-pattern: #13202A;
+  --color-bubble-in: #202C33;  --color-bubble-out: #005C4B;
+  --color-bubble-ink: #E9EDEF;  --color-bubble-meta: #C5D0D6;
+  --color-tick-read: #53BDEB;  --color-chat-unread: #0E8345;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 10px 30px -14px rgb(0 0 0 / 0.7);
   --shadow-accent: 0 8px 20px -8px rgb(14 112 192 / 0.5);
 }
@@ -245,6 +270,11 @@
   --color-logo: #BCC3F7;
   --color-chart-1: #8C9BE6;
   --color-chart-2: #D9A36B;
+  /* WhatsApp chats: wall, bubbles (in = customer, out = us), ticks, unread badge */
+  --color-chat-wall: #000000;  --color-chat-pattern: #101010;
+  --color-bubble-in: #1C1C1C;  --color-bubble-out: #005C4B;
+  --color-bubble-ink: #E9EDEF;  --color-bubble-meta: #C5D0D6;
+  --color-tick-read: #53BDEB;  --color-chat-unread: #0E8345;
   --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.02), 0 10px 30px -14px rgb(0 0 0 / 0.8);
   --shadow-accent: 0 8px 20px -8px rgb(0 0 0 / 0.7);
 }

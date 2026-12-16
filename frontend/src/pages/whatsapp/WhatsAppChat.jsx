@@ -1,20 +1,24 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   fetchWhatsAppFile,
   useLeadChat,
   useMarkChatRead,
   useSendWhatsAppFile,
+  useSendWhatsAppReaction,
   useSendWhatsAppTemplate,
   useSendWhatsAppText,
   useWhatsAppLive,
   useWhatsAppTemplates,
 } from '../../api/whatsapp'
 import { useAuth } from '../../auth/useAuth'
+import { useNow } from '../../hooks/useNow'
 import {
   AlertIcon,
   CheckIcon,
+  ChevronDownIcon,
   ClockIcon,
+  CloseIcon,
   DoubleCheckIcon,
   FileIcon,
   MapPinIcon,
@@ -30,13 +34,13 @@ import { Input } from '../../components/ui/Input'
 import { Select } from '../../components/ui/Select'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { Spinner } from '../../components/ui/Spinner'
-import { Textarea } from '../../components/ui/Textarea'
 import { P } from '../../constants/permissions'
 import { cn } from '../../lib/cn'
 import { formatDateTime, formatTime } from '../../lib/format'
+import { chatClosed, chatOpened } from '../../lib/openChats'
 import { focusRing } from '../../lib/styles'
 
-// What the composer's paperclip accepts (the server checks again).
+// What the paperclip accepts (the server checks again).
 const FILE_TYPES = [
   'image/jpeg',
   'image/png',
@@ -51,6 +55,16 @@ const FILE_TYPES = [
 ].join(',')
 const MAX_FILE_BYTES = 16 * 1024 * 1024
 const MEDIA_LINK_STALE_MS = 8 * 60_000
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏']
+// Closer than this to the bottom counts as "at the bottom" (new messages scroll into view).
+const NEAR_BOTTOM_PX = 120
+const MAX_INPUT_PX = 140
+
+// The chat wall's faint dot pattern (colours from the theme).
+const WALL_STYLE = {
+  backgroundImage: 'radial-gradient(var(--color-chat-pattern) 1.1px, transparent 1.3px)',
+  backgroundSize: '18px 18px',
+}
 
 const TYPE_LABELS = {
   image: 'Photo',
@@ -60,11 +74,23 @@ const TYPE_LABELS = {
   sticker: 'Sticker',
   location: 'Location',
   contacts: 'Contact card',
-  reaction: 'Reaction',
-  unsupported: 'A message WhatsApp can’t show here',
+  unsupported: 'This message can’t be shown here',
 }
 
-const dayFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+const DAY_MS = 24 * 60 * 60 * 1000
+const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long' })
+const fullDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+
+/** "Today", "Yesterday", "Monday" (this week), else "12 Dec 2026", like WhatsApp's date chips. */
+function dayLabel(iso, today) {
+  const day = startOfDay(new Date(iso))
+  const days = Math.round((today - day) / DAY_MS)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  if (days < 7) return weekday.format(new Date(iso))
+  return fullDate.format(new Date(iso))
+}
 
 function hoursLeft(until) {
   const ms = new Date(until).getTime() - Date.now()
@@ -73,24 +99,45 @@ function hoursLeft(until) {
   return hours >= 1 ? `${hours} h` : `${Math.max(1, Math.round(ms / 60_000))} min`
 }
 
-// ---- Message parts ----
+const quoteText = (message) =>
+  message.text ?? message.filename ?? (message.location ? 'Location' : (TYPE_LABELS[message.type] ?? 'Message'))
+
+// ---------------------------------------------------------------------------------------------
+// Message parts
+// ---------------------------------------------------------------------------------------------
 
 function Ticks({ message }) {
   if (message.direction !== 'out') return null
   switch (message.status) {
     case 'pending':
-      return <ClockIcon size={13} className="text-muted" aria-label="Sending" />
+      return <ClockIcon size={12} aria-label="Sending" />
     case 'sent':
-      return <CheckIcon size={13} className="text-muted" aria-label="Sent" />
+      return <CheckIcon size={14} aria-label="Sent" />
     case 'delivered':
-      return <DoubleCheckIcon size={14} className="text-muted" aria-label="Delivered" />
+      return <DoubleCheckIcon size={16} aria-label="Delivered" />
     case 'read':
-      return <DoubleCheckIcon size={14} className="text-sky-ink" aria-label="Read" />
+      return <DoubleCheckIcon size={16} className="text-tick-read" aria-label="Read" />
     case 'failed':
       return <AlertIcon size={13} className="text-rose-ink" aria-label="Not delivered" />
     default:
       return null
   }
+}
+
+/** Time and ticks, in the bubble's bottom-right corner. */
+function Meta({ message, overlay = false }) {
+  return (
+    <span
+      className={cn(
+        'flex items-center gap-1 text-[0.6875rem] leading-none whitespace-nowrap',
+        overlay ? 'rounded-full bg-black/45 px-1.5 py-1 text-white' : 'text-bubble-meta',
+      )}
+      title={formatDateTime(message.at)}
+    >
+      {formatTime(message.at)}
+      <Ticks message={message} />
+    </span>
+  )
 }
 
 /** Photos and voice notes show in the chat; other files open in a new tab. */
@@ -107,24 +154,23 @@ function Media({ message }) {
   const [opening, setOpening] = useState(false)
   const toast = useToast()
 
-  if (!message.media) return null
   if (!message.media.available) {
     return (
-      <span className="text-[0.78125rem] text-muted italic">
+      <span className="block py-1 text-[0.8125rem] text-bubble-meta italic">
         {message.media.problem === 'too_large' ? 'File too big to keep in the CRM' : 'File not available'}
       </span>
     )
   }
   if (inline) {
-    if (link.isPending) return <Skeleton className={kind === 'audio' ? 'h-10 w-56' : 'h-40 w-56 rounded-xl'} />
-    if (link.isError) return <span className="text-[0.78125rem] text-muted italic">{link.error.message}</span>
-    if (kind === 'audio') return <audio controls preload="none" src={link.data.url} className="h-10 w-60 max-w-full" />
+    if (link.isPending) return <Skeleton className={kind === 'audio' ? 'h-10 w-60' : 'h-56 w-64 rounded-md'} />
+    if (link.isError) return <span className="block py-1 text-[0.8125rem] text-bubble-meta italic">{link.error.message}</span>
+    if (kind === 'audio') return <audio controls preload="none" src={link.data.url} className="h-10 w-64 max-w-full" />
     return (
-      <a href={link.data.url} target="_blank" rel="noreferrer" className={cn('block w-fit', focusRing)}>
+      <a href={link.data.url} target="_blank" rel="noreferrer" className={cn('block', focusRing)}>
         <img
           src={link.data.url}
           alt={message.text || TYPE_LABELS[kind]}
-          className={cn('max-h-64 max-w-full rounded-xl object-contain', kind === 'sticker' ? 'w-28' : 'w-60')}
+          className={cn('max-h-80 max-w-full rounded-md object-cover', kind === 'sticker' ? 'w-32' : 'w-72')}
         />
       </a>
     )
@@ -150,17 +196,14 @@ function Media({ message }) {
     <button
       type="button"
       onClick={open}
-      className={cn(
-        'flex w-60 max-w-full cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-surface px-3 py-2.5 text-left',
-        focusRing,
-      )}
+      className={cn('flex w-64 max-w-full cursor-pointer items-center gap-3 rounded-md bg-bubble-ink/[0.06] px-3 py-2.5 text-left', focusRing)}
     >
-      <span className="flex size-8 flex-none items-center justify-center rounded-lg bg-lavender text-lavender-ink">
-        {opening ? <Spinner size={14} /> : <FileIcon size={16} />}
+      <span className="flex size-9 flex-none items-center justify-center rounded-md bg-rose text-rose-ink">
+        {opening ? <Spinner size={14} /> : <FileIcon size={18} />}
       </span>
       <span className="flex min-w-0 flex-col">
-        <span className="truncate text-[0.8125rem] font-semibold text-ink">{message.filename ?? TYPE_LABELS[kind]}</span>
-        <span className="text-[0.71875rem] text-muted">
+        <span className="truncate text-[0.84375rem] font-medium">{message.filename ?? TYPE_LABELS[kind]}</span>
+        <span className="text-[0.71875rem] text-bubble-meta">
           {TYPE_LABELS[kind]}
           {message.media.size ? ` · ${Math.max(1, Math.round(message.media.size / 1024))} KB` : ''}
         </span>
@@ -169,63 +212,250 @@ function Media({ message }) {
   )
 }
 
-function Bubble({ message, showSender }) {
+/** The message this one replies to, inside the bubble (or above the composer). Clicking jumps there. */
+function Quote({ quote, customerName, onJump, onClear }) {
+  const mine = quote.direction === 'out'
+  return (
+    <div className="flex overflow-hidden rounded-md bg-bubble-ink/[0.06]">
+      <span className={cn('w-1 flex-none', mine ? 'bg-chat-unread' : 'bg-accent')} />
+      <button
+        type="button"
+        disabled={!quote.id || !onJump}
+        onClick={() => onJump?.(quote.id)}
+        className="flex min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 px-2.5 py-1.5 text-left disabled:cursor-default"
+      >
+        <span className="text-[0.75rem] font-semibold">{quote.deleted ? 'Message' : mine ? 'You' : customerName}</span>
+        <span className="line-clamp-2 text-[0.8125rem] text-bubble-meta">
+          {quote.deleted ? 'An older message' : (quote.text ?? TYPE_LABELS[quote.type] ?? 'Message')}
+        </span>
+      </button>
+      {onClear && (
+        <button type="button" onClick={onClear} aria-label="Cancel reply" className={cn('cursor-pointer px-2 text-bubble-meta', focusRing)}>
+          <CloseIcon size={16} />
+        </button>
+      )}
+    </div>
+  )
+}
+
+function ReactionBar({ current, onPick, onClose, side }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const away = (event) => !ref.current?.contains(event.target) && onClose()
+    const escape = (event) => event.key === 'Escape' && onClose()
+    document.addEventListener('mousedown', away)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('mousedown', away)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [onClose])
+  return (
+    <div
+      ref={ref}
+      role="menu"
+      aria-label="React"
+      className={cn(
+        'absolute -top-12 z-20 flex gap-0.5 rounded-full bg-bubble-in p-1 shadow-lg ring-1 ring-black/5',
+        side === 'out' ? 'right-0' : 'left-0',
+      )}
+    >
+      {QUICK_REACTIONS.map((emoji) => (
+        <button
+          key={emoji}
+          type="button"
+          role="menuitem"
+          onClick={() => onPick(current === emoji ? '' : emoji)}
+          className={cn(
+            'flex size-9 cursor-pointer items-center justify-center rounded-full text-[1.25rem] transition-transform hover:scale-125',
+            current === emoji && 'bg-bubble-ink/10',
+            focusRing,
+          )}
+          aria-label={current === emoji ? `Remove ${emoji}` : `React ${emoji}`}
+        >
+          {emoji}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function ReplyIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M9 14 4 9l5-5" />
+      <path d="M4 9h10a6 6 0 0 1 6 6v5" />
+    </svg>
+  )
+}
+
+function Bubble({ message, firstInGroup, senderLabel, customerName, canAct, onReply, onReact, onJump, flash }) {
   const out = message.direction === 'out'
-  const location = message.location
+  const [reacting, setReacting] = useState(false)
+  const closeReacting = useCallback(() => setReacting(false), [])
   const hasMedia = Boolean(message.media)
-  // A media message's text is its caption, shown under the file.
-  const label = !message.text && !hasMedia && !location ? TYPE_LABELS[message.type] : null
+  const imageOnly = hasMedia && (message.type === 'image' || message.type === 'sticker') && !message.text
+  const label = !message.text && !hasMedia && !message.location ? (TYPE_LABELS[message.type] ?? 'Message') : null
+  const hasText = Boolean(message.text || label)
+  const reactions = [message.reactions?.customer, message.reactions?.business].filter(Boolean)
+  const actionable = canAct && message.status !== 'failed' && message.type !== 'unsupported'
 
   return (
-    <li className={cn('flex flex-col gap-1', out ? 'items-end' : 'items-start')}>
-      {message.referral && (
-        <div className="flex max-w-[85%] items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-[0.78125rem] text-ink-2">
-          <MegaphoneIcon size={14} className="flex-none text-peach-ink" />
-          <span className="min-w-0">
-            From the ad <span className="font-semibold text-ink">{message.referral.headline ?? ''}</span>
-          </span>
+    <li
+      id={`wa-msg-${message.id}`}
+      className={cn(
+        'group flex px-3 sm:px-[5%]',
+        out ? 'justify-end' : 'justify-start',
+        firstInGroup ? 'mt-2.5' : 'mt-0.5',
+        reactions.length > 0 && 'mb-3.5',
+      )}
+    >
+      <div className={cn('relative flex max-w-[85%] items-center gap-1.5 sm:max-w-[70%]', out && 'flex-row-reverse')}>
+        <div
+          className={cn(
+            'relative min-w-[5.5rem] rounded-lg px-2 pt-1.5 pb-1 text-[0.90625rem] leading-[1.4] text-bubble-ink shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] transition-shadow',
+            out ? 'bg-bubble-out' : 'bg-bubble-in',
+            firstInGroup && (out ? 'rounded-tr-none' : 'rounded-tl-none'),
+            imageOnly && 'p-1',
+            flash && 'ring-2 ring-tick-read',
+          )}
+        >
+          {/* The little tail on the first bubble of a group */}
+          {firstInGroup && (
+            <span
+              aria-hidden="true"
+              className={cn(
+                'absolute top-0 size-0 border-b-[10px] border-b-transparent',
+                out ? '-right-2 border-l-[9px] border-l-bubble-out' : '-left-2 border-r-[9px] border-r-bubble-in',
+              )}
+            />
+          )}
+
+          {senderLabel && <span className="mb-0.5 block text-[0.75rem] font-semibold text-bubble-meta">{senderLabel}</span>}
+
+          {message.referral && (
+            <div className="mb-1 flex items-start gap-2 rounded-md bg-bubble-ink/[0.06] px-2.5 py-2 text-[0.8125rem]">
+              <MegaphoneIcon size={15} className="mt-0.5 flex-none text-bubble-meta" />
+              <span>
+                <span className="block text-[0.75rem] text-bubble-meta">From your ad</span>
+                <span className="font-semibold">{message.referral.headline ?? 'Click-to-WhatsApp ad'}</span>
+              </span>
+            </div>
+          )}
+
+          {message.replyTo && (
+            <div className="mb-1">
+              <Quote quote={message.replyTo} customerName={customerName} onJump={onJump} />
+            </div>
+          )}
+
+          {message.type === 'template' && (
+            <span className="mb-0.5 block text-[0.6875rem] font-semibold tracking-wide text-bubble-meta uppercase">Template</span>
+          )}
+
+          {hasMedia && (
+            <div className="relative">
+              <Media message={message} />
+              {imageOnly && (
+                <span className="absolute right-1.5 bottom-1.5">
+                  <Meta message={message} overlay />
+                </span>
+              )}
+            </div>
+          )}
+
+          {message.location && (
+            <a
+              href={`https://www.google.com/maps?q=${message.location.latitude},${message.location.longitude}`}
+              target="_blank"
+              rel="noreferrer"
+              className={cn('flex items-start gap-2 rounded-md bg-bubble-ink/[0.06] px-2.5 py-2', focusRing)}
+            >
+              <MapPinIcon size={18} className="mt-0.5 flex-none text-rose-ink" />
+              <span className="flex flex-col">
+                <span className="font-semibold">{message.location.name || 'Location'}</span>
+                {message.location.address && <span className="text-[0.8125rem] text-bubble-meta">{message.location.address}</span>}
+              </span>
+            </a>
+          )}
+
+          {hasText && (
+            <p className={cn('break-words whitespace-pre-wrap', hasMedia && 'mt-1', label && 'text-bubble-meta italic')}>
+              {message.text ?? label}
+              {/* Room for the time, so the last line never runs under it */}
+              <span aria-hidden="true" className={cn('inline-block', out ? 'w-[4.5rem]' : 'w-[3.25rem]')} />
+            </p>
+          )}
+          {!imageOnly &&
+            (hasText ? (
+              <span className="absolute right-2 bottom-1">
+                <Meta message={message} />
+              </span>
+            ) : (
+              <span className="mt-1 flex justify-end">
+                <Meta message={message} />
+              </span>
+            ))}
+
+          {reactions.length > 0 && (
+            <button
+              type="button"
+              disabled={!actionable || !message.reactions?.business}
+              onClick={() => onReact(message, '')}
+              title={message.reactions?.business ? 'Remove your reaction' : undefined}
+              className={cn(
+                'absolute -bottom-4 flex cursor-pointer items-center gap-0.5 rounded-full bg-bubble-in px-1.5 py-0.5 text-[0.875rem] leading-none shadow ring-2 ring-chat-wall disabled:cursor-default',
+                out ? 'right-2' : 'left-2',
+              )}
+            >
+              {reactions.map((emoji, index) => (
+                <span key={index}>{emoji}</span>
+              ))}
+              {reactions.length > 1 && <span className="ml-0.5 text-[0.6875rem] text-bubble-meta">2</span>}
+            </button>
+          )}
         </div>
-      )}
-      <div
-        className={cn(
-          'flex max-w-[85%] flex-col gap-1.5 rounded-2xl px-3.5 py-2.5 text-[0.84375rem] leading-relaxed',
-          out ? 'rounded-br-md bg-mint text-ink' : 'rounded-bl-md bg-page text-ink',
-          message.status === 'failed' && 'ring-1 ring-rose-ink/40',
+
+        {/* Hover actions, like WhatsApp Web: react and reply */}
+        {actionable && (
+          <div className="relative flex flex-none items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-70">
+            <button
+              type="button"
+              onClick={() => setReacting((open) => !open)}
+              aria-label="React"
+              className={cn('flex size-8 cursor-pointer items-center justify-center rounded-full bg-bubble-in/90 text-[1rem] shadow-sm', focusRing)}
+            >
+              🙂
+            </button>
+            <button
+              type="button"
+              onClick={() => onReply(message)}
+              aria-label="Reply"
+              className={cn('flex size-8 cursor-pointer items-center justify-center rounded-full bg-bubble-in/90 text-bubble-meta shadow-sm', focusRing)}
+            >
+              <ReplyIcon />
+            </button>
+            {reacting && (
+              <ReactionBar
+                side={message.direction}
+                current={message.reactions?.business ?? null}
+                onClose={closeReacting}
+                onPick={(emoji) => {
+                  setReacting(false)
+                  onReact(message, emoji)
+                }}
+              />
+            )}
+          </div>
         )}
-      >
-        {message.type === 'template' && (
-          <span className="text-[0.6875rem] font-bold tracking-wide text-mint-ink uppercase">Template</span>
-        )}
-        {hasMedia && <Media message={message} />}
-        {location && (
-          <a
-            href={`https://www.google.com/maps?q=${location.latitude},${location.longitude}`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-start gap-1.5 font-semibold text-accent-ink hover:underline"
-          >
-            <MapPinIcon size={15} className="mt-0.5 flex-none" />
-            <span>{[location.name, location.address].filter(Boolean).join(', ') || 'Shared location'}</span>
-          </a>
-        )}
-        {message.text && <p className="break-words whitespace-pre-wrap">{message.text}</p>}
-        {label && <p className="text-muted italic">{label}</p>}
-        <span className="flex items-center justify-end gap-1 self-end text-[0.6875rem] text-muted" title={formatDateTime(message.at)}>
-          {formatTime(message.at)}
-          <Ticks message={message} />
-        </span>
       </div>
-      {out && message.status === 'failed' && (
-        <span className="max-w-[85%] text-right text-[0.71875rem] text-rose-ink">
-          Not delivered{message.error?.title ? `: ${message.error.title}` : ''}
-        </span>
-      )}
-      {out && showSender && message.sentBy && <span className="text-[0.6875rem] text-muted">{message.sentBy.name}</span>}
     </li>
   )
 }
 
-// ---- Sending ----
+// ---------------------------------------------------------------------------------------------
+// Dialogs: templates and files
+// ---------------------------------------------------------------------------------------------
 
 /** "Hi {{1}}, …" with the values typed so far. */
 function fillTemplate(text, values) {
@@ -252,10 +482,7 @@ function TemplateDialog({ leadId, leadName, onClose }) {
   }
 
   const blanks = template
-    ? [
-        ...template.params.header.map((key) => ['header', key]),
-        ...template.params.body.map((key) => ['body', key]),
-      ]
+    ? [...template.params.header.map((key) => ['header', key]), ...template.params.body.map((key) => ['body', key])]
     : []
   const ready = template && blanks.every(([part, key]) => values[part][key]?.trim())
 
@@ -327,13 +554,17 @@ function TemplateDialog({ leadId, leadName, onClose }) {
                 />
               </FormField>
             ))}
-            <div className="flex flex-col gap-1.5 rounded-xl bg-mint px-3.5 py-3 text-[0.84375rem] leading-relaxed text-ink">
-              {template.header && <p className="font-semibold">{fillTemplate(template.header, values.header)}</p>}
-              <p className="whitespace-pre-wrap">{fillTemplate(template.body, values.body)}</p>
-              {template.footer && <p className="text-[0.75rem] text-muted">{template.footer}</p>}
-              {template.buttons.length > 0 && (
-                <p className="text-[0.75rem] font-semibold text-mint-ink">{template.buttons.join(' · ')}</p>
-              )}
+            <div className="rounded-xl bg-chat-wall p-3" style={WALL_STYLE}>
+              <div className="ml-auto flex max-w-[90%] flex-col gap-1.5 rounded-lg rounded-tr-none bg-bubble-out px-3 py-2 text-[0.875rem] leading-relaxed text-bubble-ink shadow-sm">
+                {template.header && <p className="font-semibold">{fillTemplate(template.header, values.header)}</p>}
+                <p className="whitespace-pre-wrap">{fillTemplate(template.body, values.body)}</p>
+                {template.footer && <p className="text-[0.75rem] text-bubble-meta">{template.footer}</p>}
+                {template.buttons.length > 0 && (
+                  <p className="border-t border-bubble-ink/10 pt-1.5 text-center text-[0.8125rem] font-semibold text-tick-read">
+                    {template.buttons.join(' · ')}
+                  </p>
+                )}
+              </div>
             </div>
           </>
         )}
@@ -379,7 +610,7 @@ function FileDialog({ leadId, file, onClose }) {
     >
       <form id={`${captionId}-form`} onSubmit={submit} className="flex flex-col gap-4">
         {preview ? (
-          <img src={preview} alt="" className="max-h-64 w-fit max-w-full rounded-xl object-contain" />
+          <img src={preview} alt="" className="max-h-72 w-fit max-w-full rounded-xl object-contain" />
         ) : (
           <div className="flex items-center gap-2.5 rounded-xl border border-line px-3 py-2.5">
             <FileIcon size={18} className="text-muted" />
@@ -396,7 +627,11 @@ function FileDialog({ leadId, file, onClose }) {
   )
 }
 
-function Composer({ leadId, leadName, chat }) {
+// ---------------------------------------------------------------------------------------------
+// Composer
+// ---------------------------------------------------------------------------------------------
+
+function Composer({ leadId, leadName, chat, replyTo, onClearReply, customerName, inputRef }) {
   const toast = useToast()
   const sendText = useSendWhatsAppText(leadId)
   const fileInput = useRef(null)
@@ -406,13 +641,23 @@ function Composer({ leadId, leadName, chat }) {
   const [templateOpen, setTemplateOpen] = useState(false)
   const windowLeft = chat.windowOpenUntil ? hoursLeft(chat.windowOpenUntil) : null
 
+  // The box grows with what's typed, up to a few lines (like WhatsApp).
+  useLayoutEffect(() => {
+    const box = inputRef.current
+    if (!box) return
+    box.style.height = 'auto'
+    box.style.height = `${Math.min(box.scrollHeight, MAX_INPUT_PX)}px`
+  }, [text, inputRef])
+
   async function submit(event) {
     event?.preventDefault()
     const message = text.trim()
     if (!message || sendText.isPending) return
+    const quoted = replyTo
     setText('')
+    onClearReply()
     try {
-      await sendText.mutateAsync(message)
+      await sendText.mutateAsync({ text: message, replyTo: quoted?.id })
     } catch (error) {
       setText(message) // nothing typed is lost
       toast.error("Couldn't send", error.message)
@@ -430,158 +675,315 @@ function Composer({ leadId, leadName, chat }) {
     setFile(chosen)
   }
 
+  if (!windowLeft) {
+    return (
+      <div className="flex flex-wrap items-center gap-3 border-t border-line bg-surface px-4 py-3">
+        <ClockIcon size={18} className="flex-none text-muted" />
+        <p className="min-w-0 flex-1 text-[0.8125rem] text-ink-2">
+          {chat.started
+            ? 'More than 24 hours since their last message: WhatsApp only allows a template until they reply.'
+            : "They haven't written to this number yet: start the chat with a template."}
+        </p>
+        <Button size="sm" onClick={() => setTemplateOpen(true)}>
+          Send a template
+        </Button>
+        {templateOpen && <TemplateDialog leadId={leadId} leadName={leadName} onClose={() => setTemplateOpen(false)} />}
+      </div>
+    )
+  }
+
   return (
-    <div className="flex flex-col gap-2 border-t border-line pt-3">
-      {windowLeft ? (
-        <>
-          <form onSubmit={submit} className="flex items-end gap-2">
-            <label htmlFor={textId} className="sr-only">
-              Message
-            </label>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="size-10 flex-none p-0"
-              aria-label="Attach a file"
-              onClick={() => fileInput.current?.click()}
-            >
-              <PaperclipIcon size={18} />
-            </Button>
-            <Textarea
-              id={textId}
-              rows={1}
-              value={text}
-              maxLength={4096}
-              onChange={(event) => setText(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) submit(event)
-              }}
-              placeholder="Write a message…"
-              className="max-h-40 min-h-10 flex-1 resize-none bg-surface py-2"
-            />
-            <Button type="submit" size="sm" className="size-10 flex-none p-0" aria-label="Send" disabled={!text.trim()} loading={sendText.isPending}>
-              <SendIcon size={17} />
-            </Button>
-            <input ref={fileInput} type="file" accept={FILE_TYPES} className="hidden" onChange={chooseFile} />
-          </form>
-          <div className="flex items-center justify-between gap-3 text-[0.71875rem] text-muted">
-            <span>Enter to send · Shift + Enter for a new line · replies allowed for {windowLeft} more</span>
-            <button type="button" className={cn('cursor-pointer font-semibold text-accent-ink hover:underline', focusRing)} onClick={() => setTemplateOpen(true)}>
-              Template
-            </button>
-          </div>
-        </>
-      ) : (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-sun px-3.5 py-3 text-sun-ink">
-          <ClockIcon size={17} className="flex-none" />
-          <p className="min-w-0 flex-1 text-[0.8125rem]">
-            {chat.started
-              ? 'More than 24 hours since their last message: WhatsApp only allows a template until they reply.'
-              : "They haven't written to this number yet: start the chat with a template."}
-          </p>
-          <Button size="sm" variant="secondary" onClick={() => setTemplateOpen(true)}>
-            Send a template
-          </Button>
-        </div>
+    <div className="flex flex-col gap-2 border-t border-line bg-surface px-3 py-2.5">
+      {replyTo && (
+        <Quote
+          quote={{ id: replyTo.id, direction: replyTo.direction, type: replyTo.type, text: quoteText(replyTo) }}
+          customerName={customerName}
+          onClear={onClearReply}
+        />
       )}
+      <form onSubmit={submit} className="flex items-end gap-1.5">
+        <button
+          type="button"
+          onClick={() => fileInput.current?.click()}
+          aria-label="Attach a file"
+          className={cn('flex size-10 flex-none cursor-pointer items-center justify-center rounded-full text-muted hover:bg-page hover:text-ink', focusRing)}
+        >
+          <PaperclipIcon size={20} />
+        </button>
+        <label htmlFor={textId} className="sr-only">
+          Message
+        </label>
+        <textarea
+          id={textId}
+          ref={inputRef}
+          rows={1}
+          value={text}
+          maxLength={4096}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) submit(event)
+            if (event.key === 'Escape' && replyTo) onClearReply()
+          }}
+          placeholder="Type a message"
+          className="min-h-10 flex-1 resize-none rounded-xl border border-line bg-field px-3.5 py-2.5 text-[0.90625rem] leading-snug text-ink outline-none placeholder:text-muted focus:border-focus"
+        />
+        <button
+          type="submit"
+          disabled={!text.trim() || sendText.isPending}
+          aria-label="Send"
+          className={cn(
+            'flex size-10 flex-none cursor-pointer items-center justify-center rounded-full bg-chat-unread text-white transition-opacity disabled:cursor-default disabled:opacity-40',
+            focusRing,
+          )}
+        >
+          {sendText.isPending ? <Spinner size={16} /> : <SendIcon size={18} />}
+        </button>
+        <input ref={fileInput} type="file" accept={FILE_TYPES} className="hidden" onChange={chooseFile} />
+      </form>
+      <div className="flex items-center justify-between gap-3 px-1 text-[0.6875rem] text-muted">
+        <span>Replies allowed for {windowLeft} more · Shift + Enter for a new line</span>
+        <button type="button" className={cn('cursor-pointer font-semibold text-accent-ink hover:underline', focusRing)} onClick={() => setTemplateOpen(true)}>
+          Send a template
+        </button>
+      </div>
       {templateOpen && <TemplateDialog leadId={leadId} leadName={leadName} onClose={() => setTemplateOpen(false)} />}
       {file && <FileDialog leadId={leadId} file={file} onClose={() => setFile(null)} />}
     </div>
   )
 }
 
-// ---- The chat ----
+// ---------------------------------------------------------------------------------------------
+// The chat
+// ---------------------------------------------------------------------------------------------
 
 /**
- * A lead's WhatsApp chat: messages, and a composer for people who can work the lead.
- * Opening it marks the chat as read (for the lead's owner).
+ * A lead's WhatsApp chat, made to look and behave like WhatsApp: the wall, bubbles with time and
+ * ticks, reactions, replies, date chips. Opening it marks it read; while it's open, new messages
+ * are read at once (no unread count, no pop-up).
  *
  * @param {string} leadId
- * @param {string} leadName       to start templates with their first name
+ * @param {string} leadName       the customer's name (quotes, templates)
  * @param {string} brandLabel     for "No WhatsApp number for X"
- * @param {string} [className]    the message list's height (e.g. 'max-h-[28rem]' or 'flex-1')
+ * @param {string} [className]    size of the whole chat (e.g. 'h-[32rem]' or 'flex-1')
  * @param {boolean} [live]        listen for new messages itself (off when the page already does)
  */
 export function WhatsAppChat({ leadId, leadName, brandLabel, className, live = true }) {
   const { can } = useAuth()
   const query = useLeadChat(leadId)
-  useWhatsAppLive({ enabled: live })
   const markRead = useMarkChatRead(leadId)
+  const react = useSendWhatsAppReaction(leadId)
+  const toast = useToast()
+  useWhatsAppLive({ enabled: live })
+
   const listRef = useRef(null)
+  const inputRef = useRef(null)
   const lastIdRef = useRef(null)
+  const firstIdRef = useRef(null)
+  const heightBeforeOlder = useRef(null)
+  const atBottomRef = useRef(true)
+  const [atBottom, setAtBottom] = useState(true)
+  const [unseen, setUnseen] = useState(0)
+  const [replyTo, setReplyTo] = useState(null)
+  const [flashId, setFlashId] = useState(null)
+
+  // This chat is on screen: new messages in it are read straight away (see useWhatsAppLive).
+  useEffect(() => {
+    chatOpened(leadId)
+    return () => chatClosed(leadId)
+  }, [leadId])
 
   const pages = query.data?.pages
   const chat = pages?.[0]?.chat
   const messages = useMemo(() => (pages ? [...pages].reverse().flatMap((page) => page.messages) : []), [pages])
-  const lastId = messages.at(-1)?.id ?? null
+  const lastMessage = messages.at(-1)
+  const lastId = lastMessage?.id ?? null
+  const lastDirection = lastMessage?.direction ?? null
+  const firstId = messages[0]?.id ?? null
+  const customerName = chat?.profileName || leadName || 'Customer'
+  const canReply =
+    can(P.LEAD_UPDATE) && Boolean(chat?.connected) && Boolean(chat?.windowOpenUntil && hoursLeft(chat.windowOpenUntil))
 
-  // Mark as read when new customer messages are on screen.
   const unread = chat?.unread ?? 0
   const { mutate: markAsRead } = markRead
   useEffect(() => {
     if (unread > 0) markAsRead()
   }, [unread, lastId, markAsRead])
 
-  // Stay at the bottom when a new message arrives (not when older ones are loaded above).
+  const scrollToBottom = useCallback((smooth = false) => {
+    const list = listRef.current
+    if (list) list.scrollTo({ top: list.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+    setUnseen(0)
+  }, [])
+
+  // Older messages loaded at the top: keep what's on screen where it was.
   useLayoutEffect(() => {
     const list = listRef.current
-    if (!list || !lastId || lastId === lastIdRef.current) return
+    if (!list || !firstId || firstId === firstIdRef.current) return
+    const loadedOlder = firstIdRef.current !== null && heightBeforeOlder.current !== null
+    firstIdRef.current = firstId
+    if (loadedOlder) {
+      list.scrollTop += list.scrollHeight - heightBeforeOlder.current
+      heightBeforeOlder.current = null
+    }
+  }, [firstId])
+
+  // A new message at the bottom: follow it if we were at the bottom (or sent it), otherwise leave
+  // the reader where they are and count it on the "new messages" button.
+  useLayoutEffect(() => {
+    if (!lastId || lastId === lastIdRef.current) return
+    const first = lastIdRef.current === null
     lastIdRef.current = lastId
-    list.scrollTop = list.scrollHeight
-  }, [lastId])
+    if (first || atBottomRef.current || lastDirection === 'out') scrollToBottom(!first)
+    else setUnseen((count) => count + 1)
+  }, [lastId, lastDirection, scrollToBottom])
 
-  if (query.isPending) {
-    return (
-      <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading chat">
-        <Skeleton className="h-12 w-3/5 rounded-2xl" />
-        <Skeleton className="ml-auto h-12 w-1/2 rounded-2xl" />
-      </div>
-    )
-  }
-  if (query.isError) return <p className="text-[0.8125rem] text-muted">Couldn't load the chat: {query.error.message}</p>
-  if (!chat.connected && !chat.started) {
-    return <p className="text-[0.8125rem] text-muted">No WhatsApp number is connected for {brandLabel} yet.</p>
+  function onScroll() {
+    const list = listRef.current
+    if (!list) return
+    const near = list.scrollHeight - list.scrollTop - list.clientHeight < NEAR_BOTTOM_PX
+    atBottomRef.current = near
+    setAtBottom(near)
+    if (near) setUnseen(0)
+    // Reached the top: load earlier messages.
+    if (list.scrollTop < 60 && query.hasNextPage && !query.isFetchingNextPage) {
+      heightBeforeOlder.current = list.scrollHeight
+      query.fetchNextPage()
+    }
   }
 
-  const dayOf = (message) => (message ? dayFormat.format(new Date(message.at)) : null)
+  const jumpTo = useCallback((messageId) => {
+    const element = document.getElementById(`wa-msg-${messageId}`)
+    if (!element) return
+    element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setFlashId(messageId)
+    setTimeout(() => setFlashId((current) => (current === messageId ? null : current)), 1600)
+  }, [])
+
+  const startReply = useCallback((message) => {
+    setReplyTo(message)
+    requestAnimationFrame(() => inputRef.current?.focus())
+  }, [])
+
+  const { mutate: sendReaction } = react
+  const onReact = useCallback(
+    (message, emoji) => {
+      sendReaction(
+        { messageId: message.id, emoji, previous: message.reactions?.business ?? null },
+        { onError: (error) => toast.error("Couldn't react", error.message) },
+      )
+    },
+    [sendReaction, toast],
+  )
+
+  const now = useNow()
+  const today = startOfDay(new Date(now))
+  const showMessages = chat && (chat.connected || chat.started)
+
   return (
-    <div className="flex min-h-0 flex-col gap-3">
-      <div ref={listRef} className={cn('flex min-h-0 flex-col overflow-y-auto pr-1', className)}>
-        {query.hasNextPage && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="mb-2 self-center"
-            loading={query.isFetchingNextPage}
-            onClick={() => query.fetchNextPage()}
+    <div className={cn('flex min-h-0 flex-col overflow-hidden', className)}>
+      <div className="relative flex min-h-0 flex-1 flex-col bg-chat-wall" style={WALL_STYLE}>
+        <div ref={listRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto py-3">
+          {query.isPending && (
+            <div className="flex flex-col gap-3 px-[5%] py-2" aria-busy="true" aria-label="Loading chat">
+              <Skeleton className="h-12 w-3/5 rounded-lg" />
+              <Skeleton className="ml-auto h-12 w-1/2 rounded-lg" />
+              <Skeleton className="h-16 w-2/5 rounded-lg" />
+            </div>
+          )}
+          {query.isError && (
+            <p className="mx-auto mt-6 w-fit rounded-lg bg-bubble-in px-3 py-2 text-[0.8125rem] text-bubble-ink shadow-sm">
+              Couldn't load the chat: {query.error.message}
+            </p>
+          )}
+          {chat && !showMessages && (
+            <p className="mx-auto mt-6 w-fit rounded-lg bg-bubble-in px-3 py-2 text-[0.8125rem] text-bubble-ink shadow-sm">
+              No WhatsApp number is connected for {brandLabel} yet.
+            </p>
+          )}
+          {showMessages && (
+            <>
+              {query.isFetchingNextPage && (
+                <div className="flex justify-center py-2">
+                  <Spinner size={18} />
+                </div>
+              )}
+              {!query.hasNextPage && messages.length > 0 && (
+                <p className="mx-auto mb-2 w-fit max-w-[85%] rounded-lg bg-sun px-3 py-1.5 text-center text-[0.71875rem] text-sun-ink">
+                  Messages are kept in the CRM, encrypted. Only people who can see this lead can read them.
+                </p>
+              )}
+              {messages.length === 0 ? (
+                <p className="mx-auto mt-6 w-fit rounded-lg bg-bubble-in px-3 py-2 text-[0.8125rem] text-bubble-meta shadow-sm">
+                  No messages yet
+                </p>
+              ) : (
+                <ol aria-live="polite">
+                  {messages.map((message, index) => {
+                    const previous = messages[index - 1]
+                    const day = dayLabel(message.at, today)
+                    const newDay = !previous || day !== dayLabel(previous.at, today)
+                    const firstInGroup = newDay || previous.direction !== message.direction
+                    // Outgoing: name who sent it when it changes (several people may answer one chat).
+                    const senderChanged =
+                      message.direction === 'out' &&
+                      message.sentBy &&
+                      (firstInGroup || previous.sentBy?.id !== message.sentBy.id)
+                    return (
+                      <DayChip key={message.id} label={newDay ? day : null}>
+                        <Bubble
+                          message={message}
+                          firstInGroup={firstInGroup}
+                          senderLabel={senderChanged ? message.sentBy.name : null}
+                          customerName={customerName}
+                          canAct={canReply}
+                          onReply={startReply}
+                          onReact={onReact}
+                          onJump={jumpTo}
+                          flash={flashId === message.id}
+                        />
+                      </DayChip>
+                    )
+                  })}
+                </ol>
+              )}
+            </>
+          )}
+        </div>
+
+        {!atBottom && (
+          <button
+            type="button"
+            onClick={() => scrollToBottom(true)}
+            aria-label={unseen > 0 ? `${unseen} new messages` : 'Scroll to the latest message'}
+            className={cn(
+              'absolute right-4 bottom-4 flex h-10 min-w-10 cursor-pointer items-center justify-center gap-1 rounded-full bg-bubble-in px-2.5 text-bubble-meta shadow-lg',
+              focusRing,
+            )}
           >
-            Show earlier messages
-          </Button>
-        )}
-        {messages.length === 0 ? (
-          <p className="py-6 text-center text-[0.8125rem] text-muted">No messages yet.</p>
-        ) : (
-          <ol className="flex flex-col gap-2.5">
-            {messages.map((message, index) => {
-              const day = dayOf(message)
-              const newDay = day !== dayOf(messages[index - 1])
-              const next = messages[index + 1]
-              const showSender = message.direction === 'out' && (!next || next.direction !== 'out' || next.sentBy?.id !== message.sentBy?.id)
-              return (
-                <DayGroup key={message.id} day={newDay ? day : null}>
-                  <Bubble message={message} showSender={showSender} />
-                </DayGroup>
-              )
-            })}
-          </ol>
+            {unseen > 0 && (
+              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-chat-unread px-1.5 text-[0.6875rem] font-bold text-white">
+                {unseen}
+              </span>
+            )}
+            <ChevronDownIcon size={20} />
+          </button>
         )}
       </div>
-      {can(P.LEAD_UPDATE) &&
+
+      {showMessages &&
+        can(P.LEAD_UPDATE) &&
         (chat.connected ? (
-          <Composer leadId={leadId} leadName={leadName} chat={chat} />
+          <Composer
+            leadId={leadId}
+            leadName={leadName}
+            chat={chat}
+            replyTo={replyTo}
+            onClearReply={() => setReplyTo(null)}
+            customerName={customerName}
+            inputRef={inputRef}
+          />
         ) : (
-          <p className="border-t border-line pt-3 text-[0.78125rem] text-muted">
+          <p className="border-t border-line bg-surface px-4 py-3 text-[0.8125rem] text-muted">
             {brandLabel}'s WhatsApp number is no longer connected, so replies can't be sent from the CRM.
           </p>
         ))}
@@ -589,11 +991,15 @@ export function WhatsAppChat({ leadId, leadName, brandLabel, className, live = t
   )
 }
 
-function DayGroup({ day, children }) {
-  if (!day) return children
+function DayChip({ label, children }) {
+  if (!label) return children
   return (
     <>
-      <li className="my-1 self-center rounded-full bg-page px-3 py-1 text-[0.6875rem] font-semibold text-muted">{day}</li>
+      <li className="sticky top-1 z-10 my-2 flex justify-center">
+        <span className="rounded-lg bg-bubble-in px-3 py-1 text-[0.75rem] text-bubble-meta shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
+          {label}
+        </span>
+      </li>
       {children}
     </>
   )
