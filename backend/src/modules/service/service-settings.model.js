@@ -22,6 +22,8 @@ const serviceSettingsSchema = new mongoose.Schema(
     customerEmails: { type: Boolean },
     brandTeams: { type: Mixed, default: undefined },
     careLines: { type: Mixed, default: undefined },
+    // Factories a ticket's product can come from.
+    factories: { type: [String], default: undefined },
     updatedBy: { type: ObjectId, ref: 'User', default: null },
   },
   { timestamps: true },
@@ -45,6 +47,7 @@ export async function getServiceSettings() {
     customerEmails: doc?.customerEmails ?? d.customerEmails,
     brandTeams: pick(doc?.brandTeams, SERVICE_BRAND_KEYS),
     careLines: pick(doc?.careLines, SERVICE_BRAND_KEYS),
+    factories: doc?.factories?.length ? doc.factories : [...d.factories],
     updatedAt: doc?.updatedAt ?? null,
   };
 }

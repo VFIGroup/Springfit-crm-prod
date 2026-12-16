@@ -18,7 +18,6 @@ export function toTicketDTO(ticket, { actions = null, now = new Date() } = {}) {
     number: ticket.number,
     status: ticket.status,
     isOpen: ticket.isOpen,
-    waitingOn: ticket.waitingOn ?? null,
     escalated: Boolean(ticket.escalated),
     brand: ticket.brand,
     category: ticket.category,
@@ -27,6 +26,30 @@ export function toTicketDTO(ticket, { actions = null, now = new Date() } = {}) {
     subject: ticket.subject,
     description: ticket.description ?? '',
     product: ticket.product ?? '',
+    source: ticket.source ?? 'customer',
+    item: {
+      size: ticket.item?.size ?? '',
+      quantity: ticket.item?.quantity ?? 1,
+      purchaseDay: ticket.item?.purchaseDay ?? null,
+      manufactureDay: ticket.item?.manufactureDay ?? null,
+      invoiceValue: ticket.item?.invoiceValue ?? null,
+      serialNo: ticket.item?.serialNo ?? '',
+      dealerName: ticket.item?.dealerName ?? '',
+      factory: ticket.item?.factory ?? '',
+    },
+    fulfilment: {
+      solution: ticket.fulfilment?.solution ?? null,
+      pickupPartner: ticket.fulfilment?.pickupPartner ?? null,
+      pickupDetails: ticket.fulfilment?.pickupDetails ?? '',
+      newProductInfo: ticket.fulfilment?.newProductInfo ?? '',
+      newSoNumber: ticket.fulfilment?.newSoNumber ?? '',
+      dispatchDetails: ticket.fulfilment?.dispatchDetails ?? '',
+    },
+    payment: {
+      paidOn: ticket.payment?.paidOn ?? null,
+      mode: ticket.payment?.mode ?? null,
+      amount: ticket.payment?.amount ?? null,
+    },
     customer: customerRef(ticket.customer) ?? (ticket.customer ? { id: idOf(ticket.customer) } : null),
     warranty: ticket.warranty?._id
       ? {
@@ -39,6 +62,7 @@ export function toTicketDTO(ticket, { actions = null, now = new Date() } = {}) {
         ? { id: idOf(ticket.warranty) }
         : null,
     assignedTo: person(ticket.assignedTo),
+    assignedAt: ticket.assignedAt ?? null,
     team: ticket.team?._id ? { id: String(ticket.team._id), name: ticket.team.name } : null,
     sla: {
       startedAt: sla.startedAt ?? null,

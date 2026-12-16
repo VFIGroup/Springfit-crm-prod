@@ -76,6 +76,7 @@ const BUILT_PATHS = new Set([
   '/distribution',
   '/notifications',
   '/admin',
+  '/admin/activity',
   '/field',
   '/field/tickets',
   '/visits',

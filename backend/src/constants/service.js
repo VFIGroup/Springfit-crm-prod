@@ -105,16 +105,67 @@ export const ORDER_FLAG_KEYS = keys(ORDER_FLAGS);
 
 // ---- Tickets --------------------------------------------------------------------------------
 
-/** Ticket categories with the default time to resolve, in calendar hours (Service settings). */
+/**
+ * Nature of complaint (the ticket's category), with the default time to resolve in calendar hours
+ * (Service settings). The list comes from the team's old ticket system.
+ */
 export const TICKET_CATEGORIES = Object.freeze([
-  { key: 'defect', label: 'Product problem', slaHours: 72 },
-  { key: 'delivery', label: 'Delivery', slaHours: 48 },
-  { key: 'billing', label: 'Billing or payment', slaHours: 24 },
-  { key: 'installation', label: 'Installation', slaHours: 72 },
-  { key: 'warranty', label: 'Warranty', slaHours: 96 },
-  { key: 'general', label: 'General question', slaHours: 24 },
+  { key: 'product', label: 'Product Issue', slaHours: 72 },
+  { key: 'production_quality', label: 'Production / Quality Check Issue', slaHours: 72 },
+  { key: 'logistic', label: 'Logistic Issue', slaHours: 48 },
+  { key: 'custom', label: 'Custom', slaHours: 96 },
+  { key: 'misc', label: 'Miscellaneous', slaHours: 24 },
+  { key: 'not_required', label: 'Not Required', slaHours: 24 },
 ]);
 export const TICKET_CATEGORY_KEYS = keys(TICKET_CATEGORIES);
+
+/** Who raised the ticket ("Ticket from"). */
+export const TICKET_SOURCES = Object.freeze([
+  { key: 'customer', label: 'Customer' },
+  { key: 'dealer', label: 'Dealer / Retailer / MBO' },
+  { key: 'distributor', label: 'Distributor' },
+]);
+export const TICKET_SOURCE_KEYS = keys(TICKET_SOURCES);
+
+/** How the complaint is settled ("Solution provider"). */
+export const TICKET_SOLUTIONS = Object.freeze([
+  { key: 'repair', label: 'Repair' },
+  { key: 'replacement', label: 'Replacement' },
+  { key: 'pro_replacement', label: 'Pro-Replacement' },
+  { key: 'sales_return', label: 'Sales Return' },
+  { key: 'credit_note', label: 'Credit note' },
+  { key: 'refund', label: 'Refund' },
+  { key: 'complimentary', label: 'Complimentary' },
+  { key: 'short_material', label: 'Short Material' },
+  { key: 'not_required', label: 'Not Required' },
+]);
+export const TICKET_SOLUTION_KEYS = keys(TICKET_SOLUTIONS);
+
+/** Courier or vehicle for a reverse pick-up. */
+export const PICKUP_PARTNERS = Object.freeze([
+  { key: 'bluedart', label: 'Bluedart' },
+  { key: 'delhivery', label: 'Delhivery' },
+  { key: 'xpressbees', label: 'Xpressbees' },
+  { key: 'rivigo', label: 'Rivigo' },
+  { key: 'safexpress', label: 'Safexpress' },
+  { key: 'pikall', label: 'Pikall' },
+  { key: 'dp_world', label: 'DP World' },
+  { key: 'gati', label: 'Gati' },
+  { key: 'om_logistic', label: 'OM Logistic' },
+  { key: 'scorpion', label: 'Scorpion' },
+  { key: 'abt', label: 'ABT Pvt. Ltd.' },
+  { key: 'private_vehicle', label: 'Private Vehicle' },
+]);
+export const PICKUP_PARTNER_KEYS = keys(PICKUP_PARTNERS);
+
+export const PAYMENT_MODES = Object.freeze([
+  { key: 'cash', label: 'Cash' },
+  { key: 'upi', label: 'UPI' },
+  { key: 'card', label: 'Card' },
+  { key: 'bank_transfer', label: 'Bank transfer' },
+  { key: 'cheque', label: 'Cheque' },
+]);
+export const PAYMENT_MODE_KEYS = keys(PAYMENT_MODES);
 
 export const TICKET_CHANNELS = Object.freeze([
   { key: 'phone', label: 'Phone call' },
@@ -135,29 +186,124 @@ export const TICKET_PRIORITIES = Object.freeze([
 ]);
 export const TICKET_PRIORITY_KEYS = keys(TICKET_PRIORITIES);
 
-/** Escalation is a flag on the ticket, not a status, so the real state stays visible. */
+/**
+ * Ticket stages (from the team's old ticket system). Escalation is a flag, not a stage.
+ *   group      how the stage menu groups them
+ *   pausesSla  the time to resolve stops while the ticket is here (waiting on someone else)
+ *   pickup     needs a pick-up partner
+ *   manual     can be picked from the stage menu (New, Closed and Reopened are set by actions)
+ */
 export const TICKET_STATUSES = Object.freeze({
   NEW: 'new',
   IN_PROGRESS: 'in_progress',
-  WAITING: 'waiting',
+  PACKED_IMAGES_PENDING: 'packed_images_pending',
+  ASSIGNED: 'assigned',
+  VISITED: 'visited',
+  FOLLOW_UP: 'follow_up',
+  PICKUP_INITIATED: 'pickup_initiated',
+  PENDING_CUSTOMER: 'pending_customer',
+  REVERSE_PICKUP: 'reverse_pickup',
+  CREDIT_NOTE: 'credit_note',
   CLOSED: 'closed',
+  REOPENED: 'reopened',
 });
+const S = TICKET_STATUSES;
 export const TICKET_STATUS_INFO = Object.freeze([
-  { key: TICKET_STATUSES.NEW, label: 'New', tone: 'sky' },
-  { key: TICKET_STATUSES.IN_PROGRESS, label: 'In progress', tone: 'lavender' },
-  { key: TICKET_STATUSES.WAITING, label: 'Waiting', tone: 'sun' },
-  { key: TICKET_STATUSES.CLOSED, label: 'Closed', tone: 'neutral' },
+  { key: S.NEW, label: 'New', tone: 'sky', group: 'working', hint: 'Just logged' },
+  {
+    key: S.IN_PROGRESS,
+    label: 'In Progress',
+    tone: 'lavender',
+    group: 'working',
+    manual: true,
+    hint: 'Being worked on',
+  },
+  {
+    key: S.ASSIGNED,
+    label: 'Assigned',
+    tone: 'lavender',
+    group: 'working',
+    manual: true,
+    hint: 'A field executive is going to visit',
+  },
+  {
+    key: S.VISITED,
+    label: 'Visited',
+    tone: 'lavender',
+    group: 'working',
+    manual: true,
+    hint: 'The product has been checked at the customer’s',
+  },
+  {
+    key: S.FOLLOW_UP,
+    label: 'Follow Up',
+    tone: 'lavender',
+    group: 'working',
+    manual: true,
+    hint: 'Needs another call or update',
+  },
+  {
+    key: S.PACKED_IMAGES_PENDING,
+    label: 'Packed Images Pending',
+    tone: 'sun',
+    group: 'waiting',
+    manual: true,
+    pausesSla: true,
+    hint: 'Waiting for photos of the packed product',
+  },
+  {
+    key: S.PENDING_CUSTOMER,
+    label: 'Pending from customer',
+    tone: 'sun',
+    group: 'waiting',
+    manual: true,
+    pausesSla: true,
+    hint: 'Waiting for the customer to reply or act',
+  },
+  {
+    key: S.PICKUP_INITIATED,
+    label: 'Pick-Up Initiated',
+    tone: 'peach',
+    group: 'logistics',
+    manual: true,
+    pickup: true,
+    hint: 'A courier pick-up has been booked',
+  },
+  {
+    key: S.REVERSE_PICKUP,
+    label: 'Reverse Pick-Up',
+    tone: 'peach',
+    group: 'logistics',
+    manual: true,
+    pickup: true,
+    hint: 'The product is on its way back',
+  },
+  {
+    key: S.CREDIT_NOTE,
+    label: 'Credit Note',
+    tone: 'peach',
+    group: 'logistics',
+    manual: true,
+    hint: 'Settled with a credit note',
+  },
+  { key: S.CLOSED, label: 'Closed', tone: 'mint', group: 'finish', hint: 'Done' },
+  { key: S.REOPENED, label: 'Reopened', tone: 'rose', group: 'working', hint: 'Closed, then opened again' },
 ]);
-
-/** Who a waiting ticket waits on. While it waits, its time to resolve is paused. */
-export const TICKET_WAITING_ON = Object.freeze([
-  { key: 'customer', label: 'Customer' },
-  { key: 'dealer', label: 'Dealer' },
-  { key: 'warehouse', label: 'Warehouse or factory' },
-  { key: 'claim', label: 'Warranty claim' },
-  { key: 'other', label: 'Something else' },
+export const TICKET_STATUS_GROUPS = Object.freeze([
+  { key: 'working', label: 'Working' },
+  { key: 'waiting', label: 'Waiting on others (time paused)' },
+  { key: 'logistics', label: 'Pick-up and settlement' },
+  { key: 'finish', label: 'Finish' },
 ]);
-export const TICKET_WAITING_ON_KEYS = keys(TICKET_WAITING_ON);
+export const TICKET_MANUAL_STATUSES = Object.freeze(
+  TICKET_STATUS_INFO.filter((s) => s.manual).map((s) => s.key),
+);
+export const TICKET_PAUSING_STATUSES = Object.freeze(
+  TICKET_STATUS_INFO.filter((s) => s.pausesSla).map((s) => s.key),
+);
+export const TICKET_PICKUP_STATUSES = Object.freeze(
+  TICKET_STATUS_INFO.filter((s) => s.pickup).map((s) => s.key),
+);
 
 export const TICKET_RESOLUTIONS = Object.freeze([
   { key: 'resolved', label: 'Resolved' },
@@ -171,7 +317,7 @@ export const TICKET_RESOLUTIONS = Object.freeze([
 export const TICKET_RESOLUTION_KEYS = keys(TICKET_RESOLUTIONS);
 
 /** Tabs on the Tickets page. */
-export const TICKET_VIEWS = Object.freeze(['mine', 'queue', 'waiting', 'overdue', 'open', 'closed', 'all']);
+export const TICKET_VIEWS = Object.freeze(['mine', 'queue', 'pending', 'overdue', 'open', 'closed', 'all']);
 
 /** How a logged call went. A call (either way) is the first response to the customer. */
 export const TICKET_CALL_OUTCOMES = Object.freeze([
@@ -299,4 +445,6 @@ export const SERVICE_SETTINGS_DEFAULTS = Object.freeze({
   approvalReminderHours: 24,
   // Customer emails stay off until a manager switches them on.
   customerEmails: false,
+  // Factories a ticket's product can come from (Service settings).
+  factories: Object.freeze(['VFI - Haridwar']),
 });

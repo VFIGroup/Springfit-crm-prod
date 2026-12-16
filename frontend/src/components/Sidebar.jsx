@@ -46,6 +46,8 @@ function NavItem({ item, collapsed, onNavigate, onClick, counts, noTooltip = fal
   const { triggerProps, tooltip } = useSideTooltip(collapsed && !noTooltip)
   const countValue = item.count ? (counts[item.count.key] ?? 0) : 0
   const isPillCount = item.count?.style === 'pill'
+  const { pathname } = useLocation()
+  const excluded = item.exclude?.some((path) => pathname.startsWith(path))
   const tooltipLabel = countValue
     ? `${item.label} · ${countValue}${isPillCount ? ` ${item.count.suffix ?? 'new'}` : ''}`
     : item.label
@@ -62,7 +64,7 @@ function NavItem({ item, collapsed, onNavigate, onClick, counts, noTooltip = fal
           collapsed ? 'justify-center' : 'px-3',
           focusRing,
           'focus-visible:outline-offset-0',
-          isActive && 'bg-accent-tint font-semibold text-accent-ink hover:bg-accent-tint hover:text-accent-ink',
+          isActive && !excluded && 'bg-accent-tint font-semibold text-accent-ink hover:bg-accent-tint hover:text-accent-ink',
           className,
         )
       }

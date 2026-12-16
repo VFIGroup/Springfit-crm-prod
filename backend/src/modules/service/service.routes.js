@@ -41,8 +41,10 @@ const noStore = (_req, res, next) => {
 export const serviceRouter = Router();
 serviceRouter.use(authenticate);
 
-serviceRouter.get('/config', anyServiceAccess, noStore, (_req, res) => {
-  sendSuccess(res, { data: getServiceConfig() });
+serviceRouter.get('/config', anyServiceAccess, noStore, async (_req, res) => {
+  // Factories are a list Service Managers keep in Service settings.
+  const { factories } = await getServiceSettings();
+  sendSuccess(res, { data: { ...getServiceConfig(), factories } });
 });
 
 // Shops a customer bought from (dealer name and city only), for warranty forms.

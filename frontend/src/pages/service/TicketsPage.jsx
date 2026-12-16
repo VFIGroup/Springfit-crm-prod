@@ -28,7 +28,7 @@ import { PriorityPill, SlaChip, TicketStatusPill } from './TicketBits'
 const TABS = [
   { key: 'mine', label: 'Mine' },
   { key: 'queue', label: 'Team queue', hint: 'Not taken yet' },
-  { key: 'waiting', label: 'Waiting' },
+  { key: 'pending', label: 'Pending', hint: 'Waiting on others' },
   { key: 'overdue', label: 'Overdue' },
   { key: 'open', label: 'All open' },
   { key: 'closed', label: 'Closed' },
@@ -37,16 +37,17 @@ const TABS = [
 const cell = 'border-b border-line-soft px-3 py-3 align-middle'
 const COLUMNS = [
   { label: 'Ticket', className: 'pl-5' },
-  { label: 'Customer', className: 'w-52' },
+  { label: 'Customer', className: 'w-48' },
+  { label: 'Product', className: 'w-52' },
   { label: 'With', className: 'w-40' },
-  { label: 'Status', className: 'w-44' },
+  { label: 'Stage', className: 'w-44' },
   { label: 'Time', className: 'w-36 pr-5' },
 ]
 
 const EMPTY = {
   mine: ['Nothing on your plate', 'Tickets you log or take show up here.'],
   queue: ['The queue is empty', 'New tickets nobody has taken yet wait here.'],
-  waiting: ['Nothing on hold', 'Tickets waiting on a customer, dealer or the warehouse show up here.'],
+  pending: ['Nothing pending', 'Tickets waiting for packed images or for the customer show up here. Their clock is paused.'],
   overdue: ['Nothing overdue', 'Every open ticket is within its time.'],
 }
 
@@ -65,8 +66,9 @@ export function TicketsPage() {
   const view = params.get('view') ?? (manager ? 'open' : 'mine')
   const brand = params.get('brand') ?? ''
   const category = params.get('category') ?? ''
+  const status = params.get('status') ?? ''
   const page = Number(params.get('page') ?? 1)
-  const list = useTickets({ view, q: query || undefined, brand: brand || undefined, category: category || undefined, page, limit: 25 })
+  const list = useTickets({ view, q: query || undefined, brand: brand || undefined, category: category || undefined, status: status || undefined, page, limit: 25 })
   const data = list.data
   const now = useNow()
 
@@ -84,7 +86,7 @@ export function TicketsPage() {
       { replace: true },
     )
   const counts = data?.counts && Object.fromEntries(Object.entries(data.counts).map(([key, count]) => [key, { count }]))
-  const filtered = Boolean(query || brand || category)
+  const filtered = Boolean(query || brand || category || status)
 
   const takeTicket = (ticket, event) => {
     event.stopPropagation()
@@ -138,9 +140,17 @@ export function TicketsPage() {
               <option value="">All brands</option>
               {(lookups.config?.brands ?? []).map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
             </Select>
-            <Select variant="filter" aria-label="Category" value={category} onChange={(event) => setParam({ category: event.target.value })} className="h-10 text-[0.8125rem]" wrapperClassName="w-44">
-              <option value="">All kinds</option>
+            <Select variant="filter" aria-label="Nature of complaint" value={category} onChange={(event) => setParam({ category: event.target.value })} className="h-10 text-[0.8125rem]" wrapperClassName="w-56">
+              <option value="">Every nature of complaint</option>
               {(lookups.config?.ticketCategories ?? []).map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+            </Select>
+            <Select variant="filter" aria-label="Stage" value={status} onChange={(event) => setParam({ status: event.target.value })} className="h-10 text-[0.8125rem]" wrapperClassName="w-48">
+              <option value="">Every stage</option>
+              {(lookups.config?.ticketStatusGroups ?? []).map((group) => (
+                <optgroup key={group.key} label={group.label}>
+                  {(lookups.config?.ticketStatuses ?? []).filter((item) => item.group === group.key).map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+                </optgroup>
+              ))}
             </Select>
             {list.isFetching && list.isPlaceholderData && <Spinner size={18} className="text-accent-ink" />}
           </div>
@@ -172,6 +182,11 @@ export function TicketsPage() {
                           {ticket.customer?.name}
                           {ticket.customer?.city && <span className="text-muted"> · {ticket.customer.city}</span>}
                         </span>
+                        {ticket.product && (
+                          <span className="text-[0.78125rem] text-muted">
+                            {[ticket.product, ticket.item?.size, ticket.item?.quantity > 1 && `Qty ${ticket.item.quantity}`].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
                         <span className="flex flex-wrap items-center gap-1.5 text-[0.78125rem] text-muted">
                           <span><span className="tabular-nums">{ticket.number}</span> · {lookups.ticketCategory(ticket.category)}</span>
                           <TicketStatusPill ticket={ticket} />
@@ -187,7 +202,7 @@ export function TicketsPage() {
                     </li>
                   ))}
             </ul>
-            <table aria-label="Tickets" className={cn('hidden w-full min-w-[60rem] border-separate border-spacing-0 text-left text-[0.84375rem] md:table', list.isPlaceholderData && 'opacity-60')}>
+            <table aria-label="Tickets" className={cn('hidden w-full min-w-[68rem] border-separate border-spacing-0 text-left text-[0.84375rem] md:table', list.isPlaceholderData && 'opacity-60')}>
               <thead>
                 <tr>
                   {COLUMNS.map((column) => (
@@ -213,6 +228,16 @@ export function TicketsPage() {
                         <td className={cell}>
                           <span className="block truncate text-ink-2">{ticket.customer?.name}</span>
                           <span className="text-[0.78125rem] text-muted">{ticket.customer?.city || ticket.customer?.code}</span>
+                        </td>
+                        <td className={cell}>
+                          {ticket.product ? (
+                            <>
+                              <span className="block truncate text-ink-2">{ticket.product}</span>
+                              <span className="text-[0.78125rem] text-muted">{[ticket.item?.size, `Qty ${ticket.item?.quantity ?? 1}`].filter(Boolean).join(' · ')}</span>
+                            </>
+                          ) : (
+                            <span className="text-muted">—</span>
+                          )}
                         </td>
                         <td className={cell}>
                           {ticket.assignedTo ? (

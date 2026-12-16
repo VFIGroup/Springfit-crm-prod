@@ -34,6 +34,7 @@ import { Textarea } from '../../components/ui/Textarea'
 import { cn } from '../../lib/cn'
 import { formatDateTime } from '../../lib/format'
 import { focusRing } from '../../lib/styles'
+import { formatDay } from '../service/serviceFormat'
 import { CameraCapture } from './CameraCapture'
 import { PhotoImage } from './PhotoImage'
 import { SlideToConfirm } from './SlideToConfirm'
@@ -154,15 +155,21 @@ function TicketDetails({ visit, detail }) {
     <section className={cn(panel, 'flex flex-col gap-3 p-4.5 sm:p-5')}>
       <h2 className="text-[1.0625rem] font-bold">{ticket.subject}</h2>
       {ticket.description && <p className="text-[0.9375rem] whitespace-pre-line text-ink">{ticket.description}</p>}
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[0.84375rem]">
-        <div>
-          <dt className="text-[0.75rem] text-muted">Product</dt>
-          <dd>{ticket.product || '—'}</dd>
-        </div>
-        <div>
-          <dt className="text-[0.75rem] text-muted">Ticket</dt>
-          <dd>{ticket.isOpen ? 'Open' : 'Closed'}</dd>
-        </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-[0.84375rem]">
+        {[
+          ['Complaint', ticket.categoryLabel],
+          ['Stage', ticket.statusLabel ?? (ticket.isOpen ? 'Open' : 'Closed')],
+          ['Product', ticket.product],
+          ['Size', ticket.size],
+          ['Quantity', ticket.quantity],
+          ['Bought', ticket.purchaseDay && formatDay(ticket.purchaseDay)],
+          ['Serial number', ticket.serialNo],
+        ].map(([label, value]) => (
+          <div key={label} className="min-w-0">
+            <dt className="text-[0.75rem] text-muted">{label}</dt>
+            <dd className={cn('break-words', !value && 'text-muted')}>{value || '—'}</dd>
+          </div>
+        ))}
       </dl>
       {visit.note && (
         <p className="rounded-control bg-sky px-3.5 py-2.5 text-[0.84375rem] text-sky-ink">

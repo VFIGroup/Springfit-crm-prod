@@ -208,7 +208,7 @@ describe('Service config and files', () => {
   it('serves the service vocabulary to service staff only', async () => {
     const res = await cce.api.get('/service/config');
     assert.equal(res.status, 200);
-    assert.ok(res.body.data.ticketCategories.some((category) => category.key === 'defect'));
+    assert.ok(res.body.data.ticketCategories.some((category) => category.key === 'product'));
     assert.equal(res.body.data.limits.maxFileBytes, 950 * 1024);
     assert.equal((await fieldExec.api.get('/service/config')).status, 403);
   });

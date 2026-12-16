@@ -32,10 +32,11 @@ async function logTicket(phone = nextPhone()) {
   const res = await cce.api.post('/tickets', {
     customer: { name: 'Ravi Demo', phone, city: 'Pune', address: '12 Demo Lane, Kothrud' },
     brand: 'springfit',
-    category: 'defect',
+    category: 'product',
     channel: 'phone',
     subject: 'Mattress sagging in the middle',
     description: 'Dip of about two inches on one side',
+    item: { quantity: 1, purchaseDay: '2026-11-01', size: '72x36x6' },
   });
   assert.equal(res.status, 201, JSON.stringify(res.body));
   return res.body.data.ticket;
@@ -128,6 +129,7 @@ describe('Sending a ticket for an inspection visit', () => {
     assert.equal(visit.assignedTo.name, 'Farhan Field');
     assert.ok(events.some((event) => event.type === 'visit_scheduled'));
     assert.equal(res.body.data.ticket.actions.inspect, true);
+    assert.equal(res.body.data.ticket.status, 'assigned', 'booking a visit moves the ticket to Assigned');
 
     const [notice] = await notificationsOf(exec.user, 'ticket_visit_assigned');
     assert.match(notice.title, new RegExp(ticket.number));
@@ -219,6 +221,7 @@ describe('The field executive', () => {
 
     const page = (await manager.api.get(`/tickets/${ticket.id}`)).body.data;
     assert.equal(page.visit.outcome, 'confirmed');
+    assert.equal(page.ticket.status, 'visited', 'the report moves the ticket to Visited');
     assert.equal(page.visit.findings, 'Sag of 2 inches near the edge');
     assert.ok(
       page.files.some((file) => file.id === fileId),

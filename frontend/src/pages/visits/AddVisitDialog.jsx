@@ -1,3 +1,5 @@
+import { PhoneField } from '../../components/PhoneField'
+import { phoneOk } from '../../lib/phone'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { uploadPhoto, useCreateDealer, useCreateVisit, useDealers } from '../../api/visits'
@@ -161,16 +163,22 @@ function NewShopForm({ onDone }) {
         <Input id="shop-name" data-autofocus value={form.name} onChange={set('name')} placeholder="e.g. Sharma Furniture" required />
       </FormField>
       <div className="grid gap-3.5 sm:grid-cols-2">
-        <FormField id="shop-contact" label="Owner or contact">
+        <FormField id="shop-contact" label={<>Owner or contact <span className="font-normal text-muted">(optional)</span></>}>
           <Input id="shop-contact" value={form.contactName} onChange={set('contactName')} />
         </FormField>
-        <FormField id="shop-phone" label="Phone" error={errors.phone}>
-          <Input id="shop-phone" type="tel" inputMode="tel" value={form.phone} onChange={set('phone')} />
-        </FormField>
-        <FormField id="shop-area" label="Area">
+        <PhoneField
+          id="shop-phone"
+          label="Phone"
+          optional
+          hint={null}
+          value={form.phone}
+          onChange={(value) => setForm((current) => ({ ...current, phone: value }))}
+          error={errors.phone}
+        />
+        <FormField id="shop-area" label={<>Area <span className="font-normal text-muted">(optional)</span></>}>
           <Input id="shop-area" value={form.area} onChange={set('area')} />
         </FormField>
-        <FormField id="shop-city" label="City">
+        <FormField id="shop-city" label={<>City <span className="font-normal text-muted">(optional)</span></>}>
           <Input id="shop-city" value={form.city} onChange={set('city')} />
         </FormField>
       </div>
@@ -194,7 +202,7 @@ function NewShopForm({ onDone }) {
         </Button>
       </div>
       {problem && <Alert>{problem}</Alert>}
-      <Button type="submit" size="lg" loading={busy} disabled={form.name.trim().length < 2}>
+      <Button type="submit" size="lg" loading={busy} disabled={form.name.trim().length < 2 || !phoneOk(form.phone, { optional: true })}>
         Add shop and visit now
       </Button>
       <CameraCapture

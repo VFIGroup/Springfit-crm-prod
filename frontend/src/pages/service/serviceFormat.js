@@ -24,7 +24,10 @@ export function useServiceLookups() {
     ticketChannel: (key) => find(data?.ticketChannels, key)?.label ?? key,
     ticketPriority: (key) => find(data?.ticketPriorities, key) ?? { key, label: key, tone: 'neutral' },
     ticketStatus: (key) => find(data?.ticketStatuses, key) ?? { key, label: key, tone: 'neutral' },
-    waitingOn: (key) => find(data?.ticketWaitingOn, key)?.label ?? key,
+    ticketSource: (key) => find(data?.ticketSources, key)?.label ?? key,
+    solution: (key) => find(data?.ticketSolutions, key)?.label ?? key,
+    pickupPartner: (key) => find(data?.pickupPartners, key)?.label ?? key,
+    paymentMode: (key) => find(data?.paymentModes, key)?.label ?? key,
     resolution: (key) => find(data?.ticketResolutions, key)?.label ?? key,
     callOutcome: (key) => find(data?.ticketCallOutcomes, key)?.label ?? key,
     orderItemState: (key) => find(data?.orderItemStates, key) ?? { key, label: key, tone: 'neutral' },
@@ -82,6 +85,36 @@ export function endsLabel(endDay, today) {
 /** Error from the API as { formError, fieldErrors }, with nested fields ("customer.phone") kept. */
 export function errorsOf(error) {
   return { problem: error?.message ?? 'Something went wrong.', fields: error?.fieldErrors ?? {} }
+}
+
+/** Names for the ticket fields an edit changed ("item.size" → "size"), for the timeline. */
+export const TICKET_FIELD_LABELS = {
+  priority: 'priority',
+  subject: 'summary',
+  description: 'details',
+  category: 'nature of complaint',
+  channel: 'how they contacted us',
+  source: 'ticket from',
+  product: 'product',
+  brand: 'brand',
+  warranty: 'linked warranty',
+  'item.size': 'size',
+  'item.quantity': 'quantity',
+  'item.purchaseDay': 'date of purchase',
+  'item.manufactureDay': 'date of manufacture',
+  'item.invoiceValue': 'invoice value',
+  'item.serialNo': 'serial number',
+  'item.dealerName': 'dealer',
+  'item.factory': 'factory',
+  'fulfilment.solution': 'solution',
+  'fulfilment.pickupPartner': 'pick-up partner',
+  'fulfilment.pickupDetails': 'pick-up details',
+  'fulfilment.newProductInfo': 'new product information',
+  'fulfilment.newSoNumber': 'new SO number',
+  'fulfilment.dispatchDetails': 'dispatch details',
+  'payment.paidOn': 'date of payment',
+  'payment.mode': 'mode of payment',
+  'payment.amount': 'amount collected',
 }
 
 export const HOUR = 3_600_000

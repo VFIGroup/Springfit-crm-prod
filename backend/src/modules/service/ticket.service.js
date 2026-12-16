@@ -1,13 +1,20 @@
 /**
- * Tickets: log, list, take from the queue, assign, notes and calls, wait / resume (pauses the
- * time to resolve), close (with a separate message for the customer), reopen.
+ * Tickets: log (with the product details), list, take from the queue, assign, notes and calls,
+ * move between stages (two of them pause the time to resolve), edit the details, close (with a
+ * separate message for the customer), reopen.
  * Who sees what: ticket.access.js. Escalation of overdue tickets: ticket-jobs.js.
  */
 import mongoose from 'mongoose';
 import { logger } from '#config/logger.js';
 import { PERMISSIONS as P } from '#constants/permissions.js';
 import { SCOPES } from '#constants/scopes.js';
-import { TICKET_CATEGORIES, TICKET_LIVE_CHANNELS, TICKET_STATUSES } from '#constants/service.js';
+import {
+  TICKET_CATEGORIES,
+  TICKET_LIVE_CHANNELS,
+  TICKET_PAUSING_STATUSES,
+  TICKET_STATUS_INFO,
+  TICKET_STATUSES,
+} from '#constants/service.js';
 import {
   createCustomerRecord,
   customerSearchFilter,
@@ -67,6 +74,7 @@ const DETAIL_POPULATE = [
   { path: 'previousTicket', select: 'number' },
 ];
 
+const statusInfo = (key) => TICKET_STATUS_INFO.find((info) => info.key === key);
 const categoryLabel = (key) => TICKET_CATEGORIES.find((category) => category.key === key)?.label ?? key;
 const dueFor = (startedAt, category, settings, pausedMs = 0) =>
   new Date(new Date(startedAt).getTime() + (settings.slaHours[category] ?? 24) * HOUR + pausedMs);
@@ -247,8 +255,9 @@ function viewFilter(actor, view, now) {
       return { assignedTo: actor.id, isOpen: true };
     case 'queue':
       return { assignedTo: null, isOpen: true };
-    case 'waiting':
-      return { status: S.WAITING };
+    case 'pending':
+      // Waiting on someone else (the time to resolve is paused).
+      return { isOpen: true, status: { $in: TICKET_PAUSING_STATUSES } };
     case 'overdue':
       return { isOpen: true, 'sla.pausedAt': null, 'sla.dueAt': { $lt: now } };
     case 'open':
@@ -260,7 +269,7 @@ function viewFilter(actor, view, now) {
   }
 }
 
-const VIEWS = ['mine', 'queue', 'waiting', 'overdue', 'open', 'closed', 'all'];
+const VIEWS = ['mine', 'queue', 'pending', 'overdue', 'open', 'closed', 'all'];
 
 async function searchFilter(q) {
   const text = String(q ?? '').trim();
@@ -277,6 +286,7 @@ export async function listTickets(actor, query) {
   const base = [ticketVisibility(actor)];
   if (query.brand) base.push({ brand: query.brand });
   if (query.category) base.push({ category: query.category });
+  if (query.status) base.push({ status: query.status });
   if (query.customer) base.push({ customer: query.customer });
   if (query.assignedTo) base.push({ assignedTo: query.assignedTo });
   if (query.q) base.push(await searchFilter(query.q));
@@ -358,6 +368,88 @@ async function resolveAssignee(actor, assign, queueTeam) {
   return { assignee: await workerOrThrow(assign) };
 }
 
+/**
+ * Checks the product details: dates not in the future, made on or before it was bought, and a
+ * factory from the list in Service settings.
+ */
+function checkItem(item, settings) {
+  const today = istDay();
+  if (item.purchaseDay && item.purchaseDay > today) {
+    throw invalid('item.purchaseDay', 'The purchase date can’t be in the future');
+  }
+  if (item.purchaseDay && item.purchaseDay < '1990-01-01')
+    throw invalid('item.purchaseDay', 'Check the purchase date');
+  if (item.manufactureDay && item.manufactureDay > today) {
+    throw invalid('item.manufactureDay', 'The manufacture date can’t be in the future');
+  }
+  if (item.manufactureDay && item.purchaseDay && item.manufactureDay > item.purchaseDay) {
+    throw invalid('item.manufactureDay', 'It can’t be made after it was bought. Check the dates.');
+  }
+  if (item.factory && !settings.factories.includes(item.factory)) {
+    throw invalid('item.factory', 'Pick a factory from the list');
+  }
+}
+
+/** Product details for a new ticket: what was typed, with gaps filled from the warranty. */
+function itemFor(body, warranty) {
+  const typed = body.item ?? {};
+  const fromWarranty = warranty
+    ? {
+        size: warranty.productSnapshot?.size ?? '',
+        serialNo: warranty.serialNo ?? '',
+        dealerName: warranty.purchasedFrom ?? '',
+        invoiceValue: warranty.price ?? null,
+        purchaseDay: warranty.purchaseDay ?? null,
+      }
+    : {};
+  const pick = (field) =>
+    typed[field] === undefined || typed[field] === '' ? fromWarranty[field] : typed[field];
+  return {
+    size: pick('size') ?? '',
+    quantity: typed.quantity ?? 1,
+    purchaseDay: pick('purchaseDay') ?? null,
+    manufactureDay: typed.manufactureDay ?? null,
+    invoiceValue: pick('invoiceValue') ?? null,
+    serialNo: pick('serialNo') ?? '',
+    dealerName: pick('dealerName') ?? '',
+    factory: typed.factory ?? '',
+  };
+}
+
+/**
+ * Puts the ticket in a stage, pausing or restarting the time to resolve as the stage needs.
+ * Doesn't save. Returns the minutes the clock was paused for (when it restarts).
+ */
+function applyStatus(ticket, status, now) {
+  const wasPaused = Boolean(ticket.sla.pausedAt);
+  const pauses = Boolean(statusInfo(status)?.pausesSla);
+  ticket.status = status;
+  if (pauses && !wasPaused) ticket.sla.pausedAt = now;
+  if (!pauses && wasPaused) return Math.round(unpause(ticket, now) / 60000);
+  return 0;
+}
+
+/**
+ * A stage the system sets (Assigned when a field visit is booked, Visited when its report is in).
+ * Only moves an open ticket, and leaves the field executive's notices alone (no visit hook).
+ */
+export async function autoStatus(ticketId, status, actor) {
+  const ticket = await Ticket.findById(ticketId);
+  if (!ticket?.isOpen || ticket.status === status) return;
+  const from = ticket.status;
+  const now = new Date();
+  applyStatus(ticket, status, now);
+  ticket.lastActivityAt = now;
+  await ticket.save();
+  await recordServiceEvent({
+    customer: ticket.customer,
+    ticket: ticket._id,
+    type: 'ticket_status',
+    actor,
+    data: { from, to: status, auto: true },
+  });
+}
+
 export async function createTicket(actor, body) {
   const settings = await getServiceSettings();
   const customer = await customerFor(actor, body);
@@ -369,6 +461,9 @@ export async function createTicket(actor, body) {
   }
   const brand = body.brand ?? warranty?.brand;
   if (!brand) throw invalid('brand', 'Choose the brand');
+  const item = itemFor(body, warranty);
+  if (!item.purchaseDay) throw invalid('item.purchaseDay', 'Enter the date of purchase');
+  checkItem(item, settings);
 
   let previousTicket = null;
   if (body.previousTicketId) {
@@ -389,7 +484,9 @@ export async function createTicket(actor, body) {
     customer: customer._id,
     brand,
     warranty: warranty?._id ?? null,
-    product: warranty?.productSnapshot?.name ?? body.product ?? '',
+    product: body.product?.trim() || warranty?.productSnapshot?.name || '',
+    source: body.source ?? 'customer',
+    item,
     category: body.category,
     channel: body.channel,
     priority: body.priority ?? 'normal',
@@ -397,6 +494,7 @@ export async function createTicket(actor, body) {
     description: body.description ?? '',
     status: assignee && String(assignee._id) === String(actor.id) ? S.IN_PROGRESS : S.NEW,
     assignedTo: assignee?._id ?? null,
+    assignedAt: assignee ? now : null,
     team: assignee?.team ?? queueTeam?._id ?? actor.teamId ?? null,
     region: assignee?.region ?? queueTeam?.region ?? actor.regionId ?? null,
     sla: {
@@ -426,6 +524,7 @@ export async function createTicket(actor, body) {
       number,
       category: ticket.category,
       channel: ticket.channel,
+      source: ticket.source,
       previous: previousTicket ? String(previousTicket._id) : null,
     },
     note: ticket.subject,
@@ -519,6 +618,7 @@ export async function takeTicket(actor, id) {
     {
       $set: {
         assignedTo: actor.id,
+        assignedAt: now,
         lastActivityAt: now,
         ...(actor.teamId && { team: actor.teamId, region: actor.regionId ?? null }),
       },
@@ -540,12 +640,14 @@ export async function assignTicket(actor, id, { userId }) {
   if (userId) {
     const user = await workerOrThrow(userId);
     ticket.assignedTo = user._id;
+    ticket.assignedAt = now;
     ticket.team = user.team ?? ticket.team;
     ticket.region = user.region ?? ticket.region;
     await event(ticket, 'ticket_assigned', actor, { to: user.name });
   } else {
     const queueTeam = await queueTeamFor(ticket.brand, settings);
     ticket.assignedTo = null;
+    ticket.assignedAt = null;
     ticket.team = queueTeam?._id ?? ticket.team;
     ticket.region = queueTeam?.region ?? ticket.region;
     await event(ticket, 'ticket_assigned', actor, { to: null });
@@ -576,31 +678,58 @@ export async function addNote(actor, id, { kind, text, outcome, contacted }) {
   return getTicket(actor, id);
 }
 
+const sameValue = (a, b) => String(a ?? '') === String(b ?? '');
+
+/**
+ * Edits the details: what it's about, the product, replacement and pick-up, payment.
+ * Records which fields changed (names only) on the timeline.
+ */
 export async function updateTicket(actor, id, changes) {
   const { ticket, settings } = await forAction(actor, id, 'edit');
   const changed = [];
-  for (const field of ['priority', 'subject', 'description', 'category']) {
-    if (changes[field] !== undefined && changes[field] !== ticket[field]) {
+  for (const field of ['priority', 'subject', 'description', 'category', 'channel', 'source', 'product']) {
+    if (changes[field] !== undefined && !sameValue(changes[field], ticket[field])) {
       ticket[field] = changes[field];
       changed.push(field);
     }
   }
-  if (
-    changes.warrantyId !== undefined &&
-    String(changes.warrantyId ?? '') !== String(ticket.warranty ?? '')
-  ) {
+  if (changes.brand !== undefined && changes.brand !== ticket.brand) {
+    if (ticket.warranty && !changes.warrantyId) {
+      throw invalid('brand', 'The brand comes from the linked warranty');
+    }
+    ticket.brand = changes.brand;
+    changed.push('brand');
+  }
+  if (changes.warrantyId !== undefined && !sameValue(changes.warrantyId, ticket.warranty)) {
     if (changes.warrantyId) {
       const warranty = await Warranty.findOne({ _id: changes.warrantyId, customer: ticket.customer }).lean();
       if (!warranty) throw invalid('warrantyId', 'That warranty isn’t this customer’s');
       ticket.warranty = warranty._id;
+      ticket.brand = warranty.brand;
       ticket.product = warranty.productSnapshot?.name ?? ticket.product;
     } else {
       ticket.warranty = null;
     }
     changed.push('warranty');
   }
+  // Product details, replacement and pick-up, payment: only the fields sent change.
+  for (const group of ['item', 'fulfilment', 'payment']) {
+    if (!changes[group]) continue;
+    const current = ticket[group]?.toObject?.() ?? ticket[group] ?? {};
+    const next = { ...current };
+    for (const [field, value] of Object.entries(changes[group])) {
+      if (value === undefined || sameValue(value, current[field])) continue;
+      next[field] = value;
+      changed.push(`${group}.${field}`);
+    }
+    if (group === 'item') checkItem(next, settings);
+    if (group === 'payment' && next.paidOn && next.paidOn > istDay()) {
+      throw invalid('payment.paidOn', 'The payment date can’t be in the future');
+    }
+    ticket[group] = next;
+  }
   if (changed.length === 0) return getTicket(actor, id);
-  // A new category means a new time to resolve, from when the clock started.
+  // A new nature of complaint means a new time to resolve, from when the clock started.
   if (changed.includes('category')) {
     ticket.sla.dueAt = dueFor(ticket.sla.startedAt, ticket.category, settings, ticket.sla.pausedMs);
     ticket.sla.escalatedFor = null;
@@ -611,20 +740,7 @@ export async function updateTicket(actor, id, changes) {
   return getTicket(actor, id);
 }
 
-/** Waiting on someone: pauses the time to resolve until resumed. */
-export async function waitTicket(actor, id, { waitingOn, note }) {
-  const { ticket } = await forAction(actor, id, 'wait');
-  const now = new Date();
-  ticket.status = S.WAITING;
-  ticket.waitingOn = waitingOn;
-  ticket.sla.pausedAt = now;
-  ticket.lastActivityAt = now;
-  await ticket.save();
-  await event(ticket, 'ticket_waiting', actor, { waitingOn }, note);
-  return getTicket(actor, id);
-}
-
-/** Ends a wait: the due time moves forward by the time spent waiting. */
+/** Ends a pause: the due time moves forward by the time spent waiting. */
 function unpause(ticket, now) {
   if (!ticket.sla.pausedAt) return 0;
   const paused = Math.max(0, now - ticket.sla.pausedAt);
@@ -634,15 +750,40 @@ function unpause(ticket, now) {
   return paused;
 }
 
-export async function resumeTicket(actor, id, { note } = {}) {
-  const { ticket } = await forAction(actor, id, 'resume');
+/**
+ * Moves the ticket to another stage. The two "waiting on others" stages pause the time to
+ * resolve; leaving them restarts it. Pick-up stages need the pick-up partner.
+ */
+export async function changeStatus(actor, id, { status, note, pickupPartner, pickupDetails }) {
+  const { ticket } = await forAction(actor, id, 'status');
+  const info = statusInfo(status);
+  if (info?.pickup) {
+    const partner = pickupPartner ?? ticket.fulfilment?.pickupPartner;
+    if (!partner) throw invalid('pickupPartner', 'Pick the pick-up partner');
+    ticket.fulfilment = {
+      ...(ticket.fulfilment?.toObject?.() ?? ticket.fulfilment ?? {}),
+      pickupPartner: partner,
+      ...(pickupDetails && { pickupDetails }),
+    };
+  }
+  if (ticket.status === status && !info?.pickup) return getTicket(actor, id);
+  const from = ticket.status;
   const now = new Date();
-  const paused = unpause(ticket, now);
-  ticket.status = ticket.assignedTo ? S.IN_PROGRESS : S.NEW;
-  ticket.waitingOn = null;
+  const pausedMinutes = applyStatus(ticket, status, now);
   ticket.lastActivityAt = now;
   await ticket.save();
-  await event(ticket, 'ticket_resumed', actor, { pausedMinutes: Math.round(paused / 60000) }, note);
+  await event(
+    ticket,
+    'ticket_status',
+    actor,
+    {
+      from,
+      to: status,
+      ...(info?.pickup && { pickupPartner: ticket.fulfilment.pickupPartner }),
+      ...(pausedMinutes && { pausedMinutes }),
+    },
+    note,
+  );
   return getTicket(actor, id);
 }
 
@@ -665,7 +806,6 @@ export async function closeTicket(actor, id, { resolution, note, customerMessage
   unpause(ticket, now);
   ticket.status = S.CLOSED;
   ticket.isOpen = false;
-  ticket.waitingOn = null;
   ticket.sla.met = resolution === 'duplicate' ? null : now <= ticket.sla.dueAt;
   ticket.resolution = {
     code: resolution,
@@ -700,7 +840,7 @@ export async function reopenTicket(actor, id, { reason }) {
     });
   }
   ticket.isOpen = true;
-  ticket.status = ticket.assignedTo ? S.IN_PROGRESS : S.NEW;
+  ticket.status = S.REOPENED;
   ticket.reopenCount = (ticket.reopenCount ?? 0) + 1;
   ticket.resolution = {};
   ticket.escalated = false;

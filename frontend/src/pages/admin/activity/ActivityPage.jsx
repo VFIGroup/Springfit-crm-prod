@@ -176,20 +176,21 @@ export function ActivityPage() {
                   </option>
                 ))}
               </Select>
-              <Select
+              <SearchSelect
                 variant="filter"
-                aria-label="Action"
+                label="Action"
                 value={filters.action}
-                onChange={(event) => update({ action: event.target.value })}
+                onChange={(value) => update({ action: value })}
+                emptyLabel={filters.category ? 'Every action in this kind' : 'Every action'}
+                highlight={Boolean(filters.action)}
+                options={(filters.category ? actionsInCategory : categories.flatMap((category) => category.actions.map((action) => ({ ...action, group: category.label })))).map((action) => ({
+                  value: action.key,
+                  label: action.label,
+                  group: action.group,
+                }))}
+                searchPlaceholder="Search actions"
                 wrapperClassName="w-full sm:w-60"
-              >
-                <option value="">{filters.category ? 'Every action in this kind' : 'Every action'}</option>
-                {(filters.category ? actionsInCategory : allActions).map((action) => (
-                  <option key={action.key} value={action.key}>
-                    {action.label}
-                  </option>
-                ))}
-              </Select>
+              />
               <Select
                 variant="filter"
                 aria-label="Period"

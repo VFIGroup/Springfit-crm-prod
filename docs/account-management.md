@@ -48,9 +48,9 @@ hides Dashboard (`leadsOnly`) for people who aren't lead workers.
 | `Product`        | `customer/product.model.js`         | The catalog: brand, code (SKU, unique per brand), name, category, size, `warrantyMonths` (1 to 360), `fullCoverMonths` (free-replacement part, defaults to the whole term), MRP, `aliases` (names learned from imports). |
 | `Warranty`       | `customer/warranty.model.js`        | `code` W-000001. One product bought by one customer: `productSnapshot`, serial, invoice, `purchaseDay`, `startDay`, `endDay`, `fullCoverEndDay`, dealer or `purchasedFrom`, price, invoice file, `status`. |
 | `CustomerImport` | `customer/customer-import.model.js` | One import batch: file name, rows, `nextRow` (to carry on after a stop), totals.                             |
-| `Ticket`         | `service/ticket.model.js`           | `number` T-000001. Customer, brand, warranty / product, category, channel, priority, subject, description, `status` (new, in_progress, waiting, closed), `isOpen`, `waitingOn`, `escalated`, `assignedTo`, `team`, `region`, `sla`, `resolution`, `reopenCount`, `previousTicket`, attachments. |
+| `Ticket`         | `service/ticket.model.js`           | `number` T-000001. Customer, brand, warranty, product name, `source` (ticket from), `item` (size, quantity, purchase and manufacture dates, invoice value, serial, dealer, factory), category (nature of complaint), channel, priority, subject, description, `status` (12 stages, below), `isOpen`, `escalated`, `assignedTo`, `assignedAt`, `team`, `region`, `fulfilment` (solution, pick-up partner and details, new product info, new SO number, dispatch), `payment` (date, mode, amount), `sla`, `resolution`, `reopenCount`, `previousTicket`, attachments. |
 | `ServiceSettings`| `service/service-settings.model.js` | One document: SLA hours per category, first response hours, reopen days, claim target days, approval reminder hours, customer emails switch, queue team and care phone / email per brand. `getServiceSettings()` fills in defaults. |
-| `ServiceEvent`   | `service/service-event.model.js`    | The timeline for customers and tickets ("History"): created, warranty registered, edited, voided, contact viewed, ticket logged / taken / assigned / note / call / on hold / resumed / escalated / closed / reopened, email sent. Claim events later. |
+| `ServiceEvent`   | `service/service-event.model.js`    | The timeline for customers and tickets ("History"): created, warranty registered, edited, voided, contact viewed, ticket logged / taken / assigned / note / call / stage changed / escalated / closed / reopened, email sent. Claim events later. |
 | `Order`          | `customer/order.model.js`           | An online store order (Shopify): store, brand, `shopifyId`, `number` (#1234), customer, `placedDay`, payment and delivery status, `cancelledAt`, total, `items` (SKU, title, quantity, price, product, `state`, warranties), `flags` (`no_phone`, `check_warranty`). No contact details. |
 | `ShopifySku`, `ShopifyEvent`, `ShopifyStoreState` | `integration/shopify/shopify.models.js` | Item codes and what they mean (product, no warranty, waiting); the webhook queue (encrypted body, cleared once applied); per store: last webhook, last catch-up, lease. |
 | `ServiceFile`    | `service/service-file.model.js`     | An uploaded photo or PDF (invoice now; claim photos later). Stored on disk like visit photos.                |
@@ -88,19 +88,64 @@ hides Dashboard (`leadsOnly`) for people who aren't lead workers.
 
 ## Tickets
 
-`status`: `new` (nobody has it yet) → `in_progress` ⇄ `waiting` (on hold, with who it waits on) →
-`closed`, with reopen. Escalation is a flag (`escalated`), not a status.
+**Stages** (`status`, from the team's old ticket system, `TICKET_STATUS_INFO`):
+
+| Group | Stages |
+|---|---|
+| Working | New (set when logged), In Progress, Assigned, Visited, Follow Up, Reopened (set by reopen) |
+| Waiting on others (the time to resolve **pauses**) | Packed Images Pending, Pending from customer |
+| Pick-up and settlement | Pick-Up Initiated, Reverse Pick-Up (both need a **pick-up partner**), Credit Note |
+| Finish | Closed (only through Close, with an outcome) |
+
+- **Moving between stages:** the assignee or a manager picks any stage from the menu on the ticket
+  page (`POST /tickets/:id/status` with an optional note). It is recorded on the timeline
+  (`ticket_status` with from and to).
+- **Automatic stages:**
+  - **Send for a visit** moves the ticket to **Assigned**;
+  - the visit report moves it to **Visited** (`auto: true`);
+  - Take keeps New → In Progress.
+- **Escalation** is a flag (`escalated`), not a stage.
+
+**Pick-up partners:** Bluedart, Delhivery, Xpressbees, Rivigo, Safexpress, Pikall, DP World, Gati,
+OM Logistic, Scorpion, ABT Pvt. Ltd., Private Vehicle.
+
+**Solution** choices: Repair, Replacement, Pro-Replacement, Sales Return, Credit note, Refund,
+Complimentary, Short Material, Not Required.
+
+**Nature of complaint** (the ticket's category, with the default time to resolve):
+
+| Nature | Hours |
+|---|---|
+| Product Issue | 72 |
+| Production / Quality Check Issue | 72 |
+| Logistic Issue | 48 |
+| Custom | 96 |
+| Miscellaneous | 24 |
+| Not Required | 24 |
+
+**Factories** are a list in Service settings (default "VFI - Haridwar").
 
 **Who sees what** (`ticket.access.js`, `ticketVisibility`): people with `service.manage` see every
 ticket in their scope. People with only `service.work` see their scope, tickets they logged, and
 unassigned tickets in **their own team's queue**. The same rule is used for lists, the ticket page
 and every action. The ticket DTO carries an `actions` object (take, assign, note, attach, edit,
-wait, resume, close, reopen, followUp) so the page only shows buttons that will work.
+status, close, reopen, followUp, inspect) so the page only shows what will work.
 
-**Logging** (`/tickets/new`): phone first. A known customer shows their open tickets and
-warranties; an unknown number gets name, city and so on inline (encrypted like any customer).
-Then product (a warranty chip or brand + product), kind (category), subject, details, channel,
-priority and photos. "Who handles it":
+**Logging** (`/tickets/new`):
+1. **Who:** "Ticket from" (Customer, Dealer / Retailer / MBO, Distributor), then the phone (checked
+   as typed). A known customer shows their open tickets and warranties; an unknown number gets a
+   name, city and email inline (encrypted like any customer).
+2. **Product:** a warranty chip, which fills the product, size, purchase date, invoice value,
+   serial and dealer. Or brand and product name, then:
+   - **Quantity** and **Date of purchase** are required;
+   - size, date of manufacture, invoice value (₹), serial number, dealer and factory are optional.
+   - The checks: dates can't be in the future, and something can't be made after it was bought.
+3. **Nature of complaint** chips, "In a few words", details, how they contacted us, priority and
+   photos.
+4. **Who handles it** (below).
+
+A summary on the side ticks each step and holds **Log ticket**. The line next to the button says
+what's still missing. "Who handles it":
 
 - **Me** (default for a CCE on a call).
 - **Team queue**: the brand's queue team (`brandTeams` in settings, otherwise the brand's sales
@@ -112,14 +157,15 @@ priority and photos. "Who handles it":
 The success screen shows the ticket number big, to read out to the customer.
 
 **Time to resolve (SLA).** `sla.dueAt` = logged time + `slaHours[category]` (calendar hours;
-defaults: product problem 72, delivery 48, billing 24, installation 72, warranty 96, general 24).
-On hold pauses the clock: resume moves `dueAt` forward by the time spent waiting (`pausedMs`).
-Changing the kind recalculates `dueAt`. `firstResponseAt` is set when the ticket came in live
+defaults in the nature table above).
+- **Pausing:** Packed Images Pending and Pending from customer pause the clock. Moving to any other
+  stage moves `dueAt` forward by the time spent paused (`pausedMs`).
+- **Changing the nature of complaint** recalculates `dueAt`. `firstResponseAt` is set when the ticket came in live
 (phone, IVR, walk-in), on a logged call, or on a note marked "I contacted the customer". At close,
 `sla.met` = closed on or before `dueAt`. The chip turns amber with a quarter of the time (or 4 h)
-left, red when overdue, grey when on hold.
+left, red when overdue, grey ("Clock paused") while waiting on others.
 
-**Escalation** (`ticket-jobs.js`): every 5 minutes, open tickets past `dueAt` and not on hold are
+**Escalation** (`ticket-jobs.js`): every 5 minutes, open tickets past `dueAt` and not paused are
 flagged and the assignee plus the service managers in scope get a notification (in-app and
 email). It fires once per due time (`sla.escalatedFor`), so running the job twice does nothing.
 
@@ -135,7 +181,8 @@ the report (outcome, findings, photo count; the photos are files of the ticket).
 person), Cancel (with a reason), or Send again after it ends; one open visit per ticket. Closing
 the ticket cancels a planned visit. The field executive works it from the field app, never
 `/tickets`, and gets the ticket's updates while the visit is open. Details:
-`docs/field-visits.md`, "Ticket visits". The SLA keeps running during a visit.
+`docs/field-visits.md`, "Ticket visits". The SLA keeps running during a visit. Sending a visit
+moves the ticket to **Assigned**, and the report moves it to **Visited**.
 
 **Notifications**: `ticket_assigned`, `ticket_escalated` (both also by email) and
 `ticket_reopened`. Staff messages carry the ticket number, category and customer name, never
@@ -365,15 +412,15 @@ All under `/api/v1`, all `no-store`.
 | `GET/PATCH /service/settings`                  | read: any Account management permission; save: `service.manage` | Service settings (save is audited) |
 | `GET /service/counts`                          | any Account management permission   | Menu badges: my open tickets, new in my queue, overdue; item codes waiting (`customer.manage`) |
 | `GET /service/people`                          | `service.manage`                    | People who can work tickets, with team and open count (for assigning)      |
-| `GET /tickets?view=&q=&brand=&category=&page=` | `service.work` or `service.manage`  | Views mine, queue, waiting, overdue, open, closed, all, with counts per view |
+| `GET /tickets?view=&q=&brand=&category=&status=&page=` | `service.work` or `service.manage` | Views mine, queue, pending (paused stages), overdue, open, closed, all, with counts per view; filter by stage |
 | `POST /tickets`                                | same                                | Log (existing customer or a new one inline; assign me, queue, auto or a person) |
-| `GET/PATCH /tickets/:id`                       | same, if they can see it            | Ticket with customer, timeline, files, other open tickets; edit priority, kind, subject, product |
+| `GET/PATCH /tickets/:id`                       | same, if they can see it            | Ticket with customer, timeline, files, other open tickets; edit the complaint, product (`item`), replacement and pick-up (`fulfilment`) and payment (only the fields sent change) |
 | `POST /tickets/:id/take`                       | same                                | Take from the queue (409 `TICKET_TAKEN` if someone was faster)             |
 | `POST /tickets/:id/assign`                     | `service.manage`                    | Give to someone, or back to the queue                                      |
 | `POST /tickets/:id/notes`                      | same as view                        | A note, or a call with its outcome                                          |
 | `POST /tickets/:id/visit`, `PATCH /tickets/:id/visit`, `POST /tickets/:id/visit/cancel` | `service.manage` | Send a field executive to the customer; move it; cancel it |
 | `GET /service/field-people`                    | `service.manage`                    | Field executives a manager can send, with their open ticket visits         |
-| `POST /tickets/:id/wait`, `/resume`            | assignee or manager                 | On hold (reason, who it waits on) and back                                 |
+| `POST /tickets/:id/status`                     | assignee or manager                 | Move to another stage `{ status, note?, pickupPartner?, pickupDetails? }`; pick-up stages need a partner |
 | `POST /tickets/:id/close`, `/reopen`           | assignee or manager                 | Close with resolution, note and customer message; reopen within the window |
 | `POST /tickets/:id/attachments`                | same as view                        | Attach uploaded files                                                      |
 | `POST /customer-emails/unsubscribe`            | public (token)                      | Turn a customer's service emails off (400 `INVALID_LINK` for a bad token)  |
@@ -424,9 +471,17 @@ All under `/api/v1`, all `no-store`.
 - **Tickets**: view tabs (Mine first for workers, All open for managers), search, brand and kind
   filters. Cards with a Take button on phones (and a fixed "New ticket" bar), a table on desktop.
 - **New ticket**: the four steps above, then the big ticket number with "Log another".
-- **Ticket**: header with status and time chip, customer card (masked, reveal, call), details,
-  priority and kind, files, timeline with a Note / Call composer. On phones the main action
-  (take, resume, close, reopen or follow-up) sits in a bottom bar with Reassign and Put on hold.
+- **Ticket** (`TicketPage.jsx`, `TicketSections.jsx`):
+  - **Header:** number · brand · nature · ticket from, then the subject; the **stage menu**, the time
+    chip, priority and who has it. Close is always shown when allowed.
+  - **Progress strip** (New → In Progress → Assigned → Visited → Pick-up → Closed, with side stages
+    as a tag).
+  - **Main column:** cards for Complaint, Product, Replacement and pick-up, and Payment. Each has
+    **Edit** to change it in place, an empty state, and folds on phones. Then the Timeline with the
+    Note / Call composer.
+  - **Side column:** Customer (with other open tickets), Assignment (with whom and since when, due,
+    first response, logged), Inspection visit, Photos and files.
+  - **Phones:** the main action sits in a bottom bar.
 - The Customer page gets a **Tickets** tab, and its History links ticket numbers
   (`ServiceTimeline.jsx`, shared with the ticket page).
 - **Leads**: the lead drawer shows a "Bought online" note when the phone has online orders.
@@ -448,7 +503,10 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
   unknown product aliases, serial clash, product import.
 - `backend/tests/tickets.test.js`: logging (known and new customer), queue and Take race, who sees
   what, auto-assign picks the fewest open, manager assign, menu counts, call log and first
-  response, hold and resume move the due time, escalation fires once, kind change recalculates,
+  response, waiting stages pause and moving on moves the due time, pick-up stages need a partner,
+  stages set by hand vs by actions, the Pending view and stage filter, product details required
+  and checked, warranty prefill, editing item / fulfilment / payment, factories in settings,
+  escalation fires once, nature change recalculates,
   close rules, customer emails only when allowed (never the internal note) and unsubscribe,
   reopen window and follow-up, settings audit, no contacts in staff emails.
 
@@ -520,3 +578,19 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
   - Server: customer numbers (tickets, customers, lookups) also refuse Indian numbers starting with
     0 or 1, one digit ten times, or 1234567890 (`normalizeCustomerPhone`); leads keep the looser
     check.
+- **2026-12-16**: **Tickets like the team's old system.**
+  - 12 stages with a stage menu and progress strip. Packed Images Pending and Pending from customer
+    pause the time to resolve. Pick-up stages need a pick-up partner. A visit moves the ticket to
+    Assigned, and its report to Visited.
+  - Ticket from (Customer, Dealer / Retailer / MBO, Distributor).
+  - Product details: size, quantity, purchase and manufacture dates, invoice value, serial,
+    dealer, factory.
+  - Nature of complaint replaces the old kinds (Installation removed).
+  - Replacement and pick-up (solution, partner, SO number, dispatch), and payment.
+  - Factories in Service settings.
+  - Redesigned ticket page and New ticket form.
+  - Removed: on hold / resume (`waiting`, `waitingOn`).
+- **2026-12-16**: **Phone checks** in the customer form, warranty registration, online-order buyer,
+  shops, dealers, users, leads and care lines (shared `PhoneField`). Landlines whose area code
+  starts with 1 (011, 0172) are accepted. Searchable people pickers for assigning tickets and
+  sending visits.

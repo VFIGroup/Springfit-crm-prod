@@ -434,7 +434,7 @@ function RangePicker({ from, to, today, onChange }) {
   return (
     <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
       <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:flex sm:w-auto">
-        <input type="date" value={from} onChange={(event) => setFrom(event.target.value)} className={field} aria-label="From" />
+        <input type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} className={field} aria-label="From" />
         <span className="text-sm text-muted">to</span>
         <input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} className={field} aria-label="To" />
       </div>

@@ -1,3 +1,5 @@
+import { PhoneField } from '../../components/PhoneField'
+import { phoneOk } from '../../lib/phone'
 import { useMemo, useState } from 'react'
 import { useCreateDealer, useFieldPeople, useUpdateDealer } from '../../api/visits'
 import { CloseIcon, CrosshairIcon, MapPinIcon, TrashIcon } from '../../components/icons'
@@ -87,6 +89,10 @@ export function DealerDialog({ open, onClose, dealer, onSaved }) {
 
   const save = (event) => {
     event.preventDefault()
+    if (!phoneOk(form.phone, { optional: true })) {
+      setErrors({ phone: 'Check the phone number' })
+      return
+    }
     setErrors({})
     setProblem(null)
     const body = {
@@ -185,37 +191,49 @@ export function DealerDialog({ open, onClose, dealer, onSaved }) {
             {errors.assignedTo && <span className="text-[0.8125rem] text-rose-ink">{errors.assignedTo}</span>}
           </fieldset>
           <div className="grid grid-cols-2 gap-3">
-            <FormField id="dealer-contact" label="Owner or contact">
+            <FormField id="dealer-contact" label={<>Owner or contact <span className="font-normal text-muted">(optional)</span></>}>
               <Input id="dealer-contact" value={form.contactName} onChange={set('contactName')} />
             </FormField>
-            <FormField id="dealer-phone" label="Phone" error={errors.phone}>
-              <Input id="dealer-phone" type="tel" value={form.phone} onChange={set('phone')} />
-            </FormField>
-            <FormField id="dealer-email" label="Email" error={errors.email}>
+            <PhoneField
+              id="dealer-phone"
+              label="Phone"
+              optional
+              hint={null}
+              value={form.phone}
+              onChange={(value) => setForm((current) => ({ ...current, phone: value }))}
+              error={errors.phone}
+            />
+            <FormField id="dealer-email" label={<>Email <span className="font-normal text-muted">(optional)</span></>} error={errors.email}>
               <Input id="dealer-email" type="email" value={form.email} onChange={set('email')} />
             </FormField>
-            <FormField id="dealer-gstin" label="GSTIN" error={errors.gstin}>
-              <Input id="dealer-gstin" value={form.gstin} onChange={set('gstin')} />
+            <FormField id="dealer-gstin" label={<>GSTIN <span className="font-normal text-muted">(optional)</span></>} error={errors.gstin}>
+              <Input id="dealer-gstin" value={form.gstin} onChange={set('gstin')} maxLength={15} />
             </FormField>
           </div>
         </div>
 
         <div className="flex flex-col gap-3.5">
-          <FormField id="dealer-address" label="Address">
+          <FormField id="dealer-address" label={<>Address <span className="font-normal text-muted">(optional)</span></>}>
             <Textarea id="dealer-address" rows={2} value={form.address} onChange={set('address')} />
           </FormField>
           <div className="grid grid-cols-2 gap-3">
-            <FormField id="dealer-area" label="Area">
+            <FormField id="dealer-area" label={<>Area <span className="font-normal text-muted">(optional)</span></>}>
               <Input id="dealer-area" value={form.area} onChange={set('area')} />
             </FormField>
-            <FormField id="dealer-city" label="City">
+            <FormField id="dealer-city" label={<>City <span className="font-normal text-muted">(optional)</span></>}>
               <Input id="dealer-city" value={form.city} onChange={set('city')} />
             </FormField>
-            <FormField id="dealer-state" label="State">
+            <FormField id="dealer-state" label={<>State <span className="font-normal text-muted">(optional)</span></>}>
               <Input id="dealer-state" value={form.state} onChange={set('state')} />
             </FormField>
-            <FormField id="dealer-pincode" label="PIN code" error={errors.pincode}>
-              <Input id="dealer-pincode" inputMode="numeric" value={form.pincode} onChange={set('pincode')} />
+            <FormField id="dealer-pincode" label={<>PIN code <span className="font-normal text-muted">(optional)</span></>} error={errors.pincode ?? (form.pincode && !/^\d{6}$/.test(form.pincode) ? 'A PIN code has 6 digits' : null)}>
+              <Input
+                id="dealer-pincode"
+                inputMode="numeric"
+                maxLength={6}
+                value={form.pincode}
+                onChange={(event) => setForm((current) => ({ ...current, pincode: event.target.value.replace(/\D/g, '').slice(0, 6) }))}
+              />
             </FormField>
           </div>
           <div className="flex flex-col gap-2">

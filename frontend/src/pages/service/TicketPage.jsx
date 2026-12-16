@@ -1,12 +1,25 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { useTicket, useTicketAction, useUpdateTicket } from '../../api/service'
-import { PageHeader } from '../../components/PageHeader'
-import { AlertIcon, ChevronLeftIcon, FlagIcon, PhoneIcon, TicketIcon } from '../../components/icons'
+import { useTicket, useTicketAction } from '../../api/service'
+import {
+  AlertIcon,
+  BoxIcon,
+  CheckCircleIcon,
+  ChevronLeftIcon,
+  ClockIcon,
+  ContactIcon,
+  FileIcon,
+  FlagIcon,
+  NoteIcon,
+  PhoneIcon,
+  RouteIcon,
+  TagIcon,
+  TicketIcon,
+  UsersIcon,
+} from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
 import { Button } from '../../components/ui/Button'
 import { ButtonLink } from '../../components/ui/ButtonLink'
-import { Card } from '../../components/ui/Card'
 import { Checkbox } from '../../components/ui/Checkbox'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Select } from '../../components/ui/Select'
@@ -20,8 +33,19 @@ import { ContactReveal } from './ContactReveal'
 import { FilesUpload, OpenFileButton } from './FileUpload'
 import { ServiceTimeline } from './ServiceTimeline'
 import { spanLabel, useServiceLookups } from './serviceFormat'
-import { PriorityPill, SlaChip, TicketStatusPill } from './TicketBits'
-import { AssignTicketDialog, CloseTicketDialog, ReopenTicketDialog, WaitTicketDialog } from './TicketDialogs'
+import { PriorityPill, SlaChip } from './TicketBits'
+import { AssignTicketDialog, CloseTicketDialog, ReopenTicketDialog, StatusDialog } from './TicketDialogs'
+import {
+  ComplaintSection,
+  Detail,
+  DetailGrid,
+  FulfilmentSection,
+  PaymentSection,
+  ProductSection,
+  SectionCard,
+  StageMenu,
+  StageProgress,
+} from './TicketSections'
 import { TicketVisitCard } from './TicketVisitCard'
 
 /** One ticket: what's wrong, who it's for, how long is left, and everything done so far. */
@@ -43,15 +67,6 @@ export function TicketPage() {
   return <TicketView data={query.data} />
 }
 
-function Detail({ label, children }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <span className="text-[0.75rem] text-muted">{label}</span>
-      <span className="text-[0.875rem] break-words text-ink">{children}</span>
-    </div>
-  )
-}
-
 function TicketView({ data }) {
   const { ticket, customer, events, files, otherOpen, visit } = data
   const lookups = useServiceLookups()
@@ -59,8 +74,9 @@ function TicketView({ data }) {
   const toast = useToast()
   const action = useTicketAction()
   const now = useNow()
-  const [dialog, setDialog] = useState(null) // 'close' | 'wait' | 'assign' | 'reopen'
+  const [dialog, setDialog] = useState(null) // { kind: 'close' | 'assign' | 'reopen' | 'status', status? }
   const actions = ticket.actions
+  const open = (kind, extra) => setDialog({ kind, ...extra })
 
   const quick = (name, success) =>
     action.mutate(
@@ -71,210 +87,225 @@ function TicketView({ data }) {
       },
     )
 
-  // The one thing to do next, for the phone's bottom bar.
-  const primary = actions.take
-    ? { label: 'Take it', run: () => quick('take', 'Ticket is yours') }
-    : actions.resume
-      ? { label: 'Resume', run: () => quick('resume', 'Back in progress') }
-      : actions.close
-        ? { label: 'Close ticket', run: () => setDialog('close') }
-        : actions.reopen
-          ? { label: 'Reopen', run: () => setDialog('reopen') }
-          : actions.followUp
-            ? { label: 'Log a follow-up', run: () => navigate(`/tickets/new?customer=${customer?.id}&previous=${ticket.id}`) }
-            : null
-
-  const secondary = [
-    actions.assign && { key: 'assign', label: ticket.assignedTo ? 'Reassign' : 'Assign', run: () => setDialog('assign') },
-    actions.wait && { key: 'wait', label: 'Put on hold', run: () => setDialog('wait') },
+  // One main button; Close stays reachable whenever it's allowed.
+  const buttons = [
+    actions.take && { key: 'take', label: 'Take it', run: () => quick('take', 'Ticket is yours') },
+    actions.close && { key: 'close', label: 'Close ticket', run: () => open('close') },
+    actions.reopen && { key: 'reopen', label: 'Reopen', run: () => open('reopen') },
+    actions.followUp && { key: 'follow', label: 'Log a follow-up', run: () => navigate(`/tickets/new?customer=${customer?.id}&previous=${ticket.id}`) },
+    actions.assign && { key: 'assign', label: ticket.assignedTo ? 'Reassign' : 'Assign', run: () => open('assign') },
   ].filter(Boolean)
+  const [primary, ...secondary] = buttons
 
-  const sla = ticket.sla
-  const dueText = !ticket.isOpen
-    ? ticket.resolution?.closedAt && `Closed ${formatDateTime(ticket.resolution.closedAt)}`
-    : sla.paused
-      ? 'On hold: the clock is stopped'
-      : `Due ${formatDateTime(sla.dueAt)}`
+  const pickStage = (next) => {
+    if (next === ticket.status) return
+    if (next === '__close') open('close')
+    else open('status', { status: next })
+  }
+
+  const fromLabel = ticket.source && ticket.source !== 'customer' ? `From ${lookups.ticketSource(ticket.source)}` : null
 
   return (
     <div className="flex flex-col gap-5 pb-24 lg:pb-0">
-      <div className="flex flex-col gap-2">
+      {/* Header: what it is, where it stands, what to do */}
+      <div className="flex flex-col gap-3">
         <Link to="/tickets" className={cn('flex w-fit items-center gap-1 text-[0.8125rem] font-semibold text-muted hover:text-ink', focusRing)}>
           <ChevronLeftIcon size={16} /> Tickets
         </Link>
-        <PageHeader
-          title={ticket.subject}
-          eyebrow={[ticket.number, lookups.brand(ticket.brand), lookups.ticketCategory(ticket.category)].join(' · ')}
-          badge={
-            <span className="flex flex-wrap items-center gap-1.5">
-              <TicketStatusPill ticket={ticket} size="md" />
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <p className="flex flex-wrap items-center gap-x-2 text-[0.8125rem] font-semibold text-muted">
+              <span className="text-ink-2 tabular-nums">{ticket.number}</span>
+              <span aria-hidden="true">·</span>
+              <span>{lookups.brand(ticket.brand)}</span>
+              <span aria-hidden="true">·</span>
+              <span>{lookups.ticketCategory(ticket.category)}</span>
+              {fromLabel && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{fromLabel}</span>
+                </>
+              )}
+            </p>
+            <h1 className="text-[1.5rem] leading-tight font-bold tracking-tight text-ink sm:text-[1.75rem]">{ticket.subject}</h1>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <StageMenu
+                ticket={ticket}
+                canChange={Boolean(actions.status)}
+                canClose={Boolean(actions.close)}
+                onPick={pickStage}
+                className="w-full sm:w-auto"
+              />
+              <SlaChip ticket={ticket} now={now} className="py-1.5 text-[0.8125rem]" />
               <PriorityPill priority={ticket.priority} size="md" />
-              <SlaChip ticket={ticket} now={now} className="py-1 text-[0.8125rem]" />
               {ticket.escalated && ticket.isOpen && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-rose px-2 py-1 text-[0.8125rem] font-semibold text-rose-ink"><FlagIcon size={13} /> Escalated</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-rose px-2.5 py-1.5 text-[0.8125rem] font-semibold text-rose-ink"><FlagIcon size={13} /> Escalated</span>
               )}
-            </span>
-          }
-          actions={
-            (primary || secondary.length > 0) && (
-              <div className="hidden flex-wrap gap-2 lg:flex">
-                {secondary.map((item) => <Button key={item.key} variant="secondary" onClick={item.run}>{item.label}</Button>)}
-                {primary && <Button onClick={primary.run} loading={action.isPending}>{primary.label}</Button>}
-              </div>
-            )
-          }
-        />
-      </div>
-
-      {otherOpen.length > 0 && (
-        <p className="rounded-control bg-sun/50 px-4 py-2.5 text-[0.84375rem] text-sun-ink">
-          This customer has {otherOpen.length === 1 ? 'another open ticket' : `${otherOpen.length} other open tickets`}:{' '}
-          {otherOpen.map((other, index) => (
-            <span key={other.id}>
-              {index > 0 && ', '}
-              <Link to={`/tickets/${other.id}`} className="font-semibold underline tabular-nums">{other.number}</Link>
-            </span>
-          ))}
-        </p>
-      )}
-
-      <div className="grid items-start gap-5 lg:grid-cols-[22rem_1fr]">
-        <div className="flex flex-col gap-5">
-          {customer && (
-            <Card className="gap-4 px-5 py-5">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h2 className="text-[0.9375rem] font-bold">{customer.name}</h2>
-                  <p className="text-[0.78125rem] text-muted">{customer.code}</p>
-                </div>
-                <Link to={`/customers/${customer.id}`} className="text-[0.8125rem] font-semibold text-accent-ink hover:underline">Customer page</Link>
-              </div>
-              <ContactReveal customer={customer} />
-            </Card>
-          )}
-          <Card className="gap-4 px-5 py-5">
-            <h2 className="text-[0.9375rem] font-bold">Details</h2>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-3.5">
-              <Detail label="With">{ticket.assignedTo?.name ?? <span className="text-muted">Team queue{ticket.team ? ` · ${ticket.team.name}` : ''}</span>}</Detail>
-              <Detail label="Time">{dueText}</Detail>
-              <Detail label="Product">
-                {ticket.warranty?.id ? (
-                  <>
-                    {ticket.warranty.product || ticket.product}
-                    <span className="block text-[0.75rem] text-muted">{[ticket.warranty.code, ticket.warranty.serialNo].filter(Boolean).join(' · ')}</span>
-                  </>
-                ) : (
-                  ticket.product || <span className="text-muted">Not given</span>
-                )}
-              </Detail>
-              <Detail label="Came by">{lookups.ticketChannel(ticket.channel)}</Detail>
-              <Detail label="Logged">
-                {formatDateTime(ticket.createdAt)}
-                {ticket.createdBy && <span className="block text-[0.75rem] text-muted">by {ticket.createdBy.name}</span>}
-              </Detail>
-              <Detail label="First response">
-                {sla.firstResponseAt ? (
-                  <>
-                    {formatRelativeTime(sla.firstResponseAt)}
-                    {sla.firstResponseDueAt && new Date(sla.firstResponseAt) > new Date(sla.firstResponseDueAt) && <span className="block text-[0.75rem] text-rose-ink">Later than the target</span>}
-                  </>
-                ) : sla.firstResponseDueAt && ticket.isOpen ? (
-                  <span className={cn(new Date(sla.firstResponseDueAt).getTime() < now ? 'text-rose-ink' : 'text-ink-2')}>
-                    {new Date(sla.firstResponseDueAt).getTime() < now ? `Call them: ${spanLabel(now - new Date(sla.firstResponseDueAt).getTime())} late` : `Call within ${spanLabel(new Date(sla.firstResponseDueAt).getTime() - now)}`}
-                  </span>
-                ) : (
-                  <span className="text-muted">—</span>
-                )}
-              </Detail>
-              {ticket.previousTicket && (
-                <Detail label="Follows">
-                  <Link to={`/tickets/${ticket.previousTicket.id}`} className="font-semibold text-accent-ink underline tabular-nums">{ticket.previousTicket.number}</Link>
-                </Detail>
-              )}
-              {ticket.reopenCount > 0 && <Detail label="Reopened">{ticket.reopenCount === 1 ? 'Once' : `${ticket.reopenCount} times`}</Detail>}
+              <span className="text-[0.8125rem] text-muted">
+                {ticket.assignedTo ? <>With <span className="font-semibold text-ink-2">{ticket.assignedTo.name}</span></> : `In the ${ticket.team?.name ?? 'team'} queue`}
+              </span>
             </div>
-            {actions.edit && <EditBits ticket={ticket} />}
-          </Card>
-          <TicketVisitCard ticket={ticket} visit={visit} canInspect={Boolean(actions.inspect)} />
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-5">
-          {(ticket.description || ticket.resolution) && (
-            <Card className="gap-3 px-5 py-5">
-              {ticket.description && <p className="text-[0.9375rem] break-words whitespace-pre-line text-ink">{ticket.description}</p>}
-              {ticket.resolution && (
-                <div className={cn('flex flex-col gap-2 rounded-control bg-page px-4 py-3', ticket.description && 'mt-1')}>
-                  <p className="text-[0.84375rem] font-semibold">
-                    {lookups.resolution(ticket.resolution.code)}
-                    {ticket.resolution.closedBy && <span className="font-normal text-muted"> · {ticket.resolution.closedBy.name}</span>}
-                  </p>
-                  {ticket.resolution.note && <p className="text-[0.84375rem] whitespace-pre-line text-ink-2">{ticket.resolution.note}</p>}
-                  {ticket.resolution.customerMessage && (
-                    <p className="border-t border-line-soft pt-2 text-[0.8125rem] whitespace-pre-line text-muted">
-                      <span className="font-semibold text-ink-2">Told the customer: </span>
-                      {ticket.resolution.customerMessage}
-                    </p>
-                  )}
-                </div>
-              )}
-            </Card>
+          </div>
+          {buttons.length > 0 && (
+            <div className="hidden flex-wrap gap-2 lg:flex">
+              {secondary.map((item) => <Button key={item.key} variant="secondary" onClick={item.run}>{item.label}</Button>)}
+              <Button onClick={primary.run} loading={action.isPending}>{primary.label}</Button>
+            </div>
           )}
-
-          <Card className="gap-4 px-5 py-5">
-            <h2 className="text-[0.9375rem] font-bold">Photos and files</h2>
-            {files.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {files.map((file) => <OpenFileButton key={file.id} fileId={file.id}>{file.name || (file.mime === 'application/pdf' ? 'PDF' : 'Photo')}</OpenFileButton>)}
-              </div>
-            )}
-            {actions.attach && <AddFiles ticket={ticket} />}
-          </Card>
-
-          <Card className="gap-4 px-5 py-5">
-            <h2 className="text-[0.9375rem] font-bold">Timeline</h2>
-            {actions.note && <Composer ticket={ticket} customer={customer} />}
-            <ServiceTimeline events={events} />
-          </Card>
         </div>
       </div>
 
-      {(primary || secondary.length > 0) && (
+      <StageProgress ticket={ticket} events={events} />
+
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        {/* Main: the case itself */}
+        <div className="flex min-w-0 flex-col gap-5">
+          {ticket.resolution && <ResolutionCard ticket={ticket} />}
+          <ComplaintSection key={`c-${ticket.lastActivityAt}`} ticket={ticket} canEdit={Boolean(actions.edit)} icon={NoteIcon} />
+          <ProductSection key={`p-${ticket.lastActivityAt}`} ticket={ticket} canEdit={Boolean(actions.edit)} icon={BoxIcon} />
+          <FulfilmentSection key={`f-${ticket.lastActivityAt}`} ticket={ticket} canEdit={Boolean(actions.edit)} icon={RouteIcon} />
+          <PaymentSection key={`m-${ticket.lastActivityAt}`} ticket={ticket} canEdit={Boolean(actions.edit)} icon={TagIcon} />
+          <SectionCard icon={ClockIcon} title="Timeline" aside={`${events.length} ${events.length === 1 ? 'entry' : 'entries'}`}>
+            <div className="flex flex-col gap-5">
+              {actions.note && <Composer ticket={ticket} customer={customer} />}
+              <ServiceTimeline events={events} />
+            </div>
+          </SectionCard>
+        </div>
+
+        {/* Side: who, with whom, visit, files */}
+        <div className="flex min-w-0 flex-col gap-5">
+          {customer && (
+            <SectionCard
+              icon={ContactIcon}
+              title={customer.name}
+              aside={customer.code}
+              action={<Link to={`/customers/${customer.id}`} className="flex-none text-[0.8125rem] font-semibold text-accent-ink hover:underline">Open</Link>}
+            >
+              <div className="flex flex-col gap-3">
+                {otherOpen.length > 0 && (
+                  <p className="rounded-xl bg-sun/60 px-3 py-2 text-[0.8125rem] text-sun-ink">
+                    {otherOpen.length === 1 ? 'Another open ticket' : `${otherOpen.length} other open tickets`}:{' '}
+                    {otherOpen.map((other, index) => (
+                      <span key={other.id}>
+                        {index > 0 && ', '}
+                        <Link to={`/tickets/${other.id}`} className="font-semibold underline tabular-nums">{other.number}</Link>
+                      </span>
+                    ))}
+                  </p>
+                )}
+                <ContactReveal customer={customer} />
+              </div>
+            </SectionCard>
+          )}
+          <AssignmentCard ticket={ticket} now={now} />
+          <TicketVisitCard ticket={ticket} visit={visit} canInspect={Boolean(actions.inspect)} />
+          <SectionCard icon={FileIcon} title="Photos and files" aside={files.length ? String(files.length) : undefined}>
+            <div className="flex flex-col gap-3">
+              {files.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {files.map((file) => <OpenFileButton key={file.id} fileId={file.id}>{file.name || (file.mime === 'application/pdf' ? 'PDF' : 'Photo')}</OpenFileButton>)}
+                </div>
+              ) : (
+                <p className="text-[0.8125rem] text-muted">Add photos of the product, the invoice or the packing.</p>
+              )}
+              {actions.attach && <AddFiles ticket={ticket} />}
+            </div>
+          </SectionCard>
+        </div>
+      </div>
+
+      {buttons.length > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-20 flex gap-2 border-t border-line-soft bg-surface/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
-          {secondary.map((item) => <Button key={item.key} variant="secondary" className="flex-1 px-3" onClick={item.run}>{item.label}</Button>)}
-          {primary && <Button className="flex-1 px-3" onClick={primary.run} loading={action.isPending}>{primary.label}</Button>}
+          {secondary.slice(0, 1).map((item) => <Button key={item.key} variant="secondary" className="min-h-11 flex-1 px-3" onClick={item.run}>{item.label}</Button>)}
+          <Button className="min-h-11 flex-1 px-3" onClick={primary.run} loading={action.isPending}>{primary.label}</Button>
         </div>
       )}
 
-      {dialog === 'close' && <CloseTicketDialog ticket={ticket} customer={customer} onClose={() => setDialog(null)} />}
-      {dialog === 'wait' && <WaitTicketDialog ticket={ticket} onClose={() => setDialog(null)} />}
-      {dialog === 'assign' && <AssignTicketDialog ticket={ticket} onClose={() => setDialog(null)} />}
-      {dialog === 'reopen' && <ReopenTicketDialog ticket={ticket} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'close' && <CloseTicketDialog ticket={ticket} customer={customer} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'status' && <StatusDialog ticket={ticket} status={dialog.status} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'assign' && <AssignTicketDialog ticket={ticket} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'reopen' && <ReopenTicketDialog ticket={ticket} onClose={() => setDialog(null)} />}
     </div>
   )
 }
 
-/** Priority and kind, changed in place by whoever handles the ticket. */
-function EditBits({ ticket }) {
+function ResolutionCard({ ticket }) {
   const lookups = useServiceLookups()
-  const update = useUpdateTicket()
-  const toast = useToast()
-  const change = (field, value) =>
-    update.mutate(
-      { id: ticket.id, [field]: value },
-      {
-        onSuccess: () => toast.success(field === 'category' ? 'Kind changed: time to resolve updated' : 'Priority changed', ticket.number),
-        onError: (error) => toast.error('Couldn’t change it', error.message),
-      },
-    )
+  const { resolution } = ticket
   return (
-    <div className="grid grid-cols-2 gap-3 border-t border-line-soft pt-4">
-      <Select variant="filter" aria-label="Priority" value={ticket.priority} onChange={(event) => change('priority', event.target.value)} disabled={update.isPending} className="h-10 text-[0.8125rem]">
-        {(lookups.config?.ticketPriorities ?? []).map((item) => <option key={item.key} value={item.key}>{item.label} priority</option>)}
-      </Select>
-      <Select variant="filter" aria-label="Kind" value={ticket.category} onChange={(event) => change('category', event.target.value)} disabled={update.isPending} className="h-10 text-[0.8125rem]">
-        {(lookups.config?.ticketCategories ?? []).map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
-      </Select>
+    <div className="flex flex-col gap-2 rounded-section border border-mint-ink/20 bg-mint/50 px-5 py-4">
+      <p className="flex flex-wrap items-center gap-2 text-[0.9375rem] font-bold text-mint-ink">
+        <CheckCircleIcon size={18} /> Closed: {lookups.resolution(resolution.code)}
+        <span className="text-[0.8125rem] font-normal text-ink-2">
+          {resolution.closedBy && `by ${resolution.closedBy.name} · `}
+          {formatDateTime(resolution.closedAt)}
+        </span>
+      </p>
+      {resolution.note && <p className="text-[0.875rem] whitespace-pre-line text-ink">{resolution.note}</p>}
+      {resolution.customerMessage && (
+        <p className="border-t border-mint-ink/15 pt-2 text-[0.8125rem] whitespace-pre-line text-ink-2">
+          <span className="font-semibold">Told the customer: </span>
+          {resolution.customerMessage}
+        </p>
+      )}
     </div>
+  )
+}
+
+/** Who has it, since when, who logged it, first response and time left: in one place. */
+function AssignmentCard({ ticket, now }) {
+  const lookups = useServiceLookups()
+  const sla = ticket.sla
+  const firstDue = sla.firstResponseDueAt && new Date(sla.firstResponseDueAt).getTime()
+  return (
+    <SectionCard icon={UsersIcon} title="Assignment">
+      <DetailGrid className="sm:grid-cols-1">
+        <Detail label="With">
+          {ticket.assignedTo ? (
+            <>
+              {ticket.assignedTo.name}
+              {ticket.assignedAt && <span className="block text-[0.75rem] text-muted">since {formatDateTime(ticket.assignedAt)}</span>}
+            </>
+          ) : (
+            <span className="text-muted">Nobody yet: in the {ticket.team?.name ?? 'team'} queue</span>
+          )}
+        </Detail>
+        <Detail label={ticket.isOpen ? (sla.paused ? 'Time to resolve' : 'Due') : 'Time to resolve'}>
+          {!ticket.isOpen
+            ? sla.met === null
+              ? 'Not counted'
+              : sla.met
+                ? 'Closed in time'
+                : 'Closed late'
+            : sla.paused
+              ? `Paused while ${lookups.ticketStatus(ticket.status).label.toLowerCase()}`
+              : formatDateTime(sla.dueAt)}
+        </Detail>
+        <Detail label="First response">
+          {sla.firstResponseAt ? (
+            <>
+              {formatRelativeTime(sla.firstResponseAt)}
+              {firstDue && new Date(sla.firstResponseAt).getTime() > firstDue && <span className="block text-[0.75rem] text-rose-ink">Later than the target</span>}
+            </>
+          ) : firstDue && ticket.isOpen ? (
+            <span className={cn(firstDue < now ? 'text-rose-ink' : 'text-ink-2')}>
+              {firstDue < now ? `Call them: ${spanLabel(now - firstDue)} late` : `Call within ${spanLabel(firstDue - now)}`}
+            </span>
+          ) : null}
+        </Detail>
+        <Detail label="Logged">
+          {formatDateTime(ticket.createdAt)}
+          {ticket.createdBy && <span className="block text-[0.75rem] text-muted">by {ticket.createdBy.name}</span>}
+        </Detail>
+        {ticket.previousTicket && (
+          <Detail label="Follows">
+            <Link to={`/tickets/${ticket.previousTicket.id}`} className="font-semibold text-accent-ink underline tabular-nums">{ticket.previousTicket.number}</Link>
+          </Detail>
+        )}
+        {ticket.reopenCount > 0 && <Detail label="Reopened">{ticket.reopenCount === 1 ? 'Once' : `${ticket.reopenCount} times`}</Detail>}
+      </DetailGrid>
+    </SectionCard>
   )
 }
 
@@ -334,7 +365,7 @@ function Composer({ ticket, customer }) {
     </button>
   )
   return (
-    <div className="flex flex-col gap-3 rounded-control border border-line p-3">
+    <div className="flex flex-col gap-3 border-b border-line-soft pb-5">
       <div role="tablist" aria-label="Add to the timeline" className="flex w-fit gap-1 rounded-xl bg-page p-1">
         {tab('note', 'Note', TicketIcon)}
         {tab('call', 'Call', PhoneIcon)}

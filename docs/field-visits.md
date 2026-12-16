@@ -372,3 +372,7 @@ public: never commit real dealer contacts, staff lists or uploaded plans.
 - **2026-12-14**: Dealer types are Partner / Exclusive partner; distributors removed. 469 dealers
   imported. Searchable dropdowns (`SearchSelect`).
 - **2026-12-13**: Field visits module: dealers, beat plans, My day with photo check-ins, team map.
+- **2026-12-16**: Sending a ticket for a visit moves the ticket to the **Assigned** stage, and the
+  report moves it to **Visited**. The field app shows the ticket's stage, product size, quantity,
+  purchase date and serial. The "Send for a visit" person picker is searchable, the day is limited
+  to 90 days ahead, and errors show under each field.

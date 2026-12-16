@@ -1,3 +1,4 @@
+import { phoneInput } from '../../../lib/phone'
 import { FormField } from '../../../components/ui/FormField'
 import { Input } from '../../../components/ui/Input'
 import { Select } from '../../../components/ui/Select'
@@ -96,8 +97,10 @@ export function UserFormFields({ idPrefix, values, onChange, errors, roles, team
         <Input
           id={id('phone')}
           type="tel"
+          inputMode="tel"
+          maxLength={20}
           value={values.phone}
-          onChange={text('phone')}
+          onChange={(event) => onChange({ phone: phoneInput(event.target.value) })}
           autoComplete="off"
           placeholder="+91 98765 43210"
           {...fieldA11y(id('phone'), errors.phone)}

@@ -1,14 +1,19 @@
 import { z } from 'zod';
 import {
+  PAYMENT_MODE_KEYS,
+  PICKUP_PARTNER_KEYS,
   SERVICE_BRAND_KEYS,
   TICKET_ASSIGN_MODES,
   TICKET_CALL_OUTCOME_KEYS,
   TICKET_CATEGORY_KEYS,
   TICKET_CHANNEL_KEYS,
+  TICKET_MANUAL_STATUSES,
   TICKET_PRIORITY_KEYS,
   TICKET_RESOLUTION_KEYS,
+  TICKET_SOLUTION_KEYS,
+  TICKET_SOURCE_KEYS,
+  TICKET_STATUSES,
   TICKET_VIEWS,
-  TICKET_WAITING_ON_KEYS,
 } from '#constants/service.js';
 import { customerFields } from '#modules/customer/customer.validation.js';
 import { atLeastOneField, idParams, objectId, paginationQuery } from '#utils/validation.js';
@@ -18,6 +23,45 @@ const fileIds = z.array(objectId('File id')).max(12, 'Up to 12 files');
 
 export const ticketIdSchema = { params: idParams('Ticket id') };
 
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a date');
+const optionalDay = z.union([day, z.null(), z.literal('').transform(() => null)]);
+const rupees = z.coerce
+  .number({ error: 'Enter an amount' })
+  .min(0, 'Can’t be negative')
+  .max(10_000_000, 'Check the amount');
+const optionalRupees = z.union([rupees, z.null(), z.literal('').transform(() => null)]);
+const choice = (keys) => z.union([z.enum(keys), z.null(), z.literal('').transform(() => null)]);
+
+/** The product details. On create, quantity and the purchase date are required. */
+const itemFields = {
+  size: text(60).optional(),
+  quantity: z.coerce
+    .number({ error: 'Enter the quantity' })
+    .int('Whole numbers only')
+    .min(1, 'At least 1')
+    .max(999),
+  // Required (checked in the service): it can come from the linked warranty instead.
+  purchaseDay: day.optional(),
+  manufactureDay: optionalDay.optional(),
+  invoiceValue: optionalRupees.optional(),
+  serialNo: text(60).optional(),
+  dealerName: text(160).optional(),
+  factory: text(80).optional(),
+};
+const fulfilmentFields = {
+  solution: choice(TICKET_SOLUTION_KEYS).optional(),
+  pickupPartner: choice(PICKUP_PARTNER_KEYS).optional(),
+  pickupDetails: text(1000).optional(),
+  newProductInfo: text(1000).optional(),
+  newSoNumber: text(60).optional(),
+  dispatchDetails: text(1000).optional(),
+};
+const paymentFields = {
+  paidOn: optionalDay.optional(),
+  mode: choice(PAYMENT_MODE_KEYS).optional(),
+  amount: optionalRupees.optional(),
+};
+
 export const listTicketsSchema = {
   query: z.object({
     ...paginationQuery,
@@ -25,6 +69,7 @@ export const listTicketsSchema = {
     q: text(80).optional(),
     brand: z.enum(SERVICE_BRAND_KEYS).optional(),
     category: z.enum(TICKET_CATEGORY_KEYS).optional(),
+    status: z.enum(Object.values(TICKET_STATUSES)).optional(),
     customer: objectId('Customer id').optional(),
     assignedTo: objectId('User id').optional(),
   }),
@@ -38,7 +83,9 @@ export const createTicketSchema = {
       brand: z.enum(SERVICE_BRAND_KEYS).optional(),
       warrantyId: objectId('Warranty id').optional(),
       product: text(160).optional(),
-      category: z.enum(TICKET_CATEGORY_KEYS),
+      source: z.enum(TICKET_SOURCE_KEYS).default('customer'),
+      item: z.object(itemFields, { error: 'Add the product details' }),
+      category: z.enum(TICKET_CATEGORY_KEYS, { error: 'Pick the nature of complaint' }),
       channel: z.enum(TICKET_CHANNEL_KEYS),
       priority: z.enum(TICKET_PRIORITY_KEYS).default('normal'),
       subject: text(160).min(3, 'Say in a few words what it’s about'),
@@ -60,9 +107,16 @@ export const updateTicketSchema = {
     z.object({
       priority: z.enum(TICKET_PRIORITY_KEYS).optional(),
       category: z.enum(TICKET_CATEGORY_KEYS).optional(),
-      subject: text(160).min(3).optional(),
+      channel: z.enum(TICKET_CHANNEL_KEYS).optional(),
+      source: z.enum(TICKET_SOURCE_KEYS).optional(),
+      brand: z.enum(SERVICE_BRAND_KEYS).optional(),
+      product: text(160).optional(),
+      subject: text(160).min(3, 'Say in a few words what it’s about').optional(),
       description: text(4000).optional(),
       warrantyId: z.union([objectId('Warranty id'), z.null()]).optional(),
+      item: z.object(itemFields).partial().optional(),
+      fulfilment: z.object(fulfilmentFields).optional(),
+      payment: z.object(paymentFields).optional(),
     }),
   ),
 };
@@ -91,17 +145,15 @@ export const noteSchema = {
     }),
 };
 
-export const waitSchema = {
+/** Move the ticket to another stage (New, Closed and Reopened are set by their own actions). */
+export const statusSchema = {
   params: idParams('Ticket id'),
   body: z.object({
-    waitingOn: z.enum(TICKET_WAITING_ON_KEYS.filter((key) => key !== 'claim')),
-    note: text(1000).min(3, 'Say what you’re waiting for'),
+    status: z.enum(TICKET_MANUAL_STATUSES, { error: 'Pick a stage' }),
+    note: text(1000).optional(),
+    pickupPartner: z.enum(PICKUP_PARTNER_KEYS).optional(),
+    pickupDetails: text(1000).optional(),
   }),
-};
-
-export const resumeSchema = {
-  params: idParams('Ticket id'),
-  body: z.object({ note: text(1000).optional() }),
 };
 
 export const closeSchema = {

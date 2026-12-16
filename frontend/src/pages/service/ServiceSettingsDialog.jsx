@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useTeams } from '../../api/org'
 import { useSaveServiceSettings, useServiceSettings } from '../../api/service'
+import { PhoneField } from '../../components/PhoneField'
+import { CloseIcon, PlusIcon } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
@@ -10,6 +12,7 @@ import { Input } from '../../components/ui/Input'
 import { Select } from '../../components/ui/Select'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { Switch } from '../../components/ui/Switch'
+import { phoneOk } from '../../lib/phone'
 import { useServiceLookups } from './serviceFormat'
 
 const whole = (value) => value.replace(/\D/g, '').slice(0, 3)
@@ -35,6 +38,7 @@ const initialForm = (data, brands) => ({
   reopenWindowDays: String(data.reopenWindowDays),
   brandTeams: { ...data.brandTeams },
   careLines: Object.fromEntries(brands.map((brand) => [brand.key, { phone: data.careLines[brand.key]?.phone ?? '', email: data.careLines[brand.key]?.email ?? '' }])),
+  factories: [...(data.factories ?? [])],
 })
 
 function SettingsForm({ settings, brands, categories, onClose }) {
@@ -43,6 +47,14 @@ function SettingsForm({ settings, brands, categories, onClose }) {
   const toast = useToast()
   const [form, setForm] = useState(() => initialForm(settings, brands))
   const [problem, setProblem] = useState(null)
+  const [newFactory, setNewFactory] = useState('')
+  const addFactory = () => {
+    const name = newFactory.trim()
+    if (name.length < 2 || form.factories.some((item) => item.toLowerCase() === name.toLowerCase())) return
+    setForm((c) => ({ ...c, factories: [...c.factories, name] }))
+    setNewFactory('')
+  }
+  const carePhonesOk = brands.every((brand) => phoneOk(form.careLines[brand.key]?.phone ?? '', { optional: true, tollFree: true }))
 
   const queueTeams = (teams.data ?? []).filter((team) => team.isActive !== false && team.kind !== 'ivr_desk')
 
@@ -57,6 +69,7 @@ function SettingsForm({ settings, brands, categories, onClose }) {
         reopenWindowDays: Number(form.reopenWindowDays) || 1,
         brandTeams: Object.fromEntries(brands.map((brand) => [brand.key, form.brandTeams[brand.key] || null])),
         careLines: form.careLines,
+        factories: form.factories,
       },
       {
         onSuccess: () => {
@@ -77,7 +90,7 @@ function SettingsForm({ settings, brands, categories, onClose }) {
       size="lg"
       busy={save.isPending}
       dismissOnBackdrop={false}
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="service-settings" loading={save.isPending}>Save</Button></>}
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="service-settings" loading={save.isPending} disabled={!carePhonesOk || form.factories.length === 0}>Save</Button></>}
     >
       <form id="service-settings" onSubmit={submit} noValidate className="flex flex-col gap-6">
           {problem && <Alert>{problem}</Alert>}
@@ -92,7 +105,7 @@ function SettingsForm({ settings, brands, categories, onClose }) {
 
           <section className="flex flex-col gap-3">
             <h3 className="text-[0.875rem] font-semibold">Time to resolve, in hours</h3>
-            <p className="-mt-2 text-[0.78125rem] text-muted">Counted round the clock. It stops while a ticket is on hold. Overdue tickets are escalated to service managers.</p>
+            <p className="-mt-2 text-[0.78125rem] text-muted">Counted round the clock. It pauses while a ticket waits for packed images or for the customer. Overdue tickets are escalated to service managers.</p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {categories.map((category) => (
                 <FormField key={category.key} id={`sla-${category.key}`} label={category.label}>
@@ -111,6 +124,46 @@ function SettingsForm({ settings, brands, categories, onClose }) {
           </section>
 
           <section className="flex flex-col gap-3">
+            <h3 className="text-[0.875rem] font-semibold">Factories</h3>
+            <p className="-mt-2 text-[0.78125rem] text-muted">Picked on a ticket’s product details. Keep at least one.</p>
+            <ul className="flex flex-wrap gap-2">
+              {form.factories.map((name) => (
+                <li key={name} className="flex items-center gap-1 rounded-full border border-line bg-page py-1 pr-1 pl-3 text-[0.8125rem] font-semibold">
+                  {name}
+                  <button
+                    type="button"
+                    onClick={() => setForm((c) => ({ ...c, factories: c.factories.filter((item) => item !== name) }))}
+                    disabled={form.factories.length === 1}
+                    aria-label={`Remove ${name}`}
+                    className="flex size-6 cursor-pointer items-center justify-center rounded-full text-muted hover:bg-surface hover:text-rose-ink disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <CloseIcon size={13} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="flex gap-2">
+              <Input
+                aria-label="New factory"
+                placeholder="e.g. VFI - Bhiwadi"
+                value={newFactory}
+                maxLength={80}
+                onChange={(event) => setNewFactory(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    addFactory()
+                  }
+                }}
+                className="max-w-xs"
+              />
+              <Button variant="secondary" onClick={addFactory} disabled={newFactory.trim().length < 2}>
+                <PlusIcon size={16} /> Add
+              </Button>
+            </div>
+          </section>
+
+          <section className="flex flex-col gap-3">
             <h3 className="text-[0.875rem] font-semibold">Queues and care lines per brand</h3>
             <p className="-mt-2 text-[0.78125rem] text-muted">New unassigned tickets wait in the brand’s team queue. Care lines (company numbers) are shown at the bottom of customer emails.</p>
             <ul className="flex flex-col gap-4">
@@ -122,9 +175,16 @@ function SettingsForm({ settings, brands, categories, onClose }) {
                       {queueTeams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
                     </Select>
                   </FormField>
-                  <FormField id={`care-phone-${brand.key}`} label="Care phone">
-                    <Input id={`care-phone-${brand.key}`} type="tel" value={form.careLines[brand.key]?.phone ?? ''} onChange={(event) => setForm((c) => ({ ...c, careLines: { ...c.careLines, [brand.key]: { ...c.careLines[brand.key], phone: event.target.value } } }))} />
-                  </FormField>
+                  <PhoneField
+                    id={`care-phone-${brand.key}`}
+                    label="Care phone"
+                    optional
+                    tollFree
+                    hint={null}
+                    placeholder="1800 123 4567"
+                    value={form.careLines[brand.key]?.phone ?? ''}
+                    onChange={(value) => setForm((c) => ({ ...c, careLines: { ...c.careLines, [brand.key]: { ...c.careLines[brand.key], phone: value } } }))}
+                  />
                   <FormField id={`care-email-${brand.key}`} label="Care email">
                     <Input id={`care-email-${brand.key}`} type="email" value={form.careLines[brand.key]?.email ?? ''} onChange={(event) => setForm((c) => ({ ...c, careLines: { ...c.careLines, [brand.key]: { ...c.careLines[brand.key], email: event.target.value } } }))} />
                   </FormField>

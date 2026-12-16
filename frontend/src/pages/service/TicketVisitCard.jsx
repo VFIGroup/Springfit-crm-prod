@@ -4,17 +4,17 @@ import { MapPinIcon } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
-import { Card } from '../../components/ui/Card'
 import { Dialog } from '../../components/ui/Dialog'
 import { FormField } from '../../components/ui/FormField'
 import { Input } from '../../components/ui/Input'
 import { Pill } from '../../components/ui/Pill'
-import { Select } from '../../components/ui/Select'
+import { SearchSelect } from '../../components/ui/SearchSelect'
 import { Textarea } from '../../components/ui/Textarea'
 import { formatDateTime } from '../../lib/format'
 import { ReasonDialog } from '../visits/ReasonDialog'
 import { INSPECTION_OUTCOMES, TICKET_VISIT_STATUS } from '../visits/ticketVisitFormat'
-import { formatDay, todayIST } from './serviceFormat'
+import { addDays, formatDay, todayIST } from './serviceFormat'
+import { SectionCard } from './TicketSections'
 
 const STATUS = TICKET_VISIT_STATUS
 const OUTCOMES = Object.fromEntries(INSPECTION_OUTCOMES.map((outcome) => [outcome.key, outcome]))
@@ -32,13 +32,12 @@ export function TicketVisitCard({ ticket, visit, canInspect }) {
   const movable = visit && ['planned', 'missed'].includes(visit.status)
 
   return (
-    <Card className="gap-4 px-5 py-5">
-      <div className="flex items-start justify-between gap-3">
-        <h2 className="flex items-center gap-2 text-[0.9375rem] font-bold">
-          <MapPinIcon size={17} className="text-muted" /> Inspection visit
-        </h2>
-        {visit && <Pill size="sm" tone={STATUS[visit.status]?.tone}>{STATUS[visit.status]?.label ?? visit.status}</Pill>}
-      </div>
+    <SectionCard
+      icon={MapPinIcon}
+      title="Inspection visit"
+      action={visit && <Pill size="sm" tone={STATUS[visit.status]?.tone}>{STATUS[visit.status]?.label ?? visit.status}</Pill>}
+    >
+      <div className="flex flex-col gap-4">
 
       {!visit ? (
         <p className="text-[0.84375rem] text-muted">Send a field executive to the customer to see the problem and report back with photos.</p>
@@ -101,7 +100,8 @@ export function TicketVisitCard({ ticket, visit, canInspect }) {
           }}
         />
       )}
-    </Card>
+      </div>
+    </SectionCard>
   )
 }
 
@@ -115,7 +115,9 @@ function VisitDialog({ ticket, visit, onClose }) {
   const [plannedDate, setPlannedDate] = useState(visit?.status === 'planned' ? visit.plannedDate : today)
   const [note, setNote] = useState('')
   const [problem, setProblem] = useState(null)
+  const [errors, setErrors] = useState({})
   const moving = Boolean(visit)
+  const lastDay = addDays(today, 90)
   const list = people.data ?? []
 
   const save = () => {
@@ -130,7 +132,10 @@ function VisitDialog({ ticket, visit, onClose }) {
           toast.success(moving ? 'Visit moved' : 'Visit planned', ticket.number)
           onClose()
         },
-        onError: (error) => setProblem(error.message),
+        onError: (error) => {
+          setErrors(error.fieldErrors ?? {})
+          if (error.code !== 'VALIDATION_ERROR' || !error.details?.length) setProblem(error.message)
+        },
       },
     )
   }
@@ -143,22 +148,30 @@ function VisitDialog({ ticket, visit, onClose }) {
       description={moving ? undefined : 'The field executive gets it in their app with the customer’s address, and hears about every update on this ticket.'}
       size="sm"
       busy={action.isPending}
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save} loading={action.isPending} disabled={!assignedTo || !plannedDate}>{moving ? 'Save' : 'Send'}</Button></>}
+      dismissOnBackdrop={false}
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save} loading={action.isPending} disabled={!assignedTo || !plannedDate || plannedDate < today || plannedDate > lastDay}>{moving ? 'Save' : 'Send'}</Button></>}
     >
       <div className="flex flex-col gap-4">
         {problem && <Alert>{problem}</Alert>}
-        <FormField id="visit-person" label="Field executive">
-          <Select id="visit-person" value={assignedTo} onChange={(event) => setAssignedTo(event.target.value)} data-autofocus>
-            <option value="">{people.data ? (list.length ? 'Choose a person' : 'No field executives in your teams') : 'Loading…'}</option>
-            {list.map((person) => (
-              <option key={person.id} value={person.id}>
-                {person.name}{person.team ? ` · ${person.team}` : ''}{person.openTicketVisits ? ` · ${person.openTicketVisits} open` : ''}
-              </option>
-            ))}
-          </Select>
+        <FormField id="visit-person" label="Field executive" error={errors.assignedTo}>
+          <SearchSelect
+            id="visit-person"
+            label="Field executive"
+            value={assignedTo}
+            onChange={setAssignedTo}
+            placeholder={people.data ? (list.length ? 'Choose a person' : 'No field executives in your teams') : 'Loading people…'}
+            disabled={!people.data || list.length === 0}
+            options={list.map((person) => ({
+              value: person.id,
+              label: person.name,
+              hint: [person.team, person.openTicketVisits ? `${person.openTicketVisits} open` : null].filter(Boolean).join(' · '),
+            }))}
+            searchPlaceholder="Search by name or team"
+            data-autofocus
+          />
         </FormField>
-        <FormField id="visit-day" label="Day">
-          <Input id="visit-day" type="date" min={today} value={plannedDate} onChange={(event) => setPlannedDate(event.target.value)} />
+        <FormField id="visit-day" label="Day" error={errors.plannedDate} hint="Today, or up to 90 days ahead">
+          <Input id="visit-day" type="date" min={today} max={lastDay} value={plannedDate} onChange={(event) => setPlannedDate(event.target.value)} />
         </FormField>
         {!moving && (
           <FormField id="visit-note" label="Note for the executive (optional)">

@@ -1,3 +1,4 @@
+import { checkPhone } from '../../../lib/phone'
 import { formErrorsFrom } from '../../../lib/forms'
 
 /** Form values for "Add user" / "Edit user". Ids are '' when nothing is selected. */
@@ -17,6 +18,8 @@ export function userFormValues(user) {
 export function validateUserForm(values, role) {
   const errors = {}
   if (values.name.trim().length < 2) errors.name = 'Enter their full name.'
+  const phone = checkPhone(values.phone)
+  if (phone.state === 'invalid' || phone.state === 'short') errors.phone = phone.message
   if (!/^\S+@\S+\.\S+$/.test(values.email.trim())) errors.email = 'Enter a valid email address.'
   if (!values.roleId) errors.roleId = 'Choose a role.'
   if (role?.scope === 'team' && !values.teamId) errors.teamId = `${role.name} needs a team.`

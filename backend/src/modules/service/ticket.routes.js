@@ -67,13 +67,11 @@ ticketRouter.post('/:id/visit/cancel', validate(v.cancelVisitSchema), async (req
 ticketRouter.post('/:id/notes', validate(v.noteSchema), async (req, res) => {
   sendSuccess(res, { message: 'Saved', data: await tickets.addNote(req.user, req.params.id, req.body) });
 });
-ticketRouter.post('/:id/wait', validate(v.waitSchema), async (req, res) => {
-  sendSuccess(res, { message: 'On hold', data: await tickets.waitTicket(req.user, req.params.id, req.body) });
-});
-ticketRouter.post('/:id/resume', validate(v.resumeSchema), async (req, res) => {
+// Move to another stage (In Progress, Packed Images Pending, Pick-Up Initiated…).
+ticketRouter.post('/:id/status', validate(v.statusSchema), async (req, res) => {
   sendSuccess(res, {
-    message: 'Back in progress',
-    data: await tickets.resumeTicket(req.user, req.params.id, req.body),
+    message: 'Stage changed',
+    data: await tickets.changeStatus(req.user, req.params.id, req.body),
   });
 });
 ticketRouter.post('/:id/close', validate(v.closeSchema), async (req, res) => {

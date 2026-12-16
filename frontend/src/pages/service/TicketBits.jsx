@@ -4,10 +4,9 @@ import { cn } from '../../lib/cn'
 import { HOUR, spanLabel, useServiceLookups } from './serviceFormat'
 
 export function TicketStatusPill({ ticket, size = 'sm' }) {
-  const { ticketStatus, waitingOn } = useServiceLookups()
+  const { ticketStatus } = useServiceLookups()
   const info = ticketStatus(ticket.status)
-  const label = ticket.status === 'waiting' && ticket.waitingOn ? `Waiting · ${waitingOn(ticket.waitingOn)}` : info.label
-  return <Pill tone={info.tone} size={size}>{label}</Pill>
+  return <Pill tone={info.tone} size={size}>{info.label}</Pill>
 }
 
 export function PriorityPill({ priority, size = 'sm' }) {
@@ -19,7 +18,7 @@ export function PriorityPill({ priority, size = 'sm' }) {
 
 /**
  * How long is left to resolve the ticket: plain while there's time, amber in the last quarter
- * (or 4 hours), red once overdue, grey while waiting. Closed tickets say whether it was in time.
+ * (or 4 hours), red once overdue, grey while paused (waiting on others). Closed tickets say whether it was in time.
  */
 export function SlaChip({ ticket, now, className }) {
   const { sla } = ticket
@@ -35,7 +34,7 @@ export function SlaChip({ ticket, now, className }) {
   if (sla.paused) {
     return (
       <span className={cn(base, 'bg-neutral text-neutral-ink', className)}>
-        <PauseIcon size={13} /> On hold
+        <PauseIcon size={13} /> Clock paused
       </span>
     )
   }

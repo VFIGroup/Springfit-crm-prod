@@ -22,9 +22,10 @@ async function logTicket(who, body = {}) {
   const res = await who.api.post('/tickets', {
     customer: { name: 'Ravi Demo', phone: nextPhone(), city: 'Pune' },
     brand: 'springfit',
-    category: 'defect',
+    category: 'product',
     channel: 'phone',
     subject: 'Mattress sagging in the middle',
+    item: { quantity: 1, purchaseDay: '2026-11-01' },
     ...body,
   });
   assert.equal(res.status, 201, JSON.stringify(res.body));
@@ -90,9 +91,10 @@ describe('Logging tickets', () => {
       const res = await cceA.api.post('/tickets', {
         customer: { name: 'Typo Caller', phone },
         brand: 'springfit',
-        category: 'defect',
+        category: 'product',
         channel: 'phone',
         subject: 'Mattress sagging in the middle',
+        item: { quantity: 1, purchaseDay: '2026-11-01' },
       });
       assert.equal(res.status, 400, phone);
       assert.equal(res.body.details[0].field, 'customer.phone');
@@ -100,6 +102,11 @@ describe('Logging tickets', () => {
     // Landlines with their area code are fine.
     const landline = await logTicket(cceA, { customer: { name: 'Office Caller', phone: '022 2345 6789' } });
     assert.ok(landline.ticket.number);
+    // Area codes can start with 1 (Delhi, Chandigarh).
+    const delhi = await logTicket(cceA, { customer: { name: 'Delhi Caller', phone: '011 2345 6789' } });
+    assert.ok(delhi.ticket.number);
+    const chandigarh = await logTicket(cceA, { customer: { name: 'Mohali Caller', phone: '0172 234 5678' } });
+    assert.ok(chandigarh.ticket.number);
   });
 
   it('uses the existing customer when the number is already known', async () => {
@@ -107,7 +114,7 @@ describe('Logging tickets', () => {
     const first = await logTicket(cceA, { customer: { name: 'Known Buyer', phone } });
     const second = await logTicket(cceA, {
       customer: { name: 'Different Spelling', phone },
-      category: 'billing',
+      category: 'misc',
     });
     assert.equal(second.customer.id, first.customer.id);
     assert.equal(second.otherOpen.length, 1, 'shows the other open ticket');
@@ -123,9 +130,10 @@ describe('Logging tickets', () => {
       customer: { name: 'X', phone: nextPhone() },
       brand: 'springfit',
       warrantyId: '000000000000000000000000',
-      category: 'defect',
+      category: 'product',
       channel: 'phone',
       subject: 'Something wrong',
+      item: { quantity: 1, purchaseDay: '2026-11-01' },
     });
     assert.equal(res.status, 400);
   });
@@ -192,9 +200,10 @@ describe('Queue and visibility', () => {
     const denied = await cceA.api.post('/tickets', {
       customer: { name: 'Y', phone: nextPhone() },
       brand: 'springfit',
-      category: 'general',
+      category: 'misc',
       channel: 'phone',
       subject: 'Question',
+      item: { quantity: 1, purchaseDay: '2026-11-01' },
       assign: String(cceB.user._id),
     });
     assert.equal(denied.status, 403);
@@ -242,34 +251,82 @@ describe('Working a ticket', () => {
     );
   });
 
-  it('waiting pauses the time to resolve; resuming moves the due time forward', async () => {
+  it('a waiting-on-others stage pauses the time to resolve; moving on moves the due time forward', async () => {
     const { ticket } = await logTicket(cceA);
     const due = new Date(ticket.sla.dueAt).getTime();
-    const waiting = await cceA.api.post(`/tickets/${ticket.id}/wait`, {
-      waitingOn: 'dealer',
-      note: 'Dealer checking stock',
+    const waiting = await cceA.api.post(`/tickets/${ticket.id}/status`, {
+      status: 'packed_images_pending',
+      note: 'Dealer sending photos of the packed mattress',
     });
-    assert.equal(waiting.body.data.ticket.status, 'waiting');
+    assert.equal(waiting.status, 200, JSON.stringify(waiting.body));
+    assert.equal(waiting.body.data.ticket.status, 'packed_images_pending');
     assert.equal(waiting.body.data.ticket.sla.paused, true);
+    // Another waiting stage keeps the clock paused.
+    const still = await cceA.api.post(`/tickets/${ticket.id}/status`, { status: 'pending_customer' });
+    assert.equal(still.body.data.ticket.sla.paused, true);
     // Two hours pass while waiting.
     await models.Ticket.updateOne(
       { _id: ticket.id },
       { $set: { 'sla.pausedAt': new Date(Date.now() - 2 * HOUR) } },
     );
-    const resumed = (await cceA.api.post(`/tickets/${ticket.id}/resume`, {})).body.data.ticket;
-    assert.equal(resumed.status, 'in_progress');
-    const shift = new Date(resumed.sla.dueAt).getTime() - due;
+    const moved = (await cceA.api.post(`/tickets/${ticket.id}/status`, { status: 'follow_up' })).body.data;
+    assert.equal(moved.ticket.status, 'follow_up');
+    assert.equal(moved.ticket.sla.paused, false);
+    const shift = new Date(moved.ticket.sla.dueAt).getTime() - due;
     assert.ok(Math.abs(shift - 2 * HOUR) < 60 * 1000, `moved by ${shift / HOUR} h`);
+    const stageEvent = moved.events.find(
+      (item) => item.type === 'ticket_status' && item.data.to === 'follow_up',
+    );
+    assert.equal(stageEvent.data.from, 'pending_customer');
+    assert.equal(stageEvent.data.pausedMinutes, 120);
+
+    const pending = (await cceA.api.get('/tickets?view=pending')).body.data;
+    assert.ok(!pending.tickets.some((item) => item.id === ticket.id));
   });
 
-  it('a waiting ticket is not overdue and is not escalated', async () => {
+  it('a paused ticket is not overdue and is not escalated, and shows under Pending', async () => {
     const { ticket } = await logTicket(cceA);
-    await cceA.api.post(`/tickets/${ticket.id}/wait`, { waitingOn: 'customer', note: 'Sending photos' });
+    await cceA.api.post(`/tickets/${ticket.id}/status`, {
+      status: 'pending_customer',
+      note: 'Sending photos',
+    });
     await models.Ticket.updateOne({ _id: ticket.id }, { $set: { 'sla.dueAt': new Date(Date.now() - HOUR) } });
     const overdue = (await cceA.api.get('/tickets?view=overdue')).body.data.tickets;
     assert.ok(!overdue.some((item) => item.id === ticket.id));
     await jobs.escalateOverdueTickets();
     assert.equal((await models.Ticket.findById(ticket.id).lean()).escalated, false);
+    const pending = (await cceA.api.get('/tickets?view=pending')).body.data;
+    assert.ok(pending.tickets.some((item) => item.id === ticket.id));
+    const byStatus = (await cceA.api.get('/tickets?view=all&status=pending_customer')).body.data;
+    assert.ok(byStatus.tickets.every((item) => item.status === 'pending_customer'));
+    assert.ok(byStatus.tickets.some((item) => item.id === ticket.id));
+  });
+
+  it('pick-up stages need the pick-up partner; New, Closed and Reopened are not picked by hand', async () => {
+    const { ticket } = await logTicket(cceA);
+    const noPartner = await cceA.api.post(`/tickets/${ticket.id}/status`, { status: 'pickup_initiated' });
+    assert.equal(noPartner.status, 400);
+    assert.equal(noPartner.body.details[0].field, 'pickupPartner');
+    const booked = await cceA.api.post(`/tickets/${ticket.id}/status`, {
+      status: 'pickup_initiated',
+      pickupPartner: 'pikall',
+      pickupDetails: 'Docket 12345, pick-up Friday',
+    });
+    assert.equal(booked.status, 200);
+    assert.equal(booked.body.data.ticket.fulfilment.pickupPartner, 'pikall');
+    assert.equal(booked.body.data.ticket.fulfilment.pickupDetails, 'Docket 12345, pick-up Friday');
+    // The partner is remembered for the next pick-up stage.
+    const reverse = await cceA.api.post(`/tickets/${ticket.id}/status`, { status: 'reverse_pickup' });
+    assert.equal(reverse.body.data.ticket.status, 'reverse_pickup');
+    for (const status of ['new', 'closed', 'reopened', 'waiting']) {
+      assert.equal((await cceA.api.post(`/tickets/${ticket.id}/status`, { status })).status, 400, status);
+    }
+    // Someone else's ticket: not theirs to move.
+    assert.equal((await cceB.api.post(`/tickets/${ticket.id}/status`, { status: 'follow_up' })).status, 404);
+    assert.equal(
+      (await manager.api.post(`/tickets/${ticket.id}/status`, { status: 'credit_note' })).status,
+      200,
+    );
   });
 
   it('an overdue ticket is escalated once, to the assignee and the service manager', async () => {
@@ -305,9 +362,163 @@ describe('Working a ticket', () => {
 
   it('editing the category recalculates the due time', async () => {
     const { ticket } = await logTicket(cceA);
-    const res = await cceA.api.patch(`/tickets/${ticket.id}`, { category: 'billing' });
+    const res = await cceA.api.patch(`/tickets/${ticket.id}`, { category: 'misc' });
     const shift = new Date(ticket.sla.dueAt).getTime() - new Date(res.body.data.ticket.sla.dueAt).getTime();
     assert.ok(Math.abs(shift - 48 * HOUR) < 60 * 1000, '72 h -> 24 h');
+  });
+});
+
+describe('Ticket details', () => {
+  it('needs the purchase date and quantity, and checks the dates and the factory', async () => {
+    const base = {
+      customer: { name: 'Detail Caller', phone: nextPhone() },
+      brand: 'springfit',
+      category: 'product',
+      channel: 'phone',
+      subject: 'Sagging',
+    };
+    const missing = await cceA.api.post('/tickets', base);
+    assert.equal(missing.status, 400);
+    const noDate = await cceA.api.post('/tickets', { ...base, item: { quantity: 1 } });
+    assert.equal(noDate.status, 400);
+    assert.ok(noDate.body.details.some((detail) => detail.field === 'item.purchaseDay'));
+    const zero = await cceA.api.post('/tickets', {
+      ...base,
+      item: { quantity: 0, purchaseDay: '2026-11-01' },
+    });
+    assert.ok(zero.body.details.some((detail) => detail.field === 'item.quantity'));
+    const future = await cceA.api.post('/tickets', {
+      ...base,
+      item: { quantity: 1, purchaseDay: '2099-01-01' },
+    });
+    assert.equal(future.body.details[0].field, 'item.purchaseDay');
+    const madeLater = await cceA.api.post('/tickets', {
+      ...base,
+      item: { quantity: 1, purchaseDay: '2026-10-28', manufactureDay: '2026-11-02' },
+    });
+    assert.equal(madeLater.body.details[0].field, 'item.manufactureDay');
+    const factory = await cceA.api.post('/tickets', {
+      ...base,
+      item: { quantity: 1, purchaseDay: '2026-10-28', factory: 'Somewhere Else' },
+    });
+    assert.equal(factory.body.details[0].field, 'item.factory');
+
+    const { ticket } = await logTicket(cceA, {
+      source: 'dealer',
+      product: 'Proactive Back',
+      item: {
+        size: '75 x 35 x 5"',
+        quantity: 2,
+        purchaseDay: '2026-10-28',
+        manufactureDay: '2026-10-27',
+        invoiceValue: 24000,
+        serialNo: 'SN-0001',
+        dealerName: 'Demo Mattress House',
+        factory: 'VFI - Haridwar',
+      },
+    });
+    assert.equal(ticket.source, 'dealer');
+    assert.equal(ticket.product, 'Proactive Back');
+    assert.deepEqual(ticket.item, {
+      size: '75 x 35 x 5"',
+      quantity: 2,
+      purchaseDay: '2026-10-28',
+      manufactureDay: '2026-10-27',
+      invoiceValue: 24000,
+      serialNo: 'SN-0001',
+      dealerName: 'Demo Mattress House',
+      factory: 'VFI - Haridwar',
+    });
+    assert.ok(ticket.assignedAt, 'logged to themselves: assigned now');
+  });
+
+  it('edits the product, replacement and pick-up, and payment, with checks', async () => {
+    const { ticket } = await logTicket(cceA);
+    const res = await cceA.api.patch(`/tickets/${ticket.id}`, {
+      item: { size: '78 x 60 x 8"', quantity: 3 },
+      fulfilment: { solution: 'replacement', pickupPartner: 'bluedart', newSoNumber: 'SO/26/001' },
+      payment: { paidOn: '2026-12-01', mode: 'upi', amount: 1500 },
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const saved = res.body.data.ticket;
+    assert.equal(saved.item.size, '78 x 60 x 8"');
+    assert.equal(saved.item.quantity, 3);
+    assert.equal(saved.item.purchaseDay, '2026-11-01', 'untouched fields stay');
+    assert.equal(saved.fulfilment.solution, 'replacement');
+    assert.equal(saved.payment.mode, 'upi');
+    assert.equal(saved.payment.amount, 1500);
+    const updated = res.body.data.events.find((event) => event.type === 'ticket_updated');
+    assert.ok(updated.data.fields.includes('item.size'));
+    assert.ok(updated.data.fields.includes('fulfilment.solution'));
+
+    // Clearing a choice.
+    const cleared = await cceA.api.patch(`/tickets/${ticket.id}`, { fulfilment: { solution: '' } });
+    assert.equal(cleared.body.data.ticket.fulfilment.solution, null);
+    // Bad values.
+    assert.equal(
+      (await cceA.api.patch(`/tickets/${ticket.id}`, { fulfilment: { pickupPartner: 'nobody' } })).status,
+      400,
+    );
+    assert.equal(
+      (await cceA.api.patch(`/tickets/${ticket.id}`, { item: { manufactureDay: '2026-12-01' } })).status,
+      400,
+      'made after it was bought',
+    );
+    assert.equal(
+      (await cceA.api.patch(`/tickets/${ticket.id}`, { payment: { paidOn: '2099-01-01' } })).status,
+      400,
+    );
+  });
+
+  it('fills the product details from the linked warranty', async () => {
+    const { Warranty } = await import('#modules/customer/warranty.model.js');
+    const first = await logTicket(cceA);
+    const warranty = await Warranty.create({
+      code: `W-T${Date.now()}`,
+      customer: first.customer.id,
+      brand: 'springfit',
+      productSnapshot: { name: 'Ortho Plus', size: '72x36x6', warrantyMonths: 60, fullCoverMonths: 12 },
+      serialNo: 'SF-123',
+      purchaseDay: '2026-09-15',
+      startDay: '2026-09-15',
+      endDay: '2031-09-15',
+      fullCoverEndDay: '2027-09-15',
+      purchasedFrom: 'Comfort Corner',
+      price: 18000,
+      registeredVia: 'manual',
+    });
+    const res = await cceA.api.post('/tickets', {
+      customerId: first.customer.id,
+      warrantyId: String(warranty._id),
+      category: 'product',
+      channel: 'phone',
+      subject: 'Spring noise',
+      item: { quantity: 1 },
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    const { ticket } = res.body.data;
+    assert.equal(ticket.product, 'Ortho Plus');
+    assert.equal(ticket.item.size, '72x36x6');
+    assert.equal(ticket.item.purchaseDay, '2026-09-15');
+    assert.equal(ticket.item.serialNo, 'SF-123');
+    assert.equal(ticket.item.dealerName, 'Comfort Corner');
+    assert.equal(ticket.item.invoiceValue, 18000);
+  });
+
+  it('service managers keep the list of factories', async () => {
+    const config = (await cceA.api.get('/service/config')).body.data;
+    assert.deepEqual(config.factories, ['VFI - Haridwar']);
+    assert.ok(config.pickupPartners.some((partner) => partner.label === 'Pikall'));
+    assert.ok(config.ticketSolutions.some((solution) => solution.label === 'Pro-Replacement'));
+    const saved = await setSettings({ factories: ['VFI - Haridwar', 'VFI - Demo Unit'] });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.deepEqual((await cceA.api.get('/service/config')).body.data.factories, [
+      'VFI - Haridwar',
+      'VFI - Demo Unit',
+    ]);
+    assert.equal((await setSettings({ factories: ['A1', 'a1'] })).status, 400, 'each factory once');
+    assert.equal((await setSettings({ factories: [] })).status, 400);
+    await setSettings({ factories: ['VFI - Haridwar'] });
   });
 });
 
@@ -328,10 +539,7 @@ describe('Closing, reopening and customer emails', () => {
     assert.equal(closed.isOpen, false);
     assert.equal(closed.sla.met, true);
     assert.equal(closed.actions.reopen, true);
-    assert.equal(
-      (await cceA.api.post(`/tickets/${ticket.id}/wait`, { waitingOn: 'dealer', note: 'abc' })).status,
-      409,
-    );
+    assert.equal((await cceA.api.post(`/tickets/${ticket.id}/status`, { status: 'follow_up' })).status, 409);
   });
 
   it('customer emails go out only when switched on, and never include the internal note', async () => {
@@ -421,16 +629,16 @@ describe('Closing, reopening and customer emails', () => {
 describe('Service settings', () => {
   it('only service managers change them; the change is audited and used for new tickets', async () => {
     assert.equal((await cceA.api.patch('/service/settings', { reopenWindowDays: 3 })).status, 403);
-    const res = await setSettings({ slaHours: { defect: 10 } });
+    const res = await setSettings({ slaHours: { product: 10 } });
     assert.equal(res.status, 200);
-    assert.equal(res.body.data.settings.slaHours.defect, 10);
-    assert.equal(res.body.data.settings.slaHours.billing, 24, 'other categories kept');
+    assert.equal(res.body.data.settings.slaHours.product, 10);
+    assert.equal(res.body.data.settings.slaHours.misc, 24, 'other categories kept');
     const before = Date.now();
     const { ticket } = await logTicket(cceA);
     const due = new Date(ticket.sla.dueAt).getTime();
     assert.ok(due >= before + 10 * HOUR - 1000 && due <= Date.now() + 10 * HOUR + 1000);
     const audit = await server.models.AuditLog.findOne({ action: 'service.settings_update' }).lean();
     assert.ok(audit);
-    await setSettings({ slaHours: { defect: 72 } });
+    await setSettings({ slaHours: { product: 72 } });
   });
 });

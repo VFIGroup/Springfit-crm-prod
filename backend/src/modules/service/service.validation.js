@@ -32,6 +32,14 @@ export const settingsSchema = {
         .partialRecord(z.enum(SERVICE_BRAND_KEYS), z.union([objectId('Team id'), z.null()]))
         .optional(),
       careLines: z.partialRecord(z.enum(SERVICE_BRAND_KEYS), careLine).optional(),
+      factories: z
+        .array(z.string().trim().min(2, 'Name the factory').max(80, 'Keep it under 80 characters'))
+        .min(1, 'Keep at least one factory')
+        .max(30, 'Up to 30 factories')
+        .refine((list) => new Set(list.map((name) => name.toLowerCase())).size === list.length, {
+          message: 'Each factory once',
+        })
+        .optional(),
     })
     .refine((body) => Object.keys(body).length > 0, 'Provide at least one setting'),
 };

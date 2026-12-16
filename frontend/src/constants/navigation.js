@@ -19,6 +19,7 @@ import {
   StoreIcon,
   SunriseIcon,
   UsersIcon,
+  ListIcon,
 } from '../components/icons'
 
 /**
@@ -27,6 +28,7 @@ import {
  * `permissions`: the item is shown if the user has ANY of these (none = everyone).
  *   This only hides links; each page and the API check permissions again.
  * `end`: highlight only on this exact path (not on pages below it, e.g. /visits vs /visits/map).
+ * `exclude`: paths below this one that have their own item (not highlighted here).
  * `minScope`: hide for roles with a narrower data scope (a team map is pointless for "own").
  * `fieldOnly`: hide for Super Admin (it has every permission but doesn't visit shops).
  * `leadsOnly`: only for people who work leads (auth/home.js isLeadWorker), e.g. the lead dashboard.
@@ -149,7 +151,10 @@ export const NAV_SECTIONS = [
         path: '/admin',
         icon: ShieldIcon,
         permissions: ['user.view', 'role.manage', 'org.manage', 'integration.manage'],
+        // Activity logs has its own item below, so don't light this one up there.
+        exclude: ['/admin/activity'],
       },
+      { label: 'Activity logs', path: '/admin/activity', icon: ListIcon, permissions: ['audit.view'] },
       { label: 'Settings', path: '/settings', icon: SlidersIcon, permissions: ['settings.manage'] },
     ],
   },

@@ -23,14 +23,14 @@ import { User } from '#modules/user/user.model.js';
 import { addDays, istDay, listFieldPeople } from '#modules/visit/visit.helpers.js';
 import { Visit } from '#modules/visit/visit.model.js';
 import { INSPECTION_OUTCOMES, SCHEDULE_AHEAD_DAYS, VISIT_KINDS, VISIT_STATUSES } from '#constants/visits.js';
-import { TICKET_CATEGORIES } from '#constants/service.js';
+import { TICKET_CATEGORIES, TICKET_STATUS_INFO, TICKET_STATUSES } from '#constants/service.js';
 import { fileLink } from '#services/file-storage.js';
 import { ApiError } from '#utils/api-error.js';
 import { recordServiceEvent, ServiceEvent } from './service-event.model.js';
 import { ServiceFile } from './service-file.model.js';
 import { attachServiceFiles, saveServiceFile, toServiceFileDTO } from './service-file.service.js';
 import { Ticket } from './ticket.model.js';
-import { forAction, getTicket, staffLine, ticketManagers } from './ticket.service.js';
+import { autoStatus, forAction, getTicket, staffLine, ticketManagers } from './ticket.service.js';
 
 const OPEN = [VISIT_STATUSES.PLANNED, VISIT_STATUSES.IN_PROGRESS];
 const dayLabel = new Intl.DateTimeFormat('en-GB', {
@@ -149,6 +149,7 @@ export async function sendTicketForVisit(actor, ticketId, { assignedTo, plannedD
   });
   await Ticket.updateOne({ _id: ticket._id }, { $set: { lastActivityAt: new Date() } });
   await ticketEvent(ticket, 'visit_scheduled', actor, { to: person.name, day: plannedDate }, note);
+  await autoStatus(ticket._id, TICKET_STATUSES.ASSIGNED, actor);
   const customer = await Customer.findById(ticket.customer).select('name city').lean();
   await notify([person._id], {
     type: NOTIFICATION_TYPES.TICKET_VISIT_ASSIGNED,
@@ -258,8 +259,7 @@ const UPDATE_LABELS = {
   ticket_note: 'New note',
   ticket_call: 'Call logged',
   ticket_updated: 'Ticket details changed',
-  ticket_waiting: 'Put on hold',
-  ticket_resumed: 'Back in progress',
+  ticket_status: 'Stage changed',
   ticket_assigned: 'Ticket reassigned',
   ticket_attachment: 'New files',
   ticket_reopened: 'Reopened',
@@ -397,8 +397,13 @@ export async function ticketForVisit(actor, visitId) {
           subject: ticket.subject,
           description: ticket.description ?? '',
           product: ticket.product ?? '',
+          size: ticket.item?.size ?? '',
+          quantity: ticket.item?.quantity ?? 1,
+          purchaseDay: ticket.item?.purchaseDay ?? null,
+          serialNo: ticket.item?.serialNo ?? '',
           priority: ticket.priority,
           status: ticket.status,
+          statusLabel: TICKET_STATUS_INFO.find((info) => info.key === ticket.status)?.label ?? ticket.status,
           isOpen: ticket.isOpen,
         }
       : null,
@@ -539,6 +544,7 @@ export async function afterTicketReported(visit, actor) {
     { outcome, outcomeLabel: outcomeLabel(outcome), photos: files?.length ?? 0 },
     findings,
   );
+  await autoStatus(ticket._id, TICKET_STATUSES.VISITED, actor);
   const customer = await Customer.findById(ticket.customer).select('name city').lean();
   const people = unique([ticket.assignedTo, ...(await ticketManagers(ticket))].filter(Boolean)).filter(
     (id) => String(id) !== String(actor.id),

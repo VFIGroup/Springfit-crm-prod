@@ -1,3 +1,5 @@
+import { PhoneField } from '../../components/PhoneField'
+import { checkPhone } from '../../lib/phone'
 import { useEffect, useMemo, useState } from 'react'
 import { checkSerial, lookupCustomer, useProducts, useRegisterWarranty, useServiceShops } from '../../api/service'
 import { useAuth } from '../../auth/useAuth'
@@ -63,18 +65,27 @@ export function RegisterWarrantyDialog({ open, onClose, customer: preset, onSave
   )
   const picked = products.data?.products.find((product) => product.id === productId)
 
-  // Who is this? Look the number up once it has ten digits.
-  const phoneDigits = digits(phone)
+  // Who is this? Look the number up once it's a real number.
+  const phoneValid = checkPhone(phone).state === 'valid'
+  const [lookupError, setLookupError] = useState(null)
   useEffect(() => {
-    if (preset || phoneDigits.length < 10) return undefined
+    if (preset || !phoneValid) return undefined
     let cancelled = false
     lookupCustomer(phone)
-      .then((result) => !cancelled && setFound({ customer: result.customer }))
-      .catch(() => !cancelled && setFound(null))
+      .then((result) => {
+        if (cancelled) return
+        setFound({ customer: result.customer })
+        setLookupError(null)
+      })
+      .catch((error) => {
+        if (cancelled) return
+        setFound(null)
+        setLookupError(error.message)
+      })
     return () => {
       cancelled = true
     }
-  }, [phoneDigits, phone, preset])
+  }, [phoneValid, phone, preset])
 
   // Is the serial free? Checked as they type.
   const serialQuery = useDebouncedValue(serialNo.trim(), 400)
@@ -126,7 +137,7 @@ export function RegisterWarrantyDialog({ open, onClose, customer: preset, onSave
   }
 
   const needsCustomer = !preset && !customer
-  const ready = (customer || (phoneDigits.length >= 10 && newCustomer.name.trim())) && (oneOff ? oneOffProduct.name && oneOffProduct.warrantyMonths : productId) && !serialTaken
+  const ready = (customer || (phoneValid && !lookupError && newCustomer.name.trim())) && (oneOff ? oneOffProduct.name && oneOffProduct.warrantyMonths : productId) && !serialTaken
 
   return (
     <Dialog
@@ -149,9 +160,19 @@ export function RegisterWarrantyDialog({ open, onClose, customer: preset, onSave
 
         {!preset && (
           <section className="flex flex-col gap-3">
-            <FormField id="warranty-phone" label="Customer’s phone number" error={errors['customer.phone']}>
-              <Input id="warranty-phone" type="tel" inputMode="tel" autoComplete="off" value={phone} onChange={(event) => { setPhone(event.target.value); setFound(null) }} placeholder="98765 43210" data-autofocus />
-            </FormField>
+            <PhoneField
+              id="warranty-phone"
+              label="Customer’s phone number"
+              value={phone}
+              onChange={(value) => {
+                setPhone(value)
+                setFound(null)
+                setLookupError(null)
+              }}
+              error={errors['customer.phone'] ?? (lookupError ? `Couldn’t check this number: ${lookupError}` : null)}
+              busy={phoneValid && !found && !lookupError}
+              data-autofocus
+            />
             {customer ? (
               <div className="flex items-center gap-3 rounded-control bg-mint/60 px-4 py-3 text-mint-ink">
                 <CheckCircleIcon size={18} />

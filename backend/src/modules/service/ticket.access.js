@@ -66,8 +66,8 @@ export function ticketActions(actor, ticket, { reopenWindowDays, now = new Date(
     note: visible,
     attach: visible,
     edit: visible && handles,
-    wait: visible && handles && ticket.status !== 'waiting',
-    resume: visible && handles && ticket.status === 'waiting' && ticket.waitingOn !== 'claim',
+    // Move to another stage (In Progress, Packed Images Pending, Pick-Up Initiated…).
+    status: visible && handles,
     close: visible && handles,
     reopen: visible && reopenable,
     followUp: visible && !open && !reopenable,

@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import { formatDateTime } from '../../lib/format'
-import { formatDay, useServiceLookups } from './serviceFormat'
+import { formatDay, TICKET_FIELD_LABELS, useServiceLookups } from './serviceFormat'
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
@@ -23,11 +23,19 @@ const EVENT_TEXT = {
   ticket_created: (event, lookups) => `Ticket logged · ${lookups.ticketCategory(event.data?.category)} · by ${lookups.ticketChannel(event.data?.channel).toLowerCase()}`,
   ticket_assigned: (event) => (event.data?.to ? `Given to ${event.data.to}${event.data.auto ? ' (shared out automatically)' : ''}` : 'Put back in the team queue'),
   ticket_taken: () => 'Took the ticket',
-  ticket_updated: (event) => `Changed ${(event.data?.fields ?? []).join(', ')}`,
+  ticket_updated: (event) => `Changed ${(event.data?.fields ?? []).map((field) => TICKET_FIELD_LABELS[field] ?? field).join(', ')}`,
   ticket_note: (event) => (event.data?.contacted ? 'Note · contacted the customer' : 'Note'),
   ticket_call: (event, lookups) => `Call · ${lookups.callOutcome(event.data?.outcome)}`,
-  ticket_waiting: (event, lookups) => `On hold · waiting on ${lookups.waitingOn(event.data?.waitingOn).toLowerCase()}`,
-  ticket_resumed: (event) => `Back in progress${event.data?.pausedMinutes ? ` · was on hold ${event.data.pausedMinutes >= 120 ? `${Math.round(event.data.pausedMinutes / 60)} h` : `${event.data.pausedMinutes} min`}` : ''}`,
+  ticket_status: (event, lookups) => {
+    const parts = [`${lookups.ticketStatus(event.data?.from).label} → ${lookups.ticketStatus(event.data?.to).label}`]
+    if (event.data?.pickupPartner) parts.push(lookups.pickupPartner(event.data.pickupPartner))
+    if (event.data?.pausedMinutes) {
+      const minutes = event.data.pausedMinutes
+      parts.push(`clock was paused ${minutes >= 120 ? `${Math.round(minutes / 60)} h` : `${minutes} min`}`)
+    }
+    if (event.data?.auto) parts.push('automatic')
+    return `Stage · ${parts.join(' · ')}`
+  },
   ticket_escalated: () => 'Overdue · escalated to the service manager',
   ticket_closed: (event, lookups) => `Closed · ${lookups.resolution(event.data?.resolution)}${event.data?.met === false ? ' · late' : ''}`,
   ticket_reopened: () => 'Reopened',
@@ -52,7 +60,7 @@ const TONES = {
   ticket_closed: 'bg-mint-solid/70 ring-mint',
   ticket_call: 'bg-sky-solid/70 ring-sky',
   email_sent: 'bg-sky-solid/70 ring-sky',
-  ticket_waiting: 'bg-sun-solid/70 ring-sun',
+  ticket_status: 'bg-lavender-solid/70 ring-lavender',
   visit_reported: 'bg-mint-solid/70 ring-mint',
   visit_missed: 'bg-rose-solid/70 ring-rose',
   visit_scheduled: 'bg-sky-solid/70 ring-sky',

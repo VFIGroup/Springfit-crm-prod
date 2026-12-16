@@ -1,3 +1,4 @@
+import { checkPhone, phoneInput } from '../../lib/phone'
 import { useId, useState } from 'react'
 import { useCreateLead } from '../../api/leads'
 import { useToast } from '../../components/toast/useToast'
@@ -16,8 +17,8 @@ const NO_ERRORS = { formError: '', fieldErrors: {} }
 function validate(values) {
   const errors = {}
   if (values.name.trim().length < 2) errors.name = 'Enter their name'
-  const digits = values.phone.replace(/\D/g, '')
-  if (digits.length < 10 || digits.length > 15) errors.phone = 'Enter a valid phone number'
+  const phone = checkPhone(values.phone)
+  if (phone.state !== 'valid') errors.phone = phone.message ?? 'Enter their phone number'
   if (values.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email.trim())) {
     errors.email = 'Enter a valid email or leave it empty'
   }
@@ -139,7 +140,7 @@ export function AddLeadDialog({ lookups, onClose, onOpenLead }) {
               inputMode="tel"
               autoComplete="off"
               value={values.phone}
-              onChange={(event) => update({ phone: event.target.value })}
+              onChange={(event) => update({ phone: phoneInput(event.target.value) })}
               placeholder="98765 43210"
               maxLength={20}
               {...fieldA11y(fieldId('phone'), errors.fieldErrors.phone, { hasHint: true })}

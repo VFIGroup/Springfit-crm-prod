@@ -24,8 +24,8 @@ export const SERVICE_EVENT_TYPES = Object.freeze([
   'ticket_updated',
   'ticket_note',
   'ticket_call',
-  'ticket_waiting',
-  'ticket_resumed',
+  // Moved to another stage (data: { from, to, auto?, pickupPartner? }).
+  'ticket_status',
   'ticket_escalated',
   'ticket_closed',
   'ticket_reopened',

@@ -1,3 +1,5 @@
+import { PhoneField } from '../../components/PhoneField'
+import { checkPhone } from '../../lib/phone'
 import { useEffect, useMemo, useState } from 'react'
 import {
   lookupCustomer,
@@ -220,18 +222,23 @@ function AttachCustomerDialog({ order, onClose }) {
   const [name, setName] = useState('')
   const [found, setFound] = useState(undefined) // undefined: not looked up; null: nobody
   const [problem, setProblem] = useState(null)
-  const digits = phone.replace(/\D/g, '')
+  const [lookupError, setLookupError] = useState(null)
+  const phoneValid = checkPhone(phone).state === 'valid'
 
   useEffect(() => {
-    if (digits.length < 10) return undefined
+    if (!phoneValid) return undefined
     let cancelled = false
     lookupCustomer(phone)
       .then((result) => !cancelled && setFound(result.customer))
-      .catch(() => !cancelled && setFound(null))
+      .catch((error) => {
+        if (cancelled) return
+        setFound(undefined)
+        setLookupError(error.message)
+      })
     return () => {
       cancelled = true
     }
-  }, [digits, phone])
+  }, [phoneValid, phone])
 
   const done = {
     onSuccess: () => {
@@ -248,7 +255,7 @@ function AttachCustomerDialog({ order, onClose }) {
       { onSuccess: (result) => attach.mutate({ id: order.id, customerId: result.id }, done), onError: done.onError },
     )
   }
-  const ready = digits.length >= 10 && (found || (found === null && name.trim()))
+  const ready = phoneValid && (found || (found === null && name.trim()))
   const busy = attach.isPending || create.isPending
   return (
     <Dialog
@@ -258,13 +265,23 @@ function AttachCustomerDialog({ order, onClose }) {
       description="Type the buyer’s phone number from the order in Shopify."
       size="sm"
       busy={busy}
+      dismissOnBackdrop={false}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={!ready} loading={busy}>Add to order</Button></>}
     >
       <div className="flex flex-col gap-4">
         {problem && <Alert>{problem}</Alert>}
-        <FormField id="buyer-phone" label="Phone number">
-          <Input id="buyer-phone" inputMode="tel" value={phone} onChange={(event) => { setPhone(event.target.value); setFound(undefined) }} data-autofocus />
-        </FormField>
+        <PhoneField
+          id="buyer-phone"
+          value={phone}
+          onChange={(value) => {
+            setPhone(value)
+            setFound(undefined)
+            setLookupError(null)
+          }}
+          error={lookupError ? `Couldn’t check this number: ${lookupError}` : null}
+          busy={phoneValid && found === undefined && !lookupError}
+          data-autofocus
+        />
         {found && <p className="rounded-control bg-mint px-3.5 py-2.5 text-[0.84375rem]">Already a customer: <span className="font-semibold">{found.name}</span> ({found.code})</p>}
         {found === null && (
           <FormField id="buyer-name" label="Name (new customer)">

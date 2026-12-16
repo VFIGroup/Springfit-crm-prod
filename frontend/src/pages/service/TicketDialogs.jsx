@@ -5,6 +5,7 @@ import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { FormField } from '../../components/ui/FormField'
+import { SearchSelect } from '../../components/ui/SearchSelect'
 import { Select } from '../../components/ui/Select'
 import { Textarea } from '../../components/ui/Textarea'
 import { useServiceLookups } from './serviceFormat'
@@ -95,31 +96,74 @@ export function CloseTicketDialog({ ticket, customer, onClose }) {
   )
 }
 
-export function WaitTicketDialog({ ticket, onClose }) {
+/**
+ * Move to another stage. The two "waiting on others" stages pause the clock; pick-up stages ask
+ * for the pick-up partner (kept on the ticket for the next one).
+ */
+export function StatusDialog({ ticket, status, onClose }) {
   const lookups = useServiceLookups()
   const { run, busy, problem, errors } = useRun(ticket, onClose)
-  const [waitingOn, setWaitingOn] = useState('customer')
+  const info = lookups.ticketStatus(status)
   const [note, setNote] = useState('')
-  const options = (lookups.config?.ticketWaitingOn ?? []).filter((item) => item.key !== 'claim')
+  const [partner, setPartner] = useState(ticket.fulfilment?.pickupPartner ?? '')
+  const [details, setDetails] = useState('')
+  const ready = !info.pickup || partner
+  const save = () =>
+    run(
+      'status',
+      {
+        status,
+        note: note.trim() || undefined,
+        ...(info.pickup && { pickupPartner: partner, pickupDetails: details.trim() || undefined }),
+      },
+      `Now ${info.label}`,
+    )
   return (
     <Dialog
       open
       onClose={onClose}
-      title="Put on hold"
-      description="Its time to resolve stops while you wait, and starts again when you resume it."
+      title={`Move to ${info.label}`}
+      description={
+        info.pausesSla
+          ? 'Waiting on someone else: the time to resolve pauses until the ticket moves on.'
+          : lookups.ticketStatus(ticket.status).pausesSla
+            ? 'The time to resolve starts again from where it paused.'
+            : info.hint
+      }
       size="md"
       busy={busy}
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={() => run('wait', { waitingOn, note: note.trim() }, 'On hold')} loading={busy} disabled={note.trim().length < 3}>Put on hold</Button></>}
+      dismissOnBackdrop={false}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button onClick={save} loading={busy} disabled={!ready}>Move to {info.label}</Button>
+        </>
+      }
     >
       <div className="flex flex-col gap-4">
         {problem && <Alert>{problem}</Alert>}
-        <FormField id="wait-on" label="Waiting on" error={errors.waitingOn}>
-          <Select id="wait-on" value={waitingOn} onChange={(event) => setWaitingOn(event.target.value)}>
-            {options.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
-          </Select>
-        </FormField>
-        <FormField id="wait-note" label="For what" error={errors.note}>
-          <Textarea id="wait-note" rows={3} value={note} onChange={(event) => setNote(event.target.value)} placeholder="e.g. Customer sending photos of the label" data-autofocus />
+        {info.pickup && (
+          <>
+            <FormField id="status-partner" label="Pick-up partner" error={errors.pickupPartner}>
+              <Select id="status-partner" value={partner} onChange={(event) => setPartner(event.target.value)} data-autofocus>
+                <option value="">Choose the partner</option>
+                {(lookups.config?.pickupPartners ?? []).map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+              </Select>
+            </FormField>
+            <FormField id="status-details" label="Pick-up details (optional)" hint="Docket number, pick-up day, contact at the warehouse" error={errors.pickupDetails}>
+              <Textarea id="status-details" rows={2} value={details} onChange={(event) => setDetails(event.target.value)} />
+            </FormField>
+          </>
+        )}
+        <FormField id="status-note" label="Note for the timeline (optional)" error={errors.note}>
+          <Textarea
+            id="status-note"
+            rows={3}
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            placeholder={info.pausesSla ? 'e.g. Dealer will send photos of the packed mattress by Friday' : 'What happened, what’s next'}
+            data-autofocus={!info.pickup || undefined}
+          />
         </FormField>
       </div>
     </Dialog>
@@ -137,17 +181,28 @@ export function AssignTicketDialog({ ticket, onClose }) {
       title={`Give ${ticket.number} to`}
       size="sm"
       busy={busy}
+      dismissOnBackdrop={false}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={() => run('assign', { userId: userId || null }, userId ? 'Ticket assigned' : 'Back in the queue')} loading={busy}>Save</Button></>}
     >
       <div className="flex flex-col gap-4">
         {problem && <Alert>{problem}</Alert>}
         <FormField id="assign-person" label="Person">
-          <Select id="assign-person" value={userId} onChange={(event) => setUserId(event.target.value)} data-autofocus>
-            <option value="">Nobody: back to the team queue</option>
-            {(people.data ?? []).map((item) => (
-              <option key={item.id} value={item.id}>{item.name}{item.team ? ` · ${item.team}` : ''} · {item.openTickets} open</option>
-            ))}
-          </Select>
+          <SearchSelect
+            id="assign-person"
+            label="Person"
+            value={userId}
+            onChange={setUserId}
+            emptyLabel="Nobody: back to the team queue"
+            placeholder={people.isPending ? 'Loading people…' : 'Choose someone'}
+            disabled={people.isPending}
+            options={(people.data ?? []).map((item) => ({
+              value: item.id,
+              label: item.name,
+              hint: [item.team, `${item.openTickets} open`].filter(Boolean).join(' · '),
+            }))}
+            searchPlaceholder="Search by name or team"
+            data-autofocus
+          />
         </FormField>
       </div>
     </Dialog>
