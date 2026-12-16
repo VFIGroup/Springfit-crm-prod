@@ -15,34 +15,51 @@ export async function getStatus(_req, res) {
 }
 
 export const updateSecuritySchema = {
-  body: z.object({ passwordChangeCode: z.boolean() }).strict(),
+  body: z
+    .object({ passwordChangeCode: z.boolean().optional(), emailSignIn: z.boolean().optional() })
+    .strict()
+    .refine((body) => Object.keys(body).length > 0, { message: 'Nothing to change' }),
 };
 
-/** Turns the emailed code for password changes on or off. Only on when email works. */
+const SWITCH_MESSAGES = {
+  passwordChangeCode: [
+    'Password changes now need a code sent by email',
+    'Password changes no longer need an emailed code',
+  ],
+  emailSignIn: [
+    'People can now sign in with a code sent to their email',
+    'Signing in with an email code is switched off',
+  ],
+};
+
+/** Turns the sign-in security switches on or off. They only go on while email works. */
 export async function updateSecurity(req, res) {
-  const { passwordChangeCode } = req.body;
-  if (passwordChangeCode && !emailService.status().enabled) {
+  const updates = req.body;
+  if (Object.values(updates).some(Boolean) && !emailService.status().enabled) {
     throw ApiError.badRequest('Set up email first: nobody could receive their code.', { code: 'EMAIL_OFF' });
   }
   const before = await getSecuritySettings();
   await SecuritySettings.updateOne(
     { key: 'security' },
-    { $set: { passwordChangeCode, updatedBy: req.user.id } },
+    { $set: { ...updates, updatedBy: req.user.id } },
     { upsert: true },
   );
-  if (before.passwordChangeCode !== passwordChangeCode) {
+  const changes = {};
+  for (const [field, to] of Object.entries(updates)) {
+    if (before[field] !== to) changes[field] = { from: before[field], to };
+  }
+  if (Object.keys(changes).length) {
     await recordAudit({
       actor: req.user,
       action: AUDIT_ACTIONS.SECURITY_SETTINGS_UPDATE,
       target: { type: 'settings', id: null },
-      changes: { passwordChangeCode: { from: before.passwordChangeCode, to: passwordChangeCode } },
+      changes,
       requestInfo: getRequestInfo(req),
     });
   }
+  const [field, value] = Object.entries(updates)[0];
   sendSuccess(res, {
-    message: passwordChangeCode
-      ? 'Password changes now need a code sent by email'
-      : 'Password changes no longer need an emailed code',
+    message: SWITCH_MESSAGES[field][value ? 0 : 1],
     data: { security: await getSecuritySettings() },
   });
 }

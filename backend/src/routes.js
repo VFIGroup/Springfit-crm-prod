@@ -3,6 +3,7 @@
  */
 import { Router } from 'express';
 import auditRoutes from '#modules/audit/audit.routes.js';
+import activityRoutes from '#modules/audit/activity.routes.js';
 import authRoutes from '#modules/auth/auth.routes.js';
 import { customerRouter, productRouter, warrantyRouter } from '#modules/customer/customer.routes.js';
 import shopifyAdminRoutes from '#modules/integration/shopify/shopify-admin.routes.js';
@@ -27,6 +28,7 @@ router.use('/users', userRoutes);
 router.use('/roles', roleRoutes);
 router.use('/org', orgRoutes);
 router.use('/audit-logs', auditRoutes);
+router.use('/activity', activityRoutes);
 router.use('/leads', leadRoutes);
 router.use('/integrations', integrationRoutes);
 router.use('/notifications', notificationRoutes);

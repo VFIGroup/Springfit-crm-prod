@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import { useId, useState } from 'react'
 import { useAuditTrail } from '../../../api/audit'
 import { useRegions, useTeams } from '../../../api/org'
@@ -369,7 +370,15 @@ export function UserDrawer({ userId, onClose }) {
 
             {can(P.AUDIT_VIEW) && (
               <section className="flex flex-col gap-3">
-                <Eyebrow>Recent activity</Eyebrow>
+                <div className="flex items-center justify-between gap-3">
+                  <Eyebrow>Recent activity</Eyebrow>
+                  <Link
+                    to={`/admin/activity?user=${user.id}`}
+                    className="text-[0.78125rem] font-semibold text-accent-ink hover:underline"
+                  >
+                    All activity and devices
+                  </Link>
+                </div>
                 <ActivityList userId={user.id} />
               </section>
             )}

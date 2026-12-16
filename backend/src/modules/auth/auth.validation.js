@@ -17,6 +17,23 @@ export const loginSchema = {
   }),
 };
 
+const sixDigitCode = z
+  .string({ error: 'Enter the 6-digit code' })
+  .trim()
+  .regex(/^\d{6}$/, 'Enter the 6-digit code');
+
+export const loginCodeRequestSchema = {
+  body: z.object({ email: emailField }),
+};
+
+export const loginCodeSchema = {
+  body: z.object({
+    email: emailField,
+    code: sixDigitCode,
+    remember: z.boolean({ error: 'remember must be true or false' }).default(false),
+  }),
+};
+
 export const forgotPasswordSchema = {
   body: z.object({ email: emailField }),
 };
@@ -28,14 +45,11 @@ export const resetPasswordSchema = {
 export const changePasswordSchema = {
   body: z
     .object({
-      currentPassword: existingPassword('Current password'),
+      // Optional only for a temporary password after signing in with an email code (checked there).
+      currentPassword: existingPassword('Current password').optional(),
       newPassword: passwordField,
       // The emailed code, when password changes need one (Admin → Integrations → Email).
-      code: z
-        .string()
-        .trim()
-        .regex(/^\d{6}$/, 'Enter the 6-digit code')
-        .optional(),
+      code: sixDigitCode.optional(),
     })
     .refine((body) => body.currentPassword !== body.newPassword, {
       message: 'New password must be different from the current password',

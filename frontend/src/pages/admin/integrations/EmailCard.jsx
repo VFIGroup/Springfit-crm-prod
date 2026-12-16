@@ -20,6 +20,20 @@ export function EmailCard() {
   const updateSecurity = useUpdateEmailSecurity()
   const email = status.data?.email
   const codeOn = Boolean(status.data?.security?.passwordChangeCode)
+  const signInOn = status.data?.security?.emailSignIn !== false
+
+  async function toggleSignIn(next) {
+    const done = await confirm({
+      title: next ? 'Let people sign in with an email code?' : 'Switch off signing in with an email code?',
+      body: next
+        ? 'The login screen offers “Sign in with an email code”: people get a 6-digit code at their work email and sign in without their password.'
+        : 'Everyone signs in with their password only. People who forgot it use “Forgot password?”.',
+      confirmLabel: next ? 'Turn on' : 'Turn off',
+      tone: next ? 'primary' : 'danger',
+      action: () => updateSecurity.mutateAsync({ emailSignIn: next }),
+    })
+    if (done) toast.success(done.result?.message ?? 'Saved')
+  }
 
   async function toggleCode(next) {
     const done = await confirm({
@@ -73,6 +87,21 @@ export function EmailCard() {
             <span className="text-muted">From </span>
             <span className="font-semibold break-all">{email.from}</span>
           </span>
+        </div>
+        <div className="flex items-start justify-between gap-4 rounded-control border border-line px-4 py-3">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[0.875rem] font-semibold">Sign in with an email code</span>
+            <span className="text-[0.78125rem] leading-snug text-muted">
+              The login screen offers a 6-digit code sent to the person’s email instead of their password. A code
+              works once, for 10 minutes. Every sign-in shows in Activity logs.
+            </span>
+          </div>
+          <Switch
+            checked={signInOn}
+            onChange={toggleSignIn}
+            disabled={updateSecurity.isPending}
+            label="Sign in with an email code"
+          />
         </div>
         <div className="flex items-start justify-between gap-4 rounded-control border border-line px-4 py-3">
           <div className="flex flex-col gap-0.5">

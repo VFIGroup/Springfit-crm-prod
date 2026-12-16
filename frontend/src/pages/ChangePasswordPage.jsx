@@ -20,9 +20,11 @@ const PASSWORD_RULES = 'At least 8 characters, with at least one letter and one 
  * also reachable from the user menu to change it any time.
  */
 export function ChangePasswordPage() {
-  const { user, changePassword, logout } = useAuth()
+  const { user, signedInWith, changePassword, logout } = useAuth()
   const navigate = useNavigate()
   const isTemporary = user.mustChangePassword
+  // The email code already proved who they are, and they may not know the temporary password.
+  const skipCurrent = isTemporary && signedInWith === 'email_code'
 
   const [values, setValues] = useState({ currentPassword: '', newPassword: '', confirmPassword: '', code: '' })
   const [errors, setErrors] = useState({ formError: '', fieldErrors: {} })
@@ -81,7 +83,7 @@ export function ChangePasswordPage() {
     setErrors({ formError: '', fieldErrors: {} })
     try {
       await changePassword({
-        currentPassword: values.currentPassword,
+        currentPassword: skipCurrent ? undefined : values.currentPassword,
         newPassword: values.newPassword,
         code: needsCode ? values.code.trim() : undefined,
       })
@@ -106,7 +108,9 @@ export function ChangePasswordPage() {
       title="VFI CRM · Set your password"
       headline={isTemporary ? 'Make this account yours.' : 'Change your password.'}
       description={
-        isTemporary
+        skipCurrent
+          ? 'You signed in with a code from your email. Choose a password that only you know, for the next time. Nobody at VFI will ever ask you for it.'
+          : isTemporary
           ? "You signed in with a temporary password from your admin. Choose a new one that only you know. Nobody at VFI will ever ask you for it."
           : "Choose a strong password you don't use anywhere else. You'll stay signed in here, and other devices will be signed out."
       }
@@ -123,16 +127,18 @@ export function ChangePasswordPage() {
 
         {formError && <Alert>{formError}</Alert>}
 
-        <FormField id="current-password" label={currentLabel} error={fieldErrors.currentPassword}>
-          <PasswordInput
-            id="current-password"
-            autoComplete="current-password"
-            value={values.currentPassword}
-            onChange={update('currentPassword')}
-            required
-            {...fieldA11y('current-password', fieldErrors.currentPassword)}
-          />
-        </FormField>
+        {!skipCurrent && (
+          <FormField id="current-password" label={currentLabel} error={fieldErrors.currentPassword}>
+            <PasswordInput
+              id="current-password"
+              autoComplete="current-password"
+              value={values.currentPassword}
+              onChange={update('currentPassword')}
+              required
+              {...fieldA11y('current-password', fieldErrors.currentPassword)}
+            />
+          </FormField>
+        )}
 
         <FormField id="new-password" label="New password" error={fieldErrors.newPassword} hint={PASSWORD_RULES}>
           <PasswordInput

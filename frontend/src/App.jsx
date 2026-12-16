@@ -6,6 +6,7 @@ import { NAV_ITEMS } from './constants/navigation'
 import { P } from './constants/permissions'
 import { AppLayout } from './layouts/AppLayout'
 import { AdminIndexRedirect, AdminLayout } from './pages/admin/AdminLayout'
+import { ActivityPage } from './pages/admin/activity/ActivityPage'
 import { IntegrationsPage } from './pages/admin/integrations/IntegrationsPage'
 import { MetaCallbackPage } from './pages/admin/integrations/MetaCallbackPage'
 import { ADMIN_PERMISSIONS } from './pages/admin/adminTabs'
@@ -178,6 +179,10 @@ function App() {
                 <TeamsPage />
               </RequirePermission>
             }
+          />
+          <Route
+            path="activity"
+            element={<RequirePermission anyOf={[P.AUDIT_VIEW]}><ActivityPage /></RequirePermission>}
           />
           <Route
             path="integrations"

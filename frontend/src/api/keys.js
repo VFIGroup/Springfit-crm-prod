@@ -88,6 +88,13 @@ export const queryKeys = {
   emailIntegration: ['integrations', 'email'],
   shopifyIntegration: ['integrations', 'shopify'],
   authOptions: ['auth', 'options'],
+  activity: ['activity'],
+  activityCatalog: ['activity', 'catalog'],
+  activityPeople: ['activity', 'people'],
+  activityFeed: (filters) => ['activity', 'feed', filters],
+  activitySummary: (filters) => ['activity', 'summary', filters],
+  activityPerson: (userId) => ['activity', 'person', userId],
+  activitySessions: ['activity', 'sessions'],
   metaLoginSession: (id) => ['integrations', 'meta', 'login', id],
 }
 

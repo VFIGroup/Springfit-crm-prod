@@ -138,12 +138,26 @@ function NewTicketForm({ onAnother }) {
     }
   }
 
+  // What still stops "Log ticket", said next to the button (a grey button alone explains nothing).
+  const missing = [
+    !customer && phoneDigits.length < 10 && 'the customer’s 10-digit phone number',
+    !customer && phoneDigits.length >= 10 && !looking && !newCustomer.name.trim() && 'the customer’s name',
+    !brand && !warrantyId && 'the brand',
+    !category && 'what’s wrong (pick one)',
+    subject.trim().length < 3 && 'a few words about the problem',
+    assign === 'person' && !person && 'who handles it',
+  ].filter(Boolean)
   const ready =
     (customer || (phoneDigits.length >= 10 && newCustomer.name.trim())) &&
     (brand || warrantyId) &&
     category &&
     subject.trim().length >= 3 &&
     (assign !== 'person' || person)
+  const missingLine = !ready && missing.length > 0 && (
+    <p className="text-[0.8125rem] text-muted" aria-live="polite">
+      Still needed: {missing.join(', ')}.
+    </p>
+  )
 
   const save = (event) => {
     event.preventDefault()
@@ -340,10 +354,12 @@ function NewTicketForm({ onAnother }) {
         )}
       </Section>
 
-      <div className="hidden justify-end md:flex">
+      <div className="hidden items-center justify-end gap-4 md:flex">
+        {missingLine}
         <Button type="submit" size="lg" loading={create.isPending} disabled={!ready}><TicketIcon size={18} /> Log ticket</Button>
       </div>
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line-soft bg-surface/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur md:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-20 flex flex-col gap-2 border-t border-line-soft bg-surface/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur md:hidden">
+        {missingLine}
         <Button type="submit" className="w-full" loading={create.isPending} disabled={!ready}><TicketIcon size={18} /> Log ticket</Button>
       </div>
     </form>

@@ -4,10 +4,12 @@ export const TOKEN_TYPES = Object.freeze({
   PASSWORD_RESET: 'password_reset',
   // 6-digit code emailed when someone changes their password (if turned on).
   PASSWORD_CHANGE_CODE: 'password_change_code',
+  // 6-digit code emailed to sign in without a password.
+  LOGIN_CODE: 'login_code',
 });
 
 /**
- * Single-use tokens sent by email: reset links, and short codes for changing a password.
+ * Single-use tokens sent by email: reset links, and short codes for signing in or changing a password.
  * Only the SHA-256 hash is stored; the raw token exists only in the email. Codes are hashed
  * together with the user id (two people can get the same 6 digits) and allow a few attempts.
  */

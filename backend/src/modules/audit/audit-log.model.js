@@ -17,9 +17,19 @@ export const AUDIT_ACTIONS = Object.freeze({
   TEAM_CREATE: 'team.create',
   TEAM_UPDATE: 'team.update',
 
+  AUTH_LOGIN: 'auth.login',
+  // A sign-in that didn't work (wrong password or code, unknown email, deactivated account).
+  AUTH_LOGIN_FAILED: 'auth.login_failed',
+  AUTH_LOGIN_CODE_SENT: 'auth.login_code_sent',
+  AUTH_LOGOUT: 'auth.logout',
+  // An admin signed someone out of one device or all of them (Activity logs → Sessions).
+  AUTH_SESSION_REVOKE: 'auth.session_revoke',
   AUTH_PASSWORD_RESET: 'auth.password_reset',
   AUTH_PASSWORD_CHANGE: 'auth.password_change',
   AUTH_LOGOUT_ALL: 'auth.logout_all',
+
+  // Activity logs downloaded as a spreadsheet
+  AUDIT_EXPORT: 'audit.export',
 
   // Used by the Lead module
   LEAD_EXPORT: 'lead.export',
@@ -63,5 +73,6 @@ auditLogSchema.index({ createdAt: -1 });
 auditLogSchema.index({ actor: 1, createdAt: -1 });
 auditLogSchema.index({ targetId: 1, createdAt: -1 });
 auditLogSchema.index({ action: 1, createdAt: -1 });
+auditLogSchema.index({ ip: 1, createdAt: -1 });
 
 export const AuditLog = mongoose.model('AuditLog', auditLogSchema);

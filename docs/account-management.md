@@ -510,3 +510,5 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
   access (Amore).
 - **2026-12-15**: Tickets can send a field executive to the customer (**inspection visit**): the
   report (outcome, findings, photos) comes back to the ticket. See `docs/field-visits.md`.
+- **2026-12-16**: New ticket says what is still missing next to **Log ticket** (phone, name, brand,
+  what's wrong, a few words), instead of only greying the button out.

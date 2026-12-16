@@ -72,6 +72,26 @@ export const codeLimiter = createLimiter({
   keyGenerator: (req) => `user:${req.user.id}`,
 });
 
+/**
+ * "Email me a sign-in code": counted per email address, because the office shares one IP and a
+ * per-IP limit would lock everyone out. A roomier per-IP cap (below) stops one machine spraying.
+ */
+export const loginCodeEmailLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: 5,
+  keyGenerator: (req) =>
+    `login-code:${String(req.body?.email ?? '')
+      .trim()
+      .toLowerCase()}`,
+  message: 'Too many codes asked for this email. Please try again in 15 minutes.',
+});
+
+export const loginCodeIpLimiter = createLimiter({
+  windowMs: 60 * MINUTE,
+  limit: 60,
+  message: 'Too many sign-in codes asked for from this network. Please try again later.',
+});
+
 /** Endpoints that send emails: keep low to prevent spamming someone's inbox. */
 export const emailLimiter = createLimiter({
   windowMs: 60 * MINUTE,

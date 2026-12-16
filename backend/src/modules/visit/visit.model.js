@@ -108,6 +108,9 @@ visitSchema.index({ plannedDate: 1, status: 1 });
 visitSchema.index({ team: 1, plannedDate: 1 });
 visitSchema.index({ region: 1, plannedDate: 1 });
 visitSchema.index({ dealer: 1, plannedDate: -1 });
+// Activity logs: check-ins, newest first.
+visitSchema.index({ 'checkIn.at': -1 });
+visitSchema.index({ assignedTo: 1, 'checkIn.at': -1 });
 visitSchema.index({ ticket: 1, status: 1 }, { partialFilterExpression: { ticket: { $type: 'objectId' } } });
 visitSchema.index(
   { travelPlan: 1, status: 1 },

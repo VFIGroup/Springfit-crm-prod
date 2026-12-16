@@ -22,6 +22,16 @@ export async function login(req, res) {
   sendSuccess(res, { message: 'Logged in successfully', data: startSession(res, session) });
 }
 
+export async function requestLoginCode(req, res) {
+  const data = await authService.requestLoginCode(req.body.email, getRequestInfo(req));
+  sendSuccess(res, { message: 'If an account exists for this email, we sent it a sign-in code.', data });
+}
+
+export async function loginWithCode(req, res) {
+  const session = await authService.loginWithCode(req.body, getRequestInfo(req));
+  sendSuccess(res, { message: 'Logged in successfully', data: startSession(res, session) });
+}
+
 export async function refresh(req, res) {
   try {
     const session = await authService.refresh(getRefreshTokenCookie(req), getRequestInfo(req));
@@ -33,7 +43,7 @@ export async function refresh(req, res) {
 }
 
 export async function logout(req, res) {
-  await authService.logout(getRefreshTokenCookie(req));
+  await authService.logout(getRefreshTokenCookie(req), getRequestInfo(req));
   clearRefreshTokenCookie(res);
   sendSuccess(res, { message: 'Logged out successfully' });
 }
@@ -49,7 +59,11 @@ export async function options(_req, res) {
   const passwordResetByEmail = emailService.status().enabled || !config.isProduction;
   const { passwordChangeCode } = await getSecuritySettings();
   sendSuccess(res, {
-    data: { passwordResetByEmail, passwordChangeCode: passwordChangeCode && emailService.status().enabled },
+    data: {
+      passwordResetByEmail,
+      passwordChangeCode: passwordChangeCode && emailService.status().enabled,
+      emailSignIn: await authService.emailSignInAvailable(),
+    },
   });
 }
 

@@ -1,11 +1,20 @@
 import { Router } from 'express';
 import { authenticate } from '#middlewares/authenticate.js';
-import { authLimiter, codeLimiter, emailLimiter, loginLimiter } from '#middlewares/rate-limiter.js';
+import {
+  authLimiter,
+  codeLimiter,
+  emailLimiter,
+  loginCodeEmailLimiter,
+  loginCodeIpLimiter,
+  loginLimiter,
+} from '#middlewares/rate-limiter.js';
 import { validate } from '#middlewares/validate.js';
 import * as authController from './auth.controller.js';
 import {
   changePasswordSchema,
   forgotPasswordSchema,
+  loginCodeRequestSchema,
+  loginCodeSchema,
   loginSchema,
   resetPasswordSchema,
 } from './auth.validation.js';
@@ -20,6 +29,15 @@ router.use((_req, res, next) => {
 
 // Public. There is no signup: admins create accounts (POST /users).
 router.post('/login', loginLimiter, validate(loginSchema), authController.login);
+// Sign in with a 6-digit code sent by email instead of the password.
+router.post(
+  '/login/code',
+  loginCodeIpLimiter,
+  validate(loginCodeRequestSchema),
+  loginCodeEmailLimiter,
+  authController.requestLoginCode,
+);
+router.post('/login/code/verify', loginLimiter, validate(loginCodeSchema), authController.loginWithCode);
 router.post('/refresh', authController.refresh);
 router.post('/logout', authController.logout);
 // Whether the "forgot password" email works, so the page can offer it or say to ask an admin.

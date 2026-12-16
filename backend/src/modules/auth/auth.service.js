@@ -1,5 +1,5 @@
 /**
- * Authentication business logic: login, sessions, password reset and change.
+ * Authentication business logic: login (password or emailed code), sessions, password reset and change.
  * Knows nothing about HTTP (no req/res); controllers handle that.
  *
  * There is no self-signup: admins create accounts with a temporary password
@@ -12,7 +12,7 @@ import { recordAudit } from '#modules/audit/audit.service.js';
 import { permissionsFor } from '#modules/ivr/ivr-desk.js';
 import { getCachedRole } from '#modules/role/role.cache.js';
 import { USER_PUBLIC_POPULATE, User } from '#modules/user/user.model.js';
-import { emailService } from '#services/email/email.service.js';
+import { canReceiveEmail, emailService } from '#services/email/email.service.js';
 import { ApiError } from '#utils/api-error.js';
 import { signAccessToken } from '#utils/jwt.js';
 import { maskEmail } from '#utils/mask.js';
@@ -28,18 +28,55 @@ function runInBackground(promise, failureMessage) {
 }
 
 /** Starts a session for this device and returns a fresh token pair. */
-async function issueAuthTokens(user, requestInfo, { persistent = false } = {}) {
-  const refreshToken = await sessionService.createSession(user._id, requestInfo, { persistent });
+async function issueAuthTokens(user, requestInfo, { persistent = false, method = 'password' } = {}) {
+  const refreshToken = await sessionService.createSession(user._id, requestInfo, { persistent, method });
   return { accessToken: signAccessToken(user), refreshToken, persistent };
 }
 
-/** What the frontend needs after login: the user (with role/team/region names) and their permissions. */
-async function toSessionPayload(user) {
+/**
+ * What the frontend needs after login: the user (with role/team/region names), their permissions,
+ * and how this device signed in ('password' | 'email_code').
+ */
+async function toSessionPayload(user, signedInWith = 'password') {
   await user.populate(USER_PUBLIC_POPULATE);
   const role = await getCachedRole(user.role._id);
   const permissions = role ? await permissionsFor(user, role.permissions) : new Set();
-  return { user, permissions: [...permissions].sort() };
+  return { user, permissions: [...permissions].sort(), signedInWith };
 }
+
+/** Writes a sign-in that didn't work to the activity log. Never stores the password or code. */
+function recordFailedLogin({ user, email, method, reason }, requestInfo) {
+  return recordAudit({
+    actor: null,
+    action: AUDIT_ACTIONS.AUTH_LOGIN_FAILED,
+    target: user ? { type: 'user', id: user._id } : undefined,
+    // The typed address only when it matches nobody, masked: enough to spot someone guessing.
+    changes: { method, reason, ...(user ? {} : { email: maskEmail(email) }) },
+    requestInfo,
+  });
+}
+
+/** Signs a checked user in on this device: session, last sign-in time and the activity log. */
+async function completeLogin(user, requestInfo, { persistent, method }) {
+  user.lastLoginAt = new Date();
+  const [tokens] = await Promise.all([
+    issueAuthTokens(user, requestInfo, { persistent, method }),
+    User.updateOne({ _id: user._id }, { lastLoginAt: user.lastLoginAt }),
+    recordAudit({
+      actor: selfAsActor(user),
+      action: AUDIT_ACTIONS.AUTH_LOGIN,
+      target: { type: 'user', id: user._id },
+      changes: { method, remember: Boolean(persistent) },
+      requestInfo,
+    }),
+  ]);
+  return { ...(await toSessionPayload(user, method)), ...tokens };
+}
+
+const accountDisabled = () =>
+  ApiError.forbidden('Your account has been deactivated. Please contact an administrator.', {
+    code: 'ACCOUNT_DISABLED',
+  });
 
 async function sendPasswordResetEmail(email) {
   const user = await User.findOne({ email, isActive: true });
@@ -71,20 +108,100 @@ export async function login({ email, password, remember }, requestInfo) {
     : await simulatePasswordCheck(password);
 
   if (!isPasswordCorrect) {
+    const reason = user ? 'wrong_password' : 'unknown_email';
+    await recordFailedLogin({ user, email, method: 'password', reason }, requestInfo);
     throw ApiError.unauthorized('Invalid email or password', { code: 'INVALID_CREDENTIALS' });
   }
   if (!user.isActive) {
-    throw ApiError.forbidden('Your account has been deactivated. Please contact an administrator.', {
-      code: 'ACCOUNT_DISABLED',
-    });
+    await recordFailedLogin({ user, email, method: 'password', reason: 'account_disabled' }, requestInfo);
+    throw accountDisabled();
   }
 
-  user.lastLoginAt = new Date();
-  const [tokens] = await Promise.all([
-    issueAuthTokens(user, requestInfo, { persistent: remember }),
-    User.updateOne({ _id: user._id }, { lastLoginAt: user.lastLoginAt }),
-  ]);
-  return { ...(await toSessionPayload(user)), ...tokens };
+  return completeLogin(user, requestInfo, { persistent: remember, method: 'password' });
+}
+
+// ---------------------------------------------------------------------------
+// Sign in with a code sent by email (instead of the password)
+
+const LOGIN_CODE_TTL_MINUTES = 10;
+
+/** Whether the login screen offers "email me a code": switched on, and email can go out. */
+export async function emailSignInAvailable() {
+  const { emailSignIn } = await getSecuritySettings();
+  // Outside production, emails are printed to the server console, so the flow can be tried.
+  return emailSignIn && (emailService.status().enabled || !config.isProduction);
+}
+
+async function sendLoginCode(email, requestInfo) {
+  const user = await User.findOne({ email, isActive: true });
+  if (!user || !canReceiveEmail(user.email)) return;
+
+  let code;
+  try {
+    code = await oneTimeTokenService.issueCode(
+      user._id,
+      TOKEN_TYPES.LOGIN_CODE,
+      LOGIN_CODE_TTL_MINUTES * 60 * 1000,
+    );
+  } catch (error) {
+    if (error.code === 'CODE_RECENTLY_SENT') return; // the last email is still on its way
+    throw error;
+  }
+  try {
+    await emailService.sendLoginCode(user, code, { expiresInMinutes: LOGIN_CODE_TTL_MINUTES });
+  } catch (error) {
+    await oneTimeTokenService.revokeTokens(user._id, TOKEN_TYPES.LOGIN_CODE);
+    throw error;
+  }
+  await recordAudit({
+    actor: null,
+    action: AUDIT_ACTIONS.AUTH_LOGIN_CODE_SENT,
+    target: { type: 'user', id: user._id },
+    requestInfo,
+  });
+}
+
+/**
+ * Emails a 6-digit sign-in code. Answers the same way, straight away, whether or not the email
+ * has an account, so the screen can't be used to find out who works here.
+ */
+export async function requestLoginCode(email, requestInfo) {
+  if (!(await emailSignInAvailable())) {
+    throw ApiError.badRequest('Signing in with an email code is switched off. Use your password.', {
+      code: 'EMAIL_SIGN_IN_OFF',
+    });
+  }
+  runInBackground(sendLoginCode(email, requestInfo), 'Failed to send a sign-in code');
+  return { expiresInMinutes: LOGIN_CODE_TTL_MINUTES };
+}
+
+/** Signs in with the emailed code. A code works once; five wrong tries and it's gone. */
+export async function loginWithCode({ email, code, remember }, requestInfo) {
+  if (!(await emailSignInAvailable())) {
+    throw ApiError.badRequest('Signing in with an email code is switched off. Use your password.', {
+      code: 'EMAIL_SIGN_IN_OFF',
+    });
+  }
+  const user = await User.findOne({ email });
+  // One message for a wrong, expired or never-sent code, and for an unknown email.
+  const result = user
+    ? await oneTimeTokenService.checkCode(user._id, TOKEN_TYPES.LOGIN_CODE, code)
+    : 'expired';
+  if (result !== 'ok') {
+    const reason = !user ? 'unknown_email' : result === 'wrong' ? 'wrong_code' : 'expired_code';
+    await recordFailedLogin({ user, email, method: 'email_code', reason }, requestInfo);
+    throw ApiError.unauthorized(
+      'That code is wrong or has expired. Check the latest email, or send a new code.',
+      {
+        code: 'INVALID_LOGIN_CODE',
+      },
+    );
+  }
+  if (!user.isActive) {
+    await recordFailedLogin({ user, email, method: 'email_code', reason: 'account_disabled' }, requestInfo);
+    throw accountDisabled();
+  }
+  return completeLogin(user, requestInfo, { persistent: remember, method: 'email_code' });
 }
 
 export async function refresh(refreshToken, requestInfo) {
@@ -103,15 +220,24 @@ export async function refresh(refreshToken, requestInfo) {
   }
 
   return {
-    ...(await toSessionPayload(user)),
+    ...(await toSessionPayload(user, session.method)),
     accessToken: signAccessToken(user),
     refreshToken: session.refreshToken,
     persistent: session.persistent,
   };
 }
 
-export async function logout(refreshToken) {
-  if (refreshToken) await sessionService.revokeSessionByToken(refreshToken);
+export async function logout(refreshToken, requestInfo) {
+  if (!refreshToken) return;
+  const userId = await sessionService.revokeSessionByToken(refreshToken);
+  if (userId) {
+    await recordAudit({
+      actor: { id: String(userId) },
+      action: AUDIT_ACTIONS.AUTH_LOGOUT,
+      target: { type: 'user', id: userId },
+      requestInfo,
+    });
+  }
 }
 
 /** Signs the user out on every device, and kills access tokens that are still valid. */
@@ -214,8 +340,15 @@ export async function changePassword(
 ) {
   const user = await User.findById(actor.id).select('+password');
   if (!user) throw ApiError.notFound('User not found');
+  const current = await sessionService.sessionInfo(currentRefreshToken);
 
-  if (!(await user.isPasswordCorrect(currentPassword))) {
+  // Someone on a temporary password who signed in with an email code has already proved who
+  // they are, and may not know the temporary password: they can skip it.
+  const maySkipCurrent = user.mustChangePassword && current?.method === 'email_code';
+  if (!currentPassword && !maySkipCurrent) {
+    throw ApiError.badRequest('Current password is required', { code: 'INVALID_CURRENT_PASSWORD' });
+  }
+  if (currentPassword && !(await user.isPasswordCorrect(currentPassword))) {
     // 400 rather than 401: the session is fine, the input is wrong.
     throw ApiError.badRequest('Current password is incorrect', { code: 'INVALID_CURRENT_PASSWORD' });
   }
@@ -230,7 +363,7 @@ export async function changePassword(
     }
   }
 
-  const persistent = await sessionService.isPersistentSession(currentRefreshToken);
+  const persistent = Boolean(current?.persistent);
 
   user.password = newPassword;
   user.mustChangePassword = false;
@@ -248,6 +381,7 @@ export async function changePassword(
   ]);
   runInBackground(emailService.sendPasswordChanged(user), 'Failed to send password-changed email');
 
-  const tokens = await issueAuthTokens(user, requestInfo, { persistent });
-  return { ...(await toSessionPayload(user)), ...tokens };
+  const method = current?.method ?? 'password';
+  const tokens = await issueAuthTokens(user, requestInfo, { persistent, method });
+  return { ...(await toSessionPayload(user, method)), ...tokens };
 }

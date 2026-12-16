@@ -58,6 +58,9 @@ serviceEventSchema.index({ customer: 1, at: -1 });
 serviceEventSchema.index({ warranty: 1, at: -1 });
 serviceEventSchema.index({ ticket: 1, at: -1 });
 serviceEventSchema.index({ claim: 1, at: -1 });
+// Activity logs: everyone's, and one person's, newest first.
+serviceEventSchema.index({ at: -1 });
+serviceEventSchema.index({ actor: 1, at: -1 });
 
 export const ServiceEvent = mongoose.model('ServiceEvent', serviceEventSchema);
 

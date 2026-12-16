@@ -19,6 +19,16 @@ export function describeUserActivity(entry, lookups) {
       return 'Reset password by email'
     case 'auth.logout_all':
       return 'Signed out of all devices'
+    case 'auth.login':
+      return entry.changes?.method === 'email_code' ? 'Signed in with an email code' : 'Signed in'
+    case 'auth.login_failed':
+      return 'Sign-in failed'
+    case 'auth.login_code_sent':
+      return 'Sign-in code emailed'
+    case 'auth.logout':
+      return 'Signed out'
+    case 'auth.session_revoke':
+      return entry.changes?.all ? 'Signed out of every device by an admin' : 'Signed out of a device by an admin'
     case 'user.update': {
       const changes = entry.changes ?? {}
       const parts = []

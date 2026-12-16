@@ -145,6 +145,22 @@ export function passwordChangeCodeTemplate({ name, code, expiresInMinutes }) {
   };
 }
 
+/** The code that signs someone in without their password. */
+export function loginCodeTemplate({ name, code, expiresInMinutes }) {
+  return {
+    subject: `${code} is your ${APP_NAME} sign-in code`,
+    text: `Hi ${name},\n\nYour code to sign in to ${APP_NAME} is: ${code}\n\nIt works once, for ${expiresInMinutes} minutes. Never share it with anyone: nobody at VFI will ask for it. If you didn't try to sign in, you can ignore this email.`,
+    html: layout(
+      'Your sign-in code',
+      `<p>Hi ${escapeHtml(name)},</p>
+       <p>Enter this code to sign in:</p>
+       <p style="margin:20px 0;font-size:30px;font-weight:700;letter-spacing:8px;color:${INK};">${escapeHtml(code)}</p>
+       <p>It works once, for ${expiresInMinutes} minutes. Never share it with anyone: nobody at VFI will ask for it.</p>
+       <p style="font-size:13px;color:${MUTED};">If you didn't try to sign in, you can ignore this email.</p>`,
+    ),
+  };
+}
+
 /** Admin → Integrations → Email: checks that sending works end to end. */
 export function testEmailTemplate({ name }) {
   return {

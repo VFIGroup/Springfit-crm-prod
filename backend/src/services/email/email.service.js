@@ -14,6 +14,7 @@ import {
   followUpReminderTemplate,
   noticeTemplate,
   passwordChangeCodeTemplate,
+  loginCodeTemplate,
   passwordChangedTemplate,
   passwordResetByAdminTemplate,
   passwordResetTemplate,
@@ -120,6 +121,10 @@ export const emailService = {
       to: user.email,
       ...passwordResetByAdminTemplate({ name: user.name, adminName, signInLink: frontendLinks.signIn() }),
     });
+  },
+
+  sendLoginCode(user, code, { expiresInMinutes }) {
+    return sendMail({ to: user.email, ...loginCodeTemplate({ name: user.name, code, expiresInMinutes }) });
   },
 
   sendPasswordChangeCode(user, code, { expiresInMinutes }) {

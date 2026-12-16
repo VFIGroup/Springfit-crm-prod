@@ -10,6 +10,8 @@ Each larger module has a doc in `docs/`. Read it before changing that module, an
 - `docs/field-visits.md`: dealers, visits, beat plans, travel plans, My day, team map.
 - `docs/account-management.md`: customers, products, warranties, customer import, tickets
   (claims, approvals and service reports next).
+- `docs/sign-in-and-activity.md`: password and email-code sign-in, Admin → Activity logs, signed-in
+  devices.
 
 ## Checks before a commit
 

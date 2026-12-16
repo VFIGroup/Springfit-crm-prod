@@ -36,12 +36,13 @@ const invalidRefreshToken = () =>
   ApiError.unauthorized('Your session has expired. Please log in again.', { code: 'INVALID_REFRESH_TOKEN' });
 
 /** Starts a new session and returns its refresh token. */
-export async function createSession(userId, requestInfo, { persistent = false } = {}) {
+export async function createSession(userId, requestInfo, { persistent = false, method = 'password' } = {}) {
   const secret = generateSecureToken();
   const session = await Session.create({
     user: userId,
     tokenHash: hashToken(secret),
     persistent,
+    method,
     expiresAt: expiryFor(persistent),
     ...clientFields(requestInfo),
   });
@@ -59,7 +60,7 @@ export async function rotateSession(refreshToken, requestInfo) {
   const currentHash = hashToken(parsed.secret);
 
   const current = await Session.findOne({ _id: parsed.sessionId, expiresAt: { $gt: new Date() } })
-    .select('tokenHash persistent')
+    .select('tokenHash persistent method')
     .lean();
 
   const newSecret = generateSecureToken();
@@ -87,28 +88,40 @@ export async function rotateSession(refreshToken, requestInfo) {
     sessionId: session.id,
     userId: session.user,
     persistent: session.persistent,
+    method: session.method ?? 'password',
     refreshToken: buildRefreshToken(session.id, newSecret),
   };
 }
 
+/** The session behind this refresh token: { persistent, method }, or null. */
+export async function sessionInfo(refreshToken) {
+  const parsed = parseRefreshToken(refreshToken);
+  if (!parsed) return null;
+  return Session.findOne({ _id: parsed.sessionId, tokenHash: hashToken(parsed.secret) })
+    .select('persistent method')
+    .lean();
+}
+
 /** Whether the session behind this refresh token was started with "Keep me signed in". */
 export async function isPersistentSession(refreshToken) {
-  const parsed = parseRefreshToken(refreshToken);
-  if (!parsed) return false;
-  const session = await Session.findOne({ _id: parsed.sessionId, tokenHash: hashToken(parsed.secret) })
-    .select('persistent')
-    .lean();
-  return Boolean(session?.persistent);
+  return Boolean((await sessionInfo(refreshToken))?.persistent);
 }
 
 export async function revokeSession(sessionId) {
   await Session.deleteOne({ _id: sessionId });
 }
 
+/** Ends the session behind this refresh token. Returns whose it was (null if there was none). */
 export async function revokeSessionByToken(refreshToken) {
   const parsed = parseRefreshToken(refreshToken);
-  if (!parsed) return;
-  await Session.deleteOne({ _id: parsed.sessionId, tokenHash: hashToken(parsed.secret) });
+  if (!parsed) return null;
+  const session = await Session.findOneAndDelete({
+    _id: parsed.sessionId,
+    tokenHash: hashToken(parsed.secret),
+  })
+    .select('user')
+    .lean();
+  return session?.user ?? null;
 }
 
 export async function revokeAllSessions(userId) {

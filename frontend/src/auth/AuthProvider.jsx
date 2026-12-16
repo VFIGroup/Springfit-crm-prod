@@ -5,19 +5,25 @@ import { queryClient } from '../lib/queryClient'
 import { AuthContext } from './AuthContext'
 
 const NO_PERMISSIONS = new Set()
-const SIGNED_OUT = { status: 'unauthenticated', user: null, permissions: NO_PERMISSIONS }
+const SIGNED_OUT = { status: 'unauthenticated', user: null, permissions: NO_PERMISSIONS, signedInWith: null }
 
 /** Holds who is signed in. Wrap the app in it once (see main.jsx). */
 export function AuthProvider({ children }) {
   const [session, setSession] = useState({ ...SIGNED_OUT, status: 'loading' })
   const signedInUserId = useRef(null)
 
-  const applySession = useCallback(({ user, permissions, accessToken }) => {
+  // signedInWith: 'password' | 'email_code' (how this device signed in).
+  const applySession = useCallback(({ user, permissions, accessToken, signedInWith }) => {
     // A different person signed in on this browser: drop everything cached for the last one.
     if (signedInUserId.current && signedInUserId.current !== user.id) queryClient.clear()
     signedInUserId.current = user.id
     setAccessToken(accessToken)
-    setSession({ status: 'authenticated', user, permissions: new Set(permissions) })
+    setSession({
+      status: 'authenticated',
+      user,
+      permissions: new Set(permissions),
+      signedInWith: signedInWith ?? 'password',
+    })
   }, [])
 
   const clearSession = useCallback(() => {
@@ -60,6 +66,16 @@ export function AuthProvider({ children }) {
     [applySession],
   )
 
+  /** Signs in with the 6-digit code emailed by POST /auth/login/code. */
+  const loginWithCode = useCallback(
+    async ({ email, code, remember }) => {
+      const { data } = await api.post('/auth/login/code/verify', { email, code, remember })
+      applySession(data)
+      return data.user
+    },
+    [applySession],
+  )
+
   const logout = useCallback(async () => {
     try {
       await api.post('/auth/logout')
@@ -71,9 +87,10 @@ export function AuthProvider({ children }) {
 
   const changePassword = useCallback(
     // `code`: the emailed 6-digit code, when password changes need one.
+    // `currentPassword` can be left out only on a temporary password after an email-code sign-in.
     async ({ currentPassword, newPassword, code }) => {
       const { data } = await api.patch('/auth/change-password', {
-        currentPassword,
+        ...(currentPassword && { currentPassword }),
         newPassword,
         ...(code && { code }),
       })
@@ -113,12 +130,13 @@ export function AuthProvider({ children }) {
         role.permissions.every((permission) => session.permissions.has(permission)) &&
         SCOPE_RANK[role.scope] <= SCOPE_RANK[session.user?.role?.scope ?? 'own'],
       login,
+      loginWithCode,
       logout,
       logoutEverywhere,
       changePassword,
       updateProfile,
     }),
-    [session, login, logout, logoutEverywhere, changePassword, updateProfile],
+    [session, login, loginWithCode, logout, logoutEverywhere, changePassword, updateProfile],
   )
 
   return <AuthContext value={value}>{children}</AuthContext>

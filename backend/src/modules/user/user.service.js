@@ -73,6 +73,16 @@ async function assertCanManage(actor, user) {
 }
 
 /**
+ * Throws unless the actor may manage this user: in their scope, not themselves, and not someone
+ * with more access. For other modules (e.g. signing someone out from Activity logs).
+ */
+export async function assertCanManageUser(actor, userId) {
+  const user = await findUserInScope(actor, userId);
+  await assertCanManage(actor, user);
+  return user;
+}
+
+/**
  * Works out a user's team and region and checks they're valid:
  *  - picking a team sets the region to that team's region
  *  - team-scoped roles need a team, region-scoped roles need a region
