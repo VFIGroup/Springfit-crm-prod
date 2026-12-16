@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { lookupCustomer, useCreateTicket, useCustomer, useServicePeople, useTickets } from '../../api/service'
+import { checkPhone, phoneInput } from '../../lib/phone'
 import { useAuth } from '../../auth/useAuth'
 import { PageHeader } from '../../components/PageHeader'
 import { CheckCircleIcon, ChevronLeftIcon, ContactIcon, TicketIcon } from '../../components/icons'
@@ -21,7 +22,6 @@ import { FilesUpload } from './FileUpload'
 import { useServiceLookups } from './serviceFormat'
 import { TicketStatusPill } from './TicketBits'
 
-const digits = (text) => text.replace(/\D/g, '')
 
 function Chips({ label, options, value, onChange, className }) {
   return (
@@ -85,7 +85,8 @@ function NewTicketForm({ onAnother }) {
   const people = useServicePeople({ enabled: manager })
 
   const [phone, setPhone] = useState('')
-  const [lookup, setLookup] = useState(null) // { phone, result: { customer, warranties } | null }
+  const [lookup, setLookup] = useState(null) // { phone, result: { customer, warranties } | null, error? }
+  const [phoneTouched, setPhoneTouched] = useState(false)
   const [newCustomer, setNewCustomer] = useState({ name: '', city: '', email: '' })
   const [brandChoice, setBrand] = useState('')
   const [warrantyId, setWarrantyId] = useState('')
@@ -102,15 +103,16 @@ function NewTicketForm({ onAnother }) {
   const [problem, setProblem] = useState(null)
   const [done, setDone] = useState(null) // the created ticket
 
-  // Who is this? Look the number up once it has ten digits.
-  const phoneDigits = digits(phone)
-  const wantsLookup = !presetId && phoneDigits.length >= 10
+  // Who is this? Check the number as it's typed, and look it up once it's a real number.
+  const phoneCheck = checkPhone(phone)
+  const phoneValid = phoneCheck.state === 'valid'
+  const wantsLookup = !presetId && phoneValid
   useEffect(() => {
     if (!wantsLookup) return undefined
     let cancelled = false
     lookupCustomer(phone)
       .then((result) => !cancelled && setLookup({ phone, result }))
-      .catch(() => !cancelled && setLookup({ phone, result: null }))
+      .catch((error) => !cancelled && setLookup({ phone, result: null, error: error.message }))
     return () => {
       cancelled = true
     }
@@ -120,7 +122,7 @@ function NewTicketForm({ onAnother }) {
   // Opened from a customer's page (or to follow up a closed ticket): start with them.
   const found = presetId
     ? preset.data && { customer: preset.data.customer, warranties: preset.data.warranties }
-    : wantsLookup && lookup?.phone === phone
+    : wantsLookup && lookup?.phone === phone && !lookup.error
       ? (lookup.result ?? { customer: null })
       : null
   const customer = found?.customer ?? null
@@ -140,15 +142,21 @@ function NewTicketForm({ onAnother }) {
 
   // What still stops "Log ticket", said next to the button (a grey button alone explains nothing).
   const missing = [
-    !customer && phoneDigits.length < 10 && 'the customer’s 10-digit phone number',
-    !customer && phoneDigits.length >= 10 && !looking && !newCustomer.name.trim() && 'the customer’s name',
+    !customer && !phoneValid && 'a valid phone number',
+    !customer && phoneValid && !looking && !newCustomer.name.trim() && 'the customer’s name',
     !brand && !warrantyId && 'the brand',
     !category && 'what’s wrong (pick one)',
     subject.trim().length < 3 && 'a few words about the problem',
     assign === 'person' && !person && 'who handles it',
   ].filter(Boolean)
+  const lookupError = wantsLookup && lookup?.phone === phone ? lookup.error : null
+  // Plainly wrong numbers show at once; "not finished yet" only after leaving the box.
+  const phoneError =
+    errors['customer.phone'] ??
+    (lookupError ? `Couldn’t check this number: ${lookupError}` : null) ??
+    (phoneCheck.state === 'invalid' || (phoneCheck.state === 'short' && phoneTouched) ? phoneCheck.message : null)
   const ready =
-    (customer || (phoneDigits.length >= 10 && newCustomer.name.trim())) &&
+    (customer || (phoneValid && !lookupError && newCustomer.name.trim())) &&
     (brand || warrantyId) &&
     category &&
     subject.trim().length >= 3 &&
@@ -161,6 +169,8 @@ function NewTicketForm({ onAnother }) {
 
   const save = (event) => {
     event.preventDefault()
+    setPhoneTouched(true)
+    if (!ready) return
     setErrors({})
     setProblem(null)
     const body = {
@@ -223,9 +233,27 @@ function NewTicketForm({ onAnother }) {
 
       <Section number={1} title="Who is it?" done={Boolean(customer)}>
         {!presetId && (
-          <FormField id="ticket-phone" label="Customer’s phone number" error={errors['customer.phone']}>
+          <FormField
+            id="ticket-phone"
+            label="Customer’s phone number"
+            error={phoneError}
+            hint={!phoneError ? '10-digit mobile, or a landline with its area code (022 2345 6789)' : undefined}
+          >
             <div className="relative">
-              <Input id="ticket-phone" type="tel" inputMode="tel" autoComplete="off" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="98765 43210" data-autofocus autoFocus />
+              <Input id="ticket-phone" type="tel" inputMode="tel" autoComplete="off" value={phone} onChange={(event) => {
+                  setPhone(phoneInput(event.target.value))
+                  if (errors['customer.phone']) setErrors(({ ['customer.phone']: _drop, ...rest }) => rest)
+                }}
+                onBlur={() => setPhoneTouched(true)}
+                maxLength={20}
+                aria-invalid={Boolean(phoneError) || undefined}
+                placeholder="98765 43210"
+                data-autofocus
+                autoFocus
+              />
+              {phoneValid && !looking && !lookupError && (
+                <CheckCircleIcon size={16} aria-hidden="true" className="absolute top-1/2 right-3 -translate-y-1/2 text-mint-ink" />
+              )}
               {looking && <Spinner size={16} className="absolute top-1/2 right-3 -translate-y-1/2 text-accent-ink" />}
             </div>
           </FormField>

@@ -27,7 +27,7 @@ import { scopeFilter } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
 import { istDay } from '#utils/days.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
-import { normalizePhone } from '#utils/phone.js';
+import { normalizeCustomerPhone } from '#utils/phone.js';
 import { emailCustomer } from './customer-emails.js';
 import { recordServiceEvent, ServiceEvent } from './service-event.model.js';
 import { attachServiceFiles, filesFor, registerFileOwner } from './service-file.service.js';
@@ -326,7 +326,7 @@ async function customerFor(actor, body) {
     if (!customer) throw invalid('customerId', 'Customer not found');
     return customer;
   }
-  const e164 = normalizePhone(body.customer?.phone ?? '');
+  const e164 = normalizeCustomerPhone(body.customer?.phone ?? '');
   if (!e164) throw invalid('customer.phone', 'Enter a valid phone number');
   const existing = await findCustomerByPhone(e164).lean();
   if (existing) return existing;

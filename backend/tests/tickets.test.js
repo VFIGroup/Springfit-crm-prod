@@ -85,6 +85,23 @@ describe('Logging tickets', () => {
     assert.deepEqual(stored.brands, ['springfit']);
   });
 
+  it("refuses a phone number that isn't real, on the phone field", async () => {
+    for (const phone of ['12345', '1234567890', '52345 67890', '98765 432111']) {
+      const res = await cceA.api.post('/tickets', {
+        customer: { name: 'Typo Caller', phone },
+        brand: 'springfit',
+        category: 'defect',
+        channel: 'phone',
+        subject: 'Mattress sagging in the middle',
+      });
+      assert.equal(res.status, 400, phone);
+      assert.equal(res.body.details[0].field, 'customer.phone');
+    }
+    // Landlines with their area code are fine.
+    const landline = await logTicket(cceA, { customer: { name: 'Office Caller', phone: '022 2345 6789' } });
+    assert.ok(landline.ticket.number);
+  });
+
   it('uses the existing customer when the number is already known', async () => {
     const phone = nextPhone();
     const first = await logTicket(cceA, { customer: { name: 'Known Buyer', phone } });

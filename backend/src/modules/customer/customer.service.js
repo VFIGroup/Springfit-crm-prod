@@ -23,7 +23,7 @@ import {
 } from '#utils/contact.js';
 import { encryptField } from '#utils/field-encryption.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
-import { normalizePhone } from '#utils/phone.js';
+import { normalizeCustomerPhone, normalizePhone } from '#utils/phone.js';
 import { escapeRegex } from '#utils/string.js';
 import { canSeeFullContact } from './customer.access.js';
 import { Customer } from './customer.model.js';
@@ -36,7 +36,7 @@ const invalid = (field, message) =>
 /** E.164 from what was typed, or a 400 naming the field. Empty stays null. */
 function phoneOrThrow(raw, field) {
   if (raw === undefined || raw === null || String(raw).trim() === '') return null;
-  const e164 = normalizePhone(raw);
+  const e164 = normalizeCustomerPhone(raw);
   if (!e164) throw invalid(field, 'Enter a valid phone number');
   return e164;
 }

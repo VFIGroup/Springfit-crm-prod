@@ -512,3 +512,11 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
   report (outcome, findings, photos) comes back to the ticket. See `docs/field-visits.md`.
 - **2026-12-16**: New ticket says what is still missing next to **Log ticket** (phone, name, brand,
   what's wrong, a few words), instead of only greying the button out.
+- **2026-12-16**: **Phone checks on New ticket.**
+  - As it's typed: 10-digit mobiles start with 6–9; landlines need the area code with 0 or +91;
+    +91, 0 and spaces/dashes are fine; letters can't be typed.
+  - Lookup timing: the customer is looked up only once the number is valid; a failed lookup says
+    so instead of offering "New customer".
+  - Server: customer numbers (tickets, customers, lookups) also refuse Indian numbers starting with
+    0 or 1, one digit ten times, or 1234567890 (`normalizeCustomerPhone`); leads keep the looser
+    check.

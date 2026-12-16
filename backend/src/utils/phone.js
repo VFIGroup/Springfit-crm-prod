@@ -18,6 +18,19 @@ export function normalizePhone(raw, defaultCountry = config.leads.defaultPhoneCo
   return parsed?.isValid() ? parsed.number : null;
 }
 
+/**
+ * For people we keep as customers: also refuses Indian numbers that pass the library but are
+ * typos or placeholders (starting with 0 or 1, one digit ten times, 1234567890).
+ */
+export function normalizeCustomerPhone(raw) {
+  const e164 = normalizePhone(raw);
+  if (!e164?.startsWith('+91')) return e164;
+  const national = e164.slice(3);
+  if (national.length !== 10 || /^[01]/.test(national)) return null;
+  if (/^(\d)\1{9}$/.test(national) || national === '1234567890') return null;
+  return e164;
+}
+
 /** "+91 98765 43210" for display. Falls back to the stored value. */
 export function formatPhone(e164) {
   if (!e164) return e164;
