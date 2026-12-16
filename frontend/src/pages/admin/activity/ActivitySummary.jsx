@@ -17,18 +17,18 @@ function Tile({ icon: Icon, label, value, tone = 'lavender', active, onClick, hi
       onClick={onClick}
       aria-pressed={onClick ? Boolean(active) : undefined}
       className={cn(
-        'flex min-w-0 flex-col gap-2 rounded-section border bg-surface px-4 py-3.5 text-left shadow-xs transition-colors',
+        'flex min-w-0 flex-col gap-1.5 rounded-section border bg-surface px-4 py-3 text-left shadow-xs transition-colors',
         active ? 'border-accent ring-2 ring-focus-ring' : 'border-line',
         onClick && 'cursor-pointer hover:border-accent',
       )}
     >
       <span className="flex items-center justify-between gap-2">
         <span className="text-[0.75rem] font-semibold text-muted">{label}</span>
-        <span className={cn('flex size-7 items-center justify-center rounded-full', TONE_CLASSES[tone])}>
+        <span className={cn('flex size-6.5 flex-none items-center justify-center rounded-full', TONE_CLASSES[tone])}>
           <Icon size={14} />
         </span>
       </span>
-      <span className="text-[1.5rem] leading-none font-bold tracking-tight text-ink tabular-nums">{value}</span>
+      <span className="text-[1.375rem] leading-none font-bold tracking-tight text-ink tabular-nums">{value}</span>
       {hint && <span className="text-[0.71875rem] text-muted">{hint}</span>}
     </Wrapper>
   )
@@ -40,7 +40,7 @@ export function SummaryTiles({ summary, filters, onFilter }) {
     return (
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {Array.from({ length: 6 }, (_, index) => (
-          <Skeleton key={index} className="h-24 rounded-section" />
+          <Skeleton key={index} className="h-20 rounded-section" />
         ))}
       </div>
     )

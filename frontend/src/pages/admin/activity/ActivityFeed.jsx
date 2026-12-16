@@ -262,7 +262,9 @@ export function ActivityFeed({ query, onPickPerson, hasFilters, onClear }) {
   }
 
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col lg:min-h-0 lg:flex-1">
+      {/* Only this list scrolls on desktop; the count and Load more stay in view below it. */}
+      <div className="scrollbar-thin lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
       {groupByDay(entries).map((group) => (
         <section key={group.day} aria-label={group.heading}>
           <h3 className="sticky top-0 z-[1] border-y border-line-soft bg-surface/95 px-5 py-2 text-[0.71875rem] font-bold tracking-wide text-muted uppercase backdrop-blur">
@@ -282,7 +284,8 @@ export function ActivityFeed({ query, onPickPerson, hasFilters, onClear }) {
           </ol>
         </section>
       ))}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft px-5 py-3.5 text-[0.78125rem] text-muted">
+      </div>
+      <div className="flex flex-none flex-wrap items-center justify-between gap-3 border-t border-line-soft px-5 py-3.5 text-[0.78125rem] text-muted">
         <span>
           Showing {entries.length.toLocaleString('en-IN')} of {total.toLocaleString('en-IN')}
         </span>

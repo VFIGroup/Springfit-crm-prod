@@ -135,9 +135,32 @@ export function ActivityPage() {
     filters.ip && { key: 'ip', label: `IP ${filters.ip}` },
   ].filter(Boolean)
 
+  // Desktop: the page is exactly the screen's height and only the lists scroll (data-layout="fill").
   return (
-    <div className="flex flex-col gap-4">
-      <ViewSwitch view={view} onChange={(next) => update({ view: next === 'sessions' ? 'sessions' : '' })} />
+    <div data-layout="fill" className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <ViewSwitch view={view} onChange={(next) => update({ view: next === 'sessions' ? 'sessions' : '' })} />
+        {view !== 'sessions' && (
+              <div className="flex items-center gap-2">
+            {feed.isFetching && !feed.isPending && <Spinner size={18} className="text-accent-ink" />}
+            <Button
+              variant="secondary"
+              onClick={() => {
+                feed.refetch()
+                summary.refetch()
+              }}
+              aria-label="Refresh"
+              className="px-3.5"
+            >
+              <RefreshIcon size={17} />
+            </Button>
+            <Button variant="secondary" onClick={download} loading={exportLog.isPending}>
+              <DownloadIcon size={17} />
+              Download CSV
+            </Button>
+          </div>
+        )}
+      </div>
 
       {view === 'sessions' ? (
         <SessionsView />
@@ -248,24 +271,6 @@ export function ActivityPage() {
                   className="h-11.5 w-36 font-mono text-[0.8125rem]"
                 />
               </form>
-              <div className="ml-auto flex items-center gap-2">
-                {feed.isFetching && !feed.isPending && <Spinner size={18} className="text-accent-ink" />}
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    feed.refetch()
-                    summary.refetch()
-                  }}
-                  aria-label="Refresh"
-                  className="px-3.5"
-                >
-                  <RefreshIcon size={17} />
-                </Button>
-                <Button variant="secondary" onClick={download} loading={exportLog.isPending}>
-                  <DownloadIcon size={17} />
-                  Download CSV
-                </Button>
-              </div>
             </div>
             {chips.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
@@ -291,23 +296,25 @@ export function ActivityPage() {
             )}
           </div>
 
-          {filters.user && <PersonPanel key={filters.user} userId={filters.user} onClose={() => update({ user: '' })} />}
-
           <SummaryTiles summary={summary} filters={filters} onFilter={update} />
 
-          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
-            <Card className="gap-0 overflow-hidden px-0 py-0">
+          <div className="grid items-start gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[minmax(0,1fr)] lg:items-stretch">
+            <Card className="gap-0 overflow-hidden px-0 py-0 lg:min-h-0">
               <ActivityFeed query={feed} onPickPerson={pickPerson} hasFilters={hasFilters} onClear={clearAll} />
             </Card>
-            <SummarySide
-              summary={summary}
-              filters={filters}
-              onFilter={(patch) => {
-                if ('ip' in patch) setIpDraft(patch.ip)
-                update(patch)
-              }}
-              onPickPerson={pickPerson}
-            />
+            {/* Side column scrolls on its own; the picked person sits at its top. */}
+            <div className="flex min-w-0 flex-col gap-4 scrollbar-thin lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+              {filters.user && <PersonPanel key={filters.user} userId={filters.user} onClose={() => update({ user: '' })} />}
+              <SummarySide
+                summary={summary}
+                filters={filters}
+                onFilter={(patch) => {
+                  if ('ip' in patch) setIpDraft(patch.ip)
+                  update(patch)
+                }}
+                onPickPerson={pickPerson}
+              />
+            </div>
           </div>
         </>
       )}

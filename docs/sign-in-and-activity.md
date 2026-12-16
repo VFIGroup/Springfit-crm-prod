@@ -180,3 +180,9 @@ several collections. Each collection is read up to the cursor, merged by time, t
   - Sign in with an email code (replaces the "mobile OTP" placeholder).
   - Sign-ins, failed sign-ins and sign-outs are logged.
   - New Admin → Activity logs with a person view, signed-in devices, sign-out and CSV download.
+- **2026-12-16**:
+  - Activity logs has its own item under Admin in the sidebar.
+  - On desktop the page fits the screen: only the activity list, the side panel and the devices
+    list scroll.
+  - The picked person shows at the top of the side panel.
+  - Refresh and Download CSV sit next to the view switch.

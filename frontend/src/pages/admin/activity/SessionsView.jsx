@@ -110,7 +110,7 @@ export function SessionsView() {
   const byCode = sessions.filter((session) => session.method === 'email_code').length
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           ['Devices signed in', sessions.length],
@@ -125,7 +125,7 @@ export function SessionsView() {
         ))}
       </div>
 
-      <Card className="gap-0 px-0 py-0">
+      <Card className="gap-0 overflow-hidden px-0 py-0 lg:min-h-0 lg:flex-1">
         <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-5 py-3.5">
           <SearchField
             value={search}
@@ -143,7 +143,7 @@ export function SessionsView() {
         {people.length === 0 ? (
           <EmptyState icon={InboxIcon} title="No devices" description="Nobody matches, or nobody is signed in." />
         ) : (
-          <ul className="divide-y divide-line-soft">
+          <ul className="divide-y divide-line-soft scrollbar-thin lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
             {people.map(({ user, sessions: devices }) => {
               const isMe = user.id === me.id
               const mayManage = canManage && !isMe

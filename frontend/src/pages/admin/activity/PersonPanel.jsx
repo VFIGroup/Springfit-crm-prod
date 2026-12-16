@@ -74,7 +74,7 @@ export function PersonPanel({ userId, onClose }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4 rounded-xl bg-page px-4 py-3 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 rounded-xl bg-page px-4 py-3">
         <Fact label="Last sign-in">
           {lastSignIn ? (
             <span title={formatDateTime(lastSignIn.at)}>
@@ -108,7 +108,7 @@ export function PersonPanel({ userId, onClose }) {
                 disabled={flow.pending}
                 className="text-rose-ink hover:bg-rose"
               >
-                Sign out everywhere
+                Sign out all
               </Button>
             )}
           </div>
