@@ -1,5 +1,6 @@
 import {
   BellIcon,
+  ChatIcon,
   BoxIcon,
   ContactIcon,
   ShieldCheckIcon,
@@ -33,6 +34,7 @@ import {
  * `fieldOnly`: hide for Super Admin (it has every permission but doesn't visit shops).
  * `leadsOnly`: only for people who work leads (auth/home.js isLeadWorker), e.g. the lead dashboard.
  * `hidden`: not in the menu for now (the page still opens from links, e.g. the dashboard).
+ * `feature`: only once that feature is set up on the server (e.g. 'whatsapp': a number is connected).
  * `count` names a number from useNavCounts() (api/leads.js); numbers that don't exist yet aren't shown:
  *   'pill'  -> shown as a highlighted "24 new" badge (`suffix` and `tone` change the word and colour)
  *   'plain' -> shown as a quiet number
@@ -59,6 +61,14 @@ export const NAV_SECTIONS = [
         icon: PhoneIcon,
         permissions: ['ivr.desk.manage', 'ivr.desk.work'],
         count: { key: 'ivrCallBacks', style: 'pill', suffix: 'missed', tone: 'rose' },
+      },
+      {
+        label: 'WhatsApp',
+        path: '/whatsapp',
+        icon: ChatIcon,
+        permissions: ['lead.view'],
+        feature: 'whatsapp',
+        count: { key: 'whatsappUnread', style: 'pill', suffix: 'unread', tone: 'mint' },
       },
       {
         label: 'Distribution',

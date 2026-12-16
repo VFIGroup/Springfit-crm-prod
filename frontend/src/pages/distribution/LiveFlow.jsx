@@ -2,6 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, u
 import { Link } from 'react-router'
 import {
   BoltIcon,
+  ChatIcon,
   ChevronRightIcon,
   ClockIcon,
   FlaskIcon,
@@ -28,6 +29,7 @@ const SOURCE_LOOK = {
   meta: { icon: MegaphoneIcon, color: '#8B89F5' },
   ivr: { icon: PhoneIcon, color: '#5B9DF5' },
   google: { icon: SearchIcon, color: '#F5B68A' },
+  whatsapp: { icon: ChatIcon, color: '#3CB878' },
   manual: { icon: StoreIcon, color: '#A5A4BC' },
 }
 

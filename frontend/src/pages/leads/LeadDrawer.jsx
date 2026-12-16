@@ -35,6 +35,7 @@ import { LeadProgress } from './LeadProgress'
 import { PhoneReveal } from './PhoneReveal'
 import { TransferLeadDialog } from './TransferLeadDialog'
 import { IvrCallHistory } from '../ivr/IvrCallHistory'
+import { WhatsAppChat } from '../whatsapp/WhatsAppChat'
 import { brandColor } from '../distribution/distributionFormat'
 import { toneFor } from './leadFormat'
 import { Link } from 'react-router'
@@ -388,6 +389,8 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
   const ownsLead = Boolean(lead?.assignedTo && lead.assignedTo.id === user?.id)
   const pendingTransfer = lead?.pendingTransfer ?? null
   const canTransfer = can(P.LEAD_TRANSFER) && ownsLead && lead?.isOpen && !pendingTransfer
+  // The brand's WhatsApp number is connected: show the chat (or let them start one with a template).
+  const hasWhatsApp = Boolean(lead && lookups.config?.whatsapp?.brands?.includes(lead.brand))
 
   return (
     <Dialog
@@ -562,6 +565,17 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
           <Section title="Progress">
             <LeadProgress lead={lead} lookups={lookups} />
           </Section>
+
+          {hasWhatsApp && (
+            <Section title="WhatsApp">
+              <WhatsAppChat
+                leadId={lead.id}
+                leadName={lead.name}
+                brandLabel={lookups.brand(lead.brand)}
+                className="max-h-[26rem]"
+              />
+            </Section>
+          )}
 
           {ivrCalls > 0 && (
             <Section title={ivrCalls === 1 ? 'Call' : `Calls · ${ivrCalls}`}>

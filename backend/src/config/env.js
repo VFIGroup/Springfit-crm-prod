@@ -264,6 +264,22 @@ const envSchema = z
     META_PAGE_BRANDS: idBrandMap,
     META_FORM_BRANDS: idBrandMap,
 
+    // ---- WhatsApp (Cloud API, straight from Meta). See docs/whatsapp.md. ----
+    // Uses the same Meta app as lead ads: webhook calls are signed with META_APP_SECRET.
+    // Any long random string; typed into the app's WhatsApp webhook settings.
+    WHATSAPP_VERIFY_TOKEN: optional(
+      z.string().min(16, 'WHATSAPP_VERIFY_TOKEN must be at least 16 characters long'),
+    ),
+    // System User token with whatsapp_business_messaging and whatsapp_business_management.
+    WHATSAPP_ACCESS_TOKEN: optional(z.string()),
+    // Which brand each WhatsApp number belongs to: <phone number id>=<brand>, comma-separated.
+    // The phone number id is shown in WhatsApp Manager / the app's API setup (not the number itself).
+    WHATSAPP_NUMBER_BRANDS: idBrandMap,
+    // The WhatsApp Business Account the numbers are in (its message templates are listed from here).
+    WHATSAPP_WABA_ID: optional(
+      z.string().regex(/^\d{1,32}$/, 'WHATSAPP_WABA_ID must be the numeric account id'),
+    ),
+
     // ---- Website enquiry forms (lead capture script on the brand websites). ----
     // Which website sends leads for which brand. Empty: website leads are off.
     WEBSITE_ORIGIN_BRANDS: hostBrandMap,
@@ -420,6 +436,22 @@ const envSchema = z
       });
     }
 
+    // WhatsApp: the webhook is checked with the Meta app secret, and a token needs numbers to use.
+    if ((env.WHATSAPP_VERIFY_TOKEN || env.WHATSAPP_ACCESS_TOKEN) && !env.META_APP_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['META_APP_SECRET'],
+        message: 'META_APP_SECRET is required for WhatsApp (webhook calls are signed with it)',
+      });
+    }
+    if (env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_NUMBER_BRANDS.size === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['WHATSAPP_NUMBER_BRANDS'],
+        message: 'WHATSAPP_NUMBER_BRANDS is required with WHATSAPP_ACCESS_TOKEN (<phone number id>=<brand>)',
+      });
+    }
+
     if (env.FILE_STORAGE === 's3' && !env.S3_BUCKET) {
       ctx.addIssue({
         code: 'custom',
@@ -560,6 +592,17 @@ export const config = Object.freeze({
   website: {
     enabled: env.WEBSITE_ORIGIN_BRANDS.size > 0,
     originBrands: env.WEBSITE_ORIGIN_BRANDS,
+  },
+
+  whatsapp: {
+    // Webhook calls are accepted (and queued) once these two are set...
+    webhookEnabled: Boolean(env.META_APP_SECRET && env.WHATSAPP_VERIFY_TOKEN),
+    verifyToken: env.WHATSAPP_VERIFY_TOKEN,
+    // ...and chats can be read and answered once there is a token and at least one number.
+    enabled: Boolean(env.META_APP_SECRET && env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_NUMBER_BRANDS.size > 0),
+    accessToken: env.WHATSAPP_ACCESS_TOKEN,
+    numberBrands: env.WHATSAPP_NUMBER_BRANDS,
+    wabaId: env.WHATSAPP_WABA_ID,
   },
 
   myOperator: {

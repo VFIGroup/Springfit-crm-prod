@@ -139,6 +139,11 @@ const leadSchema = new mongoose.Schema(
 
     createdBy: { type: ObjectId, ref: 'User', default: null },
     lastActivityAt: { type: Date, default: null },
+
+    // WhatsApp chat (modules/whatsapp): when its last message was, and how many customer messages
+    // nobody has read yet. Kept on the lead so the WhatsApp inbox lists chats by lead scope.
+    whatsappAt: { type: Date, default: null },
+    whatsappUnread: { type: Number, default: 0, min: 0 },
   },
   {
     timestamps: true,
@@ -156,6 +161,8 @@ leadSchema.index(
 // One open lead per person per brand. Also stops two simultaneous webhooks creating twins.
 leadSchema.index({ phoneHash: 1, brand: 1 }, { unique: true, partialFilterExpression: { isOpen: true } });
 leadSchema.index({ emailHash: 1 });
+// The WhatsApp inbox: leads with a chat, latest message first.
+leadSchema.index({ whatsappAt: -1 }, { partialFilterExpression: { whatsappAt: { $type: 'date' } } });
 
 // List queries: each scope filter + newest first.
 leadSchema.index({ receivedAt: -1, _id: -1 });

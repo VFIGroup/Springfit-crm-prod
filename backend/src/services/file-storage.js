@@ -24,7 +24,37 @@ const LINK_WINDOW_MS = 10 * 60_000;
 const LINK_LIFETIME_S = 20 * 60;
 const CACHE_SECONDS = 600;
 
-const TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', pdf: 'application/pdf' };
+const TYPES = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  pdf: 'application/pdf',
+  // WhatsApp files (voice notes, videos, documents customers send).
+  ogg: 'audio/ogg',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  amr: 'audio/amr',
+  mp4: 'video/mp4',
+  '3gp': 'video/3gpp',
+  txt: 'text/plain',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+};
+
+/** The file extension stored files of this type get ("image/png" -> "png"), or "bin". */
+export function extensionFor(contentType) {
+  const type = String(contentType ?? '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  return Object.keys(TYPES).find((extension) => TYPES[extension] === type) ?? 'bin';
+}
 
 let client = null;
 const isS3 = () => config.uploads.driver === 's3';

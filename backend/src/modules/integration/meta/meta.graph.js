@@ -175,6 +175,24 @@ export function graphPost(path, { token = config.meta.accessToken, params = {}, 
   });
 }
 
+/** POST with a JSON body (WhatsApp messages: nested objects don't fit form encoding). */
+export function graphPostJson(path, body, { token = config.meta.accessToken, proof = true } = {}) {
+  const url = urlFor(path);
+  url.search = new URLSearchParams(authParams(token, proof)).toString();
+  return send(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+/** POST a multipart form (file uploads, e.g. WhatsApp media). `form` is a FormData. */
+export function graphPostForm(path, form, { token = config.meta.accessToken, proof = true } = {}) {
+  const url = urlFor(path);
+  url.search = new URLSearchParams(authParams(token, proof)).toString();
+  return send(url, { method: 'POST', body: form });
+}
+
 /** Every item of a paged list, following Meta's `paging.next` links. */
 export async function* graphList(path, options = {}) {
   const { token = config.meta.accessToken, proof = true } = options;

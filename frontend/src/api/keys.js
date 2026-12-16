@@ -44,6 +44,12 @@ export const queryKeys = {
   ivrHandoverTargets: ['ivr', 'handover-targets'],
   ivrAgents: ['ivr', 'agents'],
   ivrCalls: (leadId) => ['leads', 'ivr-calls', leadId],
+  // WhatsApp chats: everything under ['whatsapp'] refreshes when a message arrives.
+  whatsapp: ['whatsapp'],
+  whatsappSummary: ['whatsapp', 'summary'],
+  whatsappInbox: (filters) => ['whatsapp', 'inbox', filters],
+  whatsappChat: (leadId) => ['whatsapp', 'chat', leadId],
+  whatsappTemplates: ['whatsapp', 'templates'],
   // Field visits: everything under ['visits'] refreshes together after a visit, plan or dealer changes.
   visits: ['visits'],
   visitConfig: ['visits', 'config'],

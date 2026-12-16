@@ -221,7 +221,8 @@ export function Sidebar({ collapsed = false, onToggleCollapse, onNavigate, onClo
         (!item.permissions || canAny(item.permissions)) &&
         (!item.minScope || scopeRank >= SCOPE_RANK[item.minScope]) &&
         !(item.fieldOnly && user?.role?.isSystem) &&
-        !(item.leadsOnly && !isLeadWorker(canAny)),
+        !(item.leadsOnly && !isLeadWorker(canAny)) &&
+        !(item.feature && !counts.features?.[item.feature]),
     ),
   })).filter((section) => section.items.length > 0)
 

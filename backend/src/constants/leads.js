@@ -3,11 +3,12 @@
  * GET /leads/config, so labels and colours are defined once, here.
  */
 
-/** Where a lead came from. Each integration (Meta, Google Ads, IVR, website) has one source. */
+/** Where a lead came from. Each integration (Meta, Google Ads, IVR, website, WhatsApp) has one source. */
 export const LEAD_SOURCES = Object.freeze({
   META: 'meta',
   GOOGLE: 'google',
   WEBSITE: 'website',
+  WHATSAPP: 'whatsapp',
   IVR: 'ivr',
   MANUAL: 'manual',
 });
@@ -28,6 +29,12 @@ export const LEAD_SOURCE_INFO = Object.freeze([
   { key: LEAD_SOURCES.META, label: 'Meta', description: 'Facebook and Instagram lead ads', tone: 'lavender' },
   { key: LEAD_SOURCES.GOOGLE, label: 'Google', description: 'Google Ads lead forms', tone: 'peach' },
   { key: LEAD_SOURCES.WEBSITE, label: 'Website', description: 'Brand website enquiry forms', tone: 'mint' },
+  {
+    key: LEAD_SOURCES.WHATSAPP,
+    label: 'WhatsApp',
+    description: 'Chats on the brand WhatsApp numbers, including Click-to-WhatsApp ads',
+    tone: 'mint',
+  },
   // IVR calls are worked on the IVR desk. The only ones the Leads tab shows are calls the desk handed
   // over to sales: they're ordinary leads there, labelled "Phone call" and not a filter choice.
   {

@@ -23,6 +23,7 @@ export const NOTIFICATION_TYPES = Object.freeze({
   TICKET_VISIT_UPDATE: 'ticket_visit_update',
   TICKET_VISIT_REPORTED: 'ticket_visit_reported',
   TICKET_VISIT_MISSED: 'ticket_visit_missed',
+  WHATSAPP_MESSAGE: 'whatsapp_message',
 });
 
 const KEEP_DAYS = 90;

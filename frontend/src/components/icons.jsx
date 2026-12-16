@@ -657,3 +657,39 @@ export function ExternalLinkIcon(props) {
     </Icon>
   )
 }
+
+export function ChatIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M20 11.5a8 8 0 0 1-11.6 7.2L4 20l1.3-4.2A8 8 0 1 1 20 11.5z" />
+      <path d="M9 10h6M9 13.5h4" />
+    </Icon>
+  )
+}
+
+export function SendIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M21 3 10.5 13.5" />
+      <path d="M21 3l-6.5 18-4-7.5L3 9.5z" />
+    </Icon>
+  )
+}
+
+export function PaperclipIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M20.5 11.5 12 20a5.5 5.5 0 0 1-7.8-7.8l8.9-8.9a3.7 3.7 0 0 1 5.2 5.2l-8.9 8.9a1.8 1.8 0 0 1-2.6-2.6l8.2-8.2" />
+    </Icon>
+  )
+}
+
+/** Two ticks: delivered (and, coloured, read) on a WhatsApp message. */
+export function DoubleCheckIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M2 12.5l4.5 4.5L15 8.5" />
+      <path d="M11.5 16l1 1L22 8.5" />
+    </Icon>
+  )
+}

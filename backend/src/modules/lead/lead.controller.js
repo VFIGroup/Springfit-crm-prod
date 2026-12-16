@@ -37,6 +37,7 @@ import { prepareExport, streamExport } from './lead.export.js';
 import { toLeadDTO } from './lead.serializer.js';
 import * as transferService from './lead-transfer.service.js';
 import * as leadService from './lead.service.js';
+import { connectedBrands } from '#modules/whatsapp/whatsapp.service.js';
 
 export async function getConfig(_req, res) {
   sendSuccess(res, {
@@ -47,6 +48,8 @@ export async function getConfig(_req, res) {
         departments: await leadService.ivrDepartments(),
       },
       brands: LEAD_BRANDS,
+      // Brands whose WhatsApp number is connected (empty: WhatsApp is off).
+      whatsapp: { brands: connectedBrands() },
       leadTypes: LEAD_TYPE_INFO,
       statuses: LEAD_STATUS_INFO,
       junkReasons: JUNK_REASONS,

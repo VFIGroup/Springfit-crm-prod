@@ -39,6 +39,11 @@ export function useNotificationStream() {
         }
         return
       }
+      // A WhatsApp message arrived, or ticks changed, on one of the person's chats.
+      if (event.type === 'whatsapp') {
+        queryClient.invalidateQueries({ queryKey: queryKeys.whatsapp })
+        return
+      }
       if (event.type !== 'notification' || !event.notification) return
 
       const notification = event.notification

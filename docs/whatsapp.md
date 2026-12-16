@@ -1,0 +1,159 @@
+# WhatsApp
+
+Customers' WhatsApp chats on the brand numbers, handled in the CRM. This replaces Convertway: the CRM
+talks to Meta's **WhatsApp Cloud API** directly, so there is no reseller in between.
+
+Built in stages:
+
+1. **Chats become leads, and the shared inbox** (this stage, live).
+2. Auto-reply bot for each brand (welcome message and a few questions).
+3. Templates for follow-ups, broadcasts and opt-out.
+4. Moving each brand's number off Convertway, one at a time.
+
+## Who uses it
+
+- **Sales people** see the chats of the leads they can see (same scope as the Leads tab). They read
+  with `lead.view` and reply with `lead.update`. No new permission is needed.
+- **Managers** see their team's or region's chats in the inbox. Looking at a chat doesn't mark it
+  read for the owner.
+- **Super Admin** sets it up in the server `.env` (below).
+
+## How a chat becomes a lead
+
+Every incoming message goes through the same queue and worker as Meta, Google, website and IVR
+leads (`inbound-lead.*`), so nothing is lost if the database or Meta is slow.
+
+- **A new chat** goes through `ingestLead()` with source `whatsapp`, so it is treated like any other
+  lead. It is named after the person's WhatsApp profile name ("WhatsApp contact" if they have none),
+  filed under the brand of the number they wrote to, and shared out by automatic distribution to that
+  brand's team.
+  - If the person already has an **open lead for that brand** (from Meta, the website…), it is
+    merged into it as a re-enquiry, and the chat shows on that lead.
+- **More messages in the same conversation** are only added to the chat. They don't count as new
+  enquiries.
+- These messages **count as a new enquiry** (re-enquired):
+  - A message after **72 hours** of silence from the customer.
+  - A message that comes **from an ad** (Click-to-WhatsApp).
+  - A message after their lead was **closed** (Sale or Junk). This starts a new lead, linked to the
+    old one, and the chat moves to the new lead.
+- **Click-to-WhatsApp ads:** the first message carries the ad. The lead gets campaign "Click to
+  WhatsApp", the ad id, the ad headline, and the ad link as an answer.
+- **The lead's owner** gets one notification per unread spell, not one per message, and their open
+  tabs refresh live.
+
+## Replying
+
+- **Free text and files** can only be sent within 24 hours of the customer's last message (WhatsApp's
+  rule). After that, or for a lead who never wrote, only an **approved template** can be sent.
+  Templates are made in WhatsApp Manager. The CRM lists the approved ones that it can fill in: a text
+  header and body with blanks, and plain buttons. Templates with a photo header or a link that
+  changes per customer come in stage 3.
+- **Files:** photos (sent as a document if over 5 MB), PDFs, Office files, MP4 video and MP3/OGG
+  audio, up to 16 MB.
+- **Ticks** arrive by webhook: clock (sending), one tick, two ticks, blue ticks. A failed message
+  shows WhatsApp's reason.
+- **Reading:** opening the chat marks it read and sends the customer blue ticks, but only for the
+  lead's owner (or anyone, while the lead has no owner).
+
+## What's stored, and where
+
+| What | Where |
+| --- | --- |
+| The chat: our number, brand, the customer's number (encrypted, plus the blind index), profile name, linked lead, last message time, 24 h window | `whatsappconversations` |
+| Each message: direction, type, text, caption, file name and location (all encrypted), file, template, ad, ticks, who sent it | `whatsappmessages` |
+| Last message time and unread count, so the inbox can list chats by lead scope | `Lead.whatsappAt`, `Lead.whatsappUnread` |
+| Photos, voice notes and documents (up to 25 MB; bigger ones stay at WhatsApp and show "too big") | file storage, `whatsapp/<year>/<month>/…` |
+
+Customers type anything into a chat, including phone numbers and addresses, so message text is
+never stored or logged in plain text. Notifications only carry the lead's name and brand.
+
+**Files** are downloaded as soon as they arrive, because WhatsApp's download link expires within
+minutes. If the download fails, the CRM tries again when someone opens the file, which works while
+WhatsApp still keeps it (about 30 days).
+
+## Setup
+
+1. In **Meta Business Suite**, under the Springfit Mattress business portfolio, create the WhatsApp
+   Business Account and add the brand numbers. For a number currently on Convertway:
+   1. Ask Convertway to turn off its two-step verification PIN (or tell you the PIN).
+   2. Ask them to release the number, then register it to the new account.
+2. In the **VFI CRM** Meta app:
+   1. Add the **WhatsApp** product.
+   2. Give the `vfi-crm-server` system user the `whatsapp_business_messaging` and
+      `whatsapp_business_management` permissions on the WhatsApp Business Account.
+   3. Generate a token that never expires.
+3. In the server `.env`, set:
+   - `WHATSAPP_VERIFY_TOKEN`
+   - `WHATSAPP_ACCESS_TOKEN`
+   - `WHATSAPP_NUMBER_BRANDS` (`<phone number id>=<brand>`, comma-separated)
+   - `WHATSAPP_WABA_ID`
+
+   `META_APP_SECRET` must also be set. Then restart. Restart the Mac's local server too, because
+   it shares the company database and its worker also processes messages.
+4. In the app, go to **WhatsApp → Configuration → Webhook**:
+   1. Set the callback URL to `https://crm.vfigroup.org/api/v1/webhooks/whatsapp` and the verify
+      token to `WHATSAPP_VERIFY_TOKEN`.
+   2. Subscribe to **messages**.
+5. Add a **payment method** to the WhatsApp Business Account. Templates are charged by Meta;
+   replies within 24 hours are free.
+6. **Test first with Meta's free test number:**
+   1. Map its phone number id to a brand.
+   2. Message it from a phone and check that a lead appears and is assigned.
+   3. Reply from the CRM, and send a photo both ways.
+   4. Then move the first real number (Durfi).
+
+**Messages to a number that isn't in `WHATSAPP_NUMBER_BRANDS`** wait in the queue (`BRAND_NOT_MAPPED`)
+and are retried with back-off, for about 4 days. Add the number and restart, and they come through.
+
+The WhatsApp menu item and the WhatsApp section on leads only show once a number is connected.
+
+## API
+
+All under `/api/v1`. Chats are reached through their lead, and lead scope applies.
+
+- `GET  /webhooks/whatsapp`: Meta's verification handshake.
+- `POST /webhooks/whatsapp`: messages and statuses. Must be signed with `META_APP_SECRET`.
+- `GET  /whatsapp/summary`: `{ enabled, mine }`. `mine` is the number of the viewer's chats with
+  unread messages (the menu badge).
+- `GET  /whatsapp/inbox?page&limit&unread&mine&brand`: chats, latest first, with a preview.
+- `GET  /whatsapp/leads/:leadId?before=<messageId>`: the chat (40 messages a page) and whether a
+  reply is possible now.
+- `POST /whatsapp/leads/:leadId/read`: marks the chat read (owner only).
+- `POST /whatsapp/leads/:leadId/messages` `{ text }`: free text, within 24 h.
+- `POST /whatsapp/leads/:leadId/files`: the file's bytes with its own `Content-Type`. The caption
+  and file name go URI-encoded in `X-Caption` and `X-Filename`.
+- `GET  /whatsapp/templates`: approved templates the CRM can send (cached 5 min; `?fresh=true`).
+- `POST /whatsapp/leads/:leadId/templates` `{ name, language, params: { header, body } }`.
+- `GET  /whatsapp/messages/:messageId/media`: a short-lived link to a message's file.
+- `GET  /leads/config` now includes `whatsapp.brands`: the brands with a connected number.
+
+## Code
+
+- `backend/src/modules/integration/whatsapp/`: the webhook (signature, queueing, statuses) and the
+  queue handler.
+- `backend/src/modules/whatsapp/whatsapp.service.js`: receiving, the 72 h enquiry rule, replying,
+  templates, inbox and files.
+- `backend/src/modules/whatsapp/whatsapp.graph.js`: Cloud API calls. It reuses the Graph client in
+  `integration/meta/meta.graph.js`, which now has `graphPostJson` and `graphPostForm`.
+- `backend/src/modules/whatsapp/whatsapp.model.js`: conversations and messages.
+- `frontend/src/pages/whatsapp/WhatsAppChat.jsx`: the chat. It is used in the lead drawer and in the
+  inbox.
+- `frontend/src/pages/whatsapp/WhatsAppInboxPage.jsx`: the `/whatsapp` page.
+- `frontend/src/api/whatsapp.js`: queries and mutations. The notification stream's `whatsapp`
+  events refresh them.
+
+## Tests
+
+`backend/tests/whatsapp.test.js` fakes Meta's API and covers:
+
+- The webhook: verification, signature, duplicates, an unmapped number.
+- New chats becoming leads, Click-to-WhatsApp ads, and the 72 h re-enquiry rule.
+- Files in both directions.
+- Who can see a chat; unread counts for the owner only.
+- Replies and ticks in order, failures, and the 24 h rule.
+- Templates.
+
+## Changes
+
+- **2026-12-16**: Stage 1. Chats become leads, the WhatsApp inbox, chat on the lead drawer, replies,
+  files, templates, ticks and live updates.

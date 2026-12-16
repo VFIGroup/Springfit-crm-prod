@@ -14,6 +14,7 @@ import { processGoogleLead } from './google/google.service.js';
 import { processMetaLead } from './meta/meta.service.js';
 import { processMyOperatorCall } from './myoperator/myoperator.service.js';
 import { processWebsiteLead } from './website/website.service.js';
+import { processWhatsAppMessage } from './whatsapp/whatsapp.webhook.js';
 
 /**
  * One handler per source: (inboundLead) => { status: 'done', lead, outcome } | { status: 'ignored', note }.
@@ -24,6 +25,7 @@ const HANDLERS = {
   [LEAD_SOURCES.GOOGLE]: processGoogleLead,
   [LEAD_SOURCES.WEBSITE]: processWebsiteLead,
   [LEAD_SOURCES.IVR]: processMyOperatorCall,
+  [LEAD_SOURCES.WHATSAPP]: processWhatsAppMessage,
 };
 
 const MINUTE = 60 * 1000;

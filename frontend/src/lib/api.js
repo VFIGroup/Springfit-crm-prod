@@ -57,8 +57,8 @@ function buildUrl(path, query) {
   return `${API_BASE_URL}${path}${queryString ? `?${queryString}` : ''}`
 }
 
-async function send(path, { method = 'GET', body, query, signal, raw = false } = {}) {
-  const headers = { Accept: 'application/json' }
+async function send(path, { method = 'GET', body, query, signal, raw = false, headers: extraHeaders } = {}) {
+  const headers = { Accept: 'application/json', ...extraHeaders }
   // A Blob (a photo) is sent as raw bytes with its own type; everything else as JSON.
   const isBlob = typeof Blob !== 'undefined' && body instanceof Blob
   if (body !== undefined) headers['Content-Type'] = isBlob ? body.type || 'application/octet-stream' : 'application/json'

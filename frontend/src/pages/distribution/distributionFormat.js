@@ -24,6 +24,7 @@ export const SOURCE_INFO = [
   { key: 'website', label: 'Website forms', sub: 'Shopify · brand stores' },
   { key: 'meta', label: 'Meta lead ads', sub: 'Facebook · Instagram' },
   { key: 'google', label: 'Google Ads', sub: 'Lead form extensions' },
+  { key: 'whatsapp', label: 'WhatsApp', sub: 'Chats · Click-to-WhatsApp ads' },
   { key: 'manual', label: 'Walk-in & manual', sub: 'Stores · Admin entry' },
 ]
 
@@ -31,6 +32,7 @@ export const SOURCE_STYLE = {
   meta: { dot: 'bg-src-meta' },
   google: { dot: 'bg-src-google' },
   website: { dot: 'bg-src-web' },
+  whatsapp: { dot: 'bg-mint-ink' },
   ivr: { dot: 'bg-sky-ink' },
   manual: { dot: 'bg-muted' },
 }

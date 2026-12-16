@@ -12,6 +12,8 @@ Each larger module has a doc in `docs/`. Read it before changing that module, an
   (claims, approvals and service reports next).
 - `docs/sign-in-and-activity.md`: password and email-code sign-in, Admin → Activity logs, signed-in
   devices.
+- `docs/whatsapp.md`: WhatsApp chats (Cloud API): chats becoming leads, the inbox, replies,
+  templates (replaces Convertway).
 
 ## Checks before a commit
 
