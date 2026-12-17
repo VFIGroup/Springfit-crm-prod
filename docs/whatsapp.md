@@ -16,6 +16,9 @@ Built in stages:
   with `lead.view` and reply with `lead.update`. No new permission is needed.
 - **Managers** see their team's or region's chats in the inbox. Looking at a chat doesn't mark it
   read for the owner.
+- **People who run WhatsApp** (`whatsapp.manage`, Super Admin by default; give it to others in
+  Roles) get a **WhatsApp** section in the sidebar: Chats now, automated messages and broadcasts
+  later. Everyone else has a single **WhatsApp** menu item for their chats.
 - **Super Admin** sets it up in the server `.env` (below).
 
 ## How a chat becomes a lead
@@ -190,6 +193,10 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - Templates.
 
 ## Changes
+
+- **2026-12-17**: New permission `whatsapp.manage` and a WhatsApp sidebar section (Chats) for it;
+  sales keep one WhatsApp item. Sales Execs don't see the Mine and brand filters (all their chats
+  are theirs). The inbox fills the screen height.
 
 - **2026-12-17**: A brand can run on its own portfolio's Meta app (`WHATSAPP_BRAND_APP_SECRETS`),
   because Meta doesn't deliver other portfolios' messages to the main app. Amore's WhatsApp number

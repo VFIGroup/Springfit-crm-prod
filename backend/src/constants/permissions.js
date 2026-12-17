@@ -23,6 +23,9 @@ export const PERMISSIONS = Object.freeze({
   // IVR desk: phone-call leads, worked apart from the Leads tab
   IVR_DESK_MANAGE: 'ivr.desk.manage',
 
+  // WhatsApp: running it (automated messages, broadcasts, templates). Chats follow lead access.
+  WHATSAPP_MANAGE: 'whatsapp.manage',
+
   // Field visits to dealers (limited by scope)
   VISIT_FIELD: 'visit.field',
   VISIT_VIEW: 'visit.view',
@@ -100,6 +103,17 @@ export const PERMISSION_GROUPS = Object.freeze([
         description:
           'Run the IVR desk: see every IVR lead, choose who handles calls, round robin settings. ' +
           '(People in the IVR desk team work its leads without this.)',
+      },
+    ],
+  },
+  {
+    group: 'WhatsApp',
+    permissions: [
+      {
+        key: PERMISSIONS.WHATSAPP_MANAGE,
+        description:
+          'Run WhatsApp: automated messages, broadcasts and templates. ' +
+          '(Reading and replying to chats follows lead access: view and update leads.)',
       },
     ],
   },

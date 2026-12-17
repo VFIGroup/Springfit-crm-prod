@@ -35,6 +35,7 @@ import {
  * `leadsOnly`: only for people who work leads (auth/home.js isLeadWorker), e.g. the lead dashboard.
  * `hidden`: not in the menu for now (the page still opens from links, e.g. the dashboard).
  * `feature`: only once that feature is set up on the server (e.g. 'whatsapp': a number is connected).
+ * `notFor`: hidden for people with ANY of these permissions (they get the item somewhere else).
  * `count` names a number from useNavCounts() (api/leads.js); numbers that don't exist yet aren't shown:
  *   'pill'  -> shown as a highlighted "24 new" badge (`suffix` and `tone` change the word and colour)
  *   'plain' -> shown as a quiet number
@@ -62,11 +63,13 @@ export const NAV_SECTIONS = [
         permissions: ['ivr.desk.manage', 'ivr.desk.work'],
         count: { key: 'ivrCallBacks', style: 'pill', suffix: 'missed', tone: 'rose' },
       },
+      // Sales people: one item for their chats. People who run WhatsApp get the WhatsApp section below.
       {
         label: 'WhatsApp',
         path: '/whatsapp',
         icon: ChatIcon,
         permissions: ['lead.view'],
+        notFor: ['whatsapp.manage'],
         feature: 'whatsapp',
         count: { key: 'whatsappUnread', style: 'pill', suffix: 'unread', tone: 'mint' },
       },
@@ -95,6 +98,22 @@ export const NAV_SECTIONS = [
       { label: 'Stores', path: '/stores', icon: StoreIcon, permissions: ['lead.view'], hidden: true },
       { label: 'Campaigns', path: '/campaigns', icon: MegaphoneIcon, permissions: ['report.view'], hidden: true },
       { label: 'Reports', path: '/reports', icon: ChartIcon, permissions: ['report.view'], hidden: true },
+    ],
+  },
+  {
+    // Running WhatsApp. New pages (automated messages, broadcasts, templates) go here.
+    id: 'whatsapp',
+    title: 'WhatsApp',
+    items: [
+      {
+        label: 'Chats',
+        path: '/whatsapp',
+        icon: ChatIcon,
+        permissions: ['whatsapp.manage'],
+        feature: 'whatsapp',
+        end: true,
+        count: { key: 'whatsappUnread', style: 'pill', suffix: 'unread', tone: 'mint' },
+      },
     ],
   },
   {
