@@ -43,7 +43,20 @@ import {
  */
 export const NAV_SECTIONS = [
   {
+    // For everyone (sales, field and service staff), so no heading.
+    id: 'general',
+    items: [
+      {
+        label: 'Notifications',
+        path: '/notifications',
+        icon: BellIcon,
+        count: { key: 'notifications', style: 'pill', solid: true },
+      },
+    ],
+  },
+  {
     id: 'main',
+    title: 'Sales',
     items: [
       // Leads people only: field staff start on My day, service staff on their pages (auth/home.js).
       { label: 'Dashboard', path: '/dashboard', icon: GridIcon, leadsOnly: true },
@@ -79,12 +92,6 @@ export const NAV_SECTIONS = [
         icon: ShuffleIcon,
         permissions: ['lead.distribution.manage'],
         count: { key: 'distribution', style: 'status' },
-      },
-      {
-        label: 'Notifications',
-        path: '/notifications',
-        icon: BellIcon,
-        count: { key: 'notifications', style: 'pill', solid: true },
       },
       { label: 'Pipeline', path: '/pipeline', icon: PipelineIcon, permissions: ['lead.view'], hidden: true },
       {
