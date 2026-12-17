@@ -164,9 +164,10 @@ export function WhatsAppInboxPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    // data-layout="fill": exactly the screen height on desktop (AppLayout), so the chat reaches the bottom.
+    <div data-layout="fill" className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
       <title>VFI CRM · WhatsApp</title>
-      <div className="grid h-[calc(100dvh-7.5rem)] min-h-[32rem] overflow-hidden rounded-section border border-line bg-surface shadow-card lg:grid-cols-[minmax(20rem,25rem)_1fr]">
+      <div className="grid h-[calc(100dvh-6rem)] min-h-[32rem] overflow-hidden rounded-section border border-line bg-surface shadow-card lg:h-auto lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(20rem,25rem)_1fr] lg:grid-rows-1">
         {/* Chats */}
         <section aria-label="Chats" className={cn('flex min-h-0 flex-col border-r border-line', chatId && 'hidden lg:flex')}>
           <header className="flex flex-col gap-3 px-4 pt-4 pb-2">
