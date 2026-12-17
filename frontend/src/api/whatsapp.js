@@ -172,3 +172,56 @@ export function useWhatsAppLive({ enabled = true } = {}) {
   )
   useEventStream('/whatsapp/stream', onEvent, { enabled })
 }
+
+// ---- AI assistant ----
+
+const aiKeys = {
+  settings: ['whatsapp', 'ai', 'settings'],
+  stats: (days) => ['whatsapp', 'ai', 'stats', days],
+}
+
+/** The assistant's settings, models and which providers have a key (people who run WhatsApp). */
+export function useAiSettings() {
+  return useQuery({
+    queryKey: aiKeys.settings,
+    queryFn: ({ signal }) => api.get('/whatsapp/ai/settings', { signal }).then((res) => res.data),
+  })
+}
+
+export function useSaveAiSettings() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body) => api.patch('/whatsapp/ai/settings', body).then((res) => res.data),
+    onSuccess: (data) => queryClient.setQueryData(aiKeys.settings, data),
+  })
+}
+
+/** One test run: { brand, model, messages: [{ from, text }], customerName?, knowledge? }. */
+export function useAiTest() {
+  return useMutation({ mutationFn: (body) => api.post('/whatsapp/ai/test', body).then((res) => res.data) })
+}
+
+export function useAiStats(days) {
+  return useQuery({
+    queryKey: aiKeys.stats(days),
+    queryFn: ({ signal }) => api.get('/whatsapp/ai/stats', { query: { days }, signal }).then((res) => res.data),
+    refetchInterval: 60_000,
+  })
+}
+
+/** "✨ Suggest": the assistant writes a reply for this chat (staff decide whether to send it). */
+export function useSuggestReply(leadId) {
+  return useMutation({
+    mutationFn: () => api.post(`/whatsapp/leads/${leadId}/ai/suggest`).then((res) => res.data.suggestion),
+  })
+}
+
+/** 👍 / 👎 on an assistant message (0 clears). */
+export function useRateAiMessage(leadId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ messageId, value }) =>
+      api.post(`/whatsapp/messages/${messageId}/rating`, { value }).then((res) => res.data),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.whatsappChat(leadId) }),
+  })
+}

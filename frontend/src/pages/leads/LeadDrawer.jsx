@@ -246,7 +246,7 @@ function Timeline({ leadId, lookups }) {
             <div className="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                 <span className="text-[0.84375rem] font-semibold text-ink">
-                  {entry.type === 'note' ? (entry.actor?.name ?? 'Someone') : text.title}
+                  {entry.type === 'note' ? (entry.data?.ai ? 'WhatsApp AI' : (entry.actor?.name ?? 'Someone')) : text.title}
                 </span>
                 <span className="text-xs text-muted" title={formatDateTime(entry.createdAt)}>
                   {entry.pending ? 'Saving…' : formatRelativeTime(entry.createdAt)}

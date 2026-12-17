@@ -22,6 +22,7 @@ import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { LeadsPage } from './pages/leads/LeadsPage'
 import { DistributionStudioPage } from './pages/distribution/DistributionStudioPage'
 import { IvrDeskPage } from './pages/ivr/IvrDeskPage'
+import { WhatsAppAiPage } from './pages/whatsapp/WhatsAppAiPage'
 import { WhatsAppInboxPage } from './pages/whatsapp/WhatsAppInboxPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotificationsPage } from './pages/notifications/NotificationsPage'
@@ -123,6 +124,7 @@ function App() {
           }
         />
         <Route path="/whatsapp" element={<RequirePermission anyOf={[P.LEAD_VIEW]}><WhatsAppInboxPage /></RequirePermission>} />
+        <Route path="/whatsapp/ai" element={<RequirePermission anyOf={[P.WHATSAPP_MANAGE]}><WhatsAppAiPage /></RequirePermission>} />
         <Route
           path="/distribution"
           element={<RequirePermission anyOf={[P.LEAD_DISTRIBUTION_MANAGE]}><DistributionStudioPage /></RequirePermission>}

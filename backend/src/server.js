@@ -6,6 +6,7 @@ import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { startGoogleAdsReader, stopGoogleAdsReader } from '#modules/integration/google/google-ads.reader.js';
 import { startInboundLeadWorker, stopInboundLeadWorker } from '#modules/integration/inbound-lead.worker.js';
+import { startWhatsAppAi, stopWhatsAppAi } from '#modules/whatsapp/ai/ai.service.js';
 import { startShopifySync, stopShopifySync } from '#modules/integration/shopify/shopify.sync.js';
 import { startShopifyWorker, stopShopifyWorker } from '#modules/integration/shopify/shopify.worker.js';
 import { backfillIvrCalls } from '#modules/ivr/ivr-backfill.js';
@@ -68,6 +69,7 @@ async function start() {
 
   // Turns queued lead notifications (Meta webhooks, Google Ads) into leads, in the background.
   startInboundLeadWorker();
+  startWhatsAppAi();
   // Reads Google Ads lead form submissions every few minutes (once connected).
   if (startGoogleAdsReader()) {
     const { customerIds, pollIntervalMs } = config.google.ads;
@@ -150,6 +152,7 @@ async function start() {
       try {
         await stopGoogleAdsReader();
         await stopInboundLeadWorker();
+        stopWhatsAppAi();
         stopShopifySync();
         await stopShopifyWorker();
         await stopped;

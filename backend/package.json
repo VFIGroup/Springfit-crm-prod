@@ -34,6 +34,7 @@
     "hotel-leads": "node scripts/hotel-leads.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "@aws-sdk/client-s3": "^3.1189.0",
     "@aws-sdk/s3-request-presigner": "^3.1189.0",
     "bcrypt": "^6.0.0",

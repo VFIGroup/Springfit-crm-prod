@@ -28,6 +28,28 @@ const conversationSchema = new mongoose.Schema(
     // Encrypted short text of the last message, for the inbox list.
     previewEnc: { type: String, default: null },
     lastDirection: { type: String, enum: ['in', 'out', null], default: null },
+    // Counts customer messages, so each one is answered once (times are only to the second).
+    inboundSeq: { type: Number, default: 0 },
+    // When the current enquiry started (a new chat, an ad, or a message after a quiet spell).
+    // The AI assistant stops once a person has replied in the current enquiry.
+    enquiryAt: { type: Date, default: null },
+    // AI assistant state (modules/whatsapp/ai): the customer message it last answered, when a
+    // person last replied, its suggestion for staff, and a lock while it works.
+    ai: {
+      type: new mongoose.Schema(
+        {
+          answeredSeq: { type: Number, default: 0 },
+          humanAt: { type: Date, default: null },
+          handedOverAt: { type: Date, default: null },
+          lockedUntil: { type: Date, default: null },
+          suggestionEnc: { type: String, default: null },
+          suggestionModel: { type: String, default: null },
+          suggestionForSeq: { type: Number, default: null },
+        },
+        { _id: false },
+      ),
+      default: () => ({}),
+    },
   },
   { timestamps: true },
 );
@@ -127,6 +149,22 @@ const messageSchema = new mongoose.Schema(
     },
     // A reply to an earlier message: that message's WhatsApp id (shown quoted above this one).
     replyTo: { type: String, maxlength: 256, default: null },
+    // Sent by the AI assistant (outgoing, sentBy is null): which model, and the run's record.
+    ai: {
+      type: new mongoose.Schema(
+        { model: { type: String, maxlength: 60 }, run: { type: ObjectId, ref: 'WhatsAppAiRun' } },
+        { _id: false },
+      ),
+      default: null,
+    },
+    // Staff's thumbs up / down on an AI message, to compare models.
+    rating: {
+      type: new mongoose.Schema(
+        { value: { type: Number, enum: [1, -1] }, by: { type: ObjectId, ref: 'User' }, at: Date },
+        { _id: false },
+      ),
+      default: null,
+    },
     // Who sent it from the CRM (outgoing).
     sentBy: { type: ObjectId, ref: 'User', default: null },
     // When it was sent (WhatsApp's timestamp for incoming messages).

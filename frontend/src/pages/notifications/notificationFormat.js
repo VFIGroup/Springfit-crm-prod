@@ -43,6 +43,7 @@ export function toastActionLabel(notification) {
   if (notification.type === 'lead_assigned' && !notification.lead?.id) return 'View my leads'
   if (isVisitNotification(notification)) return notification.type.startsWith('beat_plan') ? 'Open plan' : 'Open my day'
   if (isServiceNotification(notification)) return 'Open ticket'
+  if (/^whatsapp_/.test(notification.type ?? '')) return 'Open chat'
   return 'Open lead'
 }
 

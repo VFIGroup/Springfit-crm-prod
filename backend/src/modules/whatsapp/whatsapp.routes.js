@@ -17,6 +17,8 @@ import { ApiError } from '#utils/api-error.js';
 import { openEventStream } from '#utils/sse.js';
 import { sendSuccess } from '#utils/api-response.js';
 import { objectId, paginationQuery } from '#utils/validation.js';
+import { AI_LIMITS, AI_MODE_INFO, AI_MODEL_KEYS } from '#constants/ai.js';
+import * as assistant from './ai/ai.service.js';
 import * as service from './whatsapp.service.js';
 
 const leadParams = z.object({ leadId: objectId('Lead') });
@@ -73,6 +75,53 @@ const schemas = {
   },
   templates: { query: z.object({ leadId: objectId('Lead'), fresh: flag }) },
   media: { params: z.object({ messageId: objectId('Message') }) },
+  // AI assistant
+  aiSettings: {
+    body: z
+      .object({
+        model: z.enum(AI_MODEL_KEYS).optional(),
+        instructions: z.string().max(AI_LIMITS.instructions).optional(),
+        humanWaitMinutes: z.coerce.number().int().min(1).max(1440).optional(),
+        maxRepliesPerDay: z.coerce.number().int().min(1).max(100).optional(),
+        brands: z
+          .array(
+            z
+              .object({
+                brand: z.enum(LEAD_BRAND_KEYS),
+                mode: z.enum(AI_MODE_INFO.map((mode) => mode.key)).optional(),
+                model: z.enum(AI_MODEL_KEYS).nullable().optional(),
+                knowledge: z.string().max(AI_LIMITS.knowledge).optional(),
+              })
+              .strict(),
+          )
+          .max(LEAD_BRAND_KEYS.length)
+          .optional(),
+      })
+      .strict(),
+  },
+  aiTest: {
+    body: z
+      .object({
+        brand: z.enum(LEAD_BRAND_KEYS),
+        model: z.enum(AI_MODEL_KEYS),
+        customerName: z.string().trim().max(100).optional(),
+        knowledge: z.string().max(AI_LIMITS.knowledge).optional(),
+        messages: z
+          .array(
+            z
+              .object({ from: z.enum(['customer', 'business']), text: z.string().trim().min(1).max(2000) })
+              .strict(),
+          )
+          .min(1, 'Write a customer message')
+          .max(40),
+      })
+      .strict(),
+  },
+  aiStats: { query: z.object({ days: z.coerce.number().int().min(1).max(365).default(30) }) },
+  rate: {
+    params: z.object({ messageId: objectId('Message') }),
+    body: z.object({ value: z.union([z.literal(1), z.literal(-1), z.literal(0)]) }).strict(),
+  },
 };
 
 /** Caption and file name travel in headers (URI-encoded), so they stay out of access logs. */
@@ -88,6 +137,7 @@ function headerText(req, name, max) {
 
 const router = Router();
 const canWrite = requirePermission(PERMISSIONS.LEAD_UPDATE);
+const manager = requirePermission(PERMISSIONS.WHATSAPP_MANAGE);
 
 router.use(authenticate, requirePermission(PERMISSIONS.LEAD_VIEW));
 // Chats are personal data: never cached.
@@ -171,5 +221,27 @@ router.post(
     sendSuccess(res, { statusCode: 201, message: 'Sent', data: { message } });
   },
 );
+
+// ---- AI assistant ----
+// Staff: a suggested reply for a chat, and 👍 / 👎 on the assistant's messages.
+router.post('/leads/:leadId/ai/suggest', canWrite, validate(schemas.lead), async (req, res) => {
+  sendSuccess(res, { data: { suggestion: await assistant.suggestForLead(req.user, req.params.leadId) } });
+});
+router.post('/messages/:messageId/rating', canWrite, validate(schemas.rate), async (req, res) => {
+  sendSuccess(res, { data: await assistant.rateMessage(req.user, req.params.messageId, req.body.value) });
+});
+// People who run WhatsApp: settings, the test screen and the model comparison.
+router.get('/ai/settings', manager, async (_req, res) => {
+  sendSuccess(res, { data: await assistant.getSettingsView() });
+});
+router.patch('/ai/settings', manager, validate(schemas.aiSettings), async (req, res) => {
+  sendSuccess(res, { message: 'Saved', data: await assistant.updateSettings(req.user, req.body) });
+});
+router.post('/ai/test', manager, validate(schemas.aiTest), async (req, res) => {
+  sendSuccess(res, { data: await assistant.testAssistant(req.user, req.body) });
+});
+router.get('/ai/stats', manager, validate(schemas.aiStats), async (req, res) => {
+  sendSuccess(res, { data: await assistant.aiStats(req.query) });
+});
 
 export default router;

@@ -354,6 +354,11 @@ const envSchema = z
         return [...new Set(ids)];
       }),
 
+    // ---- AI assistant for WhatsApp (WhatsApp → AI assistant). Each provider is optional; the
+    // models of a provider without a key can't be chosen. Keys never go in the database.
+    ANTHROPIC_API_KEY: optional(z.string().min(20, 'ANTHROPIC_API_KEY looks too short')),
+    OPENAI_API_KEY: optional(z.string().min(20, 'OPENAI_API_KEY looks too short')),
+
     // ---- Website enquiry forms (lead capture script on the brand websites). ----
     // Which website sends leads for which brand. Empty: website leads are off.
     WEBSITE_ORIGIN_BRANDS: hostBrandMap,
@@ -679,6 +684,11 @@ export const config = Object.freeze({
     brandTokens: env.WHATSAPP_BRAND_TOKENS,
     brandAppSecrets: env.WHATSAPP_BRAND_APP_SECRETS,
     wabaIds: env.WHATSAPP_WABA_ID,
+  },
+
+  ai: {
+    anthropicKey: env.ANTHROPIC_API_KEY,
+    openaiKey: env.OPENAI_API_KEY,
   },
 
   myOperator: {

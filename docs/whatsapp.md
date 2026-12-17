@@ -75,6 +75,57 @@ leads (`inbound-lead.*`), so nothing is lost if the database or Meta is slow.
 - **Order:** WhatsApp gives incoming times to the second, so the CRM stores its own messages to the
   second too; a quick reply never shows above the message it answers.
 
+## AI assistant (WhatsApp → AI assistant)
+
+An AI (Claude or OpenAI, chosen in the settings) that chats with customers on WhatsApp. People with
+`whatsapp.manage` set it up; it is **off for every brand** until switched on.
+
+- **Per brand: Off / Suggest / Auto-reply**, and optionally a different model per brand (to compare
+  models on real chats).
+  - **Suggest:** after each customer message the AI writes a reply that staff see above the message
+    box ("AI suggestion · model", Use / ×). Nothing is sent by itself.
+  - **Auto-reply:** it answers by itself.
+  - In every mode, staff can press **✨** in the composer for a suggestion on demand.
+- **When it answers (Auto-reply):**
+  - A new customer message → about 6 seconds later (so they can finish typing) it answers, as long
+    as no person has replied in this enquiry.
+  - Once a person replies, it steps back. If the customer writes again and nobody answers within
+    **"Step in after" minutes** (default 15), it answers so they aren't left waiting, and tells the
+    lead's owner.
+  - It answers each customer message once (counted by `inboundSeq` / `ai.answeredSeq`, because
+    WhatsApp's times are only to the second). It never answers messages older than 6 hours or from
+    before the brand was switched on, and sends at most **N replies per chat per day** (default 15).
+  - It replies "NO_REPLY" (nothing is sent) to "ok", "thanks" and emojis.
+- **What it knows and does** (tools, `ai/ai.tools.js`):
+  - `search_products`: the brand's catalogue in the CRM (names, sizes, prices).
+  - `find_stores`: the brand's active dealers by pincode (same, then district) or city.
+  - `save_customer_details`: fills the lead's empty city, pincode and interest, and adds a timeline note
+    ("WhatsApp AI noted …").
+  - `alert_team`: notifies the lead's owner and everyone with `whatsapp.manage` (ready to buy, wants a
+    call, store visit, complaint, asked for a person, not sure). A complaint, "talk to a person" or
+    "not sure" hands the chat over (`ai.handedOverAt`), like a person replying.
+  - Plus each brand's **brand info** (offers, delivery, warranty, timings) and the shared instructions.
+    It is told never to invent prices, discounts or dates.
+- **Instructions** are kept the same from run to run so the provider caches them. The changing facts
+  (customer name, what's known, who's handling the chat, today's date) go in a per-turn **CRM note**,
+  sent as a system message at the end of the chat.
+- **Models** (`constants/ai.js`):
+  - Claude Opus 5.5 / Sonnet 5.5 / Haiku 5.5, through Anthropic's official SDK, at low effort.
+    Opus and Sonnet use Anthropic's server-side fallback for refused requests; a refusal hands the
+    chat over.
+  - OpenAI GPT-6.3 Astra / 6.1 Terra / 6 Luna, through the Chat Completions API.
+  - The keys are `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` in the server `.env`, never in the database.
+    A provider without a key can't be chosen for Auto-reply.
+- **Comparing models:**
+  - Every run is a `WhatsAppAiRun`: kind (auto, suggest, test), model, tokens, estimated cost (₹,
+    from the price lists), time, tools used, hand-over, error.
+  - AI messages show "AI · model" in the chat, and staff rate them 👍 / 👎.
+  - **Test & compare** runs up to 3 models side by side on the same made-up customer messages. Nothing
+    is sent and nothing is saved on leads.
+  - **Results** shows per model: leads, replies, rating, hand-overs, errors, average time, cost, cost
+    per lead.
+- **Settings** are one `WhatsAppAiSettings` document (cached 30 s).
+
 ## What's stored, and where
 
 | What | Where |
@@ -164,6 +215,10 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
   WhatsApp account (cached 5 min; `&fresh=true`).
 - `POST /whatsapp/leads/:leadId/templates` `{ name, language, params: { header, body } }`.
 - `GET  /whatsapp/messages/:messageId/media`: a short-lived link to a message's file.
+- `POST /whatsapp/leads/:leadId/ai/suggest`: an AI suggestion for the chat (`lead.update`).
+- `POST /whatsapp/messages/:messageId/rating` `{ value: 1 | -1 | 0 }`: rate an AI message.
+- `GET | PATCH /whatsapp/ai/settings`, `POST /whatsapp/ai/test`, `GET /whatsapp/ai/stats?days=`:
+  `whatsapp.manage` only.
 - `GET  /leads/config` now includes `whatsapp.brands`: the brands with a connected number.
 
 ## Code
@@ -193,6 +248,11 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - Templates.
 
 ## Changes
+
+- **2026-12-17**: AI assistant: Off / Suggest / Auto-reply per brand, Claude or OpenAI (switchable per
+  brand), product and store lookups, saves details on the lead, alerts the owner and managers,
+  hands complaints over, steps back when a person replies and steps in after 15 minutes of silence.
+  Test & compare screen, results per model, 👍 / 👎 on AI messages.
 
 - **2026-12-17**: New permission `whatsapp.manage` and a WhatsApp sidebar section (Chats) for it;
   sales keep one WhatsApp item. Sales Execs don't see the Mine and brand filters (all their chats

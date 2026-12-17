@@ -29,6 +29,8 @@ import { phoneHashFor } from '#utils/contact.js';
 import { decryptField, encryptField } from '#utils/field-encryption.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
 import { escapeRegex } from '#utils/string.js';
+import * as assistant from './ai/ai.service.js';
+import { aiModel } from '#constants/ai.js';
 import * as graph from './whatsapp.graph.js';
 import { MESSAGE_STATUSES, STATUS_RANK, WhatsAppConversation, WhatsAppMessage } from './whatsapp.model.js';
 
@@ -205,6 +207,11 @@ function toMessageDTO(message, quotes = new Map()) {
     status: message.status,
     error: message.error ? { code: message.error.code ?? null, title: message.error.title ?? null } : null,
     sentBy,
+    // Sent by the AI assistant: which model (shown on the bubble), and staff's 👍 / 👎.
+    ai: message.ai?.model
+      ? { model: message.ai.model, label: aiModel(message.ai.model)?.label ?? message.ai.model }
+      : null,
+    rating: message.rating?.value ?? null,
     at: message.at,
   };
 }
@@ -227,7 +234,7 @@ export const WHATSAPP_TOPIC = 'whatsapp';
  * @param {'message'|'sent'|'status'|'reaction'|'read'} [kind]  what changed: only a new customer
  *   message makes an open chat mark itself read
  */
-function publishChat(lead, kind = 'message') {
+export function publishChat(lead, kind = 'message') {
   if (!lead) return;
   const leadId = String(lead._id);
   const idOf = (value) => (value ? String(value._id ?? value) : null);
@@ -366,6 +373,7 @@ export async function receiveMessage({ phoneNumberId, brand, phone, profileName,
     );
     outcome = result.outcome;
     lead = await Lead.findById(result.lead).select('name isOpen assignedTo');
+    await WhatsAppConversation.updateOne({ _id: conversation._id }, { $set: { enquiryAt: at } });
   }
   await linkConversation(conversation, lead._id);
 
@@ -391,7 +399,11 @@ export async function receiveMessage({ phoneNumberId, brand, phone, profileName,
   // Timestamps only move forward (a retried message can be older than the latest one).
   await WhatsAppConversation.updateOne(
     { _id: conversation._id },
-    { $max: { lastInboundAt: at }, ...(profileName && { $set: { profileName: clip(profileName, 100) } }) },
+    {
+      $max: { lastInboundAt: at },
+      $inc: { inboundSeq: 1 },
+      ...(profileName && { $set: { profileName: clip(profileName, 100) } }),
+    },
   );
   await WhatsAppConversation.updateOne(
     { _id: conversation._id, $or: [{ lastMessageAt: null }, { lastMessageAt: { $lte: at } }] },
@@ -433,6 +445,8 @@ export async function receiveMessage({ phoneNumberId, brand, phone, profileName,
     }
   }
   publishChat(updated);
+  // The AI assistant (if on for this brand) answers or suggests a reply, a few seconds later.
+  assistant.onIncomingMessage(conversation._id);
   return { lead: lead._id, outcome };
 }
 
@@ -559,6 +573,7 @@ export async function getLeadChat(actor, leadId, { before } = {}) {
       windowOpenUntil: windowOpenUntil(conversation),
       unread: lead.whatsappUnread ?? 0,
       templatesAvailable: config.whatsapp.wabaIds.length > 0,
+      ai: await assistant.chatAiState(lead.brand, conversation),
     },
     messages: await (async () => {
       const page = messages.slice(0, PAGE_SIZE).reverse();
@@ -752,7 +767,7 @@ function requireOpenWindow(conversation) {
 async function deliver(
   actor,
   { lead, conversation, phoneNumberId },
-  { type, content, media = null, template = null, replyTo = null, payload },
+  { type, content, media = null, template = null, replyTo = null, ai = null, payload },
 ) {
   let waMessageId;
   try {
@@ -782,7 +797,8 @@ async function deliver(
     template,
     replyTo: replyTo?.waMessageId ?? null,
     status: MESSAGE_STATUSES.PENDING,
-    sentBy: actor.id,
+    sentBy: actor?.id ?? null,
+    ai,
     at: now,
   });
   await WhatsAppConversation.updateOne(
@@ -792,17 +808,71 @@ async function deliver(
         lastMessageAt: now,
         lastDirection: 'out',
         previewEnc: encryptField(previewText(type, content)),
+        // A person replied: the AI assistant steps back in this enquiry. Their reply also makes
+        // any AI suggestion out of date.
+        ...(actor && { 'ai.humanAt': now, 'ai.suggestionEnc': null, 'ai.suggestionForSeq': null }),
       },
     },
   );
-  // Replying counts as reading.
+  // A person replying counts as reading; an AI reply doesn't (staff still need to see the chat).
   await Lead.updateOne(
     { _id: lead._id },
-    { $set: { whatsappAt: now, whatsappUnread: 0, lastActivityAt: now } },
+    { $set: { whatsappAt: now, ...(actor && { whatsappUnread: 0, lastActivityAt: now }) } },
   );
   publishChat(lead, 'sent');
   const quotes = replyTo ? new Map([[replyTo.waMessageId, toQuoteDTO(replyTo)]]) : new Map();
-  return toMessageDTO({ ...message.toObject(), sentBy: { _id: actor.id, name: actor.name } }, quotes);
+  return toMessageDTO(
+    { ...message.toObject(), sentBy: actor ? { _id: actor.id, name: actor.name } : null },
+    quotes,
+  );
+}
+
+/**
+ * Sends the AI assistant's reply on a chat (auto mode). No user: the message is marked as the
+ * assistant's, with its model. Returns the message, or throws like a normal send.
+ */
+export async function sendAsAssistant({ lead, conversation, text, model }) {
+  return deliver(
+    null,
+    { lead, conversation, phoneNumberId: conversation.phoneNumberId },
+    {
+      type: 'text',
+      content: { text },
+      ai: { model },
+      payload: { type: 'text', text: { body: text, preview_url: true } },
+    },
+  );
+}
+
+/** The chat as the AI assistant reads it: the latest messages, oldest first (decrypted). */
+export async function messagesForAssistant(conversationId, limit = 30) {
+  const messages = await WhatsAppMessage.find({ conversation: conversationId })
+    .sort({ at: -1, _id: -1 })
+    .limit(limit)
+    .lean();
+  return messages.reverse().map((message) => toMessageDTO(message));
+}
+
+/** For rating an AI message: the message, if the viewer can see its chat. */
+export async function visibleMessage(actor, messageId) {
+  const message = await WhatsAppMessage.findById(messageId);
+  if (!message) throw ApiError.notFound('Message not found');
+  const conversation = await WhatsAppConversation.findById(message.conversation)
+    .select('brand phoneHash')
+    .lean();
+  const visible =
+    conversation &&
+    (await Lead.exists({
+      $and: [{ brand: conversation.brand, phoneHash: conversation.phoneHash }, leadAccessFilter(actor)],
+    }));
+  if (!visible) throw ApiError.notFound('Message not found');
+  return message;
+}
+
+/** For the AI assistant's suggestion button: the lead's chat (in scope) and its lead. */
+export async function leadChatForAssistant(actor, leadId) {
+  const lead = await findLeadInScope(actor, leadId);
+  return { lead, conversation: await conversationForLead(lead) };
 }
 
 /** A message of this lead's chat that can be replied or reacted to (it has a WhatsApp id). */

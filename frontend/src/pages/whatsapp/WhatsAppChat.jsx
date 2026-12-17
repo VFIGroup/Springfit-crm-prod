@@ -4,6 +4,8 @@ import {
   fetchWhatsAppFile,
   useLeadChat,
   useMarkChatRead,
+  useRateAiMessage,
+  useSuggestReply,
   useSendWhatsAppFile,
   useSendWhatsAppReaction,
   useSendWhatsAppTemplate,
@@ -25,6 +27,7 @@ import {
   MegaphoneIcon,
   PaperclipIcon,
   SendIcon,
+  SparkleIcon,
 } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
 import { Button } from '../../components/ui/Button'
@@ -289,7 +292,33 @@ function ReplyIcon() {
   )
 }
 
-function Bubble({ message, firstInGroup, senderLabel, customerName, canAct, onReply, onReact, onJump, flash }) {
+/** 👍 / 👎 on an AI message, to compare models (WhatsApp → AI assistant → Compare). */
+function RateButtons({ message, onRate }) {
+  const button = (value, emoji, label) => (
+    <button
+      type="button"
+      onClick={() => onRate(message, message.rating === value ? 0 : value)}
+      aria-label={label}
+      aria-pressed={message.rating === value}
+      title={label}
+      className={cn(
+        'flex size-8 cursor-pointer items-center justify-center rounded-full text-[0.875rem] shadow-sm',
+        message.rating === value ? 'bg-bubble-out ring-2 ring-tick-read' : 'bg-bubble-in/90 grayscale',
+        focusRing,
+      )}
+    >
+      {emoji}
+    </button>
+  )
+  return (
+    <>
+      {button(1, '👍', 'Good AI reply')}
+      {button(-1, '👎', 'Bad AI reply')}
+    </>
+  )
+}
+
+function Bubble({ message, firstInGroup, senderLabel, customerName, canAct, onReply, onReact, onJump, flash, onRate }) {
   const out = message.direction === 'out'
   const [reacting, setReacting] = useState(false)
   const closeReacting = useCallback(() => setReacting(false), [])
@@ -331,7 +360,15 @@ function Bubble({ message, firstInGroup, senderLabel, customerName, canAct, onRe
             />
           )}
 
-          {senderLabel && <span className="mb-0.5 block text-[0.75rem] font-semibold text-bubble-meta">{senderLabel}</span>}
+          {message.ai ? (
+            <span className="mb-0.5 flex items-center gap-1 text-[0.75rem] font-semibold text-bubble-meta">
+              <SparkleIcon size={13} />
+              AI · {message.ai.label}
+              {message.rating && <span className="ml-1">{message.rating === 1 ? '👍' : '👎'}</span>}
+            </span>
+          ) : (
+            senderLabel && <span className="mb-0.5 block text-[0.75rem] font-semibold text-bubble-meta">{senderLabel}</span>
+          )}
 
           {message.referral && (
             <div className="mb-1 flex items-start gap-2 rounded-md bg-bubble-ink/[0.06] px-2.5 py-2 text-[0.8125rem]">
@@ -416,6 +453,12 @@ function Bubble({ message, firstInGroup, senderLabel, customerName, canAct, onRe
           )}
         </div>
 
+        {/* Rating an AI message works even when replies aren't possible */}
+        {!actionable && message.ai && onRate && (
+          <div className="flex flex-none items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-70">
+            <RateButtons message={message} onRate={onRate} />
+          </div>
+        )}
         {/* Hover actions, like WhatsApp Web: react and reply */}
         {actionable && (
           <div className="relative flex flex-none items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-70">
@@ -435,6 +478,7 @@ function Bubble({ message, firstInGroup, senderLabel, customerName, canAct, onRe
             >
               <ReplyIcon />
             </button>
+            {message.ai && onRate && <RateButtons message={message} onRate={onRate} />}
             {reacting && (
               <ReactionBar
                 side={message.direction}
@@ -640,6 +684,23 @@ function Composer({ leadId, leadName, chat, replyTo, onClearReply, customerName,
   const [file, setFile] = useState(null)
   const [templateOpen, setTemplateOpen] = useState(false)
   const windowLeft = chat.windowOpenUntil ? hoursLeft(chat.windowOpenUntil) : null
+  const suggest = useSuggestReply(leadId)
+  const canSuggest = Boolean(chat.ai?.canSuggest)
+  // The assistant's own suggestion for the last customer message (Suggest mode), until used or closed.
+  const [dismissed, setDismissed] = useState(null)
+  const autoSuggestion = chat.ai?.suggestion && chat.ai.suggestion.text !== dismissed ? chat.ai.suggestion : null
+
+  async function askAi() {
+    try {
+      const suggestion = await suggest.mutateAsync()
+      if (suggestion.text) {
+        setText(suggestion.text)
+        inputRef.current?.focus()
+      } else toast.info('No reply needed', 'The AI thinks this message doesn’t need an answer.')
+    } catch (error) {
+      toast.error("The AI couldn't suggest a reply", error.message)
+    }
+  }
 
   // The box grows with what's typed, up to a few lines (like WhatsApp).
   useLayoutEffect(() => {
@@ -694,6 +755,36 @@ function Composer({ leadId, leadName, chat, replyTo, onClearReply, customerName,
 
   return (
     <div className="flex flex-col gap-2 border-t border-line bg-surface px-3 py-2.5">
+      {autoSuggestion && !text && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-line bg-page px-3 py-2">
+          <SparkleIcon size={16} className="mt-0.5 flex-none text-accent-ink" />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="text-[0.6875rem] font-semibold text-muted">AI suggestion · {autoSuggestion.model}</span>
+            <p className="line-clamp-3 text-[0.84375rem] whitespace-pre-wrap text-ink">{autoSuggestion.text}</p>
+          </div>
+          <div className="flex flex-none items-center gap-1">
+            <Button
+              size="sm"
+              variant="soft"
+              onClick={() => {
+                setText(autoSuggestion.text)
+                setDismissed(autoSuggestion.text)
+                inputRef.current?.focus()
+              }}
+            >
+              Use
+            </Button>
+            <button
+              type="button"
+              onClick={() => setDismissed(autoSuggestion.text)}
+              aria-label="Hide suggestion"
+              className={cn('cursor-pointer rounded-lg p-1.5 text-muted hover:bg-surface hover:text-ink', focusRing)}
+            >
+              <CloseIcon size={15} />
+            </button>
+          </div>
+        </div>
+      )}
       {replyTo && (
         <Quote
           quote={{ id: replyTo.id, direction: replyTo.direction, type: replyTo.type, text: quoteText(replyTo) }}
@@ -710,6 +801,21 @@ function Composer({ leadId, leadName, chat, replyTo, onClearReply, customerName,
         >
           <PaperclipIcon size={20} />
         </button>
+        {canSuggest && (
+          <button
+            type="button"
+            onClick={askAi}
+            disabled={suggest.isPending}
+            aria-label="Suggest a reply with AI"
+            title="Suggest a reply with AI"
+            className={cn(
+              'flex size-10 flex-none cursor-pointer items-center justify-center rounded-full text-accent-ink hover:bg-accent-tint disabled:cursor-default disabled:opacity-60',
+              focusRing,
+            )}
+          >
+            {suggest.isPending ? <Spinner size={16} /> : <SparkleIcon size={19} />}
+          </button>
+        )}
         <label htmlFor={textId} className="sr-only">
           Message
         </label>
@@ -772,6 +878,7 @@ export function WhatsAppChat({ leadId, leadName, brandLabel, className, live = t
   const query = useLeadChat(leadId)
   const markRead = useMarkChatRead(leadId)
   const react = useSendWhatsAppReaction(leadId)
+  const rate = useRateAiMessage(leadId)
   const toast = useToast()
   useWhatsAppLive({ enabled: live })
 
@@ -876,6 +983,13 @@ export function WhatsAppChat({ leadId, leadName, brandLabel, className, live = t
   )
 
   const now = useNow()
+  const { mutate: rateMessage } = rate
+  const onRate = useCallback(
+    (message, value) =>
+      rateMessage({ messageId: message.id, value }, { onError: (error) => toast.error("Couldn't save the rating", error.message) }),
+    [rateMessage, toast],
+  )
+
   const today = startOfDay(new Date(now))
   const showMessages = chat && (chat.connected || chat.started)
 
@@ -940,6 +1054,7 @@ export function WhatsAppChat({ leadId, leadName, brandLabel, className, live = t
                           onReact={onReact}
                           onJump={jumpTo}
                           flash={flashId === message.id}
+                          onRate={can(P.LEAD_UPDATE) ? onRate : null}
                         />
                       </DayChip>
                     )

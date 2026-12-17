@@ -1,6 +1,7 @@
 import {
   BellIcon,
   ChatIcon,
+  SparkleIcon,
   BoxIcon,
   ContactIcon,
   ShieldCheckIcon,
@@ -121,6 +122,7 @@ export const NAV_SECTIONS = [
         end: true,
         count: { key: 'whatsappUnread', style: 'pill', suffix: 'unread', tone: 'mint' },
       },
+      { label: 'AI assistant', path: '/whatsapp/ai', icon: SparkleIcon, permissions: ['whatsapp.manage'], feature: 'whatsapp' },
     ],
   },
   {
