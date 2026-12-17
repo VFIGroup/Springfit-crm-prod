@@ -21,7 +21,7 @@ const SCOPES = ['own', 'team', 'region', 'all']
 /** Why this role can't be edited by the current user (null = editable). */
 function readOnlyReason({ role, can, canGrant, myRoleId }) {
   if (!role) return null
-  if (role.isSystem) return 'Super Admin is a built-in role. It always has every permission and can’t be changed.'
+  if (role.isSystem) return `${role.name} is a built-in role. Its permissions are set by the CRM and can’t be changed.`
   if (!can(P.ROLE_MANAGE)) return 'You can view roles, but changing them needs the “Create and edit roles” permission.'
   if (role.id === myRoleId) return 'This is your own role. Ask another admin to change it.'
   if (!canGrant(role)) return 'This role has access you don’t have, so you can’t change it.'

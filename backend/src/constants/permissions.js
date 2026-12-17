@@ -54,12 +54,21 @@ export const PERMISSIONS = Object.freeze({
   ORG_MANAGE: 'org.manage',
   AUDIT_VIEW: 'audit.view',
 
+  // Developer tools (the Developer role): building and tuning the CRM, no customer data needed
+  AI_MANAGE: 'ai.manage',
+
   // System
   INTEGRATION_MANAGE: 'integration.manage',
   SETTINGS_MANAGE: 'settings.manage',
 });
 
 export const ALL_PERMISSIONS = Object.freeze(Object.values(PERMISSIONS));
+
+/**
+ * Developer tools: only the built-in Developer role has these (not even Super Admin), so these
+ * pages stay with the people who build the CRM.
+ */
+export const DEVELOPER_PERMISSIONS = Object.freeze([PERMISSIONS.AI_MANAGE]);
 
 /**
  * Permissions that come from what a person is, not from their role, so they are never stored on
@@ -191,6 +200,17 @@ export const PERMISSION_GROUPS = Object.freeze([
       { key: PERMISSIONS.ROLE_MANAGE, description: 'Create and edit roles' },
       { key: PERMISSIONS.ORG_MANAGE, description: 'Manage regions and teams' },
       { key: PERMISSIONS.AUDIT_VIEW, description: 'View the audit log' },
+    ],
+  },
+  {
+    group: 'Developer',
+    // Only the built-in Developer role holds these.
+    permissions: [
+      {
+        key: PERMISSIONS.AI_MANAGE,
+        description:
+          'Set up and test the WhatsApp AI assistant: model, brand info, on/off per brand, test & compare, results',
+      },
     ],
   },
   {

@@ -167,6 +167,8 @@ before(async () => {
       WHATSAPP_WABA_ID: '9990009990009',
       ANTHROPIC_API_KEY: 'sk-ant-test-key-0000000000000000',
       OPENAI_API_KEY: 'sk-openai-test-key-000000000000000',
+      // Production allows only Haiku; the tests switch on a few more to cover both providers.
+      AI_MODELS_ENABLED: 'claude-haiku-5-5,claude-opus-5-5,claude-sonnet-5-5,gpt-6.1-terra',
     },
   });
   ({ Lead } = await import('#modules/lead/lead.model.js'));
@@ -218,13 +220,14 @@ describe('WhatsApp AI assistant', () => {
   let exec;
 
   before(async () => {
-    admin = await server.signedIn({ role: 'super-admin', name: 'Admin' });
+    // The AI assistant's settings are for Developers (Super Admin doesn't have them).
+    admin = await server.signedIn({ role: 'developer', name: 'Admin' });
     owner = await server.signedIn({ role: 'sales-exec', name: 'Ravi Sales' });
     exec = await server.signedIn({ role: 'sales-exec', name: 'Other Exec' });
   });
 
   const turnOn = (brands, extra = {}) =>
-    admin.api.patch('/whatsapp/ai/settings', { brands, ...extra }).expect(200);
+    admin.api.patch('/whatsapp/ai/settings', { model: 'claude-opus-5-5', brands, ...extra }).expect(200);
 
   async function chat(options = {}) {
     const item = await receive(incoming({ from: options.from ?? nextPhone(), ...options }));
@@ -235,9 +238,19 @@ describe('WhatsApp AI assistant', () => {
   it('lets only people who run WhatsApp change the settings, and lists both providers', async () => {
     await owner.api.get('/whatsapp/ai/settings').expect(403);
     const res = await admin.api.get('/whatsapp/ai/settings').expect(200);
-    assert.equal(res.body.data.settings.model, 'claude-opus-5-5');
+    assert.equal(res.body.data.settings.model, 'claude-haiku-5-5', 'Haiku is the default');
     assert.deepEqual(res.body.data.providers, { anthropic: true, openai: true });
     assert.ok(res.body.data.models.some((model) => model.key === 'gpt-6.1-terra' && model.available));
+    // Models not in AI_MODELS_ENABLED are not offered and can't be chosen or tested.
+    assert.ok(!res.body.data.models.some((model) => model.key === 'gpt-6.3-astra'));
+    await admin.api.patch('/whatsapp/ai/settings', { model: 'gpt-6.3-astra' }).expect(400);
+    await admin.api
+      .post('/whatsapp/ai/test', {
+        brand: 'springfit',
+        model: 'gpt-6.3-astra',
+        messages: [{ from: 'customer', text: 'hi' }],
+      })
+      .expect(400);
     assert.equal(res.body.data.settings.brands.find((brand) => brand.brand === 'springfit').mode, 'off');
   });
 
@@ -430,6 +443,7 @@ describe('WhatsApp AI assistant', () => {
   });
 
   it('gives staff a suggestion on demand, only for chats they can see', async () => {
+    await turnOn([]);
     const leadId = await chat();
     claudeScript.push(claudeText('Hello Priya, the King size is ₹32,999.'));
     const res = await owner.api.post(`/whatsapp/leads/${leadId}/ai/suggest`).expect(200);
@@ -482,6 +496,21 @@ describe('WhatsApp AI assistant', () => {
       type: 'error',
       error: { type: 'authentication_error', message: 'invalid x-api-key' },
     });
+  });
+
+  it('keeps the AI assistant to Developers: not Super Admin', async () => {
+    const superAdmin = await server.signedIn({ role: 'super-admin', name: 'Boss' });
+    await superAdmin.api.get('/whatsapp/ai/settings').expect(403);
+    await superAdmin.api
+      .post('/whatsapp/ai/test', {
+        brand: 'springfit',
+        model: 'claude-haiku-5-5',
+        messages: [{ from: 'customer', text: 'hi' }],
+      })
+      .expect(403);
+    await admin.api.get('/whatsapp/ai/stats').expect(200);
+    // A Developer can do everything a Super Admin can.
+    await admin.api.get('/leads').expect(200);
   });
 
   it('refuses to switch a brand to auto-reply on a model whose provider has no key', async () => {

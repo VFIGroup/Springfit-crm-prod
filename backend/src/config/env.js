@@ -10,6 +10,7 @@ import path from 'node:path';
 import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { AI_MODEL_KEYS } from '#constants/ai.js';
 import { LEAD_BRAND_KEYS } from '#constants/leads.js';
 
 // Load backend/.env if it exists. Real environment variables always win,
@@ -358,6 +359,25 @@ const envSchema = z
     // models of a provider without a key can't be chosen. Keys never go in the database.
     ANTHROPIC_API_KEY: optional(z.string().min(20, 'ANTHROPIC_API_KEY looks too short')),
     OPENAI_API_KEY: optional(z.string().min(20, 'OPENAI_API_KEY looks too short')),
+    // The models that can be chosen, comma-separated (constants/ai.js keys). The rest are off.
+    AI_MODELS_ENABLED: z
+      .string()
+      .default('claude-haiku-5-5')
+      .transform((value, ctx) => {
+        const keys = value
+          .split(',')
+          .map((key) => key.trim())
+          .filter(Boolean);
+        const unknown = keys.find((key) => !AI_MODEL_KEYS.includes(key));
+        if (unknown || keys.length === 0) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `AI_MODELS_ENABLED: "${unknown ?? ''}" is not a known model (${AI_MODEL_KEYS.join(', ')})`,
+          });
+          return z.NEVER;
+        }
+        return [...new Set(keys)];
+      }),
 
     // ---- Website enquiry forms (lead capture script on the brand websites). ----
     // Which website sends leads for which brand. Empty: website leads are off.
@@ -689,6 +709,7 @@ export const config = Object.freeze({
   ai: {
     anthropicKey: env.ANTHROPIC_API_KEY,
     openaiKey: env.OPENAI_API_KEY,
+    enabledModels: env.AI_MODELS_ENABLED,
   },
 
   myOperator: {

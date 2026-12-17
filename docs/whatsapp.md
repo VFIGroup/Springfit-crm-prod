@@ -77,8 +77,19 @@ leads (`inbound-lead.*`), so nothing is lost if the database or Meta is slow.
 
 ## AI assistant (WhatsApp → AI assistant)
 
-An AI (Claude or OpenAI, chosen in the settings) that chats with customers on WhatsApp. People with
-`whatsapp.manage` set it up; it is **off for every brand** until switched on.
+An AI (Claude or OpenAI, chosen in the settings) that chats with customers on WhatsApp. It is set up
+by **developers**: permission `ai.manage`, in the sidebar's **Developer → AI assistant**.
+- **Developer** is a built-in role: everything Super Admin has, plus the developer tools
+  (`DEVELOPER_PERMISSIONS`). Super Admin has everything except those, so other Super Admins don't
+  see the developer pages.
+- Only a Developer can give the Developer role (you can only give permissions you have).
+- Kuldeep Kant is the Developer (2026-12-17).
+
+It is **off for every brand** until switched on.
+
+**Models in use:** only those in `AI_MODELS_ENABLED` (server `.env`, default `claude-haiku-5-5`, the
+model the team chose on 2026-12-17) can be chosen. A saved choice that's no longer enabled falls back
+to the first enabled one.
 
 - **Per brand: Off / Suggest / Auto-reply**, and optionally a different model per brand (to compare
   models on real chats).
@@ -218,7 +229,7 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - `POST /whatsapp/leads/:leadId/ai/suggest`: an AI suggestion for the chat (`lead.update`).
 - `POST /whatsapp/messages/:messageId/rating` `{ value: 1 | -1 | 0 }`: rate an AI message.
 - `GET | PATCH /whatsapp/ai/settings`, `POST /whatsapp/ai/test`, `GET /whatsapp/ai/stats?days=`:
-  `whatsapp.manage` only.
+  `ai.manage` only (the Developer role).
 - `GET  /leads/config` now includes `whatsapp.brands`: the brands with a connected number.
 
 ## Code
@@ -248,6 +259,11 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - Templates.
 
 ## Changes
+
+- **2026-12-17**: Only Claude Haiku 5.5 is in use (`AI_MODELS_ENABLED`). New built-in Developer role
+  (Super Admin plus the developer tools, `ai.manage`); the AI assistant moved to a Developer section
+  in the sidebar. Test & compare
+  columns scroll inside instead of growing the page.
 
 - **2026-12-17**: AI assistant: Off / Suggest / Auto-reply per brand, Claude or OpenAI (switchable per
   brand), product and store lookups, saves details on the lead, alerts the owner and managers,

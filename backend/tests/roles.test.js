@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { ALL_PERMISSIONS } from '#constants/permissions.js';
+import { ALL_PERMISSIONS, DEVELOPER_PERMISSIONS } from '#constants/permissions.js';
 import { startTestServer } from './helpers.js';
 
 let server;
@@ -28,7 +28,13 @@ describe('Default roles', () => {
     const bySlug = Object.fromEntries(res.body.data.roles.map((role) => [role.slug, role]));
     assert.equal(bySlug['super-admin'].scope, 'all');
     assert.equal(bySlug['super-admin'].isSystem, true);
-    assert.deepEqual([...bySlug['super-admin'].permissions].sort(), [...ALL_PERMISSIONS].sort());
+    // Super Admin: everything but the developer tools; Developer: everything.
+    assert.deepEqual(
+      [...bySlug['super-admin'].permissions].sort(),
+      ALL_PERMISSIONS.filter((key) => !DEVELOPER_PERMISSIONS.includes(key)).sort(),
+    );
+    assert.deepEqual([...bySlug.developer.permissions].sort(), [...ALL_PERMISSIONS].sort());
+    assert.equal(bySlug.developer.isSystem, true);
     assert.equal(bySlug['admin'].scope, 'all');
     assert.equal(bySlug['sales-manager'].scope, 'region');
     assert.equal(bySlug['team-lead'].scope, 'team');
@@ -36,11 +42,12 @@ describe('Default roles', () => {
     assert.equal(bySlug['admin'].userCount, 1);
   });
 
-  it('lets Admin assign every default role except Super Admin', async () => {
+  it('lets Admin assign every default role except Super Admin and Developer', async () => {
     const roles = await server.models.Role.find().lean();
     const adminRole = roles.find((role) => role.slug === 'admin');
     for (const role of roles) {
-      if (['super-admin', 'admin'].includes(role.slug)) continue;
+      // Developer access (the AI assistant's settings) is given out by Super Admin only.
+      if (['super-admin', 'admin', 'developer'].includes(role.slug)) continue;
       const missing = role.permissions.filter((p) => !adminRole.permissions.includes(p));
       assert.deepEqual(missing, [], `Admin is missing permissions needed to assign ${role.slug}`);
     }
@@ -49,7 +56,7 @@ describe('Default roles', () => {
   it('keeps export and full phone numbers away from lower roles', async () => {
     const roles = await server.models.Role.find().lean();
     for (const role of roles) {
-      const isAdmin = ['super-admin', 'admin'].includes(role.slug);
+      const isAdmin = ['super-admin', 'developer', 'admin'].includes(role.slug);
       assert.equal(role.permissions.includes('lead.export'), isAdmin, `${role.slug}: lead.export`);
       assert.equal(role.permissions.includes('lead.phone.view'), isAdmin, `${role.slug}: lead.phone.view`);
     }

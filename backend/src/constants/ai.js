@@ -54,7 +54,7 @@ export const AI_MODELS = Object.freeze([
 ]);
 
 export const AI_MODEL_KEYS = Object.freeze(AI_MODELS.map((model) => model.key));
-export const DEFAULT_AI_MODEL = 'claude-opus-5-5';
+export const DEFAULT_AI_MODEL = 'claude-haiku-5-5';
 export const aiModel = (key) => AI_MODELS.find((model) => model.key === key) ?? null;
 
 /** What the assistant does on a brand's WhatsApp. */

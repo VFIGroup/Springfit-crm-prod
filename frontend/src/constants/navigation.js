@@ -122,7 +122,6 @@ export const NAV_SECTIONS = [
         end: true,
         count: { key: 'whatsappUnread', style: 'pill', suffix: 'unread', tone: 'mint' },
       },
-      { label: 'AI assistant', path: '/whatsapp/ai', icon: SparkleIcon, permissions: ['whatsapp.manage'], feature: 'whatsapp' },
     ],
   },
   {
@@ -179,6 +178,12 @@ export const NAV_SECTIONS = [
         count: { key: 'shopifySkus', style: 'plain' },
       },
     ],
+  },
+  {
+    // Developer tools (the Developer role, and Super Admin). Developer-only pages go here.
+    id: 'developer',
+    title: 'Developer',
+    items: [{ label: 'AI assistant', path: '/whatsapp/ai', icon: SparkleIcon, permissions: ['ai.manage'] }],
   },
   {
     id: 'admin',

@@ -124,7 +124,7 @@ function App() {
           }
         />
         <Route path="/whatsapp" element={<RequirePermission anyOf={[P.LEAD_VIEW]}><WhatsAppInboxPage /></RequirePermission>} />
-        <Route path="/whatsapp/ai" element={<RequirePermission anyOf={[P.WHATSAPP_MANAGE]}><WhatsAppAiPage /></RequirePermission>} />
+        <Route path="/whatsapp/ai" element={<RequirePermission anyOf={[P.AI_MANAGE]}><WhatsAppAiPage /></RequirePermission>} />
         <Route
           path="/distribution"
           element={<RequirePermission anyOf={[P.LEAD_DISTRIBUTION_MANAGE]}><DistributionStudioPage /></RequirePermission>}

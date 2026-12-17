@@ -5,7 +5,7 @@
  * New permissions reach existing roles only through ROLE_GRANTS below: each grant runs once ever
  * (see migration.model.js), so a permission an admin later removes is never put back.
  */
-import { ALL_PERMISSIONS, PERMISSIONS as P } from '#constants/permissions.js';
+import { ALL_PERMISSIONS, DEVELOPER_PERMISSIONS, PERMISSIONS as P } from '#constants/permissions.js';
 import { SCOPES } from '#constants/scopes.js';
 
 export const SUPER_ADMIN_SLUG = 'super-admin';
@@ -13,11 +13,29 @@ export const SUPER_ADMIN_SLUG = 'super-admin';
 export const SUPER_ADMIN_ROLE = Object.freeze({
   slug: SUPER_ADMIN_SLUG,
   name: 'Super Admin',
-  description: 'Full access to everything, including integrations, settings and roles.',
+  description:
+    'Full access to everything, including integrations, settings and roles (not the developer tools).',
+  scope: SCOPES.ALL,
+  permissions: ALL_PERMISSIONS.filter((key) => !DEVELOPER_PERMISSIONS.includes(key)),
+  isSystem: true,
+});
+
+/**
+ * Developer: everything Super Admin has, plus the developer tools (AI assistant…). Built in and
+ * kept in sync like Super Admin. Only a Developer can give it (you can only give permissions you
+ * have).
+ */
+export const DEVELOPER_ROLE = Object.freeze({
+  slug: 'developer',
+  name: 'Developer',
+  description: 'Everything Super Admin has, plus the developer tools (AI assistant and more).',
   scope: SCOPES.ALL,
   permissions: ALL_PERMISSIONS,
   isSystem: true,
 });
+
+/** Built-in roles: re-set on every start, so they always match the code. */
+export const BUILT_IN_ROLES = Object.freeze([SUPER_ADMIN_ROLE, DEVELOPER_ROLE]);
 
 /** Everything in Account management. Admin holds all of it so it can assign the roles below. */
 const ACCOUNT_MANAGEMENT = Object.freeze([

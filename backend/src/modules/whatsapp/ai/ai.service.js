@@ -20,6 +20,7 @@ import {
   aiModel,
 } from '#constants/ai.js';
 import { LEAD_BRANDS, LEAD_BRAND_KEYS, statusInfo } from '#constants/leads.js';
+import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { Lead } from '#modules/lead/lead.model.js';
 import { NOTIFICATION_TYPES } from '#modules/notification/notification.model.js';
@@ -72,18 +73,24 @@ function forBrand(settings, brand) {
   return {
     brand,
     mode: stored.mode ?? AI_MODES.OFF,
-    model: stored.model || settings.model || DEFAULT_AI_MODEL,
+    model: usableModel(stored.model || settings.model || DEFAULT_AI_MODEL),
     knowledge: stored.knowledge ?? '',
     instructions: settings.instructions ?? '',
     enabledAt: stored.enabledAt ?? null,
   };
 }
 
-/** Is a model usable right now (its provider has a key)? */
+/** Models that can be chosen (AI_MODELS_ENABLED); the others are switched off. */
+const isEnabled = (key) => config.ai.enabledModels.includes(key);
+
+/** Is a model usable right now (switched on, and its provider has a key)? */
 const modelReady = (key) => {
   const model = aiModel(key);
-  return Boolean(model && providerStatus()[model.provider]);
+  return Boolean(model && isEnabled(key) && providerStatus()[model.provider]);
 };
+
+/** The model to use: the chosen one if it's still switched on, else the first one that is. */
+const usableModel = (key) => (key && isEnabled(key) ? key : config.ai.enabledModels[0]);
 
 /** The settings screen: settings, every brand, the models and which can be used. */
 export async function getSettingsView() {
@@ -91,7 +98,7 @@ export async function getSettingsView() {
   const providers = providerStatus();
   return {
     settings: {
-      model: settings.model ?? DEFAULT_AI_MODEL,
+      model: usableModel(settings.model ?? DEFAULT_AI_MODEL),
       instructions: settings.instructions ?? '',
       humanWaitMinutes: settings.humanWaitMinutes ?? AI_LIMITS.defaultHumanWaitMinutes,
       maxRepliesPerDay: settings.maxRepliesPerDay ?? AI_LIMITS.defaultMaxRepliesPerDay,
@@ -102,13 +109,13 @@ export async function getSettingsView() {
           brand,
           label: brandLabel(brand),
           mode: effective.mode,
-          model: stored?.model ?? null,
+          model: stored?.model && isEnabled(stored.model) ? stored.model : null,
           knowledge: effective.knowledge,
           whatsappConnected: chats.connectedBrands().includes(brand),
         };
       }),
     },
-    models: AI_MODELS.map((model) => ({
+    models: AI_MODELS.filter((model) => isEnabled(model.key)).map((model) => ({
       key: model.key,
       label: model.label,
       provider: model.provider,
@@ -136,7 +143,11 @@ export async function updateSettings(actor, body) {
   for (const field of ['model', 'instructions', 'humanWaitMinutes', 'maxRepliesPerDay']) {
     if (body[field] !== undefined) set[field] = body[field];
   }
-  if (body.model !== undefined && !aiModel(body.model)) throw ApiError.badRequest('Unknown model');
+  if (body.model !== undefined && !isEnabled(body.model)) {
+    throw ApiError.badRequest('This model is switched off.', { code: 'AI_MODEL_OFF' });
+  }
+  const offModel = body.brands?.find((entry) => entry.model && !isEnabled(entry.model));
+  if (offModel) throw ApiError.badRequest('This model is switched off.', { code: 'AI_MODEL_OFF' });
   if (body.brands) {
     const now = new Date();
     set.brands = LEAD_BRAND_KEYS.map((brand) => {
@@ -573,6 +584,7 @@ export async function rateMessage(actor, messageId, value) {
  */
 export async function testAssistant(actor, { brand, model, messages, customerName, knowledge }) {
   const settings = await loadSettings();
+  if (!isEnabled(model)) throw ApiError.badRequest('This model is switched off.', { code: 'AI_MODEL_OFF' });
   const effective = { ...forBrand(settings, brand), model, ...(knowledge !== undefined && { knowledge }) };
   if (!modelReady(model)) {
     throw ApiError.conflict(

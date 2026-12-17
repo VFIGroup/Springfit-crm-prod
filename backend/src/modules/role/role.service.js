@@ -7,7 +7,7 @@ import { User } from '#modules/user/user.model.js';
 import { canGrantRole } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
 import { invalidateRoleCache } from './role.cache.js';
-import { DEFAULT_ROLES, ROLE_GRANTS, SUPER_ADMIN_ROLE } from './role.defaults.js';
+import { BUILT_IN_ROLES, DEFAULT_ROLES, ROLE_GRANTS } from './role.defaults.js';
 import { Role } from './role.model.js';
 
 const toSlug = (name) =>
@@ -34,15 +34,14 @@ export async function ensureDefaultRoles() {
   await Role.init(); // make sure unique indexes exist before upserting
   const isFirstStart = (await Role.estimatedDocumentCount()) === 0;
 
-  const operations = [
-    {
-      updateOne: {
-        filter: { slug: SUPER_ADMIN_ROLE.slug },
-        update: { $set: { ...SUPER_ADMIN_ROLE, permissions: [...SUPER_ADMIN_ROLE.permissions] } },
-        upsert: true,
-      },
+  // Built-in roles (Super Admin, Developer) always match the code.
+  const operations = BUILT_IN_ROLES.map((role) => ({
+    updateOne: {
+      filter: { slug: role.slug },
+      update: { $set: { ...role, permissions: [...role.permissions] } },
+      upsert: true,
     },
-  ];
+  }));
   if (isFirstStart) {
     for (const role of DEFAULT_ROLES) {
       operations.push({

@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useAiSettings, useAiStats, useAiTest, useSaveAiSettings } from '../../api/whatsapp'
 import { AlertIcon, CheckCircleIcon, SendIcon, SparkleIcon } from '../../components/icons'
 import { PageHeader } from '../../components/PageHeader'
@@ -283,6 +283,12 @@ function TestColumn({ modelKey, models, customer, replies, onModelChange, remova
   // Interleave the customer's messages with this model's replies.
   const turns = customer.flatMap((text, index) => [{ from: 'customer', text }, ...(replies[index] ? [replies[index]] : [])])
   const total = replies.reduce((sum, reply) => sum + (reply?.costInr ?? 0), 0)
+  // The chat scrolls inside the column (not the page), and follows new messages.
+  const listRef = useRef(null)
+  useEffect(() => {
+    const list = listRef.current
+    if (list) list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' })
+  }, [turns.length, replies])
   return (
     <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line">
       <div className="flex items-center gap-2 border-b border-line bg-surface px-3 py-2">
@@ -302,7 +308,7 @@ function TestColumn({ modelKey, models, customer, replies, onModelChange, remova
           </Button>
         )}
       </div>
-      <div className="flex min-h-72 flex-1 flex-col gap-2 overflow-y-auto bg-chat-wall p-3" style={WALL_STYLE}>
+      <div ref={listRef} className="flex h-[26rem] flex-col gap-2 overflow-y-auto overscroll-contain bg-chat-wall p-3" style={WALL_STYLE}>
         {turns.length === 0 && (
           <p className="m-auto rounded-lg bg-bubble-in px-3 py-2 text-[0.8125rem] text-bubble-meta shadow-sm">
             Type a customer message below

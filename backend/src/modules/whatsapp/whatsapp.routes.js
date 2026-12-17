@@ -137,7 +137,32 @@ function headerText(req, name, max) {
 
 const router = Router();
 const canWrite = requirePermission(PERMISSIONS.LEAD_UPDATE);
-const manager = requirePermission(PERMISSIONS.WHATSAPP_MANAGE);
+// The AI assistant's settings, tests and results: developers (and Super Admin).
+const aiManager = requirePermission(PERMISSIONS.AI_MANAGE);
+
+// The AI assistant's settings, tests and results: developers (and Super Admin), who need no lead
+// access, so these come before the lead check below.
+const ai = [
+  authenticate,
+  aiManager,
+  (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  },
+];
+// Developers: settings, the test screen and the model comparison.
+router.get('/ai/settings', ...ai, async (_req, res) => {
+  sendSuccess(res, { data: await assistant.getSettingsView() });
+});
+router.patch('/ai/settings', ...ai, validate(schemas.aiSettings), async (req, res) => {
+  sendSuccess(res, { message: 'Saved', data: await assistant.updateSettings(req.user, req.body) });
+});
+router.post('/ai/test', ...ai, validate(schemas.aiTest), async (req, res) => {
+  sendSuccess(res, { data: await assistant.testAssistant(req.user, req.body) });
+});
+router.get('/ai/stats', ...ai, validate(schemas.aiStats), async (req, res) => {
+  sendSuccess(res, { data: await assistant.aiStats(req.query) });
+});
 
 router.use(authenticate, requirePermission(PERMISSIONS.LEAD_VIEW));
 // Chats are personal data: never cached.
@@ -230,18 +255,4 @@ router.post('/leads/:leadId/ai/suggest', canWrite, validate(schemas.lead), async
 router.post('/messages/:messageId/rating', canWrite, validate(schemas.rate), async (req, res) => {
   sendSuccess(res, { data: await assistant.rateMessage(req.user, req.params.messageId, req.body.value) });
 });
-// People who run WhatsApp: settings, the test screen and the model comparison.
-router.get('/ai/settings', manager, async (_req, res) => {
-  sendSuccess(res, { data: await assistant.getSettingsView() });
-});
-router.patch('/ai/settings', manager, validate(schemas.aiSettings), async (req, res) => {
-  sendSuccess(res, { message: 'Saved', data: await assistant.updateSettings(req.user, req.body) });
-});
-router.post('/ai/test', manager, validate(schemas.aiTest), async (req, res) => {
-  sendSuccess(res, { data: await assistant.testAssistant(req.user, req.body) });
-});
-router.get('/ai/stats', manager, validate(schemas.aiStats), async (req, res) => {
-  sendSuccess(res, { data: await assistant.aiStats(req.query) });
-});
-
 export default router;

@@ -29,6 +29,8 @@ const OTHER_HOMES = [
   { path: '/visits', anyOf: [P.VISIT_VIEW, P.VISIT_MANAGE] },
   { path: '/tickets', anyOf: [P.SERVICE_WORK, P.SERVICE_MANAGE] },
   { path: '/customers', anyOf: [P.CUSTOMER_VIEW, P.CUSTOMER_MANAGE] },
+  // Developers
+  { path: '/whatsapp/ai', anyOf: [P.AI_MANAGE] },
 ]
 
 /** Where someone starts after signing in (and when they open "/"). */
