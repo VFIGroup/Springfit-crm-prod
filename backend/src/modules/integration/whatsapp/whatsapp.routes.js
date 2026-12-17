@@ -3,12 +3,26 @@ import { config } from '#config/env.js';
 import { ApiError } from '#utils/api-error.js';
 import { sendSuccess } from '#utils/api-response.js';
 import { processInboundLeadsSoon } from '../inbound-lead.worker.js';
-import { isValidSignature } from '../meta/meta.service.js';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { isValidVerifyToken, recordWhatsAppWebhook } from './whatsapp.webhook.js';
 
 // Meta batches messages and statuses; a batch stays far below this.
 const WEBHOOK_BODY_LIMIT = '1mb';
 const MAX_CHALLENGE_LENGTH = 256;
+
+/**
+ * Meta signs each call with the secret of the app it's for: the main app (META_APP_SECRET) or a
+ * brand's own portfolio app (WHATSAPP_BRAND_APP_SECRETS).
+ */
+function isValidSignature(rawBody, header) {
+  if (typeof header !== 'string' || !header.startsWith('sha256=')) return false;
+  const given = Buffer.from(header);
+  const secrets = [config.meta.appSecret, ...config.whatsapp.brandAppSecrets.values()].filter(Boolean);
+  return secrets.some((secret) => {
+    const expected = Buffer.from(`sha256=${createHmac('sha256', secret).update(rawBody).digest('hex')}`);
+    return expected.length === given.length && timingSafeEqual(expected, given);
+  });
+}
 
 function ensureConfigured() {
   if (!config.whatsapp.webhookEnabled) {

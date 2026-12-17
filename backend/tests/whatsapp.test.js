@@ -188,6 +188,7 @@ before(async () => {
       WHATSAPP_NUMBER_BRANDS: `${SPRINGFIT_NUMBER}=springfit, ${DURFI_NUMBER}=durfi`,
       WHATSAPP_WABA_ID: WABA_ID,
       WHATSAPP_BRAND_TOKENS: 'durfi=durfi-portfolio-token-1234567890',
+      WHATSAPP_BRAND_APP_SECRETS: 'durfi=durfi-app-secret-1234567890',
     },
   });
   ({ Lead } = await import('#modules/lead/lead.model.js'));
@@ -226,6 +227,14 @@ describe('WhatsApp webhook', () => {
       .get(WEBHOOK)
       .query({ 'hub.mode': 'subscribe', 'hub.verify_token': 'not-the-token-000000', 'hub.challenge': '1' });
     assert.equal(wrong.status, 403);
+  });
+
+  it('accepts webhooks from a brand’s own portfolio app (signed with its secret)', async () => {
+    const res = await post(incoming({ from: nextPhone(), number: DURFI_NUMBER }), {
+      secret: 'durfi-app-secret-1234567890',
+    });
+    assert.equal(res.status, 200);
+    assert.equal(await InboundLead.countDocuments(), 1);
   });
 
   it('refuses a body not signed with the app secret', async () => {
@@ -656,6 +665,13 @@ describe('WhatsApp chats in the CRM', () => {
     const durfiSend = graphCalls.find((call) => call.body?.text?.body === 'Namaste from Durfi');
     assert.ok(durfiSend.url.pathname.endsWith(`/${DURFI_NUMBER}/messages`));
     assert.equal(durfiSend.url.searchParams.get('access_token'), 'durfi-portfolio-token-1234567890');
+    // Signed with the Durfi portfolio app's secret, not the main app's.
+    assert.equal(
+      durfiSend.url.searchParams.get('appsecret_proof'),
+      createHmac('sha256', 'durfi-app-secret-1234567890')
+        .update('durfi-portfolio-token-1234567890')
+        .digest('hex'),
+    );
 
     const springfitLead = await chatWithOwner();
     await owner.api

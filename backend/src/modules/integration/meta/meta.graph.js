@@ -54,9 +54,10 @@ export class MetaGraphError extends Error {
   }
 }
 
-function authParams(token, proof) {
+/** `appSecret`: the secret of the app the token belongs to (default: the main Meta app's). */
+function authParams(token, proof, appSecret = config.meta.appSecret) {
   const params = { access_token: token };
-  if (proof) params.appsecret_proof = createHmac('sha256', config.meta.appSecret).update(token).digest('hex');
+  if (proof) params.appsecret_proof = createHmac('sha256', appSecret).update(token).digest('hex');
   return params;
 }
 
@@ -161,10 +162,14 @@ const urlFor = (path) => new URL(`${GRAPH_ORIGIN}/${config.meta.graphVersion}/${
  * @param {string} [options.token]   defaults to META_ACCESS_TOKEN
  * @param {object} [options.params]  query parameters (fields, limit…)
  * @param {boolean} [options.proof]  send appsecret_proof (default true; off for app tokens)
+ * @param {string} [options.appSecret]  the token's app secret, for the proof (default META_APP_SECRET)
  */
-export function graphGet(path, { token = config.meta.accessToken, params = {}, proof = true } = {}) {
+export function graphGet(
+  path,
+  { token = config.meta.accessToken, params = {}, proof = true, appSecret } = {},
+) {
   const url = urlFor(path);
-  url.search = new URLSearchParams({ ...params, ...authParams(token, proof) }).toString();
+  url.search = new URLSearchParams({ ...params, ...authParams(token, proof, appSecret) }).toString();
   return send(url, { method: 'GET' });
 }
 
@@ -176,9 +181,9 @@ export function graphPost(path, { token = config.meta.accessToken, params = {}, 
 }
 
 /** POST with a JSON body (WhatsApp messages: nested objects don't fit form encoding). */
-export function graphPostJson(path, body, { token = config.meta.accessToken, proof = true } = {}) {
+export function graphPostJson(path, body, { token = config.meta.accessToken, proof = true, appSecret } = {}) {
   const url = urlFor(path);
-  url.search = new URLSearchParams(authParams(token, proof)).toString();
+  url.search = new URLSearchParams(authParams(token, proof, appSecret)).toString();
   return send(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -187,15 +192,15 @@ export function graphPostJson(path, body, { token = config.meta.accessToken, pro
 }
 
 /** POST a multipart form (file uploads, e.g. WhatsApp media). `form` is a FormData. */
-export function graphPostForm(path, form, { token = config.meta.accessToken, proof = true } = {}) {
+export function graphPostForm(path, form, { token = config.meta.accessToken, proof = true, appSecret } = {}) {
   const url = urlFor(path);
-  url.search = new URLSearchParams(authParams(token, proof)).toString();
+  url.search = new URLSearchParams(authParams(token, proof, appSecret)).toString();
   return send(url, { method: 'POST', body: form });
 }
 
 /** Every item of a paged list, following Meta's `paging.next` links. */
 export async function* graphList(path, options = {}) {
-  const { token = config.meta.accessToken, proof = true } = options;
+  const { token = config.meta.accessToken, proof = true, appSecret } = options;
   let page = await graphGet(path, options);
   while (true) {
     yield* page.data ?? [];
@@ -203,7 +208,8 @@ export async function* graphList(path, options = {}) {
     const next = new URL(page.paging.next);
     // Only ever send the token back to Meta.
     if (next.origin !== GRAPH_ORIGIN) return;
-    for (const [key, value] of Object.entries(authParams(token, proof))) next.searchParams.set(key, value);
+    for (const [key, value] of Object.entries(authParams(token, proof, appSecret)))
+      next.searchParams.set(key, value);
     page = await send(next, { method: 'GET' });
   }
 }

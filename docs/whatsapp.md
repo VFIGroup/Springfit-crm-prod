@@ -107,8 +107,16 @@ WhatsApp still keeps it (about 30 days).
    - `WHATSAPP_BRAND_TOKENS` for brands whose WhatsApp account is in **another business portfolio**
      (Durfi Mattress, Simmons Beautyrest India): Meta doesn't let one portfolio's system user use
      another portfolio's WhatsApp account, even when shared as a partner. Each portfolio gets its
-     own system user (`vfi-crm-durfi`, `vfi-crm-simmons`) with the VFI CRM app (requested, never
-     "connected", so Springfit Mattress stays its owner) and its own token: `durfi=…,serta=…,simmons=…`.
+     own system user (`vfi-crm-durfi`, `vfi-crm-simmons`) and its own token: `durfi=…,serta=…,simmons=…`.
+   - `WHATSAPP_BRAND_APP_SECRETS`: Meta only **delivers messages** to an app in the same portfolio as
+     the number (unless the app becomes a "Tech Provider", which can't be undone and would put the
+     lead-ads app under stricter reviews). So each other portfolio has its own small app
+     ("VFI CRM Durfi", "VFI CRM Simmons") with the same webhook URL and verify token; its tokens come
+     from that portfolio's system user, and its App secret goes here (`durfi=…,serta=…,amore=…,
+     simmons=…`). Webhook signatures are accepted from any of these secrets.
+   - **IDs:** use the WhatsApp Business Account IDs from WhatsApp Manager's account selector. The IDs
+     in Business Settings page addresses are different, and Meta answers them with "This API is not
+     supported for this WhatsApp Business Account".
 
    `META_APP_SECRET` must also be set. Then restart. Restart the Mac's local server too, because
    it shares the company database and its worker also processes messages.
@@ -182,6 +190,10 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - Templates.
 
 ## Changes
+
+- **2026-12-17**: A brand can run on its own portfolio's Meta app (`WHATSAPP_BRAND_APP_SECRETS`),
+  because Meta doesn't deliver other portfolios' messages to the main app. Amore's WhatsApp number
+  is 85277 76287 (not the 96430 24302 call number).
 
 - **2026-12-17**: Each brand's own token (`WHATSAPP_BRAND_TOKENS`) and templates (several
   `WHATSAPP_WABA_ID`s), for the Durfi, Serta and Simmons accounts in their own portfolios.

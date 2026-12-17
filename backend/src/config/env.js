@@ -149,6 +149,31 @@ const brandTokensMap = z
  * whose WhatsApp account is in another business portfolio (each portfolio has its own system
  * user). Error messages never include the token.
  */
+const brandValueMap = (what) =>
+  z
+    .string()
+    .optional()
+    .transform((value, ctx) => {
+      const map = new Map();
+      for (const pair of (value ?? '')
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean)) {
+        const separator = pair.indexOf('=');
+        const brand = pair.slice(0, separator).trim();
+        const secret = pair.slice(separator + 1).trim();
+        if (separator < 1 || !LEAD_BRAND_KEYS.includes(brand) || !/^[A-Za-z0-9._-]{16,1024}$/.test(secret)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `Each entry should look like durfi=<${what}> (brands: ${LEAD_BRAND_KEYS.join(', ')})`,
+          });
+          return z.NEVER;
+        }
+        map.set(brand, secret);
+      }
+      return map;
+    });
+
 const whatsappTokensMap = z
   .string()
   .optional()
@@ -304,6 +329,10 @@ const envSchema = z
     // Brands whose WhatsApp account is in another business portfolio: brand=<that portfolio's
     // System User token>, comma-separated. Other brands use WHATSAPP_ACCESS_TOKEN.
     WHATSAPP_BRAND_TOKENS: whatsappTokensMap,
+    // Brands whose WhatsApp runs on their own portfolio's Meta app (Meta only delivers messages to
+    // an app in the same portfolio): brand=<that app's App secret>. Checks its webhook signatures
+    // and signs its token's calls. Other brands use the main app (META_APP_SECRET).
+    WHATSAPP_BRAND_APP_SECRETS: brandValueMap('App secret'),
     // Which brand each WhatsApp number belongs to: <phone number id>=<brand>, comma-separated.
     // The phone number id is shown in WhatsApp Manager / the app's API setup (not the number itself).
     WHATSAPP_NUMBER_BRANDS: idBrandMap,
@@ -648,6 +677,7 @@ export const config = Object.freeze({
     accessToken: env.WHATSAPP_ACCESS_TOKEN,
     numberBrands: env.WHATSAPP_NUMBER_BRANDS,
     brandTokens: env.WHATSAPP_BRAND_TOKENS,
+    brandAppSecrets: env.WHATSAPP_BRAND_APP_SECRETS,
     wabaIds: env.WHATSAPP_WABA_ID,
   },
 

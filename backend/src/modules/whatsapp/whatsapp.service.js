@@ -939,10 +939,11 @@ async function accountFor(phoneNumberId) {
     accountOfNumber = { at: Date.now(), map: new Map() };
   if (!accountOfNumber.map.has(String(phoneNumberId))) {
     // A number's token only reaches the accounts in its own business portfolio.
-    const token = graph.tokenForNumber(phoneNumberId);
+    const credentials = graph.credentialsFor(phoneNumberId);
     for (const wabaId of wabaIds) {
       try {
-        for (const id of await graph.fetchAccountNumbers(wabaId, token)) accountOfNumber.map.set(id, wabaId);
+        for (const id of await graph.fetchAccountNumbers(wabaId, credentials))
+          accountOfNumber.map.set(id, wabaId);
       } catch {
         // Not reachable with this number's token: another portfolio's account.
       }
@@ -1003,7 +1004,7 @@ async function templatesForNumber(phoneNumberId, { fresh = false } = {}) {
   if (fresh || !cached || Date.now() - cached.at > TEMPLATE_CACHE_MS) {
     let all;
     try {
-      all = await graph.fetchTemplates(wabaId, graph.tokenForNumber(phoneNumberId));
+      all = await graph.fetchTemplates(wabaId, graph.credentialsFor(phoneNumberId));
     } catch (error) {
       throw sendError(error);
     }
