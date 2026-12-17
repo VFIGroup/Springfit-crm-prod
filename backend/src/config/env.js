@@ -144,6 +144,35 @@ const brandTokensMap = z
     return map;
   });
 
+/**
+ * "durfi=<token>, serta=<token>" -> Map { brand => token }. WhatsApp System User tokens for brands
+ * whose WhatsApp account is in another business portfolio (each portfolio has its own system
+ * user). Error messages never include the token.
+ */
+const whatsappTokensMap = z
+  .string()
+  .optional()
+  .transform((value, ctx) => {
+    const map = new Map();
+    for (const pair of (value ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)) {
+      const separator = pair.indexOf('=');
+      const brand = pair.slice(0, separator).trim();
+      const token = pair.slice(separator + 1).trim();
+      if (separator < 1 || !LEAD_BRAND_KEYS.includes(brand) || !/^[A-Za-z0-9._-]{16,1024}$/.test(token)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `Each entry should look like durfi=<token> (brands: ${LEAD_BRAND_KEYS.join(', ')})`,
+        });
+        return z.NEVER;
+      }
+      map.set(brand, token);
+    }
+    return map;
+  });
+
 const SHOP_DOMAIN = /^[a-z0-9][a-z0-9-]{0,98}\.myshopify\.com$/;
 
 /**
@@ -272,6 +301,9 @@ const envSchema = z
     ),
     // System User token with whatsapp_business_messaging and whatsapp_business_management.
     WHATSAPP_ACCESS_TOKEN: optional(z.string()),
+    // Brands whose WhatsApp account is in another business portfolio: brand=<that portfolio's
+    // System User token>, comma-separated. Other brands use WHATSAPP_ACCESS_TOKEN.
+    WHATSAPP_BRAND_TOKENS: whatsappTokensMap,
     // Which brand each WhatsApp number belongs to: <phone number id>=<brand>, comma-separated.
     // The phone number id is shown in WhatsApp Manager / the app's API setup (not the number itself).
     WHATSAPP_NUMBER_BRANDS: idBrandMap,
@@ -615,6 +647,7 @@ export const config = Object.freeze({
     enabled: Boolean(env.META_APP_SECRET && env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_NUMBER_BRANDS.size > 0),
     accessToken: env.WHATSAPP_ACCESS_TOKEN,
     numberBrands: env.WHATSAPP_NUMBER_BRANDS,
+    brandTokens: env.WHATSAPP_BRAND_TOKENS,
     wabaIds: env.WHATSAPP_WABA_ID,
   },
 

@@ -307,9 +307,9 @@ function mediaKey(mimeType, at = new Date()) {
 }
 
 /** Downloads a received file and keeps a copy. Never throws: the message is shown without it. */
-async function storeMedia(message) {
+async function storeMedia(message, phoneNumberId) {
   try {
-    const { buffer, mimeType, size } = await graph.downloadMedia(message.media.waMediaId);
+    const { buffer, mimeType, size } = await graph.downloadMedia(message.media.waMediaId, phoneNumberId);
     const key = mediaKey(mimeType);
     await saveFile(key, buffer, { contentType: mimeType });
     const media = { ...(message.media.toObject?.() ?? message.media), key, mimeType, size, problem: null };
@@ -412,7 +412,7 @@ export async function receiveMessage({ phoneNumberId, brand, phone, profileName,
     },
   );
 
-  if (saved.media?.waMediaId) await storeMedia(saved);
+  if (saved.media?.waMediaId) await storeMedia(saved, phoneNumberId);
 
   // One notification per unread spell (and at most one per chat every 10 minutes), not one per message.
   if (updated?.assignedTo && updated.whatsappUnread === 1) {
@@ -661,7 +661,7 @@ export async function mediaLink(actor, messageId) {
   const message = await WhatsAppMessage.findById(messageId);
   if (!message?.media) throw ApiError.notFound('File not found');
   const conversation = await WhatsAppConversation.findById(message.conversation)
-    .select('brand phoneHash')
+    .select('brand phoneHash phoneNumberId')
     .lean();
   const visible =
     conversation &&
@@ -677,7 +677,7 @@ export async function mediaLink(actor, messageId) {
     message.media.problem !== 'too_large' &&
     config.whatsapp.enabled
   ) {
-    await storeMedia(message);
+    await storeMedia(message, conversation.phoneNumberId);
   }
   if (!message.media.key) {
     throw ApiError.conflict(
@@ -935,19 +935,18 @@ export function resetTemplateCache() {
 async function accountFor(phoneNumberId) {
   const { wabaIds } = config.whatsapp;
   if (wabaIds.length === 1) return wabaIds[0];
-  if (
-    !accountOfNumber.map.has(String(phoneNumberId)) ||
-    Date.now() - accountOfNumber.at > TEMPLATE_CACHE_MS
-  ) {
-    const map = new Map();
+  if (Date.now() - accountOfNumber.at > TEMPLATE_CACHE_MS)
+    accountOfNumber = { at: Date.now(), map: new Map() };
+  if (!accountOfNumber.map.has(String(phoneNumberId))) {
+    // A number's token only reaches the accounts in its own business portfolio.
+    const token = graph.tokenForNumber(phoneNumberId);
     for (const wabaId of wabaIds) {
       try {
-        for (const id of await graph.fetchAccountNumbers(wabaId)) map.set(id, wabaId);
-      } catch (error) {
-        logger.warn({ err: error, wabaId }, 'Could not list the numbers of a WhatsApp account');
+        for (const id of await graph.fetchAccountNumbers(wabaId, token)) accountOfNumber.map.set(id, wabaId);
+      } catch {
+        // Not reachable with this number's token: another portfolio's account.
       }
     }
-    accountOfNumber = { at: Date.now(), map };
   }
   return accountOfNumber.map.get(String(phoneNumberId)) ?? null;
 }
@@ -1004,7 +1003,7 @@ async function templatesForNumber(phoneNumberId, { fresh = false } = {}) {
   if (fresh || !cached || Date.now() - cached.at > TEMPLATE_CACHE_MS) {
     let all;
     try {
-      all = await graph.fetchTemplates(wabaId);
+      all = await graph.fetchTemplates(wabaId, graph.tokenForNumber(phoneNumberId));
     } catch (error) {
       throw sendError(error);
     }

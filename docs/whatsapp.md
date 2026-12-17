@@ -104,6 +104,11 @@ WhatsApp still keeps it (about 30 days).
    - `WHATSAPP_ACCESS_TOKEN`
    - `WHATSAPP_NUMBER_BRANDS` (`<phone number id>=<brand>`, comma-separated)
    - `WHATSAPP_WABA_ID` (comma-separated when the numbers are in several WhatsApp accounts)
+   - `WHATSAPP_BRAND_TOKENS` for brands whose WhatsApp account is in **another business portfolio**
+     (Durfi Mattress, Simmons Beautyrest India): Meta doesn't let one portfolio's system user use
+     another portfolio's WhatsApp account, even when shared as a partner. Each portfolio gets its
+     own system user (`vfi-crm-durfi`, `vfi-crm-simmons`) with the VFI CRM app (requested, never
+     "connected", so Springfit Mattress stays its owner) and its own token: `durfi=…,serta=…,simmons=…`.
 
    `META_APP_SECRET` must also be set. Then restart. Restart the Mac's local server too, because
    it shares the company database and its worker also processes messages.
@@ -177,6 +182,9 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - Templates.
 
 ## Changes
+
+- **2026-12-17**: Each brand's own token (`WHATSAPP_BRAND_TOKENS`) and templates (several
+  `WHATSAPP_WABA_ID`s), for the Durfi, Serta and Simmons accounts in their own portfolios.
 
 - **2026-12-16**: Looks and behaves like WhatsApp: bubbles, wall, date chips, reactions on messages
   (both ways), quoted replies (both ways), chat search. An open chat never counts as unread or pops

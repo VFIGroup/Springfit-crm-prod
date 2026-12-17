@@ -187,6 +187,7 @@ before(async () => {
       WHATSAPP_ACCESS_TOKEN: 'whatsapp-system-user-token',
       WHATSAPP_NUMBER_BRANDS: `${SPRINGFIT_NUMBER}=springfit, ${DURFI_NUMBER}=durfi`,
       WHATSAPP_WABA_ID: WABA_ID,
+      WHATSAPP_BRAND_TOKENS: 'durfi=durfi-portfolio-token-1234567890',
     },
   });
   ({ Lead } = await import('#modules/lead/lead.model.js'));
@@ -646,6 +647,22 @@ describe('WhatsApp chats in the CRM', () => {
       res.body.data.chats.map((chat) => chat.lead.name),
       ['Zubin Mehta'],
     );
+  });
+
+  it('uses each brand’s own token for its number (accounts in another portfolio)', async () => {
+    const item = await receive(incoming({ from: nextPhone(), number: DURFI_NUMBER }));
+    await Lead.updateOne({ _id: item.lead }, { $set: { assignedTo: owner.user._id } });
+    await owner.api.post(`/whatsapp/leads/${item.lead}/messages`, { text: 'Namaste from Durfi' }).expect(201);
+    const durfiSend = graphCalls.find((call) => call.body?.text?.body === 'Namaste from Durfi');
+    assert.ok(durfiSend.url.pathname.endsWith(`/${DURFI_NUMBER}/messages`));
+    assert.equal(durfiSend.url.searchParams.get('access_token'), 'durfi-portfolio-token-1234567890');
+
+    const springfitLead = await chatWithOwner();
+    await owner.api
+      .post(`/whatsapp/leads/${springfitLead}/messages`, { text: 'Hello from Springfit' })
+      .expect(201);
+    const springfitSend = graphCalls.find((call) => call.body?.text?.body === 'Hello from Springfit');
+    assert.equal(springfitSend.url.searchParams.get('access_token'), 'whatsapp-system-user-token');
   });
 
   it('tells the screens which brands have WhatsApp', async () => {
