@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useLead } from '../../api/leads'
 import { useWhatsAppInbox, useWhatsAppLive } from '../../api/whatsapp'
+import { useAuth } from '../../auth/useAuth'
 import { ChatIcon, ChevronLeftIcon, ExternalLinkIcon, SearchIcon } from '../../components/icons'
 import { PageHeader } from '../../components/PageHeader'
 import { Avatar } from '../../components/ui/Avatar'
@@ -110,9 +111,15 @@ function ListSkeleton() {
  * lead's drawer. Everything updates live.
  */
 export function WhatsAppInboxPage() {
+  const { user } = useAuth()
   const lookups = useLeadLookups()
+  // People who only see their own leads (Sales Execs): every chat is theirs, so "Mine" and the
+  // brand filter would change nothing. They get All / Unread only.
+  const onlyOwn = (user?.role?.scope ?? 'own') === 'own'
+  const views = onlyOwn ? VIEWS.filter((item) => item.key !== 'mine') : VIEWS
   const [params, update] = useUrlParams({ keepPage: ['chat', 'lead'] })
-  const view = params.get('view') ?? ''
+  const requestedView = params.get('view') ?? ''
+  const view = views.some((item) => item.key === requestedView) ? requestedView : ''
   const brand = params.get('brand') ?? ''
   const page = Number(params.get('page')) || 1
   const chatId = params.get('chat')
@@ -127,7 +134,7 @@ export function WhatsAppInboxPage() {
     limit: PAGE_SIZE,
     unread: view === 'unread' || undefined,
     mine: view === 'mine' || undefined,
-    brand: brand || undefined,
+    brand: (!onlyOwn && brand) || undefined,
     q: q || undefined,
   })
   // One live stream for the whole page (list and open chat).
@@ -173,7 +180,7 @@ export function WhatsAppInboxPage() {
           <header className="flex flex-col gap-3 px-4 pt-4 pb-2">
             <div className="flex items-center justify-between gap-3">
               <h1 className="text-[1.375rem] font-bold tracking-tight">Chats</h1>
-              {brands.length > 1 && (
+              {brands.length > 1 && !onlyOwn && (
                 <select
                   value={brand}
                   onChange={(event) => update({ brand: event.target.value })}
@@ -204,7 +211,7 @@ export function WhatsAppInboxPage() {
               />
             </label>
             <div role="tablist" aria-label="Which chats" className="flex gap-1.5">
-              {VIEWS.map((item) => (
+              {views.map((item) => (
                 <button
                   key={item.key || 'all'}
                   type="button"
