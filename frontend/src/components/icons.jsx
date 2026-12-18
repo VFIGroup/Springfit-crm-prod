@@ -703,3 +703,82 @@ export function SparkleIcon(props) {
     </Icon>
   )
 }
+
+/** A smiling face: add a reaction or an emoji. */
+export function SmileIcon(props) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8.5 14a4.2 4.2 0 0 0 7 0" />
+      <path d="M9 9.5h.01M15 9.5h.01" strokeWidth={2.4} />
+    </Icon>
+  )
+}
+
+/** Reply to a message. */
+export function ReplyIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M9.5 5 4 10.5 9.5 16" />
+      <path d="M4 10.5h9a6.5 6.5 0 0 1 6.5 6.5v2" />
+    </Icon>
+  )
+}
+
+/** An arrow leaving to the right: forward a message. */
+export function ForwardIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M14.5 5 20 10.5 14.5 16" />
+      <path d="M20 10.5h-9A6.5 6.5 0 0 0 4.5 17v2" />
+    </Icon>
+  )
+}
+
+export function PinIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M9 4h6l-1 6 3.5 3.5V15h-11v-1.5L10 10z" />
+      <path d="M12 15v5" />
+    </Icon>
+  )
+}
+
+/** A bell with a line through it: muted. */
+export function BellOffIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M8.7 4.3A6 6 0 0 1 18 9c0 2.6.6 4.4 1.3 5.5M6 9c0 5-2 6.5-2 6.5h11" />
+      <path d="M10.3 19a2 2 0 0 0 3.4 0M3 3l18 18" />
+    </Icon>
+  )
+}
+
+export function InfoIcon(props) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5.5M12 7.8h.01" strokeWidth={2.2} />
+    </Icon>
+  )
+}
+
+/** A clock face: waiting to send. */
+export function ClockSmallIcon(props) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7.5V12l3 2" />
+    </Icon>
+  )
+}
+
+/** Staff messages: two speech bubbles (WhatsApp keeps the single round one). */
+export function MessagesIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M15.5 9.5V6.8A2.8 2.8 0 0 0 12.7 4H5.8A2.8 2.8 0 0 0 3 6.8v4.4A2.8 2.8 0 0 0 5.8 14H6v3l3.4-3" />
+      <path d="M9.5 10v3.2a2.8 2.8 0 0 0 2.8 2.8h2.3l3.4 3v-3h.2a2.8 2.8 0 0 0 2.8-2.8V10a2.8 2.8 0 0 0-2.8-2.8h-5.9A2.8 2.8 0 0 0 9.5 10z" />
+    </Icon>
+  )
+}

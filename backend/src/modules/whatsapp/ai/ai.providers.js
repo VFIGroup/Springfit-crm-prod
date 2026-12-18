@@ -112,11 +112,12 @@ async function runAnthropic({ model, system, history, tools, executeTool, maxRou
       // Caches the stable start (tools, instructions, brand info) and the chat so far.
       cache_control: { type: 'ephemeral' },
       system,
-      tools: toolDefs,
+      // (No tools at all, e.g. rewriting a message: leave both out.)
+      ...(toolDefs.length > 0 && { tools: toolDefs }),
       // A quick, conversational reply: low effort is the right depth for chat.
       output_config: { effort: 'low' },
       // Last round: answer now, no more tool calls.
-      ...(round === maxRounds && { tool_choice: { type: 'none' } }),
+      ...(toolDefs.length > 0 && round === maxRounds && { tool_choice: { type: 'none' } }),
       messages,
     };
     let response;
@@ -214,8 +215,8 @@ async function runOpenAi({ model, system, history, tools, executeTool, maxRounds
     const data = await openaiRequest({
       model,
       messages,
-      tools: toolDefs,
-      ...(round === maxRounds && { tool_choice: 'none' }),
+      ...(toolDefs.length > 0 && { tools: toolDefs }),
+      ...(toolDefs.length > 0 && round === maxRounds && { tool_choice: 'none' }),
       max_completion_tokens: MAX_OUTPUT_TOKENS,
     });
     usage.calls += 1;

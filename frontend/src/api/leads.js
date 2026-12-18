@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useAuth } from '../auth/useAuth'
 import { P } from '../constants/permissions'
 import { api } from '../lib/api'
+import { useChatUnread } from './chat'
 import { queryKeys } from './keys'
 import { useDistributionStatus } from './distribution'
 import { useIvrSummary } from './ivr'
@@ -229,6 +230,7 @@ export function useNavCounts() {
   const distribution = useDistributionStatus({ enabled: can(P.LEAD_DISTRIBUTION_MANAGE) })
   const ivr = useIvrSummary({ enabled: can(P.IVR_DESK_MANAGE) || can(P.IVR_DESK_WORK) })
   const whatsapp = useWhatsAppSummary({ enabled: can(P.LEAD_VIEW) })
+  const messages = useChatUnread()
   const service = useServiceCounts({ enabled: can(P.SERVICE_WORK) || can(P.SERVICE_MANAGE) || can(P.CUSTOMER_MANAGE) })
   return {
     myTickets: service.data?.tickets.mine || undefined,
@@ -238,6 +240,7 @@ export function useNavCounts() {
     newLeads: summary.data?.waiting.count,
     ivrCallBacks: ivr.data?.badge || undefined,
     notifications: unread.data || undefined,
+    messages: messages.data?.messages || undefined,
     whatsappUnread: whatsapp.data?.mine || undefined,
     // Features set up on the server (menu items with `feature` wait for these).
     features: { whatsapp: Boolean(whatsapp.data?.enabled) },

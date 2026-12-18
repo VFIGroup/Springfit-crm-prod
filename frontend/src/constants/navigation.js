@@ -1,6 +1,7 @@
 import {
   BellIcon,
   ChatIcon,
+  MessagesIcon,
   SparkleIcon,
   BoxIcon,
   ContactIcon,
@@ -52,6 +53,12 @@ export const NAV_SECTIONS = [
         path: '/notifications',
         icon: BellIcon,
         count: { key: 'notifications', style: 'pill', solid: true },
+      },
+      {
+        label: 'Messages',
+        path: '/messages',
+        icon: MessagesIcon,
+        count: { key: 'messages', style: 'pill', suffix: 'unread', tone: 'lavender' },
       },
     ],
   },

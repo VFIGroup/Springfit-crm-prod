@@ -14,6 +14,8 @@ Each larger module has a doc in `docs/`. Read it before changing that module, an
   devices.
 - `docs/whatsapp.md`: WhatsApp chats (Cloud API): chats becoming leads, the inbox, replies,
   templates (replaces Convertway).
+- `docs/chat.md`: Messages, the staff chat: direct chats and groups, reactions, files, live delivery,
+  the AI writing helper.
 
 ## Checks before a commit
 
