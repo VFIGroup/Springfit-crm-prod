@@ -60,6 +60,7 @@ export const queryKeys = {
   chatAiStatus: ['chat', 'ai', 'status'],
   chatPinned: (conversationId) => ['chat', 'pinned', conversationId],
   chatSearch: (conversationId, text) => ['chat', 'search', conversationId, text],
+  chatLink: (type, id) => ['chat', 'link', type, id],
   chatMessageInfo: (messageId) => ['chat', 'info', messageId],
   // Field visits: everything under ['visits'] refreshes together after a visit, plan or dealer changes.
   visits: ['visits'],

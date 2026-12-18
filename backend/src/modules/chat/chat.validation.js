@@ -98,6 +98,9 @@ export const searchSchema = {
     limit: z.coerce.number().int().min(1).max(60).default(SEARCH_LIMIT),
   }),
 };
+export const linkPreviewSchema = {
+  query: z.object({ type: z.enum(['ticket', 'customer']), id: objectId('Link') }),
+};
 export const pinSchema = { params: idParams('Message'), body: z.object({ pinned: z.boolean() }) };
 export const forwardSchema = {
   params: idParams('Message'),
