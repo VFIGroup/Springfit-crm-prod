@@ -10,11 +10,14 @@ import {
   CONVERSATION_TYPES as TYPES,
   EDIT_WINDOW_MS,
   MAX_GROUP_MEMBERS,
+  MAX_MENTIONS,
+  MAX_PINNED,
   MAX_REACTION_KINDS,
   MEMBER_ROLES,
   MESSAGE_KINDS,
   MIN_GROUP_OTHERS,
   PAGE_SIZE,
+  SEARCH_LIMIT,
 } from '#constants/chat.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { recordAudit } from '#modules/audit/audit.service.js';
@@ -92,25 +95,26 @@ async function unreadCounts(conversations, me) {
         conversation.lastMessageAt <= mine.lastReadAt ||
         idOf(conversation.lastMessage?.sender) === me
       ) {
-        result.set(idOf(conversation), 0);
+        result.set(idOf(conversation), { count: 0, mentions: 0 });
         return;
       }
-      result.set(
-        idOf(conversation),
-        await ChatMessage.countDocuments({
-          conversation: conversation._id,
-          createdAt: { $gt: mine.lastReadAt },
-          sender: { $ne: me },
-          kind: MESSAGE_KINDS.TEXT,
-          deletedAt: null,
-        }),
-      );
+      const unread = {
+        conversation: conversation._id,
+        createdAt: { $gt: mine.lastReadAt },
+        sender: { $ne: me },
+        kind: MESSAGE_KINDS.TEXT,
+        deletedAt: null,
+      };
+      const count = await ChatMessage.countDocuments(unread);
+      // Tags are looked for only when something is unread.
+      const mentions = count > 0 ? await ChatMessage.countDocuments({ ...unread, mentions: me }) : 0;
+      result.set(idOf(conversation), { count, mentions });
     }),
   );
   return result;
 }
 
-function toConversationDTO(conversation, me, card, unread = 0) {
+function toConversationDTO(conversation, me, card, unread = { count: 0, mentions: 0 }) {
   const mine = memberOf(conversation, me);
   const members = conversation.members.map((member) => ({
     ...card(member.user),
@@ -135,7 +139,8 @@ function toConversationDTO(conversation, me, card, unread = 0) {
         }
       : null,
     lastMessageAt: conversation.lastMessageAt,
-    unread,
+    unread: unread.count,
+    mentions: unread.mentions,
     pinned: Boolean(mine?.pinned),
     muted: Boolean(mine?.mutedUntil && mine.mutedUntil > new Date()),
     createdAt: conversation.createdAt,
@@ -164,6 +169,7 @@ async function hydrateMessages(docs) {
   const card = await userCards([
     ...messages.map((message) => message.sender),
     ...replies.map((reply) => reply.sender),
+    ...messages.flatMap((message) => message.mentions ?? []),
   ]);
 
   const fileDTOs = (message) =>
@@ -182,6 +188,11 @@ async function hydrateMessages(docs) {
       sender: message.sender ? card(message.sender) : null,
       text: deleted ? '' : message.text,
       attachments: deleted ? [] : fileDTOs(message),
+      mentions: deleted
+        ? []
+        : (message.mentions ?? []).map((userId) => card(userId)).map(({ id, name }) => ({ id, name })),
+      forwarded: Boolean(message.forwarded) && !deleted,
+      pinned: Boolean(message.pinnedAt) && !deleted,
       replyTo: message.replyTo
         ? {
             id: idOf(message.replyTo),
@@ -274,9 +285,12 @@ export async function unreadSummary(actor) {
   let chats = 0;
   for (const conversation of conversations) {
     const mine = memberOf(conversation, actor.id);
-    const count = counts.get(idOf(conversation)) ?? 0;
-    if (count === 0 || (mine.mutedUntil && mine.mutedUntil > now)) continue;
-    messages += count;
+    const { count, mentions } = counts.get(idOf(conversation)) ?? { count: 0, mentions: 0 };
+    if (count === 0) continue;
+    // A muted chat stays quiet, except for messages that tag you.
+    const muted = mine.mutedUntil && mine.mutedUntil > now;
+    if (muted && mentions === 0) continue;
+    messages += muted ? mentions : count;
     chats += 1;
   }
   return { messages, chats };
@@ -526,48 +540,18 @@ async function assertCanSend(conversation, actor) {
   }
 }
 
-export async function sendMessage(actor, id, { text = '', replyTo = null, fileIds = [], clientId }) {
-  const conversation = await loadConversation(actor, id);
-  await assertCanSend(conversation, actor);
-
-  const sentAlready = async () => {
-    if (!clientId) return null;
-    const existing = await ChatMessage.findOne({
-      conversation: conversation._id,
-      sender: actor.id,
-      clientId,
-    });
-    return existing ? (await hydrateMessages([existing]))[0] : null;
-  };
-  const duplicate = await sentAlready();
-  if (duplicate) return duplicate;
-
-  const body = text.trim();
-  if (!body && fileIds.length === 0) {
-    throw ApiError.badRequest('Write a message or add a file', { code: 'CHAT_EMPTY' });
-  }
-  if (replyTo && !(await ChatMessage.exists({ _id: replyTo, conversation: conversation._id }))) {
-    throw ApiError.badRequest('The message you are replying to is gone', { code: 'CHAT_REPLY_GONE' });
-  }
-  const files = await claimableFiles(actor, conversation, fileIds);
-
-  let message;
-  try {
-    message = await ChatMessage.create({
-      conversation: conversation._id,
-      sender: actor.id,
-      text: body,
-      replyTo: replyTo || null,
-      attachments: files.map((file) => ({ file: file._id })),
-      clientId,
-    });
-  } catch (error) {
-    if (error.code === 11000) {
-      const again = await sentAlready();
-      if (again) return again;
-    }
-    throw error;
-  }
+/** Saves a message and its files, updates the chat's preview, and tells the members. */
+async function persistMessage(actor, conversation, { body, replyTo, files, clientId, mentions, forwarded }) {
+  const message = await ChatMessage.create({
+    conversation: conversation._id,
+    sender: actor.id,
+    text: body,
+    replyTo: replyTo || null,
+    attachments: files.map((file) => ({ file: file._id })),
+    mentions,
+    forwarded,
+    clientId,
+  });
   if (files.length > 0) {
     await ChatFile.updateMany(
       { _id: { $in: files.map((file) => file._id) } },
@@ -594,10 +578,109 @@ export async function sendMessage(actor, id, { text = '', replyTo = null, fileId
     },
     { arrayFilters: [{ 'me.user': objectId(actor.id) }] },
   );
-
   const [dto] = await hydrateMessages([message]);
   fanOut(conversation, { type: 'chat.message', conversationId: idOf(conversation), message: dto });
   return dto;
+}
+
+/** Tagged people: only others in this chat count, so a tag never tells a stranger anything. */
+const validMentions = (conversation, actor, ids) =>
+  [...new Set(ids.map(String))]
+    .filter((userId) => userId !== String(actor.id) && memberOf(conversation, userId))
+    .slice(0, MAX_MENTIONS);
+
+export async function sendMessage(
+  actor,
+  id,
+  { text = '', replyTo = null, fileIds = [], clientId, mentions = [] },
+) {
+  const conversation = await loadConversation(actor, id);
+  await assertCanSend(conversation, actor);
+
+  const sentAlready = async () => {
+    if (!clientId) return null;
+    const existing = await ChatMessage.findOne({
+      conversation: conversation._id,
+      sender: actor.id,
+      clientId,
+    });
+    return existing ? (await hydrateMessages([existing]))[0] : null;
+  };
+  const duplicate = await sentAlready();
+  if (duplicate) return duplicate;
+
+  const body = text.trim();
+  if (!body && fileIds.length === 0) {
+    throw ApiError.badRequest('Write a message or add a file', { code: 'CHAT_EMPTY' });
+  }
+  if (replyTo && !(await ChatMessage.exists({ _id: replyTo, conversation: conversation._id }))) {
+    throw ApiError.badRequest('The message you are replying to is gone', { code: 'CHAT_REPLY_GONE' });
+  }
+  const files = await claimableFiles(actor, conversation, fileIds);
+  try {
+    return await persistMessage(actor, conversation, {
+      body,
+      replyTo,
+      files,
+      clientId,
+      mentions: validMentions(conversation, actor, mentions),
+      forwarded: false,
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      const again = await sentAlready();
+      if (again) return again;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Sends a copy of a message to other chats this person is in. The text and files are copied (the
+ * files are shared, not uploaded again); replies, tags and reactions are not.
+ */
+export async function forwardMessage(actor, messageId, conversationIds) {
+  const { message } = await loadMessage(actor, messageId);
+  if (message.kind !== MESSAGE_KINDS.TEXT || message.deletedAt) {
+    throw ApiError.badRequest('That message cannot be forwarded', { code: 'CHAT_NO_FORWARD' });
+  }
+  const targets = [...new Set(conversationIds.map(String))];
+  const sources = message.attachments.length
+    ? await ChatFile.find({ _id: { $in: message.attachments.map((item) => item.file) } }).lean()
+    : [];
+  // Check every chat first so it is all or nothing.
+  const chats = [];
+  for (const targetId of targets) {
+    const target = await loadConversation(actor, targetId);
+    await assertCanSend(target, actor);
+    chats.push(target);
+  }
+  const sent = [];
+  for (const target of chats) {
+    const copies = sources.length
+      ? await ChatFile.insertMany(
+          sources.map((file) => ({
+            conversation: target._id,
+            uploadedBy: actor.id,
+            name: file.name,
+            file: file.file,
+            mime: file.mime,
+            bytes: file.bytes,
+          })),
+        )
+      : [];
+    sent.push(
+      await persistMessage(actor, target, {
+        body: message.text,
+        replyTo: null,
+        files: copies,
+        clientId: undefined,
+        mentions: [],
+        forwarded: true,
+      }),
+    );
+  }
+  return sent;
 }
 
 async function loadMessage(actor, messageId) {
@@ -746,4 +829,81 @@ export async function typing(actor, id) {
     { except: actor.id },
   );
   return { sent: true };
+}
+
+// ---- Search, pins and message info -----------------------------------------------------------
+
+/** Messages in this chat containing the text, newest first (deleted and system messages left out). */
+export async function searchMessages(actor, id, { q, limit = SEARCH_LIMIT }) {
+  const conversation = await loadConversation(actor, id);
+  const found = await ChatMessage.find({
+    conversation: conversation._id,
+    kind: MESSAGE_KINDS.TEXT,
+    deletedAt: null,
+    text: { $regex: escapeRegex(q.trim()), $options: 'i' },
+  })
+    .sort({ _id: -1 })
+    .limit(limit)
+    .lean();
+  return hydrateMessages(found);
+}
+
+/** The chat's pinned messages, most recently pinned first. */
+export async function listPinned(actor, id) {
+  const conversation = await loadConversation(actor, id);
+  const found = await ChatMessage.find({
+    conversation: conversation._id,
+    pinnedAt: { $ne: null },
+    deletedAt: null,
+  })
+    .sort({ pinnedAt: -1 })
+    .limit(MAX_PINNED)
+    .lean();
+  return hydrateMessages(found);
+}
+
+/** Anyone in the chat can pin or unpin; everyone sees it, and the chat says who did it. */
+export async function setPinned(actor, messageId, pinned) {
+  const { message, conversation } = await loadMessage(actor, messageId);
+  if (message.kind !== MESSAGE_KINDS.TEXT || message.deletedAt) {
+    throw ApiError.badRequest('You cannot pin that message', { code: 'CHAT_NO_PIN' });
+  }
+  if (Boolean(message.pinnedAt) === pinned) return (await hydrateMessages([message]))[0];
+  if (pinned) {
+    const count = await ChatMessage.countDocuments({
+      conversation: conversation._id,
+      pinnedAt: { $ne: null },
+      deletedAt: null,
+    });
+    if (count >= MAX_PINNED) {
+      throw ApiError.badRequest(`A chat can have ${MAX_PINNED} pinned messages. Unpin one first.`, {
+        code: 'CHAT_TOO_MANY_PINS',
+      });
+    }
+  }
+  message.pinnedAt = pinned ? new Date() : null;
+  message.pinnedBy = pinned ? actor.id : null;
+  await message.save();
+  const dto = await publishUpdate(conversation, message);
+  if (pinned) await systemMessage(conversation, `${actor.name} pinned a message`);
+  return dto;
+}
+
+/** Who has seen one of my messages (read receipts). Only for your own messages. */
+export async function messageInfo(actor, messageId) {
+  const { message, conversation } = await loadMessage(actor, messageId);
+  if (message.kind !== MESSAGE_KINDS.TEXT || idOf(message.sender) !== String(actor.id)) {
+    throw ApiError.forbidden('You can only see details of your own messages', { code: 'CHAT_NOT_YOURS' });
+  }
+  const others = conversation.members.filter((member) => idOf(member.user) !== String(actor.id));
+  const card = await userCards(others.map((member) => member.user));
+  const seen = [];
+  const notYet = [];
+  for (const member of others) {
+    const person = card(member.user);
+    if (member.lastReadAt >= message.createdAt) seen.push({ ...person, at: member.lastReadAt });
+    else notYet.push(person);
+  }
+  seen.sort((a, b) => b.at - a.at);
+  return { sentAt: message.createdAt, seen, notYet };
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { flattenMessages, useChatMessages, useDeleteMessage, useEditMessage, useMarkChatRead, useSendMessage, useToggleReaction } from '../../api/chat'
+import { flattenMessages, useChatMessages, useChatPinned, useDeleteMessage, useEditMessage, useMarkChatRead, useSendMessage, useTogglePin, useToggleReaction } from '../../api/chat'
 import { staffChatKey } from '../../api/chatLive'
-import { ChevronLeftIcon, InfoIcon, UploadIcon } from '../../components/icons'
+import { ChevronLeftIcon, InfoIcon, SearchIcon, UploadIcon } from '../../components/icons'
 import { useConfirm } from '../../components/confirm/useConfirm'
 import { useToast } from '../../components/toast/useToast'
 import { cn } from '../../lib/cn'
@@ -9,10 +9,14 @@ import { useTypingNames } from '../../lib/chatTyping'
 import { chatClosed, chatOpened } from '../../lib/openChats'
 import { focusRing } from '../../lib/styles'
 import { ChatAvatar } from './ChatAvatar'
+import { ChatSearch } from './ChatSearch'
 import { conversationTitle } from './chatFormat'
 import { Composer } from './Composer'
 import { ConversationInfo } from './ConversationInfo'
+import { ForwardDialog } from './ForwardDialog'
+import { MessageInfoDialog } from './MessageInfoDialog'
 import { MessageList } from './MessageList'
+import { PinnedBar } from './PinnedBar'
 
 const subscribeVisibility = (listener) => {
   document.addEventListener('visibilitychange', listener)
@@ -43,6 +47,10 @@ export function ChatPane({ conversation, me, onBack, onLeft }) {
   const dragDepth = useRef(0)
   const [dragging, setDragging] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false)
+  const [searching, setSearching] = useState(false)
+  const [forwarding, setForwarding] = useState(null)
+  const [inspecting, setInspecting] = useState(null)
+  const list = useRef(null)
   const [replyTo, setReplyTo] = useState(null)
   // Where "New messages" goes: what was read when this chat was opened.
   const [unreadSince] = useState(() => (conversation.unread > 0 ? conversation.members.find((member) => member.id === me)?.lastReadAt : null))
@@ -56,6 +64,8 @@ export function ChatPane({ conversation, me, onBack, onLeft }) {
   const { mutateAsync: deleteMessage } = useDeleteMessage(conversation.id)
   const { mutate: reactTo } = useToggleReaction(conversation.id)
   const { mutate: markRead } = useMarkChatRead()
+  const { mutate: togglePin } = useTogglePin(conversation.id)
+  const pinned = useChatPinned(conversation.id)
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = history
 
   // Tell the live stream this chat is on screen (no pop-up for it).
@@ -88,9 +98,16 @@ export function ChatPane({ conversation, me, onBack, onLeft }) {
           action: () => deleteMessage(message.id),
         }),
       retry: (message) =>
-        sendMessage({ clientId: message.clientId, text: message.text, replyTo: message.replyTo, files: message.attachments }),
+        sendMessage({ clientId: message.clientId, text: message.text, replyTo: message.replyTo, files: message.attachments, mentions: message.mentions }),
+      pin: (message) =>
+        togglePin(
+          { id: message.id, pinned: !message.pinned },
+          { onError: (error) => toast.error(message.pinned ? 'Could not unpin' : 'Could not pin', error.message) },
+        ),
+      forward: (message) => setForwarding(message),
+      info: (message) => setInspecting(message),
     }),
-    [reactTo, editMessage, deleteMessage, sendMessage, confirm, toast],
+    [reactTo, editMessage, deleteMessage, sendMessage, togglePin, confirm, toast],
   )
 
   const status = subtitle(conversation, typing)
@@ -117,6 +134,9 @@ export function ChatPane({ conversation, me, onBack, onLeft }) {
 
   return (
     <section aria-label={conversationTitle(conversation)} className="relative flex min-h-0 min-w-0 flex-1 flex-col" {...dragHandlers}>
+      {searching ? (
+        <ChatSearch conversation={conversation} me={me} onClose={() => setSearching(false)} onPick={(message) => list.current?.jumpTo(message.id)} />
+      ) : (
       <header className="flex flex-none items-center gap-3 border-b border-line bg-surface px-3 py-3 sm:px-5">
         <button
           type="button"
@@ -142,6 +162,15 @@ export function ChatPane({ conversation, me, onBack, onLeft }) {
         </button>
         <button
           type="button"
+          onClick={() => setSearching(true)}
+          aria-label="Search in chat"
+          title="Search in chat"
+          className={cn('flex size-9 flex-none cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-page hover:text-ink', focusRing)}
+        >
+          <SearchIcon size={19} />
+        </button>
+        <button
+          type="button"
           onClick={() => setInfoOpen(true)}
           aria-label="Chat info"
           title="Chat info"
@@ -150,8 +179,12 @@ export function ChatPane({ conversation, me, onBack, onLeft }) {
           <InfoIcon size={19} />
         </button>
       </header>
+      )}
+
+      {!searching && (pinned.data?.length ?? 0) > 0 && <PinnedBar pinned={pinned.data} me={me} onJump={(message) => list.current?.jumpTo(message.id)} />}
 
       <MessageList
+        ref={list}
         conversation={conversation}
         me={me}
         messages={messages}
@@ -175,6 +208,7 @@ export function ChatPane({ conversation, me, onBack, onLeft }) {
       <Composer
         ref={composer}
         conversation={conversation}
+        me={me}
         replyTo={replyTo}
         onCancelReply={() => setReplyTo(null)}
         onSend={sendMessage}
@@ -188,6 +222,8 @@ export function ChatPane({ conversation, me, onBack, onLeft }) {
         </div>
       )}
 
+      {forwarding && <ForwardDialog message={forwarding} onClose={() => setForwarding(null)} />}
+      {inspecting && <MessageInfoDialog message={inspecting} onClose={() => setInspecting(null)} />}
       {infoOpen && <ConversationInfo open onClose={() => setInfoOpen(false)} conversation={conversation} me={me} onLeft={onLeft} />}
     </section>
   )

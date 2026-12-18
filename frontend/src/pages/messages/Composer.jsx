@@ -9,6 +9,7 @@ import { cn } from '../../lib/cn'
 import { prepareUpload } from '../../lib/compressImage'
 import { focusRing } from '../../lib/styles'
 import { AiAssist } from './AiAssist'
+import { ChatAvatar } from './ChatAvatar'
 import { fileSize, MAX_FILES, MAX_MESSAGE_CHARS, previewFor } from './chatFormat'
 
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024
@@ -30,6 +31,12 @@ function saveDraft(conversationId, text) {
   } catch {
     // storage blocked: the draft just isn't kept
   }
+}
+
+/** The "@word" being typed at the cursor, if any: where it starts and what has been typed after the @. */
+function mentionAt(value, caret) {
+  const match = /(^|\s)@([^\s@]{0,30})$/.exec(value.slice(0, caret))
+  return match ? { start: caret - match[2].length - 1, query: match[2] } : null
 }
 
 /** Phones: Enter starts a new line and the button sends. Computers: Enter sends. */
@@ -78,7 +85,7 @@ function Attachment({ item, onRemove }) {
  * draft is kept per chat, photos and PDFs can be attached, pasted or dropped, and emoji added.
  * `ref.addFiles(fileList)` lets the whole chat pane accept dropped files.
  */
-export function Composer({ ref, conversation, replyTo, onCancelReply, onSend, disabledReason }) {
+export function Composer({ ref, conversation, me, replyTo, onCancelReply, onSend, disabledReason }) {
   const toast = useToast()
   const [text, setText] = useState(() => readDraft(conversation.id))
   const [files, setFiles] = useState([])
@@ -88,6 +95,9 @@ export function Composer({ ref, conversation, replyTo, onCancelReply, onSend, di
   const fileInput = useRef(null)
   const lastTyping = useRef(0)
   const assist = useRef(null)
+  const [mention, setMention] = useState(null) // { start, query } while choosing someone to tag
+  const [choice, setChoice] = useState(0)
+  const [tagged, setTagged] = useState([]) // [{ id, name }] chosen from the list
 
   // Grow with the text, up to about 8 lines.
   useEffect(() => {
@@ -130,6 +140,27 @@ export function Composer({ ref, conversation, replyTo, onCancelReply, onSend, di
   }
   useImperativeHandle(ref, () => ({ addFiles }))
 
+  // Only groups tag people (in a direct chat the other person is the only one who can read it).
+  const candidates =
+    mention && conversation.type === 'group'
+      ? conversation.members
+          .filter((member) => member.id !== me && member.active !== false && member.name.toLowerCase().includes(mention.query.toLowerCase()))
+          .slice(0, 6)
+      : []
+
+  function pickMention(person) {
+    const element = field.current
+    const caret = element?.selectionStart ?? text.length
+    const insert = `@${person.name} `
+    setText((current) => `${current.slice(0, mention.start)}${insert}${current.slice(caret)}`)
+    setTagged((current) => (current.some((item) => item.id === person.id) ? current : [...current, { id: person.id, name: person.name }]))
+    setMention(null)
+    requestAnimationFrame(() => {
+      element?.focus()
+      element?.setSelectionRange(mention.start + insert.length, mention.start + insert.length)
+    })
+  }
+
   const uploading = files.some((item) => item.status === 'uploading')
   const ready = files.filter((item) => item.status === 'done')
   const canSend = !disabledReason && !uploading && (text.trim().length > 0 || ready.length > 0)
@@ -140,11 +171,15 @@ export function Composer({ ref, conversation, replyTo, onCancelReply, onSend, di
       clientId: crypto.randomUUID(),
       text: text.trim(),
       replyTo,
+      // Only people whose @name is still in the message are tagged.
+      mentions: tagged.filter((person) => text.includes(`@${person.name}`)),
       files: ready.map(({ id, name, mime, bytes, previewUrl }) => ({ id, name, mime, bytes, previewUrl })),
     })
     setText('')
     saveDraft(conversation.id, '')
     setFiles([])
+    setTagged([])
+    setMention(null)
     onCancelReply()
     field.current?.focus()
   }
@@ -152,6 +187,8 @@ export function Composer({ ref, conversation, replyTo, onCancelReply, onSend, di
   function onChange(event) {
     const value = event.target.value
     setText(value)
+    setMention(mentionAt(value, event.target.selectionStart ?? value.length))
+    setChoice(0)
     const now = Date.now()
     if (value.trim() && now - lastTyping.current > TYPING_GAP_MS) {
       lastTyping.current = now
@@ -160,6 +197,23 @@ export function Composer({ ref, conversation, replyTo, onCancelReply, onSend, di
   }
 
   function onKeyDown(event) {
+    if (candidates.length > 0) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        setChoice((current) => (current + (event.key === 'ArrowDown' ? 1 : candidates.length - 1)) % candidates.length)
+        return
+      }
+      if ((event.key === 'Enter' || event.key === 'Tab') && !event.nativeEvent.isComposing) {
+        event.preventDefault()
+        pickMention(candidates[Math.min(choice, candidates.length - 1)])
+        return
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setMention(null)
+        return
+      }
+    }
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && enterSends()) {
       event.preventDefault()
       send()
@@ -248,7 +302,33 @@ export function Composer({ ref, conversation, replyTo, onCancelReply, onSend, di
               event.target.value = ''
             }}
           />
-          <div className="flex min-w-0 flex-1 items-end rounded-[1.375rem] border border-field-line bg-field pr-1 transition-colors focus-within:border-focus focus-within:bg-surface focus-within:ring-3 focus-within:ring-focus-ring">
+          <div className="relative flex min-w-0 flex-1 items-end rounded-[1.375rem] border border-field-line bg-field pr-1 transition-colors focus-within:border-focus focus-within:bg-surface focus-within:ring-3 focus-within:ring-focus-ring">
+            {candidates.length > 0 && (
+              <ul
+                role="listbox"
+                aria-label="Tag a person"
+                className="absolute bottom-full left-0 z-30 mb-2 w-72 max-w-full overflow-hidden rounded-xl border border-line bg-surface p-1 shadow-card"
+              >
+                {candidates.map((person, index) => (
+                  <li key={person.id} role="option" aria-selected={index === choice}>
+                    <button
+                      type="button"
+                      // Keep focus in the box: choosing must not blur the textarea.
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => pickMention(person)}
+                      onMouseEnter={() => setChoice(index)}
+                      className={cn('flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left', index === choice ? 'bg-accent-tint' : 'hover:bg-page')}
+                    >
+                      <ChatAvatar person={person} size="sm" showOnline={false} />
+                      <span className="flex min-w-0 flex-col">
+                        <span className="truncate text-[0.84375rem] font-semibold">{person.name}</span>
+                        {person.team && <span className="truncate text-[0.71875rem] text-muted">{person.team}</span>}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <textarea
               ref={field}
               value={text}
@@ -256,6 +336,7 @@ export function Composer({ ref, conversation, replyTo, onCancelReply, onSend, di
               maxLength={MAX_MESSAGE_CHARS}
               onChange={onChange}
               onKeyDown={onKeyDown}
+              onClick={(event) => setMention(mentionAt(text, event.target.selectionStart ?? text.length))}
               onPaste={onPaste}
               placeholder="Write a message"
               aria-label="Message"

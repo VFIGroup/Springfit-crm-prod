@@ -89,7 +89,7 @@ export function useChatMessages(conversationId) {
 
 // ---- Sending ----
 
-const pendingMessage = (conversationId, user, { clientId, text, replyTo, files }) => ({
+const pendingMessage = (conversationId, user, { clientId, text, replyTo, files, mentions = [] }) => ({
   id: `pending-${clientId}`,
   clientId,
   conversationId,
@@ -97,6 +97,9 @@ const pendingMessage = (conversationId, user, { clientId, text, replyTo, files }
   sender: { id: user.id, name: user.name },
   text,
   attachments: files,
+  mentions,
+  forwarded: false,
+  pinned: false,
   replyTo: replyTo ? { id: replyTo.id, sender: replyTo.sender, deleted: false, preview: replyTo.preview ?? previewFor(replyTo) } : null,
   reactions: [],
   editedAt: null,
@@ -108,19 +111,20 @@ const pendingMessage = (conversationId, user, { clientId, text, replyTo, files }
 /**
  * Sends a message. It shows at once (a clock), is swapped for the saved one when the server
  * answers, and stays on screen marked "failed" (with Retry) if it can't be sent.
- * Variables: { clientId, text, replyTo (a message), files (uploaded: [{id, name, mime, bytes}]) }.
+ * Variables: { clientId, text, replyTo (a message), files (uploaded: [{id, name, mime, bytes}]), mentions: [{ id, name }] }.
  */
 export function useSendMessage(conversationId) {
   const queryClient = useQueryClient()
   const { user } = useAuth()
   return useMutation({
-    mutationFn: ({ clientId, text, replyTo, files }) =>
+    mutationFn: ({ clientId, text, replyTo, files, mentions = [] }) =>
       api
         .post(`/chat/conversations/${conversationId}/messages`, {
           text,
           clientId,
           replyTo: replyTo?.id ?? null,
           fileIds: files.map((file) => file.id),
+          mentions: mentions.map((person) => person.id),
         })
         .then((res) => res.data.message),
     onMutate: (variables) => {
@@ -192,6 +196,53 @@ export function useDeleteMessage(conversationId) {
   })
 }
 
+/** Messages in a chat that contain the text (starts at two letters). */
+export function useChatSearch(conversationId, text) {
+  return useQuery({
+    queryKey: queryKeys.chatSearch(conversationId, text),
+    queryFn: ({ signal }) =>
+      api.get(`/chat/conversations/${conversationId}/search`, { query: { q: text }, signal }).then((res) => res.data.messages),
+    enabled: text.trim().length >= 2,
+    staleTime: 15_000,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** A chat's pinned messages, most recently pinned first. */
+export function useChatPinned(conversationId) {
+  return useQuery({
+    queryKey: queryKeys.chatPinned(conversationId),
+    queryFn: ({ signal }) => api.get(`/chat/conversations/${conversationId}/pinned`, { signal }).then((res) => res.data.messages),
+  })
+}
+
+export function useTogglePin(conversationId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, pinned }) => api.patch(`/chat/messages/${id}/pin`, { pinned }).then((res) => res.data.message),
+    onSuccess: (message) => {
+      upsertMessage(queryClient, conversationId, message)
+      queryClient.invalidateQueries({ queryKey: queryKeys.chatPinned(conversationId) })
+    },
+  })
+}
+
+/** Sends a copy of a message to other chats; the new messages arrive on the live stream. */
+export function useForwardMessage() {
+  return useMutation({
+    mutationFn: ({ id, conversationIds }) => api.post(`/chat/messages/${id}/forward`, { conversationIds }).then((res) => res.data.messages),
+  })
+}
+
+/** Who has seen one of my messages. */
+export function useMessageInfo(messageId) {
+  return useQuery({
+    queryKey: queryKeys.chatMessageInfo(messageId),
+    queryFn: ({ signal }) => api.get(`/chat/messages/${messageId}/info`, { signal }).then((res) => res.data),
+    gcTime: 0,
+  })
+}
+
 /** Add or remove my reaction. It changes on screen straight away and is corrected by the server's answer. */
 export function useToggleReaction(conversationId) {
   const queryClient = useQueryClient()
@@ -235,7 +286,7 @@ export function useMarkChatRead() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (conversationId) => api.post(`/chat/conversations/${conversationId}/read`).then((res) => res.data),
-    onMutate: (conversationId) => patchConversation(queryClient, conversationId, { unread: 0 }),
+    onMutate: (conversationId) => patchConversation(queryClient, conversationId, { unread: 0, mentions: 0 }),
     onSuccess: (summary) => queryClient.setQueryData(queryKeys.chatUnread, summary),
   })
 }

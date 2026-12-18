@@ -65,6 +65,11 @@ const messageSchema = new mongoose.Schema(
     replyTo: { type: ObjectId, ref: 'ChatMessage', default: null },
     attachments: [attachmentSchema],
     reactions: [reactionSchema],
+    // People tagged with @name (always members of the chat, never the sender).
+    mentions: [{ type: ObjectId, ref: 'User' }],
+    forwarded: { type: Boolean, default: false },
+    pinnedAt: { type: Date, default: null },
+    pinnedBy: { type: ObjectId, ref: 'User', default: null },
     editedAt: { type: Date, default: null },
     deletedAt: { type: Date, default: null },
     deletedBy: { type: ObjectId, ref: 'User', default: null },
@@ -76,6 +81,10 @@ const messageSchema = new mongoose.Schema(
 
 messageSchema.index({ conversation: 1, _id: -1 });
 messageSchema.index({ conversation: 1, createdAt: -1 });
+messageSchema.index(
+  { conversation: 1, pinnedAt: -1 },
+  { partialFilterExpression: { pinnedAt: { $type: 'date' } } },
+);
 messageSchema.index(
   { conversation: 1, sender: 1, clientId: 1 },
   { unique: true, partialFilterExpression: { clientId: { $type: 'string' } } },

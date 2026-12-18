@@ -20,6 +20,16 @@ export const MAX_CHAT_FILE_BYTES = 4 * 1024 * 1024;
 /** Longest text the writing helper takes. */
 export const MAX_REWRITE_CHARS = 2000;
 export const PAGE_SIZE = 30;
+/** Pinned messages in one chat. */
+export const MAX_PINNED = 10;
+/** Chats one message can be forwarded to at once. */
+export const MAX_FORWARD_TARGETS = 5;
+/** People tagged in one message. */
+export const MAX_MENTIONS = 20;
+/** Shortest and longest search text, and results per search. */
+export const MIN_SEARCH_CHARS = 2;
+export const MAX_SEARCH_CHARS = 80;
+export const SEARCH_LIMIT = 30;
 
 /**
  * What the ✨ writing helper can do with a message. `instruction` is what the AI is told;

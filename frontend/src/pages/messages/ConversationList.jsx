@@ -11,6 +11,7 @@ import { focusRing } from '../../lib/styles'
 import { ChatAvatar } from './ChatAvatar'
 import { conversationTitle } from './chatFormat'
 import { ConversationItem } from './ConversationItem'
+import { DesktopAlertsBanner } from './DesktopAlertsBanner'
 
 const VIEWS = [
   { key: 'all', label: 'All' },
@@ -102,6 +103,7 @@ export function ConversationList({ conversations, loading, error, activeId, me, 
           ))}
         </div>
       </header>
+      <DesktopAlertsBanner />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {loading ? (

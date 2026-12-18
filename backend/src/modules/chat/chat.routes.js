@@ -66,6 +66,12 @@ router.get('/conversations/:id/messages', validate(v.listMessagesSchema), async 
 router.post('/conversations/:id/messages', validate(v.sendMessageSchema), async (req, res) => {
   reply(res, { message: await chat.sendMessage(req.user, req.params.id, req.body) }, 201);
 });
+router.get('/conversations/:id/search', validate(v.searchSchema), async (req, res) => {
+  reply(res, { messages: await chat.searchMessages(req.user, req.params.id, req.query) });
+});
+router.get('/conversations/:id/pinned', validate(v.conversationIdSchema), async (req, res) => {
+  reply(res, { messages: await chat.listPinned(req.user, req.params.id) });
+});
 router.post('/conversations/:id/read', validate(v.conversationIdSchema), async (req, res) => {
   reply(res, await chat.markRead(req.user, req.params.id));
 });
@@ -91,6 +97,15 @@ router.patch('/messages/:id', validate(v.editMessageSchema), async (req, res) =>
 });
 router.delete('/messages/:id', validate(v.messageIdSchema), async (req, res) => {
   reply(res, { message: await chat.deleteMessage(req.user, req.params.id, requestInfo(req)) });
+});
+router.patch('/messages/:id/pin', validate(v.pinSchema), async (req, res) => {
+  reply(res, { message: await chat.setPinned(req.user, req.params.id, req.body.pinned) });
+});
+router.post('/messages/:id/forward', validate(v.forwardSchema), async (req, res) => {
+  reply(res, { messages: await chat.forwardMessage(req.user, req.params.id, req.body.conversationIds) }, 201);
+});
+router.get('/messages/:id/info', validate(v.messageIdSchema), async (req, res) => {
+  reply(res, await chat.messageInfo(req.user, req.params.id));
 });
 router.post('/messages/:id/reactions', validate(v.reactionSchema), async (req, res) => {
   reply(res, { message: await chat.toggleReaction(req.user, req.params.id, req.body.emoji) });

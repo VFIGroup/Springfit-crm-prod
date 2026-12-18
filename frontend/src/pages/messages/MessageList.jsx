@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useToast } from '../../components/toast/useToast'
 import { ArrowDownIcon } from '../../components/icons'
 import { Skeleton } from '../../components/ui/Skeleton'
@@ -58,8 +58,11 @@ function LoadingChat() {
  * The messages of one chat: grouped by sender and day, an "unread" line, older history loading as
  * you scroll up, and smart scrolling: new messages follow you only if you are at the bottom; if
  * you are reading older ones, a "new messages" button appears instead.
+ * `ref.jumpTo(messageId)` scrolls to a message (loading older history until it is found) and flashes it.
  */
-export function MessageList({ conversation, me, messages, loading, hasMore, loadingMore, onLoadMore, unreadSince, actions }) {
+const MAX_JUMP_PAGES = 40
+
+export function MessageList({ ref, conversation, me, messages, loading, hasMore, loadingMore, onLoadMore, unreadSince, actions }) {
   const toast = useToast()
   const scroller = useRef(null)
   const topSentinel = useRef(null)
@@ -67,6 +70,8 @@ export function MessageList({ conversation, me, messages, loading, hasMore, load
   const [farFromBottom, setFarFromBottom] = useState(false)
   const [newBelow, setNewBelow] = useState(0)
   const [highlighted, setHighlighted] = useState(null)
+  const [jumpTarget, setJumpTarget] = useState(null)
+  const jumpPages = useRef(0)
   const typing = useTypingNames(conversation.id)
 
   const rows = useMemo(() => buildRows(messages, { unreadSince, me }), [messages, unreadSince, me])
@@ -123,19 +128,31 @@ export function MessageList({ conversation, me, messages, loading, hasMore, load
 
   const jumpToBottom = () => scroller.current.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' })
 
-  const jump = useCallback(
-    (messageId) => {
-      const target = scroller.current.querySelector(`[data-message-id="${messageId}"]`)
-      if (!target) {
-        toast.info('That message is further up', 'Scroll up to load older messages.')
-        return
-      }
+  const jump = useCallback((messageId) => {
+    jumpPages.current = 0
+    setJumpTarget(messageId)
+  }, [])
+  useImperativeHandle(ref, () => ({ jumpTo: jump }), [jump])
+
+  // Going to a message: scroll to it if it is loaded, else load older history until it is.
+  useEffect(() => {
+    if (!jumpTarget || loading) return
+    const target = scroller.current?.querySelector(`[data-message-id="${jumpTarget}"]`)
+    if (target) {
       target.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      setHighlighted(messageId)
-      setTimeout(() => setHighlighted((current) => (current === messageId ? null : current)), 1600)
-    },
-    [toast],
-  )
+      setHighlighted(jumpTarget)
+      setTimeout(() => setHighlighted((current) => (current === jumpTarget ? null : current)), 1800)
+      setJumpTarget(null)
+    } else if (hasMore && jumpPages.current < MAX_JUMP_PAGES) {
+      if (!loadingMore) {
+        jumpPages.current += 1
+        onLoadMore()
+      }
+    } else {
+      toast.info('Could not find that message', 'It may have been deleted.')
+      setJumpTarget(null)
+    }
+  }, [jumpTarget, loading, hasMore, loadingMore, onLoadMore, rows.length, toast])
 
   const bubbleActions = useMemo(() => ({ ...actions, jump }), [actions, jump])
 

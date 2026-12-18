@@ -54,11 +54,20 @@ export function ConversationItem({ chat, open, me, typing, onSelect, onPreferenc
             <span className="flex flex-none items-center gap-1.5 text-muted">
               {chat.muted && <BellOffIcon size={14} aria-label="Muted" />}
               {chat.pinned && <PinIcon size={14} aria-label="Pinned" />}
+              {unread > 0 && chat.mentions > 0 && (
+                <span
+                  className="flex size-5 items-center justify-center rounded-full bg-accent text-[0.6875rem] font-bold text-white"
+                  aria-label="You were mentioned"
+                  title="You were mentioned"
+                >
+                  @
+                </span>
+              )}
               {unread > 0 && (
                 <span
                   className={cn(
                     'flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[0.6875rem] font-bold',
-                    chat.muted ? 'bg-neutral text-neutral-ink' : 'bg-accent text-white',
+                    chat.muted && !chat.mentions ? 'bg-neutral text-neutral-ink' : 'bg-accent text-white',
                   )}
                   aria-label={`${unread} unread`}
                 >

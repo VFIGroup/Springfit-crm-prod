@@ -725,6 +725,16 @@ export function ReplyIcon(props) {
   )
 }
 
+/** An arrow leaving to the right: forward a message. */
+export function ForwardIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M14.5 5 20 10.5 14.5 16" />
+      <path d="M20 10.5h-9A6.5 6.5 0 0 0 4.5 17v2" />
+    </Icon>
+  )
+}
+
 export function PinIcon(props) {
   return (
     <Icon {...props}>

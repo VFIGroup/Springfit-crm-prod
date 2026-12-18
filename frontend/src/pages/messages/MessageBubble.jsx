@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { AlertIcon, CheckIcon, ClockSmallIcon, CopyIcon, DoubleCheckIcon, MoreIcon, PencilIcon, PlusIcon, ReplyIcon, SmileIcon, TrashIcon } from '../../components/icons'
+import { AlertIcon, CheckIcon, ClockSmallIcon, CopyIcon, DoubleCheckIcon, ForwardIcon, InfoIcon, MoreIcon, PencilIcon, PinIcon, PlusIcon, ReplyIcon, SmileIcon, TrashIcon } from '../../components/icons'
 import { EmojiPicker } from '../../components/ui/EmojiPicker'
 import { Menu } from '../../components/ui/Menu'
 import { Popover } from '../../components/ui/Popover'
@@ -29,8 +29,30 @@ function ToolbarButton({ label, onClick, buttonRef, children, active }) {
   )
 }
 
-/** Text with clickable links. */
-function MessageText({ text, mine }) {
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Plain text with the names of tagged people (@Name) picked out. */
+function WithMentions({ text, mentions, me, mine }) {
+  if (!mentions?.length) return text
+  const names = [...new Set(mentions.map((person) => person.name))].sort((a, b) => b.length - a.length)
+  const pattern = new RegExp(`(@(?:${names.map(escapeRegex).join('|')}))`, 'g')
+  return text.split(pattern).map((piece, index) => {
+    if (index % 2 === 0) return piece
+    const tagged = mentions.find((person) => `@${person.name}` === piece)
+    const forMe = tagged?.id === me
+    return (
+      <span
+        key={index}
+        className={cn('rounded px-1 font-semibold', mine ? 'bg-accent-hover text-white' : forMe ? 'bg-accent text-white' : 'bg-accent-tint text-accent-ink')}
+      >
+        {piece}
+      </span>
+    )
+  })
+}
+
+/** Text with clickable links and tagged names. */
+function MessageText({ text, mine, mentions, me }) {
   return (
     <>
       {linkify(text).map((part, index) =>
@@ -45,7 +67,9 @@ function MessageText({ text, mine }) {
             {part.text}
           </a>
         ) : (
-          <span key={index}>{part.text}</span>
+          <span key={index}>
+            <WithMentions text={part.text} mentions={mentions} me={me} mine={mine} />
+          </span>
         ),
       )}
     </>
@@ -140,6 +164,9 @@ export function MessageBubble({ row, conversation, me, highlighted, actions }) {
 
   const menuItems = [
     { key: 'copy', label: 'Copy text', icon: CopyIcon, hidden: !message.text, onSelect: () => navigator.clipboard?.writeText(message.text) },
+    { key: 'forward', label: 'Forward', icon: ForwardIcon, hidden: pending, onSelect: () => actions.forward(message) },
+    { key: 'pin', label: message.pinned ? 'Unpin' : 'Pin', icon: PinIcon, hidden: pending, onSelect: () => actions.pin(message) },
+    { key: 'info', label: 'Message info', icon: InfoIcon, hidden: !mine || pending, onSelect: () => actions.info(message) },
     { key: 'edit', label: 'Edit', icon: PencilIcon, hidden: !canEdit, onSelect: startEdit },
     { key: 'delete', label: 'Delete', icon: TrashIcon, hidden: !canDelete, tone: 'danger', onSelect: () => actions.remove(message) },
   ]
@@ -213,6 +240,11 @@ export function MessageBubble({ row, conversation, me, highlighted, actions }) {
               message.status === 'sending' && 'opacity-80',
             )}
           >
+            {message.forwarded && !message.deleted && (
+              <span className={cn('flex items-center gap-1 text-[0.71875rem] italic', mine ? 'text-white' : 'text-muted')}>
+                <ForwardIcon size={12} /> Forwarded
+              </span>
+            )}
             {message.replyTo && !message.deleted && (
               <button
                 type="button"
@@ -263,7 +295,7 @@ export function MessageBubble({ row, conversation, me, highlighted, actions }) {
                 ) : (
                   message.text && (
                     <p className="break-words whitespace-pre-wrap">
-                      <MessageText text={message.text} mine={mine} />
+                      <MessageText text={message.text} mine={mine} mentions={message.mentions} me={me} />
                     </p>
                   )
                 )}
@@ -276,6 +308,7 @@ export function MessageBubble({ row, conversation, me, highlighted, actions }) {
                 mine && !message.deleted ? 'text-white' : 'text-muted',
               )}
             >
+              {message.pinned && !message.deleted && <PinIcon size={12} aria-label="Pinned" />}
               {message.editedAt && !message.deleted && <span>Edited</span>}
               <time dateTime={message.createdAt} title={formatDateTime(message.createdAt)}>
                 {clockTime(message.createdAt)}

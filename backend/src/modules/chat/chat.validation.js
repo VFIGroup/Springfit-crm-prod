@@ -3,7 +3,12 @@ import {
   MAX_FILES_PER_MESSAGE,
   MAX_GROUP_MEMBERS,
   MAX_GROUP_NAME_CHARS,
+  MAX_FORWARD_TARGETS,
+  MAX_MENTIONS,
   MAX_MESSAGE_CHARS,
+  MAX_SEARCH_CHARS,
+  MIN_SEARCH_CHARS,
+  SEARCH_LIMIT,
   MAX_REWRITE_CHARS,
   PAGE_SIZE,
   REWRITE_MODE_KEYS,
@@ -55,6 +60,7 @@ export const sendMessageSchema = {
     text: text('Message', MAX_MESSAGE_CHARS).default(''),
     replyTo: objectId('Reply').nullish(),
     fileIds: z.array(objectId('File')).max(MAX_FILES_PER_MESSAGE).default([]),
+    mentions: z.array(objectId('Person')).max(MAX_MENTIONS).default([]),
     clientId: z.string().trim().min(8).max(64).optional(),
   }),
 };
@@ -78,5 +84,24 @@ export const rewriteSchema = {
       `Message is too long (${MAX_REWRITE_CHARS} characters at most)`,
     ),
     mode: z.enum(REWRITE_MODE_KEYS, { error: 'Choose a style' }).default('improve'),
+  }),
+};
+
+export const searchSchema = {
+  params: idParams('Chat'),
+  query: z.object({
+    q: z
+      .string()
+      .trim()
+      .min(MIN_SEARCH_CHARS, `Type at least ${MIN_SEARCH_CHARS} letters`)
+      .max(MAX_SEARCH_CHARS),
+    limit: z.coerce.number().int().min(1).max(60).default(SEARCH_LIMIT),
+  }),
+};
+export const pinSchema = { params: idParams('Message'), body: z.object({ pinned: z.boolean() }) };
+export const forwardSchema = {
+  params: idParams('Message'),
+  body: z.object({
+    conversationIds: z.array(objectId('Chat')).min(1).max(MAX_FORWARD_TARGETS),
   }),
 };
