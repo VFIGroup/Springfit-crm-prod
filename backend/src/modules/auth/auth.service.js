@@ -275,6 +275,14 @@ export async function resetPassword({ token, password }, requestInfo) {
   const user = await User.findById(userId);
   if (!user || !user.isActive) throw invalidLink();
 
+  await finishPasswordReset(user, password, requestInfo);
+}
+
+/**
+ * The last steps of every email reset (link or code): save the new password, sign the person out
+ * everywhere, log it, and tell them by email. Any other reset link or code still waiting stops working.
+ */
+async function finishPasswordReset(user, password, requestInfo, changes) {
   user.password = password;
   user.mustChangePassword = false; // they chose this one themselves
   user.tokenVersion += 1; // invalidate access tokens issued before the reset
@@ -282,14 +290,89 @@ export async function resetPassword({ token, password }, requestInfo) {
 
   await Promise.all([
     sessionService.revokeAllSessions(user._id),
+    oneTimeTokenService.revokeTokens(user._id, TOKEN_TYPES.PASSWORD_RESET),
+    oneTimeTokenService.revokeTokens(user._id, TOKEN_TYPES.PASSWORD_RESET_CODE),
     recordAudit({
       actor: selfAsActor(user),
       action: AUDIT_ACTIONS.AUTH_PASSWORD_RESET,
       target: { type: 'user', id: user._id },
+      changes,
       requestInfo,
     }),
   ]);
   runInBackground(emailService.sendPasswordChanged(user), 'Failed to send password-changed email');
+}
+
+// ---- "Forgot password" with an emailed 6-digit code ----
+
+const RESET_CODE_TTL_MINUTES = 10;
+
+const resetByEmailOff = () =>
+  ApiError.badRequest('Resetting your password by email is not set up. Ask an admin to reset it for you.', {
+    code: 'RESET_BY_EMAIL_OFF',
+  });
+
+/** Whether the code can reach people: email works (outside production, codes are printed to the server console). */
+export const passwordResetByEmailAvailable = () => emailService.status().enabled || !config.isProduction;
+
+async function sendPasswordResetCode(email, requestInfo) {
+  const user = await User.findOne({ email, isActive: true });
+  if (!user || !canReceiveEmail(user.email)) return;
+
+  let code;
+  try {
+    code = await oneTimeTokenService.issueCode(
+      user._id,
+      TOKEN_TYPES.PASSWORD_RESET_CODE,
+      RESET_CODE_TTL_MINUTES * 60 * 1000,
+    );
+  } catch (error) {
+    if (error.code === 'CODE_RECENTLY_SENT') return; // the last email is still on its way
+    throw error;
+  }
+  try {
+    await emailService.sendPasswordResetCode(user, code, { expiresInMinutes: RESET_CODE_TTL_MINUTES });
+  } catch (error) {
+    await oneTimeTokenService.revokeTokens(user._id, TOKEN_TYPES.PASSWORD_RESET_CODE);
+    throw error;
+  }
+  await recordAudit({
+    actor: null,
+    action: AUDIT_ACTIONS.AUTH_PASSWORD_RESET_CODE_SENT,
+    target: { type: 'user', id: user._id },
+    requestInfo,
+  });
+}
+
+/**
+ * Emails a 6-digit code to reset the password. Answers the same way, straight away, whether or
+ * not the email has an account, so the screen can't be used to find out who works here.
+ */
+export async function requestPasswordResetCode(email, requestInfo) {
+  if (!passwordResetByEmailAvailable()) throw resetByEmailOff();
+  runInBackground(sendPasswordResetCode(email, requestInfo), 'Failed to send a password reset code');
+  return { expiresInMinutes: RESET_CODE_TTL_MINUTES };
+}
+
+/**
+ * Chooses a new password with the emailed code. A code works once; five wrong tries and it's gone.
+ * The new password is checked before the code is used, so a weak one doesn't waste it.
+ */
+export async function resetPasswordWithCode({ email, code, password }, requestInfo) {
+  if (!passwordResetByEmailAvailable()) throw resetByEmailOff();
+  // One message for a wrong, expired or never-sent code, an unknown email and a deactivated account.
+  const invalid = () =>
+    ApiError.badRequest('That code is wrong or has expired. Check the latest email, or ask for a new code.', {
+      code: 'INVALID_RESET_CODE',
+    });
+
+  const user = await User.findOne({ email });
+  const result = user
+    ? await oneTimeTokenService.checkCode(user._id, TOKEN_TYPES.PASSWORD_RESET_CODE, code)
+    : 'expired';
+  if (result !== 'ok' || !user.isActive) throw invalid();
+
+  await finishPasswordReset(user, password, requestInfo, { via: 'code' });
 }
 
 /**

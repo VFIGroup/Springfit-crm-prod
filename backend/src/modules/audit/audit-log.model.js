@@ -25,6 +25,8 @@ export const AUDIT_ACTIONS = Object.freeze({
   // An admin signed someone out of one device or all of them (Activity logs → Sessions).
   AUTH_SESSION_REVOKE: 'auth.session_revoke',
   AUTH_PASSWORD_RESET: 'auth.password_reset',
+  // "Forgot password": a reset code was emailed.
+  AUTH_PASSWORD_RESET_CODE_SENT: 'auth.password_reset_code_sent',
   AUTH_PASSWORD_CHANGE: 'auth.password_change',
   AUTH_LOGOUT_ALL: 'auth.logout_all',
 

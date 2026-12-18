@@ -42,6 +42,15 @@ export const resetPasswordSchema = {
   body: z.object({ token: tokenField, password: passwordField }),
 };
 
+// "Forgot password" with an emailed 6-digit code (the login screen uses these two).
+export const resetCodeRequestSchema = {
+  body: z.object({ email: emailField }),
+};
+
+export const resetWithCodeSchema = {
+  body: z.object({ email: emailField, code: sixDigitCode, password: passwordField }),
+};
+
 export const changePasswordSchema = {
   body: z
     .object({

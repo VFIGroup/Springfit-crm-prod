@@ -92,6 +92,23 @@ export const loginCodeIpLimiter = createLimiter({
   message: 'Too many sign-in codes asked for from this network. Please try again later.',
 });
 
+/** "Email me a password reset code": per email address (same reasoning as sign-in codes), plus a per-IP cap. */
+export const resetCodeEmailLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: 5,
+  keyGenerator: (req) =>
+    `reset-code:${String(req.body?.email ?? '')
+      .trim()
+      .toLowerCase()}`,
+  message: 'Too many reset codes asked for this email. Please try again in 15 minutes.',
+});
+
+export const resetCodeIpLimiter = createLimiter({
+  windowMs: 60 * MINUTE,
+  limit: 60,
+  message: 'Too many password reset codes asked for from this network. Please try again later.',
+});
+
 /** Endpoints that send emails: keep low to prevent spamming someone's inbox. */
 export const emailLimiter = createLimiter({
   windowMs: 60 * MINUTE,

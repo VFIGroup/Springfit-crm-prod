@@ -46,6 +46,36 @@ payload returns it as `signedInWith`, and Activity logs show it.
 
 The old "Sign in with mobile OTP (Coming soon)" button is gone.
 
+## Forgot password with an emailed code
+
+On `/forgot-password` (the login screen's "Forgot password?"):
+
+1. The person enters their work email. `POST /auth/forgot-password/code` answers the same way
+   straight away whether or not the email has an account, and sends a 6-digit code in the background
+   (active accounts with an address that can receive mail only).
+2. They enter the **code and a new password** on the same page. `POST /auth/reset-password/code` with
+   `{ email, code, password }` saves it.
+   - A code works **once**, for **10 minutes**. A new code replaces the old one, and asking again
+     within 30 seconds sends nothing new.
+   - **Five wrong tries** and the code is gone.
+   - A wrong code, an expired code, someone else's code, an unknown email and a deactivated account
+     all get the same message (`INVALID_RESET_CODE`).
+   - The new password is checked **before** the code is used, so a weak one doesn't waste the code.
+3. On success the password is saved, **every device is signed out**, any other reset link or code
+   still waiting stops working, the person gets a "password changed" email, and the activity log
+   records `auth.password_reset` with `{ via: 'code' }`.
+
+The code is stored only as a hash in `onetimetokens` (`type: password_reset_code`). It is offered only
+while email works (`GET /auth/options` → `passwordResetByEmail`; outside production emails are printed
+to the server log). When email is off, the page tells people to ask an admin, as before.
+
+**Rate limits.** Asking for a code: 5 per 15 minutes per email address and 60 an hour per IP.
+Using a code: 20 attempts per 15 minutes per IP (the same limit as the reset link).
+
+**Reset links still work.** `POST /auth/forgot-password` and `POST /auth/reset-password` (the emailed
+link) remain: the welcome email's "Set your password" link uses them. The login screen no longer
+offers the link by email.
+
 ## What gets recorded
 
 The audit log (`auditlogs`) gains these actions:
@@ -55,6 +85,8 @@ The audit log (`auditlogs`) gains these actions:
 | `auth.login` | Signed in | The person | `{ method, remember }` |
 | `auth.login_failed` | Wrong password or code, unknown email, deactivated account | none | `{ method, reason, email? }` |
 | `auth.login_code_sent` | A sign-in code was emailed | none | |
+| `auth.password_reset_code_sent` | A "forgot password" code was emailed | none | |
+| `auth.password_reset` | A password was reset by email | The person | `{ via: 'code' }` for the code flow |
 | `auth.logout` | Signed out on a device | The person | |
 | `auth.session_revoke` | An admin signed someone out | The admin | `{ all, device?, ip?, devices? }` |
 | `audit.export` | Activity logs downloaded | The admin | `{ rowCount, truncated, filters }` |
@@ -131,6 +163,8 @@ several collections. Each collection is read up to the cursor, merged by time, t
 | --- | --- | --- | --- |
 | POST | `/auth/login/code` | Public | Email a sign-in code `{ email }` |
 | POST | `/auth/login/code/verify` | Public | Sign in `{ email, code, remember }` |
+| POST | `/auth/forgot-password/code` | Public | Email a password reset code `{ email }` |
+| POST | `/auth/reset-password/code` | Public | Choose a new password `{ email, code, password }` |
 | GET | `/auth/options` | Public | Adds `emailSignIn` |
 | PATCH | `/integrations/email/security` | Super Admin | `{ emailSignIn?, passwordChangeCode? }` |
 | GET | `/activity/catalog` | audit.view | Kinds and actions for the filters |
@@ -146,10 +180,11 @@ several collections. Each collection is read up to the cursor, merged by time, t
 ## Code
 
 - **Backend sign-in:** `backend/src/modules/auth/` (`auth.service.js`: `requestLoginCode`,
-  `loginWithCode`; sessions remember `method`).
+  `loginWithCode`, `requestPasswordResetCode`, `resetPasswordWithCode`; sessions remember `method`).
 - **Backend activity:** `backend/src/modules/audit/activity.*` (catalog, service, routes);
   `backend/src/utils/user-agent.js` turns user-agents into "Chrome on Windows".
-- **Frontend sign-in:** `frontend/src/pages/LoginPage.jsx`.
+- **Frontend sign-in:** `frontend/src/pages/LoginPage.jsx`; "Forgot password" is
+  `frontend/src/pages/ForgotPasswordPage.jsx` (email, then code and new password).
 - **Frontend activity:** `frontend/src/pages/admin/activity/` (page, feed, summary, person panel,
   sessions) and `frontend/src/api/activity.js`.
 
@@ -176,6 +211,9 @@ several collections. Each collection is read up to the cursor, merged by time, t
 
 ## Changes
 
+- **2026-12-18**: "Forgot password" now emails a 6-digit code (then the code and a new password on
+  the same page), instead of a link. Tests: `backend/tests/auth.test.js` → "Forgot password with an
+  emailed code". Any successful email reset also cancels other reset links and codes still waiting.
 - **2026-12-16**:
   - Sign in with an email code (replaces the "mobile OTP" placeholder).
   - Sign-ins, failed sign-ins and sign-outs are logged.

@@ -35,6 +35,7 @@ const AUDIT_ENTRIES = {
   [AUDIT_ACTIONS.AUTH_SESSION_REVOKE]: ['Signed out by an admin', 'sign_in', 'sun'],
   [AUDIT_ACTIONS.AUTH_PASSWORD_CHANGE]: ['Changed password', 'sign_in'],
   [AUDIT_ACTIONS.AUTH_PASSWORD_RESET]: ['Reset password by email', 'sign_in', 'sun'],
+  [AUDIT_ACTIONS.AUTH_PASSWORD_RESET_CODE_SENT]: ['Password reset code emailed', 'sign_in'],
 
   [AUDIT_ACTIONS.USER_CREATE]: ['Created a user', 'access'],
   [AUDIT_ACTIONS.USER_UPDATE]: ['Changed a user', 'access'],

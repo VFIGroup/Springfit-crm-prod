@@ -25,6 +25,8 @@ export function describeUserActivity(entry, lookups) {
       return 'Sign-in failed'
     case 'auth.login_code_sent':
       return 'Sign-in code emailed'
+    case 'auth.password_reset_code_sent':
+      return 'Password reset code emailed'
     case 'auth.logout':
       return 'Signed out'
     case 'auth.session_revoke':

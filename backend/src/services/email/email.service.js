@@ -17,6 +17,7 @@ import {
   loginCodeTemplate,
   passwordChangedTemplate,
   passwordResetByAdminTemplate,
+  passwordResetCodeTemplate,
   passwordResetTemplate,
   testEmailTemplate,
   visitScheduleTemplate,
@@ -120,6 +121,13 @@ export const emailService = {
     return sendMail({
       to: user.email,
       ...passwordResetByAdminTemplate({ name: user.name, adminName, signInLink: frontendLinks.signIn() }),
+    });
+  },
+
+  sendPasswordResetCode(user, code, { expiresInMinutes }) {
+    return sendMail({
+      to: user.email,
+      ...passwordResetCodeTemplate({ name: user.name, code, expiresInMinutes }),
     });
   },
 

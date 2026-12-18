@@ -6,6 +6,8 @@ export const TOKEN_TYPES = Object.freeze({
   PASSWORD_CHANGE_CODE: 'password_change_code',
   // 6-digit code emailed to sign in without a password.
   LOGIN_CODE: 'login_code',
+  // 6-digit code emailed to choose a new password ("Forgot password").
+  PASSWORD_RESET_CODE: 'password_reset_code',
 });
 
 /**

@@ -323,6 +323,127 @@ describe('Email password reset (for when SMTP is configured)', () => {
   });
 });
 
+describe('Forgot password with an emailed code', () => {
+  const askCode = (email) => request(app).post(`${API}/auth/forgot-password/code`).send({ email });
+  const resetWith = (email, code, password) =>
+    request(app).post(`${API}/auth/reset-password/code`).send({ email, code, password });
+  const codeFor = async (email) =>
+    (await waitFor(() => server.outbox.findLast((m) => m.type === 'reset-code' && m.to === email))).code;
+  const wrongCode = (code) => (code === '000000' ? '111111' : '000000');
+
+  it('answers the same whether or not the email has an account, and emails only real ones', async () => {
+    const user = await server.createUser();
+    const unknownEmail = uniqueEmail();
+
+    const known = await askCode(user.email);
+    const unknown = await askCode(unknownEmail);
+    assert.equal(known.status, 200);
+    assert.deepEqual(known.body, unknown.body);
+    assert.equal(known.body.data.expiresInMinutes, 10);
+
+    assert.match(await codeFor(user.email), /^\d{6}$/);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(
+      server.outbox.find((m) => m.to === unknownEmail),
+      undefined,
+    );
+  });
+
+  it('resets the password with the code, once, and signs out everywhere', async () => {
+    const { user, accessToken, refreshCookie } = await server.signedIn();
+    await askCode(user.email);
+    const code = await codeFor(user.email);
+
+    assert.equal((await resetWith(user.email, code, 'BrandNewPass1')).status, 200);
+    assert.equal((await server.login(user.email)).res.status, 401);
+    assert.equal((await getMe(accessToken)).status, 401);
+    assert.equal((await refresh(refreshCookie)).status, 401);
+    assert.equal((await server.login(user.email, 'BrandNewPass1')).res.status, 200);
+    await waitFor(() => server.outbox.find((m) => m.type === 'password-changed' && m.to === user.email));
+
+    const reuse = await resetWith(user.email, code, 'AnotherPass1');
+    assert.equal(reuse.status, 400);
+    assert.equal(reuse.body.code, 'INVALID_RESET_CODE');
+
+    // The activity log says a code was emailed and the password was reset by code.
+    const entries = await server.models.AuditLog.find({ 'target.id': user._id }).lean();
+    assert.ok(entries.some((entry) => entry.action === 'auth.password_reset_code_sent'));
+    assert.ok(
+      entries.some((entry) => entry.action === 'auth.password_reset' && entry.changes?.via === 'code'),
+    );
+  });
+
+  it('gives a wrong code, someone else’s code and an unknown email the same answer', async () => {
+    const person = await server.createUser();
+    const other = await server.createUser();
+    await askCode(person.email);
+    const code = await codeFor(person.email);
+
+    const wrong = await resetWith(person.email, wrongCode(code), 'BrandNewPass1');
+    const unknown = await resetWith(uniqueEmail(), code, 'BrandNewPass1');
+    const notTheirs = await resetWith(other.email, code, 'BrandNewPass1');
+    for (const res of [wrong, unknown, notTheirs]) {
+      assert.equal(res.status, 400);
+      assert.equal(res.body.code, 'INVALID_RESET_CODE');
+    }
+    assert.equal((await server.login(person.email)).res.status, 200, 'the password has not changed');
+  });
+
+  it('a code dies after five wrong tries', async () => {
+    const user = await server.createUser();
+    await askCode(user.email);
+    const code = await codeFor(user.email);
+    for (let i = 0; i < 5; i += 1) await resetWith(user.email, wrongCode(code), 'BrandNewPass1');
+    assert.equal((await resetWith(user.email, code, 'BrandNewPass1')).body.code, 'INVALID_RESET_CODE');
+  });
+
+  it('checks the new password before using the code, so a weak one does not waste it', async () => {
+    const user = await server.createUser();
+    await askCode(user.email);
+    const code = await codeFor(user.email);
+
+    const weak = await resetWith(user.email, code, 'weak');
+    assert.equal(weak.status, 400);
+    assert.equal(weak.body.code, 'VALIDATION_ERROR');
+    assert.equal((await resetWith(user.email, code, 'BrandNewPass1')).status, 200);
+  });
+
+  it('asking again right away does not send a second code; the first still works', async () => {
+    const user = await server.createUser();
+    await askCode(user.email);
+    const code = await codeFor(user.email);
+    await askCode(user.email);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(server.outbox.filter((m) => m.type === 'reset-code' && m.to === user.email).length, 1);
+    assert.equal((await resetWith(user.email, code, 'BrandNewPass1')).status, 200);
+  });
+
+  it('does not email deactivated accounts, and refuses their codes', async () => {
+    const user = await server.createUser({ isActive: false });
+    await askCode(user.email);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(
+      server.outbox.find((m) => m.to === user.email),
+      undefined,
+    );
+    assert.equal((await resetWith(user.email, '123456', 'BrandNewPass1')).body.code, 'INVALID_RESET_CODE');
+  });
+
+  it('a reset also cancels any reset link still waiting', async () => {
+    const user = await server.createUser();
+    await request(app).post(`${API}/auth/forgot-password`).send({ email: user.email });
+    const link = await waitFor(() => server.outbox.find((m) => m.type === 'reset' && m.to === user.email));
+    await askCode(user.email);
+    const code = await codeFor(user.email);
+
+    assert.equal((await resetWith(user.email, code, 'BrandNewPass1')).status, 200);
+    const reuse = await request(app)
+      .post(`${API}/auth/reset-password`)
+      .send({ token: link.token, password: 'AnotherPass1' });
+    assert.equal(reuse.body.code, 'INVALID_RESET_TOKEN');
+  });
+});
+
 describe('Change password', () => {
   it('requires the correct current password', async () => {
     const { api } = await server.signedIn();

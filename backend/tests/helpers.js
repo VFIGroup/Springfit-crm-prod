@@ -97,6 +97,10 @@ export async function startTestServer({ env = {} } = {}) {
     outbox.push({ type: 'change-code', to: user.email, code });
     return true;
   });
+  mock.method(emailService, 'sendPasswordResetCode', async (user, code) => {
+    outbox.push({ type: 'reset-code', to: user.email, code });
+    return true;
+  });
   mock.method(emailService, 'sendPasswordResetByAdmin', async (user, { adminName }) => {
     outbox.push({ type: 'reset-by-admin', to: user.email, adminName });
     return true;

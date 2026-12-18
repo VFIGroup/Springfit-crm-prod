@@ -79,6 +79,19 @@ export async function resetPassword(req, res) {
   sendSuccess(res, { message: 'Password has been reset. Please log in with your new password.' });
 }
 
+export async function requestPasswordResetCode(req, res) {
+  const data = await authService.requestPasswordResetCode(req.body.email, getRequestInfo(req));
+  sendSuccess(res, {
+    message: 'If an account exists for this email, we sent it a password reset code.',
+    data,
+  });
+}
+
+export async function resetPasswordWithCode(req, res) {
+  await authService.resetPasswordWithCode(req.body, getRequestInfo(req));
+  sendSuccess(res, { message: 'Password has been reset. Please log in with your new password.' });
+}
+
 export async function sendPasswordChangeCode(req, res) {
   const data = await authService.sendPasswordChangeCode(req.user);
   sendSuccess(res, { message: `We emailed a code to ${data.sentTo}`, data });

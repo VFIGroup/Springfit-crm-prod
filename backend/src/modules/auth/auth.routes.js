@@ -7,6 +7,8 @@ import {
   loginCodeEmailLimiter,
   loginCodeIpLimiter,
   loginLimiter,
+  resetCodeEmailLimiter,
+  resetCodeIpLimiter,
 } from '#middlewares/rate-limiter.js';
 import { validate } from '#middlewares/validate.js';
 import * as authController from './auth.controller.js';
@@ -16,7 +18,9 @@ import {
   loginCodeRequestSchema,
   loginCodeSchema,
   loginSchema,
+  resetCodeRequestSchema,
   resetPasswordSchema,
+  resetWithCodeSchema,
 } from './auth.validation.js';
 
 const router = Router();
@@ -45,6 +49,20 @@ router.get('/options', authController.options);
 // Email-based reset: works once SMTP is configured.
 router.post('/forgot-password', emailLimiter, validate(forgotPasswordSchema), authController.forgotPassword);
 router.post('/reset-password', authLimiter, validate(resetPasswordSchema), authController.resetPassword);
+// The login screen's "Forgot password": a 6-digit code by email, then the code with the new password.
+router.post(
+  '/forgot-password/code',
+  resetCodeIpLimiter,
+  validate(resetCodeRequestSchema),
+  resetCodeEmailLimiter,
+  authController.requestPasswordResetCode,
+);
+router.post(
+  '/reset-password/code',
+  authLimiter,
+  validate(resetWithCodeSchema),
+  authController.resetPasswordWithCode,
+);
 
 // Logged-in users
 router.post('/logout-all', authenticate, authController.logoutAllDevices);
