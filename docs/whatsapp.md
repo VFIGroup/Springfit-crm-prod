@@ -287,6 +287,12 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 
 ## Changes
 
+- **2026-12-18**: Fixed the whole page scrolling (sidebar and all) on WhatsApp → AI assistant. Cause:
+  Tailwind's `sr-only` table captions are `position: absolute`; the content area wasn't a positioned
+  box, so one far down the page stretched the whole document. The content area (`<main>` in
+  `AppLayout.jsx`) is now `relative`, which fixes it on every page, and `npm run check:layout` fails
+  if that is removed.
+
 - **2026-12-18**: AI assistant → **Usage & credit** tab: tokens and cost by day, purpose, brand, model
   and person; estimated credit left per provider (recorded by the Developer); low-credit emails to
   Developers and Super Admins; a warning banner on every tab. A provider's own "out of credit" error

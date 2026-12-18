@@ -8,6 +8,7 @@
     "build": "vite build",
     "lint": "oxlint",
     "check:themes": "node scripts/check-themes.mjs",
+    "check:layout": "node scripts/check-layout.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -88,7 +88,11 @@ export function AppLayout() {
         id="main-content"
         ref={contentRef}
         tabIndex={-1}
-        className="min-w-0 flex-1 overflow-y-auto outline-none [scrollbar-gutter:stable]"
+        // `relative` is required: it makes this box the containing block for absolutely positioned
+        // content (Tailwind's `sr-only` captions and labels, for example). Without it, such an element
+        // far down a long page sits outside this scroll area and stretches the whole document, so the
+        // sidebar scrolls away with the page. `npm run check:layout` guards this.
+        className="relative min-w-0 flex-1 overflow-y-auto outline-none [scrollbar-gutter:stable]"
       >
         <MobileTopBar menuOpen={menuOpen} onOpenMenu={openMenu} />
         <div className="flex flex-col gap-5 px-4 pt-4 pb-8 lg:p-6 lg:has-[>[data-layout=fill]]:h-full">

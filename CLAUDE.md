@@ -20,7 +20,7 @@ Each larger module has a doc in `docs/`. Read it before changing that module, an
 ## Checks before a commit
 
 - Backend: `npx prettier --write src tests`, `npx eslint src tests scripts`, `npm test`.
-- Frontend: `npx vite build`, `npx oxlint src`, `npm run check:themes`.
+- Frontend: `npx vite build`, `npx oxlint src`, `npm run check:themes`, `npm run check:layout`.
 
 ## Public repository
 
