@@ -45,6 +45,10 @@ export const AUDIT_ACTIONS = Object.freeze({
   WARRANTY_CANCEL: 'warranty.cancel',
   SERVICE_SETTINGS_UPDATE: 'service.settings_update',
 
+  // Staff messages (never the text of a message)
+  CHAT_GROUP_CREATE: 'chat.group_create',
+  CHAT_MESSAGE_REMOVED: 'chat.message_removed',
+
   // Integrations
   META_PAGE_CONNECT: 'integration.meta_page_connect',
   META_PAGE_DISCONNECT: 'integration.meta_page_disconnect',

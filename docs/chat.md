@@ -1,0 +1,139 @@
+# Messages (staff chat)
+
+A chat for the people who work here, inside the CRM: **Messages** in the menu. Read this before
+changing the module, and update it (including "Changes") in the same commit.
+
+Built in stages:
+
+1. **Core messaging** (live): direct chats and groups, replies, reactions, edit and delete, photos and
+   PDFs, typing, "seen" ticks, unread badges.
+2. **✨ AI writing helper**: fix or improve what you typed before sending (planned).
+3. Search inside a chat, pinned messages, forwarding, @mentions, link previews for CRM records (planned).
+
+## Who uses it
+
+Everyone who is signed in. There is no permission for it: nobody is left out of a conversation, and
+what a person can read is decided by **membership of the chat**, checked on every request. A chat id
+alone gives nothing: someone who is not in the chat gets "not found", the same answer as for a made-up id.
+
+Messages never contain phone numbers or emails of customers unless a person types them. The people
+list shows name and team only.
+
+## What it does
+
+- **Direct chats:** one per pair of people, however it is started (`directKey`).
+- **Groups:** a name, 3 to 100 people, one or more admins. Admins rename, add and remove people and make
+  other admins, and can delete anyone's message. Anyone can leave; if the last admin leaves, the person
+  who joined first becomes admin. Changes show as small system lines ("Asha added Ravi").
+- **Messages:** up to 3,000 characters, links are clickable. Reply (quoted, click to jump), react with any
+  emoji (several per message, a person toggles theirs), edit your own for 24 hours ("Edited"), delete
+  (shows "This message was deleted"; its photos can no longer be opened).
+- **Photos and PDFs:** up to 5 per message and 4 MB each (the browser shrinks photos). Real file types
+  only (JPEG, PNG, WebP, PDF, checked by their first bytes). Files are never public: a short-lived link is
+  given only to members of the chat, and a file nobody has sent yet can only be opened by who added it.
+  Paste, drag and drop, or the paperclip.
+- **Live:** new messages, edits, reactions, "typing…" and "seen" ticks arrive without reloading.
+- **Unread:** a number per chat, one in the menu ("2 unread"), and `(2)` in the browser tab title.
+  Muted chats don't count in the menu. The open chat is marked read while the tab is visible; a
+  "New messages" line shows where you stopped reading.
+- **Pin and mute** are per person. A chat nobody has written in is hidden from the list.
+- **Search** in the left pane filters chats and also finds colleagues to start a chat with.
+- **Sending is safe to retry:** the browser sends a `clientId` with each message, so a retry after a bad
+  connection never saves it twice. A message that could not be sent stays on screen with **Retry**.
+- A deactivated person can no longer be messaged (existing chats stay readable).
+
+No bell notification is stored for each message: that would flood the 90-day notification inbox. A message
+shows as a pop-up (with **Open**) when you are not looking at that chat, unless it is muted or you are on
+the Messages page.
+
+## How live delivery works
+
+No new connection: chat events travel on the stream every signed-in screen already keeps
+(`GET /notifications/stream`, Server-Sent Events), published through `notification.bus.js`. Sending, editing,
+typing and so on are plain requests. The browser applies each event straight to its cached chat list and
+history (`frontend/src/api/chatLive.js`); after a reconnection it reloads what is on screen.
+
+Events (all carry `conversationId`): `chat.message` (`message`), `chat.update` (an edited, deleted or
+reacted-to `message`), `chat.read` (`userId`, `at`), `chat.typing` (`user`), `chat.conversation` (the list
+changed; `removed: true` for someone taken out of the chat).
+
+The event bus and "online" are in memory, which is why the API runs as a single process
+(`ecosystem.config.cjs`). With several processes the bus needs Redis first (noted in `notification.bus.js`).
+"Online" is the same as for the rest of the CRM (a stream is open, with a 90 s grace period).
+
+## Data (MongoDB collections)
+
+- `chatconversations`: `type` (direct | group), `name`, `createdBy`, `directKey` (unique for direct
+  chats), `members[{ user, role, joinedAt, lastReadAt, pinned, mutedUntil }]`, `lastMessage` (preview for
+  the list) and `lastMessageAt`. A member's `lastReadAt` drives both their unread count and the others'
+  "seen" ticks.
+- `chatmessages`: `conversation`, `kind` (text | system), `sender`, `text`, `replyTo`, `attachments`,
+  `reactions[{ emoji, users }]`, `editedAt`, `deletedAt`, `clientId` (unique per chat and sender).
+  Messages are kept (no expiry): they are company records. Deleting only hides.
+- `chatfiles`: the stored file's key, type, size, the chat, who added it, and the message that uses it.
+- `chataiusages`: tokens per ✨ use (stage 2). Never the text.
+
+Files live under `chat-files/YYYY/MM/<uuid>.<ext>` in the same storage as other uploads
+(`FILE_STORAGE=disk|s3`).
+
+## Audit log
+
+Only two things are written to Admin → Activity logs, and never any message text:
+`chat.group_create` ("Created a message group") and `chat.message_removed` (an admin removed someone else's
+message from a group).
+
+## API
+
+All under `/api/v1/chat`, signed-in users only.
+
+- `GET  /people?q&limit`: colleagues (`id`, `name`, `team`, `online`).
+- `GET  /unread`: `{ messages, chats }` for the menu badge (muted chats left out).
+- `GET  /conversations`: my chats, newest first, each with `unread`, `pinned`, `muted`, `members`, `lastMessage`.
+- `POST /conversations/direct` `{ userId }`: opens (or creates) the chat with that person.
+- `POST /conversations/group` `{ name, memberIds }`.
+- `GET  /conversations/:id`; `PATCH /conversations/:id` `{ name }` (admin).
+- `PATCH /conversations/:id/me` `{ pinned?, muted? }`.
+- `POST /conversations/:id/members` `{ userIds }` (admin); `DELETE /conversations/:id/members/:userId`
+  (admin, or yourself to leave); `PATCH /conversations/:id/members/:userId` `{ admin }` (admin).
+- `GET  /conversations/:id/messages?before=<messageId>&limit` → `{ messages, hasMore }` (30 a page, oldest first).
+- `POST /conversations/:id/messages` `{ text, replyTo?, fileIds?, clientId }`.
+- `POST /conversations/:id/read`; `POST /conversations/:id/typing` (nothing stored, at most one per 1.5 s).
+- `POST /conversations/:id/files?name=`: the file's bytes with its own `Content-Type` (4 MB).
+  nginx allows this one route up to 5 MB (`deploy/nginx/vfi-crm.conf`); everything else stays at 1 MB.
+- `GET  /files/:id`: a short-lived link to a file.
+- `PATCH /messages/:id` `{ text }`; `DELETE /messages/:id`; `POST /messages/:id/reactions` `{ emoji }` (toggle).
+
+## Code
+
+- `backend/src/modules/chat/`: `chat.model.js`, `chat.service.js` (chats, messages, reactions, read, typing),
+  `chat-file.service.js` (uploads and links), `chat.routes.js`, `chat.validation.js`.
+- `backend/src/constants/chat.js`: limits.
+- `frontend/src/pages/messages/`: `MessagesPage` (two panes; one at a time on phones), `ConversationList`,
+  `ConversationItem`, `ChatPane`, `MessageList` (grouping, smart scrolling, older history on scroll up),
+  `MessageBubble`, `Composer`, `NewChatDialog`, `ConversationInfo`, `PeoplePicker`, `ChatAttachments`,
+  `chatFormat.js`.
+- `frontend/src/api/chat.js` (queries, mutations, optimistic sending), `chatLive.js` (live events),
+  `useChatTitleBadge.js`; `frontend/src/lib/chatTyping.js`.
+- New shared pieces: `components/ui/Popover.jsx`, `Menu.jsx`, `EmojiPicker.jsx`. The bubbles use the
+  existing theme tokens (no new ones), so all six themes work.
+
+## Tests
+
+`backend/tests/chat.test.js` (in-memory MongoDB):
+
+- People list (no contact details), one direct chat per pair, no chat with yourself or a deactivated person.
+- Sending, unread counts and mark-read, sending twice with one `clientId` saves once, paging with `before`,
+  replies with the quoted message, empty messages refused.
+- A non-member gets 404 on every chat route.
+- Edit (author only, 24 h), delete (author; admin in groups), reactions toggling, non-emoji refused.
+- Groups: size rules, admin-only changes, a removed member loses access, last admin leaving, audit entries
+  without message text, pin and mute kept private, muted chats out of the menu number.
+- Files: only members open them, only real photos and PDFs, size limit, a file is sent once, deleting the
+  message hides it.
+- Live: the other member (and the sender's other tabs) get `chat.message` and `chat.typing` on the stream;
+  someone outside the chat gets nothing.
+
+## Changes
+
+- **2026-12-18**: Stage 1 built: direct chats and groups, replies, reactions, edit and delete, photos and PDFs,
+  typing, seen ticks, unread badges (menu, list and tab title), pop-ups, pin and mute.

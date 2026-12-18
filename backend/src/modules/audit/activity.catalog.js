@@ -47,6 +47,8 @@ const AUDIT_ENTRIES = {
   [AUDIT_ACTIONS.REGION_UPDATE]: ['Changed a region', 'access'],
   [AUDIT_ACTIONS.TEAM_CREATE]: ['Created a team', 'access'],
   [AUDIT_ACTIONS.TEAM_UPDATE]: ['Changed a team', 'access'],
+  [AUDIT_ACTIONS.CHAT_GROUP_CREATE]: ['Created a message group', 'access'],
+  [AUDIT_ACTIONS.CHAT_MESSAGE_REMOVED]: ['Removed someone’s message from a group', 'access', 'sun'],
 
   [AUDIT_ACTIONS.LEAD_EXPORT]: ['Exported leads', 'data', 'sun'],
   [AUDIT_ACTIONS.LEAD_PHONE_REVEAL]: ['Revealed a lead’s phone', 'data'],

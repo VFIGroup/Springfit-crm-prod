@@ -50,6 +50,13 @@ export const queryKeys = {
   whatsappInbox: (filters) => ['whatsapp', 'inbox', filters],
   whatsappChat: (leadId) => ['whatsapp', 'chat', leadId],
   whatsappTemplates: ['whatsapp', 'templates'],
+  // Staff messages: everything under ['chat'] refreshes together.
+  chat: ['chat'],
+  chatConversations: ['chat', 'conversations'],
+  chatMessages: (conversationId) => ['chat', 'messages', conversationId],
+  chatPeople: (search) => ['chat', 'people', search],
+  chatUnread: ['chat', 'unread'],
+  chatFile: (fileId) => ['chat', 'file', fileId],
   // Field visits: everything under ['visits'] refreshes together after a visit, plan or dealer changes.
   visits: ['visits'],
   visitConfig: ['visits', 'config'],

@@ -25,6 +25,8 @@ const LARGER_JSON_BODIES = [
   { prefix: `${API_PREFIX}/dealers/import`, limit: '3mb' },
   { prefix: `${API_PREFIX}/visits/travel-plans`, limit: '3mb' },
   { prefix: `${API_PREFIX}/beat-plans`, limit: '100kb' },
+  // A chat message can be 3,000 characters, up to 4 bytes each.
+  { prefix: `${API_PREFIX}/chat`, limit: '32kb' },
   { prefix: `${API_PREFIX}/visits/my-day/pings`, limit: '64kb' },
   // Customer and product spreadsheets arrive in chunks (IMPORT_CHUNK_ROWS rows of customers).
   { prefix: `${API_PREFIX}/customers/import`, limit: '1mb' },

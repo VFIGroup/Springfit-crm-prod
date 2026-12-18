@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router'
+import { useChatTitleBadge } from '../api/useChatTitleBadge'
 import { useNotificationStream } from '../api/useNotificationStream'
 import { IntegrationAlerts } from '../components/IntegrationAlerts'
 import { MobileMenu, MobileTopBar } from '../components/MobileNav'
@@ -32,6 +33,7 @@ function readCollapsed() {
  */
 export function AppLayout() {
   useNotificationStream() // live notifications, unread badge and toasts
+  useChatTitleBadge() // "(3)" in the browser tab while messages are unread
   useAppUpdate() // an open tab picks up a new deploy (phones keep the CRM open for days)
 
   const [menuOpen, setMenuOpen] = useState(false)

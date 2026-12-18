@@ -45,6 +45,7 @@ const VisitsPage = visitPage('VisitsPage')
 
 // Account management pages, also loaded only when opened.
 const servicePage = (name) => lazy(() => import('./pages/service/routes').then((module) => ({ default: module[name] })))
+const MessagesPage = lazy(() => import('./pages/messages/routes').then((module) => ({ default: module.MessagesPage })))
 const CustomerImportPage = servicePage('CustomerImportPage')
 const CustomerPage = servicePage('CustomerPage')
 const CustomersPage = servicePage('CustomersPage')
@@ -71,12 +72,29 @@ function VisitRoute({ anyOf, children }) {
   )
 }
 
+/** A lazy page open to everyone signed in (no permission needed). */
+function OpenRoute({ children }) {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex flex-col gap-4" aria-busy="true">
+          <Skeleton className="h-10 w-56" />
+          <Skeleton className="h-72 rounded-2xl" />
+        </div>
+      }
+    >
+      {children}
+    </Suspense>
+  )
+}
+
 const BUILT_PATHS = new Set([
   '/dashboard',
   '/leads',
   '/ivr',
   '/distribution',
   '/notifications',
+  '/messages',
   '/admin',
   '/admin/activity',
   '/field',
@@ -123,6 +141,8 @@ function App() {
             </RequirePermission>
           }
         />
+        <Route path="/messages" element={<OpenRoute><MessagesPage /></OpenRoute>} />
+        <Route path="/messages/:id" element={<OpenRoute><MessagesPage /></OpenRoute>} />
         <Route path="/whatsapp" element={<RequirePermission anyOf={[P.LEAD_VIEW]}><WhatsAppInboxPage /></RequirePermission>} />
         <Route path="/whatsapp/ai" element={<RequirePermission anyOf={[P.AI_MANAGE]}><WhatsAppAiPage /></RequirePermission>} />
         <Route

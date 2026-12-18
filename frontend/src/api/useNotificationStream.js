@@ -14,6 +14,7 @@ import {
   toastActionLabel,
   TRANSFER_TYPES,
 } from '../pages/notifications/notificationFormat'
+import { handleChatEvent, refreshChatAfterReconnect } from './chatLive'
 import { queryKeys } from './keys'
 
 /**
@@ -35,10 +36,16 @@ export function useNotificationStream() {
           // Something may have arrived while we were reconnecting.
           queryClient.invalidateQueries({ queryKey: queryKeys.notifications })
           queryClient.invalidateQueries({ queryKey: queryKeys.transfers })
+          refreshChatAfterReconnect(queryClient)
         }
         if (event.type === 'unread_count') {
           queryClient.invalidateQueries({ queryKey: queryKeys.notificationList('unread') })
         }
+        return
+      }
+      // Staff messages: applied straight to the chat list and history.
+      if (event.type?.startsWith('chat.')) {
+        handleChatEvent(queryClient, event, { me: user?.id, toast, navigate })
         return
       }
       // A WhatsApp message arrived, or ticks changed, on one of the person's chats.
@@ -75,7 +82,7 @@ export function useNotificationStream() {
         link ? { label: toastActionLabel(notification), onClick: () => navigate(link) } : undefined,
       )
     },
-    [queryClient, toast, navigate],
+    [queryClient, toast, navigate, user?.id],
   )
 
   useEventStream('/notifications/stream', onEvent, { enabled: Boolean(user?.id) })
