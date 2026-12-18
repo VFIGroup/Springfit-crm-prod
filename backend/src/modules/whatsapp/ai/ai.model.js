@@ -35,6 +35,19 @@ const aiSettingsSchema = new mongoose.Schema(
     humanWaitMinutes: { type: Number, min: 1, max: 1440, default: AI_LIMITS.defaultHumanWaitMinutes },
     // Most automatic replies per chat per day (cost and loop guard).
     maxRepliesPerDay: { type: Number, min: 1, max: 100, default: AI_LIMITS.defaultMaxRepliesPerDay },
+    // Developers and Super Admins get an email when a provider's estimated credit falls to this
+    // (USD), and again at a third of it and when it's gone.
+    lowBalanceUsd: { type: Number, min: 0.5, max: 100000, default: AI_LIMITS.defaultLowBalanceUsd },
+    // The last low-credit warning sent for each provider, so each level is emailed once and then
+    // once a day (ai.credit.js).
+    creditAlerts: {
+      type: Map,
+      of: new mongoose.Schema(
+        { level: { type: String, enum: ['low', 'critical', 'empty'] }, sentAt: { type: Date } },
+        { _id: false },
+      ),
+      default: () => new Map(),
+    },
     updatedBy: { type: ObjectId, ref: 'User', default: null },
   },
   { timestamps: true },
@@ -88,5 +101,29 @@ const aiRunSchema = new mongoose.Schema(
 aiRunSchema.index({ createdAt: -1 });
 aiRunSchema.index({ model: 1, createdAt: -1 });
 aiRunSchema.index({ conversation: 1, createdAt: -1 });
+aiRunSchema.index({ provider: 1, createdAt: -1 });
 
 export const WhatsAppAiRun = mongoose.model('WhatsAppAiRun', aiRunSchema);
+
+/**
+ * Credit bought from an AI provider, recorded by hand (providers don't let an app read a prepaid
+ * balance). The balance shown is an estimate: the last "sync" (the figure the provider's console
+ * showed at that moment) plus later top-ups, minus the cost of the runs recorded since.
+ */
+const aiCreditSchema = new mongoose.Schema(
+  {
+    provider: { type: String, enum: ['anthropic', 'openai'], required: true },
+    // topup: credit added. sync: "the console shows this much right now" (resets the estimate).
+    type: { type: String, enum: ['topup', 'sync'], required: true },
+    amountUsd: { type: Number, min: 0, max: 1_000_000, required: true },
+    // When the credit was added, or the console figure was read.
+    at: { type: Date, default: Date.now },
+    note: { type: String, maxlength: 200, default: '' },
+    by: { type: ObjectId, ref: 'User', default: null },
+  },
+  { timestamps: true },
+);
+
+aiCreditSchema.index({ provider: 1, at: -1 });
+
+export const WhatsAppAiCredit = mongoose.model('WhatsAppAiCredit', aiCreditSchema);

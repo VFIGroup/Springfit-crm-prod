@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { useAiSettings, useAiStats, useAiTest, useSaveAiSettings } from '../../api/whatsapp'
+import { useAiCredit, useAiSettings, useAiStats, useAiTest, useSaveAiSettings } from '../../api/whatsapp'
 import { AlertIcon, CheckCircleIcon, SendIcon, SparkleIcon } from '../../components/icons'
 import { PageHeader } from '../../components/PageHeader'
 import { useToast } from '../../components/toast/useToast'
@@ -15,8 +15,12 @@ import { Textarea } from '../../components/ui/Textarea'
 import { useUrlParams } from '../../hooks/useUrlParams'
 import { cn } from '../../lib/cn'
 import { focusRing } from '../../lib/styles'
+import { Alert } from '../../components/ui/Alert'
+import { AiUsageTab } from './AiUsageTab'
+import { CREDIT_ALERT_LEVELS } from './creditLevels'
 
 const TABS = [
+  { key: 'usage', label: 'Usage & credit' },
   { key: 'settings', label: 'Settings' },
   { key: 'test', label: 'Test & compare' },
   { key: 'results', label: 'Results' },
@@ -580,10 +584,33 @@ function ResultsTab() {
 // ---------------------------------------------------------------------------------------------
 
 /** WhatsApp → AI assistant (whatsapp.manage): settings, a test screen to compare models, results. */
+/** A warning on every tab while a provider's credit is running low (the Usage & credit tab has the detail). */
+function CreditBanner({ onOpen, onUsageTab }) {
+  const credit = useAiCredit()
+  const short = (credit.data?.providers ?? []).filter((provider) => CREDIT_ALERT_LEVELS.includes(provider.level))
+  if (!short.length) return null
+  const empty = short.some((provider) => provider.level === 'empty')
+  const names = short.map((provider) => provider.label).join(' and ')
+  return (
+    <Alert tone={empty ? 'error' : 'warning'} className="flex flex-wrap items-center justify-between gap-3">
+      <span>
+        {empty
+          ? `${names} credit has run out. The AI can't reply until credit is added.`
+          : `${names} credit is running low. Add credit before it runs out so the AI keeps replying.`}
+      </span>
+      {!onUsageTab && (
+        <Button size="sm" variant="secondary" onClick={onOpen}>
+          Open Usage &amp; credit
+        </Button>
+      )}
+    </Alert>
+  )
+}
+
 export function WhatsAppAiPage() {
   const settings = useAiSettings()
   const [params, update] = useUrlParams()
-  const tab = TABS.some((item) => item.key === params.get('tab')) ? params.get('tab') : 'settings'
+  const tab = TABS.some((item) => item.key === params.get('tab')) ? params.get('tab') : 'usage'
   const activeBrands = useMemo(
     () => (settings.data?.settings.brands ?? []).filter((brand) => brand.mode !== 'off'),
     [settings.data],
@@ -603,8 +630,10 @@ export function WhatsAppAiPage() {
         badge={<SparkleIcon size={22} className="text-accent-ink" />}
         actions={<Tabs value={tab} onChange={(next) => update({ tab: next })} />}
       />
-      {settings.isPending && <Skeleton className="h-96 w-full rounded-section" />}
-      {settings.isError && <p className="text-[0.875rem] text-rose-ink">Couldn't load: {settings.error.message}</p>}
+      <CreditBanner onOpen={() => update({ tab: 'usage' })} onUsageTab={tab === 'usage'} />
+      {tab === 'usage' && <AiUsageTab />}
+      {tab !== 'usage' && settings.isPending && <Skeleton className="h-96 w-full rounded-section" />}
+      {tab !== 'usage' && settings.isError && <p className="text-[0.875rem] text-rose-ink">Couldn't load: {settings.error.message}</p>}
       {/* Re-created when the saved settings change, so the form starts from what was saved. */}
       {settings.data && tab === 'settings' && <SettingsTab key={JSON.stringify(settings.data.settings)} data={settings.data} />}
       {settings.data && tab === 'test' && <TestTab data={settings.data} />}

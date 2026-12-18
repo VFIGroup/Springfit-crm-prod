@@ -89,7 +89,22 @@ export const AI_LIMITS = Object.freeze({
   historyMessages: 30, // most recent chat messages the assistant reads
   defaultHumanWaitMinutes: 15,
   defaultMaxRepliesPerDay: 15, // per chat, a cost and loop guard
+  defaultLowBalanceUsd: 3, // email Developers and Super Admins when estimated credit falls to this
 });
 
-/** USD per INR estimate for showing costs in rupees. */
+/** Rupees per US dollar, an estimate for showing costs in rupees (providers bill in dollars). */
 export const USD_TO_INR = 85;
+
+/** Providers that need credit (and so a balance to watch). */
+export const CREDIT_PROVIDERS = Object.freeze([AI_PROVIDERS.ANTHROPIC, AI_PROVIDERS.OPENAI]);
+
+export const CREDIT_PROVIDER_LABELS = Object.freeze({
+  [AI_PROVIDERS.ANTHROPIC]: 'Anthropic (Claude)',
+  [AI_PROVIDERS.OPENAI]: 'OpenAI',
+});
+
+/** Where credit is added, per provider (shown in the low-credit email and on the page). */
+export const CREDIT_BILLING_LINKS = Object.freeze({
+  [AI_PROVIDERS.ANTHROPIC]: 'https://platform.claude.com/settings/billing',
+  [AI_PROVIDERS.OPENAI]: 'https://platform.openai.com/settings/organization/billing/overview',
+});

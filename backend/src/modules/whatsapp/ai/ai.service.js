@@ -30,6 +30,7 @@ import { decryptField, encryptField } from '#utils/field-encryption.js';
 import * as chats from '../whatsapp.service.js';
 import { WhatsAppConversation, WhatsAppMessage } from '../whatsapp.model.js';
 import { runAssistant } from './ai.agent.js';
+import { creditExhausted, scheduleCreditCheck, startCreditChecks, stopCreditChecks } from './ai.credit.js';
 import { AiProviderError, costOf, providerStatus } from './ai.providers.js';
 import { WhatsAppAiRun, WhatsAppAiSettings } from './ai.model.js';
 
@@ -140,7 +141,7 @@ export async function getSettingsView() {
 export async function updateSettings(actor, body) {
   const current = await loadSettings();
   const set = { updatedBy: actor.id };
-  for (const field of ['model', 'instructions', 'humanWaitMinutes', 'maxRepliesPerDay']) {
+  for (const field of ['model', 'instructions', 'humanWaitMinutes', 'maxRepliesPerDay', 'lowBalanceUsd']) {
     if (body[field] !== undefined) set[field] = body[field];
   }
   if (body.model !== undefined && !isEnabled(body.model)) {
@@ -176,6 +177,8 @@ export async function updateSettings(actor, body) {
   }
   await WhatsAppAiSettings.updateOne({ key: 'main' }, { $set: set }, { upsert: true });
   resetAiCache();
+  // A new warning amount, or switching a brand on, may change whether credit is short.
+  if (body.lowBalanceUsd !== undefined || body.brands) scheduleCreditCheck();
   return getSettingsView();
 }
 
@@ -240,11 +243,24 @@ function crmNote(lead, { trigger, ownerName, waitMinutes } = {}) {
 
 async function recordRun(fields) {
   try {
-    return await WhatsAppAiRun.create(fields);
+    const run = await WhatsAppAiRun.create(fields);
+    // It spent credit: look at the balance soon (once, however many runs happen meanwhile).
+    scheduleCreditCheck();
+    return run;
   } catch (error) {
     logger.error({ err: error }, 'Could not record the AI run');
     return null;
   }
+}
+
+/** The provider says it has no credit: tell the Developers (ai.credit.js, at most every 12 hours). */
+function noteProviderError(error, modelKey) {
+  if (error?.code !== 'AI_NO_CREDIT') return;
+  const provider = aiModel(modelKey)?.provider;
+  if (!provider) return;
+  creditExhausted(provider).catch((failure) =>
+    logger.error({ err: failure }, 'Could not send the AI credit email'),
+  );
 }
 
 function runFields(result) {
@@ -302,6 +318,7 @@ async function autoReply(conversation, effective, settings, trigger) {
     });
   } catch (error) {
     logger.warn({ err: error, brand: conversation.brand, model: effective.model }, 'WhatsApp AI run failed');
+    noteProviderError(error, effective.model);
     await recordRun({
       ...base,
       model: effective.model,
@@ -390,6 +407,7 @@ async function autoSuggest(conversation, effective) {
     }
   } catch (error) {
     logger.warn({ err: error, brand: conversation.brand }, 'WhatsApp AI suggestion failed');
+    noteProviderError(error, effective.model);
     await recordRun({
       ...base,
       model: effective.model,
@@ -505,10 +523,12 @@ export function startWhatsAppAi() {
     sweepDueChats().catch((error) => logger.error({ err: error }, 'WhatsApp AI sweep failed'));
   }, SWEEP_MS);
   sweepTimer.unref?.();
+  startCreditChecks();
 }
 export function stopWhatsAppAi() {
   clearInterval(sweepTimer);
   sweepTimer = null;
+  stopCreditChecks();
   for (const timer of timers.values()) clearTimeout(timer);
   timers.clear();
 }
@@ -517,7 +537,8 @@ export function stopWhatsAppAi() {
 
 function providerProblem(error) {
   if (error instanceof AiProviderError) {
-    return new ApiError(error.code === 'AI_NO_KEY' ? 409 : 502, error.message, { code: error.code });
+    const notAvailable = ['AI_NO_KEY', 'AI_NO_CREDIT'].includes(error.code);
+    return new ApiError(notAvailable ? 409 : 502, error.message, { code: error.code });
   }
   return error;
 }
@@ -547,6 +568,7 @@ export async function suggestForLead(actor, leadId) {
       conversation,
     });
   } catch (error) {
+    noteProviderError(error, effective.model);
     throw providerProblem(error);
   }
   await recordRun({
@@ -610,6 +632,7 @@ export async function testAssistant(actor, { brand, model, messages, customerNam
       note: crmNote({ name: customerName || 'Customer', status: 'new' }),
     });
   } catch (error) {
+    noteProviderError(error, model);
     await recordRun({
       kind: 'test',
       brand,

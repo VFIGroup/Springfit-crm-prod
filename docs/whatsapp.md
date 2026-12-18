@@ -135,6 +135,27 @@ to the first enabled one.
     is sent and nothing is saved on leads.
   - **Results** shows per model: leads, replies, rating, hand-overs, errors, average time, cost, cost
     per lead.
+- **Usage and credit** (AI assistant → **Usage & credit**, the first tab):
+  - **Usage:** tokens and estimated cost (₹ and $) of every run: today, last 7 days, and the chosen
+    period (7 / 30 / 90 days); a daily cost chart (with a table view); and breakdowns by purpose
+    (auto-reply, suggestion, test), brand, model and who started it ("Automatic" when nobody did). The
+    last 30 runs are listed without message text or phone numbers (`ai/ai.usage.js`).
+  - **Credit left is an estimate.** Neither Anthropic nor OpenAI lets an app read a prepaid balance, so
+    the Developer records what was bought (**Add credit**) and, now and then, **matches the console
+    balance**. The CRM then shows: the last match + credit added after it - the cost of tracked runs
+    since (`ai/ai.credit.js`, `WhatsAppAiCredit`). Until something is recorded for a provider nothing
+    is tracked and no emails are sent. The console stays the source of truth.
+  - **Low-credit emails:** to every active **Developer** and **Super Admin** (with a reachable
+    address), sent from the server, with a link to this tab.
+    - The warning amount is **Warn me below** (`lowBalanceUsd`, default $3, minimum $0.5).
+    - Levels: *low* (below the amount) → *critical* (below a third of it) → *empty*. Each new level
+      is emailed once, then repeated every 24 hours while the AI is on for a brand, until credit is
+      added.
+    - Checked after every run, when the settings change, and hourly.
+    - If the provider itself answers "credit balance is too low" (Anthropic) or `insufficient_quota`
+      (OpenAI), an immediate "ran out" email goes out (at most one every 12 hours), whatever the
+      estimate says.
+  - A banner on every tab of the page warns while any provider is low, critical or empty.
 - **Settings** are one `WhatsAppAiSettings` document (cached 30 s).
 
 ## What's stored, and where
@@ -230,6 +251,9 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - `POST /whatsapp/messages/:messageId/rating` `{ value: 1 | -1 | 0 }`: rate an AI message.
 - `GET | PATCH /whatsapp/ai/settings`, `POST /whatsapp/ai/test`, `GET /whatsapp/ai/stats?days=`:
   `ai.manage` only (the Developer role).
+- `GET /whatsapp/ai/usage?days=1..90`, `GET /whatsapp/ai/credit`, `POST /whatsapp/ai/credit`
+  `{ provider, type: 'topup' | 'sync', amountUsd, at?, note? }`, `DELETE /whatsapp/ai/credit/:id`:
+  `ai.manage` only. The warning amount is saved with `PATCH /whatsapp/ai/settings` (`lowBalanceUsd`).
 - `GET  /leads/config` now includes `whatsapp.brands`: the brands with a connected number.
 
 ## Code
@@ -244,6 +268,9 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - `frontend/src/pages/whatsapp/WhatsAppChat.jsx`: the chat. It is used in the lead drawer and in the
   inbox.
 - `frontend/src/pages/whatsapp/WhatsAppInboxPage.jsx`: the `/whatsapp` page.
+- `backend/src/modules/whatsapp/ai/`: `ai.usage.js` (usage report), `ai.credit.js` (estimate, levels,
+  emails).
+- `frontend/src/pages/whatsapp/AiUsageTab.jsx`: the Usage & credit tab.
 - `frontend/src/api/whatsapp.js`: queries and mutations. The notification stream's `whatsapp`
   events refresh them.
 
@@ -259,6 +286,11 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - Templates.
 
 ## Changes
+
+- **2026-12-18**: AI assistant → **Usage & credit** tab: tokens and cost by day, purpose, brand, model
+  and person; estimated credit left per provider (recorded by the Developer); low-credit emails to
+  Developers and Super Admins; a warning banner on every tab. A provider's own "out of credit" error
+  also sends an email at once.
 
 - **2026-12-17**: Only Claude Haiku 5.5 is in use (`AI_MODELS_ENABLED`). New built-in Developer role
   (Super Admin plus the developer tools, `ai.manage`); the AI assistant moved to a Developer section

@@ -178,6 +178,8 @@ export function useWhatsAppLive({ enabled = true } = {}) {
 const aiKeys = {
   settings: ['whatsapp', 'ai', 'settings'],
   stats: (days) => ['whatsapp', 'ai', 'stats', days],
+  usage: (days) => ['whatsapp', 'ai', 'usage', days],
+  credit: ['whatsapp', 'ai', 'credit'],
 }
 
 /** The assistant's settings, models and which providers have a key (people who run WhatsApp). */
@@ -192,7 +194,47 @@ export function useSaveAiSettings() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body) => api.patch('/whatsapp/ai/settings', body).then((res) => res.data),
-    onSuccess: (data) => queryClient.setQueryData(aiKeys.settings, data),
+    onSuccess: (data) => {
+      queryClient.setQueryData(aiKeys.settings, data)
+      // The warning amount lives in the credit overview too.
+      queryClient.invalidateQueries({ queryKey: aiKeys.credit })
+    },
+  })
+}
+
+/** Tokens and estimated cost of the AI: per day, purpose, brand, model and person, and recent runs. */
+export function useAiUsage(days) {
+  return useQuery({
+    queryKey: aiKeys.usage(days),
+    queryFn: ({ signal }) => api.get('/whatsapp/ai/usage', { query: { days }, signal }).then((res) => res.data),
+    placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
+  })
+}
+
+/** The estimated credit left per provider, the warning amount, and the credit history. */
+export function useAiCredit() {
+  return useQuery({
+    queryKey: aiKeys.credit,
+    queryFn: ({ signal }) => api.get('/whatsapp/ai/credit', { signal }).then((res) => res.data),
+    refetchInterval: 60_000,
+  })
+}
+
+/** Records credit: { provider, type: 'topup' | 'sync', amountUsd, at?, note? }. */
+export function useAddAiCredit() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body) => api.post('/whatsapp/ai/credit', body).then((res) => res.data),
+    onSuccess: (data) => queryClient.setQueryData(aiKeys.credit, data),
+  })
+}
+
+export function useRemoveAiCredit() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id) => api.delete(`/whatsapp/ai/credit/${id}`).then((res) => res.data),
+    onSuccess: (data) => queryClient.setQueryData(aiKeys.credit, data),
   })
 }
 

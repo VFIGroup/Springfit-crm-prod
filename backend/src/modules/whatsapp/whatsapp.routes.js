@@ -17,8 +17,10 @@ import { ApiError } from '#utils/api-error.js';
 import { openEventStream } from '#utils/sse.js';
 import { sendSuccess } from '#utils/api-response.js';
 import { objectId, paginationQuery } from '#utils/validation.js';
-import { AI_LIMITS, AI_MODE_INFO, AI_MODEL_KEYS } from '#constants/ai.js';
+import { AI_LIMITS, AI_MODE_INFO, AI_MODEL_KEYS, CREDIT_PROVIDERS } from '#constants/ai.js';
+import * as credit from './ai/ai.credit.js';
 import * as assistant from './ai/ai.service.js';
+import { usageReport } from './ai/ai.usage.js';
 import * as service from './whatsapp.service.js';
 
 const leadParams = z.object({ leadId: objectId('Lead') });
@@ -83,6 +85,8 @@ const schemas = {
         instructions: z.string().max(AI_LIMITS.instructions).optional(),
         humanWaitMinutes: z.coerce.number().int().min(1).max(1440).optional(),
         maxRepliesPerDay: z.coerce.number().int().min(1).max(100).optional(),
+        // Email Developers and Super Admins when estimated AI credit falls to this many US dollars.
+        lowBalanceUsd: z.coerce.number().min(0.5, 'At least $0.50').max(100000).optional(),
         brands: z
           .array(
             z
@@ -118,6 +122,24 @@ const schemas = {
       .strict(),
   },
   aiStats: { query: z.object({ days: z.coerce.number().int().min(1).max(365).default(30) }) },
+  aiUsage: { query: z.object({ days: z.coerce.number().int().min(1).max(90).default(30) }) },
+  // Credit bought from a provider: a top-up (money added) or a sync (what its console shows now).
+  aiCredit: {
+    body: z
+      .object({
+        provider: z.enum(CREDIT_PROVIDERS),
+        type: z.enum(['topup', 'sync']),
+        amountUsd: z.coerce.number({ error: 'Enter an amount in US dollars' }).min(0).max(1_000_000),
+        at: z.coerce.date().optional(),
+        note: z.string().trim().max(200).optional(),
+      })
+      .strict()
+      .refine((body) => body.type === 'sync' || body.amountUsd > 0, {
+        path: ['amountUsd'],
+        message: 'Enter the amount you added, more than $0',
+      }),
+  },
+  aiCreditId: { params: z.object({ id: objectId('Credit entry') }) },
   rate: {
     params: z.object({ messageId: objectId('Message') }),
     body: z.object({ value: z.union([z.literal(1), z.literal(-1), z.literal(0)]) }).strict(),
@@ -137,7 +159,6 @@ function headerText(req, name, max) {
 
 const router = Router();
 const canWrite = requirePermission(PERMISSIONS.LEAD_UPDATE);
-// The AI assistant's settings, tests and results: developers (and Super Admin).
 const aiManager = requirePermission(PERMISSIONS.AI_MANAGE);
 
 // The AI assistant's settings, tests and results: developers (and Super Admin), who need no lead
@@ -162,6 +183,19 @@ router.post('/ai/test', ...ai, validate(schemas.aiTest), async (req, res) => {
 });
 router.get('/ai/stats', ...ai, validate(schemas.aiStats), async (req, res) => {
   sendSuccess(res, { data: await assistant.aiStats(req.query) });
+});
+// Usage and credit: tokens and cost, the estimated credit left, and what's been added.
+router.get('/ai/usage', ...ai, validate(schemas.aiUsage), async (req, res) => {
+  sendSuccess(res, { data: await usageReport(req.query) });
+});
+router.get('/ai/credit', ...ai, async (_req, res) => {
+  sendSuccess(res, { data: await credit.creditOverview() });
+});
+router.post('/ai/credit', ...ai, validate(schemas.aiCredit), async (req, res) => {
+  sendSuccess(res, { statusCode: 201, message: 'Saved', data: await credit.addCredit(req.user, req.body) });
+});
+router.delete('/ai/credit/:id', ...ai, validate(schemas.aiCreditId), async (req, res) => {
+  sendSuccess(res, { message: 'Removed', data: await credit.removeCredit(req.user, req.params.id) });
 });
 
 router.use(authenticate, requirePermission(PERMISSIONS.LEAD_VIEW));

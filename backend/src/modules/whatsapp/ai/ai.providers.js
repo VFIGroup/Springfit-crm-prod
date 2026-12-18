@@ -54,7 +54,17 @@ export function resetAiClients() {
   anthropicClient = null;
 }
 
+const NO_CREDIT_MESSAGE = 'The AI provider says its credit has run out. Developers have been emailed.';
+
 function anthropicError(error) {
+  // Anthropic answers an empty prepaid balance with a 400: "Your credit balance is too low…".
+  if (error instanceof Anthropic.APIError && /credit balance is too low/i.test(error.message ?? '')) {
+    return new AiProviderError(NO_CREDIT_MESSAGE, {
+      code: 'AI_NO_CREDIT',
+      status: error.status ?? 400,
+      cause: error,
+    });
+  }
   if (error instanceof Anthropic.AuthenticationError) {
     return new AiProviderError('Anthropic refused the API key (check ANTHROPIC_API_KEY).', {
       code: 'AI_AUTH',
@@ -172,6 +182,10 @@ async function openaiRequest(body) {
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const message = data?.error?.message ?? `HTTP ${response.status}`;
+    // OpenAI answers an empty balance with 429 and code "insufficient_quota" (a plain rate limit is also 429).
+    if (data?.error?.code === 'insufficient_quota' || data?.error?.type === 'insufficient_quota') {
+      throw new AiProviderError(NO_CREDIT_MESSAGE, { code: 'AI_NO_CREDIT', status: response.status });
+    }
     const code =
       response.status === 401
         ? 'AI_AUTH'
