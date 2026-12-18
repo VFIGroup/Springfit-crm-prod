@@ -352,6 +352,16 @@ describe('files', () => {
   });
 });
 
+describe('✨ writing help without an AI key', () => {
+  it('reports itself unavailable and refuses politely', async () => {
+    const status = await asha.api.get('/chat/ai/status');
+    assert.equal(status.body.data.available, false);
+    const res = await asha.api.post('/chat/ai/rewrite', { text: 'hello there' });
+    assert.equal(res.status, 503);
+    assert.equal(res.body.code, 'AI_NOT_SET_UP');
+  });
+});
+
 describe('live delivery', () => {
   it('pushes a chat.message to the other member on the notification stream, and not to outsiders', async () => {
     const http = server.app.listen(0);

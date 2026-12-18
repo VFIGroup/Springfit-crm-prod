@@ -57,6 +57,7 @@ export const queryKeys = {
   chatPeople: (search) => ['chat', 'people', search],
   chatUnread: ['chat', 'unread'],
   chatFile: (fileId) => ['chat', 'file', fileId],
+  chatAiStatus: ['chat', 'ai', 'status'],
   // Field visits: everything under ['visits'] refreshes together after a visit, plan or dealer changes.
   visits: ['visits'],
   visitConfig: ['visits', 'config'],

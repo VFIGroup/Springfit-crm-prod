@@ -7,7 +7,7 @@ Built in stages:
 
 1. **Core messaging** (live): direct chats and groups, replies, reactions, edit and delete, photos and
    PDFs, typing, "seen" ticks, unread badges.
-2. **✨ AI writing helper**: fix or improve what you typed before sending (planned).
+2. **✨ AI writing helper** (live): fix or improve what you typed before sending.
 3. Search inside a chat, pinned messages, forwarding, @mentions, link previews for CRM records (planned).
 
 ## Who uses it
@@ -101,16 +101,19 @@ All under `/api/v1/chat`, signed-in users only.
 - `POST /conversations/:id/files?name=`: the file's bytes with its own `Content-Type` (4 MB).
   nginx allows this one route up to 5 MB (`deploy/nginx/vfi-crm.conf`); everything else stays at 1 MB.
 - `GET  /files/:id`: a short-lived link to a file.
+- `GET  /ai/status` → `{ available, modes }`; `POST /ai/rewrite` `{ text, mode }` → `{ text, unchanged }`.
+  Modes: improve, fix, professional, friendly, shorter, longer, english. 503 `AI_NOT_SET_UP` without a key,
+  429 over 20 a minute per person, 422 `REWRITE_REFUSED`.
 - `PATCH /messages/:id` `{ text }`; `DELETE /messages/:id`; `POST /messages/:id/reactions` `{ emoji }` (toggle).
 
 ## Code
 
 - `backend/src/modules/chat/`: `chat.model.js`, `chat.service.js` (chats, messages, reactions, read, typing),
-  `chat-file.service.js` (uploads and links), `chat.routes.js`, `chat.validation.js`.
+  `chat-file.service.js` (uploads and links), `chat-ai.service.js` (✨ rewrite), `chat.routes.js`, `chat.validation.js`.
 - `backend/src/constants/chat.js`: limits.
 - `frontend/src/pages/messages/`: `MessagesPage` (two panes; one at a time on phones), `ConversationList`,
   `ConversationItem`, `ChatPane`, `MessageList` (grouping, smart scrolling, older history on scroll up),
-  `MessageBubble`, `Composer`, `NewChatDialog`, `ConversationInfo`, `PeoplePicker`, `ChatAttachments`,
+  `MessageBubble`, `Composer`, `AiAssist` (✨ popover), `NewChatDialog`, `ConversationInfo`, `PeoplePicker`, `ChatAttachments`,
   `chatFormat.js`.
 - `frontend/src/api/chat.js` (queries, mutations, optimistic sending), `chatLive.js` (live events),
   `useChatTitleBadge.js`; `frontend/src/lib/chatTyping.js`.
@@ -133,7 +136,18 @@ All under `/api/v1/chat`, signed-in users only.
 - Live: the other member (and the sender's other tabs) get `chat.message` and `chat.typing` on the stream;
   someone outside the chat gets nothing.
 
+## ✨ AI writing helper
+
+The ✨ button in the composer (or Ctrl/Cmd+Shift+E) sends the draft to the WhatsApp AI layer
+(`modules/whatsapp/ai/ai.providers.js`, first model in `AI_MODELS_ENABLED` with a key, Haiku 5.5) and shows
+the result in a card. Nothing changes until **Use this**; a toast offers Undo. The draft goes to the AI only
+when ✨ is pressed. The text is never stored or logged; `ChatAiUsage` keeps only token counts. The button is
+hidden when no AI key is set up. The draft is passed inside `<message>` tags as data, with a fixed system prompt.
+
 ## Changes
 
 - **2026-12-18**: Stage 1 built: direct chats and groups, replies, reactions, edit and delete, photos and PDFs,
   typing, seen ticks, unread badges (menu, list and tab title), pop-ups, pin and mute.
+- **2026-12-18**: Stage 2 built: ✨ writing helper (7 modes, Use this / Another version / Undo, rate limit,
+  token usage only). `ai.providers.js` now leaves out `tools` when there are none. Real-model quality not yet
+  tried with a live key. Tests: `backend/tests/chat-ai.test.js`.

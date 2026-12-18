@@ -20,3 +20,51 @@ export const MAX_CHAT_FILE_BYTES = 4 * 1024 * 1024;
 /** Longest text the writing helper takes. */
 export const MAX_REWRITE_CHARS = 2000;
 export const PAGE_SIZE = 30;
+
+/**
+ * What the ✨ writing helper can do with a message. `instruction` is what the AI is told;
+ * `label` is what people see. The first one is the default when ✨ is pressed.
+ */
+export const REWRITE_MODES = Object.freeze([
+  {
+    key: 'improve',
+    label: 'Improve',
+    instruction:
+      'Fix spelling, grammar and punctuation, and make it clearer and better worded. Keep the meaning, tone and length close to the original.',
+  },
+  {
+    key: 'fix',
+    label: 'Fix spelling only',
+    instruction:
+      'Fix spelling, grammar and punctuation only. Keep the wording and tone exactly as close to the original as possible.',
+  },
+  {
+    key: 'professional',
+    label: 'More professional',
+    instruction:
+      'Rewrite it so it sounds clear, polite and professional, suited to a message to a colleague or a manager.',
+  },
+  {
+    key: 'friendly',
+    label: 'Friendlier',
+    instruction: 'Rewrite it so it sounds warm, friendly and relaxed, but still clear.',
+  },
+  {
+    key: 'shorter',
+    label: 'Shorter',
+    instruction: 'Make it shorter and more direct. Keep every important detail.',
+  },
+  {
+    key: 'longer',
+    label: 'Fuller',
+    instruction: 'Expand it a little into clearer, fuller sentences. Do not add any new facts.',
+  },
+  {
+    key: 'english',
+    label: 'Translate to English',
+    instruction: 'Translate it into clear, natural English.',
+  },
+]);
+export const REWRITE_MODE_KEYS = Object.freeze(REWRITE_MODES.map((mode) => mode.key));
+/** Uses of ✨ one person can make per minute (it costs money, and a runaway script should stop). */
+export const REWRITES_PER_MINUTE = 20;

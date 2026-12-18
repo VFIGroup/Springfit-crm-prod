@@ -8,6 +8,7 @@ import { Spinner } from '../../components/ui/Spinner'
 import { cn } from '../../lib/cn'
 import { prepareUpload } from '../../lib/compressImage'
 import { focusRing } from '../../lib/styles'
+import { AiAssist } from './AiAssist'
 import { fileSize, MAX_FILES, MAX_MESSAGE_CHARS, previewFor } from './chatFormat'
 
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024
@@ -86,6 +87,7 @@ export function Composer({ ref, conversation, replyTo, onCancelReply, onSend, di
   const picker = useRef(null)
   const fileInput = useRef(null)
   const lastTyping = useRef(0)
+  const assist = useRef(null)
 
   // Grow with the text, up to about 8 lines.
   useEffect(() => {
@@ -163,6 +165,19 @@ export function Composer({ ref, conversation, replyTo, onCancelReply, onSend, di
       send()
     }
     if (event.key === 'Escape' && replyTo) onCancelReply()
+    // Ctrl/Cmd + Shift + E: ✨ improve my message
+    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'e') {
+      event.preventDefault()
+      assist.current?.toggle()
+    }
+  }
+
+  /** The AI's version replaces the draft, with a way back. */
+  function applyAi(improved) {
+    const before = text
+    setText(improved)
+    toast.info('Message updated', 'Check it, then send.', { label: 'Undo', onClick: () => setText(before) })
+    requestAnimationFrame(() => field.current?.focus())
   }
 
   function onPaste(event) {
@@ -246,6 +261,7 @@ export function Composer({ ref, conversation, replyTo, onCancelReply, onSend, di
               aria-label="Message"
               className="max-h-50 min-h-11 min-w-0 flex-1 resize-none self-center bg-transparent px-4 py-2.5 text-[0.90625rem] leading-normal text-ink outline-none placeholder:text-muted"
             />
+            <AiAssist ref={assist} text={text} onApply={applyAi} />
             <button
               ref={picker}
               type="button"

@@ -4,7 +4,9 @@ import {
   MAX_GROUP_MEMBERS,
   MAX_GROUP_NAME_CHARS,
   MAX_MESSAGE_CHARS,
+  MAX_REWRITE_CHARS,
   PAGE_SIZE,
+  REWRITE_MODE_KEYS,
 } from '#constants/chat.js';
 import { idParams, objectId, requiredString } from '#utils/validation.js';
 
@@ -67,3 +69,14 @@ export const uploadFileSchema = {
   query: z.object({ name: z.string().trim().max(200).default('') }),
 };
 export const fileIdSchema = { params: idParams('File') };
+
+export const rewriteSchema = {
+  body: z.object({
+    // Not trimmed here: the service does it and says "write something first" for an empty one.
+    text: requiredString('Message').max(
+      MAX_REWRITE_CHARS + 200,
+      `Message is too long (${MAX_REWRITE_CHARS} characters at most)`,
+    ),
+    mode: z.enum(REWRITE_MODE_KEYS, { error: 'Choose a style' }).default('improve'),
+  }),
+};

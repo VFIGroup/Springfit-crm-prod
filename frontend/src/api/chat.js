@@ -287,3 +287,19 @@ export function useRemoveGroupMember() {
     },
   })
 }
+
+// ---- ✨ Writing help ----
+
+/** { available, modes: [{ key, label }] }: whether the AI helper works on this server. */
+export function useRewriteStatus() {
+  return useQuery({
+    queryKey: queryKeys.chatAiStatus,
+    queryFn: ({ signal }) => api.get('/chat/ai/status', { signal }).then((res) => res.data),
+    staleTime: 10 * 60_000,
+  })
+}
+
+/** Rewrites a draft: { text, mode } -> { text, mode, unchanged }. Nothing is saved or sent. */
+export function useRewrite() {
+  return useMutation({ mutationFn: (body) => api.post('/chat/ai/rewrite', body).then((res) => res.data) })
+}

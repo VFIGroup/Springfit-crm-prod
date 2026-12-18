@@ -4,6 +4,7 @@ import { authenticate } from '#middlewares/authenticate.js';
 import { validate } from '#middlewares/validate.js';
 import { sendSuccess } from '#utils/api-response.js';
 import { getRequestInfo as requestInfo } from '#utils/request.js';
+import * as ai from './chat-ai.service.js';
 import * as files from './chat-file.service.js';
 import * as chat from './chat.service.js';
 import * as v from './chat.validation.js';
@@ -21,6 +22,11 @@ const reply = (res, data, statusCode = 200) => sendSuccess(res, { statusCode, da
 
 router.get('/people', validate(v.peopleSchema), async (req, res) => {
   reply(res, { people: await chat.listPeople(req.user, req.query) });
+});
+// ✨ Writing help: whether it works here, and rewriting a draft (nothing is stored).
+router.get('/ai/status', (_req, res) => reply(res, ai.rewriteStatus()));
+router.post('/ai/rewrite', validate(v.rewriteSchema), async (req, res) => {
+  reply(res, await ai.rewriteMessage(req.user, req.body));
 });
 router.get('/unread', async (req, res) => reply(res, await chat.unreadSummary(req.user)));
 
