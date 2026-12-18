@@ -8,7 +8,8 @@ import { formatDateTime } from '../../lib/format'
 import { focusRing } from '../../lib/styles'
 import { ChatAttachments } from './ChatAttachments'
 import { ChatAvatar } from './ChatAvatar'
-import { clockTime, EDIT_WINDOW_MS, linkify, MAX_MESSAGE_CHARS, QUICK_REACTIONS } from './chatFormat'
+import { clockTime, crmLinksIn, EDIT_WINDOW_MS, linkify, MAX_MESSAGE_CHARS, QUICK_REACTIONS } from './chatFormat'
+import { LinkPreview } from './LinkPreview'
 
 function ToolbarButton({ label, onClick, buttonRef, children, active }) {
   return (
@@ -299,6 +300,7 @@ export function MessageBubble({ row, conversation, me, highlighted, actions }) {
                     </p>
                   )
                 )}
+                {!editing && message.text && crmLinksIn(message.text).map((link) => <LinkPreview key={`${link.type}${link.id}`} link={link} />)}
               </>
             )}
 

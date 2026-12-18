@@ -6,6 +6,7 @@ import { sendSuccess } from '#utils/api-response.js';
 import { getRequestInfo as requestInfo } from '#utils/request.js';
 import * as ai from './chat-ai.service.js';
 import * as files from './chat-file.service.js';
+import * as links from './chat-link.service.js';
 import * as chat from './chat.service.js';
 import * as v from './chat.validation.js';
 
@@ -27,6 +28,10 @@ router.get('/people', validate(v.peopleSchema), async (req, res) => {
 router.get('/ai/status', (_req, res) => reply(res, ai.rewriteStatus()));
 router.post('/ai/rewrite', validate(v.rewriteSchema), async (req, res) => {
   reply(res, await ai.rewriteMessage(req.user, req.body));
+});
+// A small card for a ticket or customer link pasted in a chat (checked for this viewer).
+router.get('/link-preview', validate(v.linkPreviewSchema), async (req, res) => {
+  reply(res, { preview: await links.linkPreview(req.user, req.query) });
 });
 router.get('/unread', async (req, res) => reply(res, await chat.unreadSummary(req.user)));
 

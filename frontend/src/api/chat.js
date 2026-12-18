@@ -234,6 +234,19 @@ export function useForwardMessage() {
   })
 }
 
+/**
+ * A small card for a ticket or customer link in a message. The server checks this viewer's own
+ * access; if they cannot open it (or it is gone) there is simply no card, only the plain link.
+ */
+export function useLinkPreview(link) {
+  return useQuery({
+    queryKey: queryKeys.chatLink(link.type, link.id),
+    queryFn: ({ signal }) => api.get('/chat/link-preview', { query: { type: link.type, id: link.id }, signal }).then((res) => res.data.preview),
+    retry: false,
+    staleTime: 5 * 60_000,
+  })
+}
+
 /** Who has seen one of my messages. */
 export function useMessageInfo(messageId) {
   return useQuery({

@@ -70,6 +70,33 @@ export function linkify(text) {
   return parts
 }
 
+const CRM_LINK = /^\/(tickets|customers)\/([a-f0-9]{24})\/?$/
+
+/**
+ * `{ type, id }` when the link points at a ticket or customer page of this CRM (same address as
+ * the one in the browser), else null. Whether a card shows is decided by the server.
+ */
+export function crmLinkOf(href) {
+  try {
+    const url = new URL(href)
+    if (url.origin !== window.location.origin) return null
+    const match = CRM_LINK.exec(url.pathname)
+    return match ? { type: match[1] === 'tickets' ? 'ticket' : 'customer', id: match[2] } : null
+  } catch {
+    return null
+  }
+}
+
+/** Up to three different CRM links in a message, for preview cards. */
+export function crmLinksIn(text) {
+  const seen = new Map()
+  for (const part of linkify(text)) {
+    const link = part.href && crmLinkOf(part.href)
+    if (link) seen.set(`${link.type}:${link.id}`, link)
+  }
+  return [...seen.values()].slice(0, 3)
+}
+
 /**
  * Lays messages out for the list: day lines, an "unread" line, and for each message whether it
  * starts or ends a run from the same person (so bubbles can group neatly).

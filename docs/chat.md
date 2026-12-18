@@ -9,7 +9,7 @@ Built in stages:
    PDFs, typing, "seen" ticks, unread badges.
 2. **✨ AI writing helper** (live): fix or improve what you typed before sending.
 3. **Extras** (live): search inside a chat, pinned messages, forwarding, @mentions, message info (who has
-   seen it), desktop alerts. Link previews for CRM records are not built yet.
+   seen it), desktop alerts. Link previews for ticket and customer links (leads have no link of their own yet).
 
 ## Who uses it
 
@@ -65,6 +65,14 @@ the Messages page.
   the chat still counts in their menu number (only the tagged messages), and the chat list shows an `@` badge.
 - **Message info:** ⋯ → Message info on your own message shows who has seen it (and when) and who has not,
   from each person's read marker. Only the sender can open it.
+- **Link previews:** a link to a ticket or customer page of this CRM (same address as the browser's) shows a
+  small card under the text: kind, title (`T-000123 · subject` or the customer's name), one line of context
+  (the ticket's customer, or the customer's city and brands) and the ticket's stage. Nothing is stored on the
+  message; each viewer's browser asks `GET /chat/link-preview` and the server checks that person with the
+  page's own rules (`ticketVisibility`, `canReadCustomers`). If they could not open the page, or it does not
+  exist, the answer is the same 404 and no card is drawn, so a card never reveals that a record exists.
+  Cards never carry a phone number, email or address. Up to three per message; clicking opens the page in the
+  app. Lead links are not covered because leads open in a drawer and have no address of their own.
 - **Desktop alerts:** a one-time banner above the chat list offers browser notifications for messages that
   arrive while the tab is in the background (not for muted chats unless you are tagged). Clicking the alert
   opens the chat. Nothing is stored on the server; the choice is remembered in the browser.
@@ -125,6 +133,7 @@ All under `/api/v1/chat`, signed-in users only.
 - `POST /conversations/:id/files?name=`: the file's bytes with its own `Content-Type` (4 MB).
   nginx allows this one route up to 5 MB (`deploy/nginx/vfi-crm.conf`); everything else stays at 1 MB.
 - `GET  /files/:id`: a short-lived link to a file.
+- `GET  /link-preview?type=ticket|customer&id=` → `{ preview }`; 404 `LINK_NOT_AVAILABLE` when this person cannot open it.
 - `GET  /ai/status` → `{ available, modes }`; `POST /ai/rewrite` `{ text, mode }` → `{ text, unchanged }`.
   Modes: improve, fix, professional, friendly, shorter, longer, english. 503 `AI_NOT_SET_UP` without a key,
   429 over 20 a minute per person, 422 `REWRITE_REFUSED`.
@@ -135,12 +144,12 @@ All under `/api/v1/chat`, signed-in users only.
 ## Code
 
 - `backend/src/modules/chat/`: `chat.model.js`, `chat.service.js` (chats, messages, reactions, read, typing),
-  `chat-file.service.js` (uploads and links), `chat-ai.service.js` (✨ rewrite), `chat.routes.js`, `chat.validation.js`.
+  `chat-file.service.js` (uploads and links), `chat-ai.service.js` (✨ rewrite), `chat-link.service.js` (link cards), `chat.routes.js`, `chat.validation.js`.
 - `backend/src/constants/chat.js`: limits.
 - `frontend/src/pages/messages/`: `MessagesPage` (two panes; one at a time on phones), `ConversationList`,
   `ConversationItem`, `ChatPane`, `MessageList` (grouping, smart scrolling, older history on scroll up),
   `MessageBubble`, `Composer` (with the @ list), `AiAssist` (✨ popover), `ChatSearch`, `PinnedBar`,
-  `ForwardDialog`, `MessageInfoDialog`, `DesktopAlertsBanner`, `NewChatDialog`, `ConversationInfo`, `PeoplePicker`, `ChatAttachments`,
+  `ForwardDialog`, `MessageInfoDialog`, `DesktopAlertsBanner`, `LinkPreview`, `NewChatDialog`, `ConversationInfo`, `PeoplePicker`, `ChatAttachments`,
   `chatFormat.js`.
 - `frontend/src/api/chat.js` (queries, mutations, optimistic sending), `chatLive.js` (live events),
   `useChatTitleBadge.js`; `frontend/src/lib/chatTyping.js`.
@@ -164,6 +173,8 @@ All under `/api/v1/chat`, signed-in users only.
   only), pins (shared, 10 at most, not on deleted messages), forwarding (files copied and openable only in the
   new chat, all or nothing, refused for deleted and system messages), mentions (only other members, mute
   break-through counts only tagged messages, none shown on deleted ones), message info (sender only).
+- Link previews (`backend/tests/chat-links.test.js`): ticket card for those who can open the ticket, the same 404 for
+  hidden, missing and malformed links, customer card without contact details, login needed.
 - Live: the other member (and the sender's other tabs) get `chat.message` and `chat.typing` on the stream;
   someone outside the chat gets nothing.
 
@@ -186,3 +197,4 @@ hidden when no AI key is set up. The draft is passed inside `<message>` tags as 
   mute), message info, desktop alerts. `chatmessages` gained `mentions`, `forwarded`, `pinnedAt`, `pinnedBy`
   (all optional, so old messages keep working; one new partial index on `pinnedAt`). Link previews for CRM
   records are not built: they would need each person's lead and ticket permissions checked per link.
+- **2026-12-18**: Link previews for ticket and customer links (checked per viewer, no contact details, no data stored).
