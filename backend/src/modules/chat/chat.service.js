@@ -170,6 +170,7 @@ async function hydrateMessages(docs) {
     ...messages.map((message) => message.sender),
     ...replies.map((reply) => reply.sender),
     ...messages.flatMap((message) => message.mentions ?? []),
+    ...messages.map((message) => message.deletedBy),
   ]);
 
   const fileDTOs = (message) =>
@@ -218,6 +219,8 @@ async function hydrateMessages(docs) {
             })),
       editedAt: message.editedAt,
       deleted,
+      // Who removed it, so the chat can say "You deleted…" or "Asha deleted…" instead of a blank gap.
+      deletedBy: deleted && message.deletedBy ? card(message.deletedBy) : null,
       clientId: message.clientId ?? null,
       createdAt: message.createdAt,
     };

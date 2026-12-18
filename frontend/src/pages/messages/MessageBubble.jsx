@@ -77,6 +77,13 @@ function MessageText({ text, mine, mentions, me }) {
   )
 }
 
+/** "You deleted this message", "Asha deleted this message", or the plain line when we don't know who. */
+function deletedNote(message, me) {
+  const by = message.deletedBy
+  if (!by) return 'This message was deleted'
+  return by.id === me ? 'You deleted this message' : `${by.name} deleted this message`
+}
+
 function Ticks({ message, seen }) {
   if (message.status === 'sending') return <ClockSmallIcon size={13} aria-label="Sending" />
   if (message.status === 'failed') return <AlertIcon size={13} aria-label="Not sent" />
@@ -168,8 +175,6 @@ export function MessageBubble({ row, conversation, me, highlighted, actions }) {
     { key: 'forward', label: 'Forward', icon: ForwardIcon, hidden: pending, onSelect: () => actions.forward(message) },
     { key: 'pin', label: message.pinned ? 'Unpin' : 'Pin', icon: PinIcon, hidden: pending, onSelect: () => actions.pin(message) },
     { key: 'info', label: 'Message info', icon: InfoIcon, hidden: !mine || pending, onSelect: () => actions.info(message) },
-    { key: 'edit', label: 'Edit', icon: PencilIcon, hidden: !canEdit, onSelect: startEdit },
-    { key: 'delete', label: 'Delete', icon: TrashIcon, hidden: !canDelete, tone: 'danger', onSelect: () => actions.remove(message) },
   ]
   const hasMenu = menuItems.some((item) => !item.hidden)
   const toolbarShown = active || reacting || menuOpen
@@ -213,6 +218,16 @@ export function MessageBubble({ row, conversation, me, highlighted, actions }) {
               <ToolbarButton label="Reply" onClick={() => actions.reply(message)}>
                 <ReplyIcon size={17} />
               </ToolbarButton>
+              {canEdit && (
+                <ToolbarButton label="Edit message" onClick={startEdit}>
+                  <PencilIcon size={17} />
+                </ToolbarButton>
+              )}
+              {canDelete && (
+                <ToolbarButton label="Delete message" onClick={() => actions.remove(message)}>
+                  <TrashIcon size={17} className="text-rose-ink" />
+                </ToolbarButton>
+              )}
               {hasMenu && (
                 <ToolbarButton label="More" buttonRef={moreRef} onClick={() => setMenuOpen((v) => !v)} active={menuOpen}>
                   <MoreIcon size={17} />
@@ -262,7 +277,7 @@ export function MessageBubble({ row, conversation, me, highlighted, actions }) {
             )}
 
             {message.deleted ? (
-              <span>This message was deleted</span>
+              <span>{deletedNote(message, me)}</span>
             ) : (
               <>
                 <ChatAttachments files={message.attachments} mine={mine} />

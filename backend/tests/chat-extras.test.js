@@ -225,6 +225,9 @@ describe('mentions', () => {
     const message = await send(asha, team.id, { text: '@Meera Demo hi', mentions: [idOf(meera)] });
     const res = await asha.api.delete(`/chat/messages/${message.id}`);
     assert.deepEqual(res.body.data.message.mentions, []);
+    // The chat can say who removed it.
+    assert.equal(res.body.data.message.deletedBy.name, 'Asha Demo');
+    assert.equal(res.body.data.message.deleted, true);
   });
 });
 

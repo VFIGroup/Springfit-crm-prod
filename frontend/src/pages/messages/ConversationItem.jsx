@@ -51,7 +51,8 @@ export function ConversationItem({ chat, open, me, typing, onSelect, onPreferenc
             ) : (
               <span className={cn('truncate text-[0.8125rem]', unread > 0 ? 'font-medium text-ink-2' : 'text-muted')}>{preview || 'No messages yet'}</span>
             )}
-            <span className="flex flex-none items-center gap-1.5 text-muted">
+            {/* On hover the options button takes this spot, so the badges step aside (the time stays visible). */}
+            <span className={cn('flex flex-none items-center gap-1.5 text-muted group-focus-within/item:invisible group-hover/item:invisible', menuOpen && 'invisible')}>
               {chat.muted && <BellOffIcon size={14} aria-label="Muted" />}
               {chat.pinned && <PinIcon size={14} aria-label="Pinned" />}
               {unread > 0 && chat.mentions > 0 && (
@@ -85,7 +86,7 @@ export function ConversationItem({ chat, open, me, typing, onSelect, onPreferenc
         aria-label={`Options for ${conversationTitle(chat)}`}
         aria-expanded={menuOpen}
         className={cn(
-          'absolute top-1.5 right-2 hidden size-7 cursor-pointer items-center justify-center rounded-full bg-surface text-muted shadow-xs hover:text-ink focus-visible:flex group-hover/item:flex',
+          'absolute right-3 bottom-2.5 hidden size-7 cursor-pointer items-center justify-center rounded-full bg-surface text-muted shadow-xs hover:text-ink focus-visible:flex group-hover/item:flex',
           menuOpen && 'flex',
           focusRing,
         )}

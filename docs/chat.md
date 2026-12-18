@@ -37,6 +37,10 @@ list shows name and team only.
 - **Unread:** a number per chat, one in the menu ("2 unread"), and `(2)` in the browser tab title.
   Muted chats don't count in the menu. The open chat is marked read while the tab is visible; a
   "New messages" line shows where you stopped reading.
+- **Edit and delete** are buttons in the toolbar that shows when you hover (or tap) your own message: a pencil
+  (24 hours after sending) and a bin (group admins can also delete anyone's). A message you changed shows
+  "Edited" next to the time. A deleted one stays in the chat as "You deleted this message" or "Asha deleted
+  this message" (the API sends `deletedBy`), so nothing silently vanishes.
 - **Pin and mute** are per person. A chat nobody has written in is hidden from the list.
 - **Search** in the left pane filters chats and also finds colleagues to start a chat with.
 - **Sending is safe to retry:** the browser sends a `clientId` with each message, so a retry after a bad
@@ -198,3 +202,5 @@ hidden when no AI key is set up. The draft is passed inside `<message>` tags as 
   (all optional, so old messages keep working; one new partial index on `pinnedAt`). Link previews for CRM
   records are not built: they would need each person's lead and ticket permissions checked per link.
 - **2026-12-18**: Link previews for ticket and customer links (checked per viewer, no contact details, no data stored).
+
+- **2026-12-18**: Chat list: the options (⋯) button no longer covers the time (it takes the badges' place on hover). Edit and delete moved out of the ⋯ menu into the message toolbar; deleted messages say who deleted them.
