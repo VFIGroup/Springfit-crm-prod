@@ -60,7 +60,10 @@
   --color-src-google: #F5B68A;
   --color-src-web: #4FB394;
   --color-chart-1: #4B5BA0;  /* profile charts */
-  --color-chart-2: #C0874E;
+  --color-chart-2: #C0874E;  /* chart-3..5: dashboard categories (donut), in this order */
+  --color-chart-3: #0F9A8C;
+  --color-chart-4: #9A6FE0;
+  --color-chart-5: #D65C93;
   /* WhatsApp chats: wall, bubbles (in = customer, out = us), ticks, unread badge */
   --color-chat-wall: #EFEAE2;  --color-chat-pattern: #E3DCD2;
   --color-bubble-in: #FFFFFF;  --color-bubble-out: #D9FDD3;
@@ -116,6 +119,8 @@ Common patterns
 @theme {
   --animate-flash: lead-flash 2.6s ease-out;
   --animate-rise: rise 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Dashboard cards come in one after another (style={{ animationDelay }}); `both` keeps them hidden until their turn. */
+  --animate-card-in: rise 480ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
   --animate-ping-soft: ping-soft 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
   --animate-deplete: deplete 30s linear forwards;
   --animate-spin-slow: ring-spin 28s linear infinite;

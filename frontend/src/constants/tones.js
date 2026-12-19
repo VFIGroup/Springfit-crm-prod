@@ -15,31 +15,3 @@ export const TONE_CLASSES = {
 
 /** Rotating tones for people's initials (avatars), in the design's order. */
 export const AVATAR_TONES = ['lavender', 'mint', 'peach', 'sky']
-
-export const SOURCE_TONE = {
-  Meta: 'lavender',
-  Google: 'peach',
-  Website: 'mint',
-}
-
-/** Solid source colours for charts and legend dots. */
-export const SOURCE_COLOR = {
-  Meta: 'bg-src-meta',
-  Google: 'bg-src-google',
-  Website: 'bg-src-web',
-}
-
-export const STATUS_TONE = {
-  New: 'sky',
-  Contacted: 'lavender',
-  'Visit booked': 'peach',
-  Converted: 'mint',
-  Lost: 'neutral',
-}
-
-/** Change badges: good news is mint, bad news is rose. */
-export const CHANGE_TONE = {
-  positive: 'mint',
-  negative: 'rose',
-  neutral: 'neutral',
-}

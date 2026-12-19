@@ -25,7 +25,8 @@ const IST_OFFSET_MS = 330 * 60 * 1000;
 const TZ = 'Asia/Kolkata';
 const LIST_LIMIT = 25;
 
-const HANDLED_TYPES = [
+/** Activity that counts as working a lead (also used by the dashboard). */
+export const HANDLED_TYPES = [
   LEAD_ACTIVITY_TYPES.CALL_LOGGED,
   LEAD_ACTIVITY_TYPES.STATUS_CHANGED,
   LEAD_ACTIVITY_TYPES.NOTE,
@@ -39,7 +40,7 @@ const TIMELINE_TYPES = [
 export const PROFILE_PERIODS = Object.freeze(['week', 'month', 'year']);
 
 const idOf = (value) => String(value?._id ?? value);
-const istKey = (date, unit) =>
+export const istKey = (date, unit) =>
   new Date(date.getTime() + IST_OFFSET_MS).toISOString().slice(0, unit === 'month' ? 7 : 10);
 
 /** Start of the IST month `back` months before the one `now` is in. */
@@ -87,8 +88,11 @@ async function findPerson(actor, userId) {
   return user;
 }
 
-const dateKeyExpr = (field, unit) => ({
-  $dateToString: { date: `$${field}`, format: unit === 'month' ? '%Y-%m' : '%Y-%m-%d', timezone: TZ },
+const KEY_FORMATS = { month: '%Y-%m', day: '%Y-%m-%d', hour: '%H' };
+
+/** Groups a date field into IST buckets: month "2026-12", day "2026-12-19" or hour "09". */
+export const dateKeyExpr = (field, unit) => ({
+  $dateToString: { date: `$${field}`, format: KEY_FORMATS[unit] ?? KEY_FORMATS.day, timezone: TZ },
 });
 
 /** Activity counts per bucket: handled leads (distinct) and calls. */

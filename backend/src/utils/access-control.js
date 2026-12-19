@@ -25,7 +25,7 @@ export function canGrantRole(actor, role) {
 }
 
 /** A team/region scope with no team/region assigned falls back to "own", never to something wider. */
-function effectiveScope(user) {
+export function effectiveScope(user) {
   if (user.scope === SCOPES.TEAM && !user.teamId) return SCOPES.OWN;
   if (user.scope === SCOPES.REGION && !user.regionId) return SCOPES.OWN;
   return user.scope;

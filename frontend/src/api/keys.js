@@ -22,6 +22,7 @@ export const queryKeys = {
   leadAssignees: (search) => ['leads', 'assignees', search],
   leadTeams: ['leads', 'teams'],
   personProfile: (userId, period) => ['leads', 'people', userId, period],
+  leadDashboard: (range, brand) => ['leads', 'dashboard', range, brand ?? 'all'],
   leadConfig: ['lead-config'],
   // Notifications and transfer requests (refreshed live by the notification stream).
   notifications: ['notifications'],

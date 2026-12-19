@@ -7,6 +7,7 @@ Lead CRM (Express 5 + Mongoose in `backend/`, React 19 + Vite + Tailwind v4 in `
 Each larger module has a doc in `docs/`. Read it before changing that module, and update it
 (including its "Changes" list) in the same commit:
 
+- `docs/dashboard.md`: the Lead dashboard (numbers, charts, scope) and the top bar.
 - `docs/field-visits.md`: dealers, visits, beat plans, travel plans, My day, team map.
 - `docs/account-management.md`: customers, products, warranties, customer import, tickets
   (claims, approvals and service reports next).

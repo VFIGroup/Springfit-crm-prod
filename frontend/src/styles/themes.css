@@ -50,6 +50,9 @@
   --color-logo: #2B3A8C;
   --color-chart-1: #4B5BA0;
   --color-chart-2: #C0874E;
+  --color-chart-3: #0F9A8C;
+  --color-chart-4: #9A6FE0;
+  --color-chart-5: #D65C93;
   /* WhatsApp chats: wall, bubbles (in = customer, out = us), ticks, unread badge */
   --color-chat-wall: #EFEAE2;  --color-chat-pattern: #E3DCD2;
   --color-bubble-in: #FFFFFF;  --color-bubble-out: #D9FDD3;
@@ -94,6 +97,9 @@
   --color-logo: #2B3A8C;
   --color-chart-1: #4B5BA0;
   --color-chart-2: #B57A42;
+  --color-chart-3: #0F9A8C;
+  --color-chart-4: #9A6FE0;
+  --color-chart-5: #D65C93;
   /* WhatsApp chats: wall, bubbles (in = customer, out = us), ticks, unread badge */
   --color-chat-wall: #EBE3D5;  --color-chat-pattern: #DED4C3;
   --color-bubble-in: #FFFDF8;  --color-bubble-out: #D9F5CF;
@@ -138,6 +144,9 @@
   --color-logo: #BCC3F7;
   --color-chart-1: #8C9BE6;
   --color-chart-2: #D9A36B;
+  --color-chart-3: #1FA592;
+  --color-chart-4: #9B7BEA;
+  --color-chart-5: #E25C88;
   /* WhatsApp chats: wall, bubbles (in = customer, out = us), ticks, unread badge */
   --color-chat-wall: #0B141A;  --color-chat-pattern: #13202A;
   --color-bubble-in: #202C33;  --color-bubble-out: #005C4B;
@@ -182,6 +191,9 @@
   --color-logo: #B8C7F5;
   --color-chart-1: #7FA3E8;
   --color-chart-2: #D9A36B;
+  --color-chart-3: #1FA592;
+  --color-chart-4: #9B7BEA;
+  --color-chart-5: #E25C88;
   /* WhatsApp chats: wall, bubbles (in = customer, out = us), ticks, unread badge */
   --color-chat-wall: #0B141A;  --color-chat-pattern: #13202A;
   --color-bubble-in: #202C33;  --color-bubble-out: #005C4B;
@@ -226,6 +238,9 @@
   --color-logo: #A6C8FF;
   --color-chart-1: #6FA8F5;
   --color-chart-2: #E0A86E;
+  --color-chart-3: #1FA592;
+  --color-chart-4: #9B7BEA;
+  --color-chart-5: #E25C88;
   /* WhatsApp chats: wall, bubbles (in = customer, out = us), ticks, unread badge */
   --color-chat-wall: #0B141A;  --color-chat-pattern: #13202A;
   --color-bubble-in: #202C33;  --color-bubble-out: #005C4B;
@@ -270,6 +285,9 @@
   --color-logo: #BCC3F7;
   --color-chart-1: #8C9BE6;
   --color-chart-2: #D9A36B;
+  --color-chart-3: #1FA592;
+  --color-chart-4: #9B7BEA;
+  --color-chart-5: #E25C88;
   /* WhatsApp chats: wall, bubbles (in = customer, out = us), ticks, unread badge */
   --color-chat-wall: #000000;  --color-chat-pattern: #101010;
   --color-bubble-in: #1C1C1C;  --color-bubble-out: #005C4B;

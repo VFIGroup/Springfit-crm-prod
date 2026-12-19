@@ -1,95 +1,113 @@
-import { CheckCircleIcon, ClockIcon, PhoneIcon, UsersIcon } from '../../components/icons'
+import { ArrowDownIcon, ArrowUpIcon, CheckCircleIcon, PhoneIcon, PipelineIcon, UsersIcon } from '../../components/icons'
+import { AnimatedNumber } from '../../components/ui/AnimatedNumber'
 import { Pill } from '../../components/ui/Pill'
-import { CHANGE_TONE, TONE_CLASSES } from '../../constants/tones'
 import { cn } from '../../lib/cn'
-import { kpiTrends, kpisByRange } from '../../mocks/dashboard'
+import { CHART } from './chartTheme'
+import { Sparkline } from './charts'
 
-// `bars`: [latest bar, earlier bars] for the mini chart.
-const KPI_CARDS = [
-  {
-    key: 'newLeads',
-    label: 'New leads',
-    icon: UsersIcon,
-    tone: 'lavender',
-    bars: ['bg-focus', 'bg-focus/30'],
-  },
-  {
-    key: 'contacted',
-    label: 'Contacted',
-    icon: PhoneIcon,
-    iconSize: 18,
-    tone: 'sky',
-    bars: ['bg-sky-ink/60', 'bg-sky-ink/20'],
-  },
-  {
-    key: 'converted',
-    label: 'Converted',
-    icon: CheckCircleIcon,
-    tone: 'mint',
-    bars: ['bg-src-web', 'bg-src-web/30'],
-  },
-  {
-    key: 'firstResponse',
-    label: 'First response',
-    icon: ClockIcon,
-    tone: 'peach',
-    bars: ['bg-src-google', 'bg-src-google/40'],
-  },
+const PREVIOUS_LABEL = {
+  today: 'yesterday by now',
+  '7d': 'the 7 days before',
+  '30d': 'the 30 days before',
+  '90d': 'the 90 days before',
+}
+
+/** The four headline numbers. Colours match the trend chart (new leads = slot 1, sales = slot 2). */
+const TILES = [
+  { key: 'received', label: 'New leads', icon: UsersIcon, color: CHART.series[0], tint: 'bg-lavender text-lavender-ink' },
+  { key: 'calls', label: 'Calls made', icon: PhoneIcon, color: CHART.series[2], tint: 'bg-mint text-mint-ink' },
+  { key: 'sales', label: 'Sales', icon: CheckCircleIcon, color: CHART.series[1], tint: 'bg-peach text-peach-ink' },
+  { key: 'conversion', label: 'Conversion', icon: PipelineIcon, color: CHART.series[3], tint: 'bg-sky text-sky-ink' },
 ]
 
-const BAR_MIN_HEIGHT = 6
-const BAR_RANGE = 24
+/**
+ * Change against the period before. Counts: a percentage. Conversion: percentage points.
+ * Returns null when there is nothing to compare with.
+ */
+function changeOf(key, kpi) {
+  const { value, previous } = kpi
+  if (value === null || previous === null || value === undefined || previous === undefined) return null
+  if (key === 'conversion') {
+    const points = Math.round((value - previous) * 10) / 10
+    return { direction: Math.sign(points), text: `${Math.abs(points)} pts` }
+  }
+  if (previous === 0) return value > 0 ? { direction: 1, text: 'New' } : null
+  const percent = Math.round(((value - previous) / previous) * 100)
+  return { direction: Math.sign(percent), text: `${Math.abs(percent)}%` }
+}
 
-function TrendBars({ values, bars: [latestClass, earlierClass] }) {
-  const max = Math.max(...values)
+function ChangePill({ change, range }) {
+  if (!change) return <span className="text-xs text-muted">Nothing to compare yet</span>
+  const { direction, text } = change
+  const Icon = direction > 0 ? ArrowUpIcon : ArrowDownIcon
+  const words = direction === 0 ? 'no change' : `${direction > 0 ? 'up' : 'down'} ${text}`
   return (
-    <div aria-hidden="true" className="flex h-8 items-end gap-0.75">
-      {values.map((value, index) => (
-        <span
-          key={index}
-          className={cn('block w-1.5 rounded-[3px]', index === values.length - 1 ? latestClass : earlierClass)}
-          style={{ height: Math.round((value / max) * BAR_RANGE) + BAR_MIN_HEIGHT }}
-        />
-      ))}
-    </div>
+    <span className="flex items-center gap-1.5">
+      <Pill
+        tone={direction > 0 ? 'mint' : direction < 0 ? 'rose' : 'neutral'}
+        size="sm"
+        className="flex items-center gap-0.5 px-2 py-0.5 font-bold"
+      >
+        {direction !== 0 && <Icon size={12} strokeWidth={2.4} />}
+        <span aria-hidden="true">{direction === 0 ? '0%' : text}</span>
+        <span className="sr-only">{words}</span>
+      </Pill>
+      <span className="text-xs text-muted">vs {PREVIOUS_LABEL[range]}</span>
+    </span>
   )
 }
 
-function KpiCard({ card, kpi, trend }) {
-  const Icon = card.icon
-  return (
-    <div className="flex grow basis-55 flex-col gap-4.5 rounded-card border border-line bg-surface p-5 shadow-card">
-      <div className="flex items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5">
-          <span className={cn('flex size-9.5 items-center justify-center rounded-xl', TONE_CLASSES[card.tone])}>
-            <Icon size={card.iconSize ?? 19} />
-          </span>
-          <span className="text-[0.84375rem] font-semibold text-ink-3">{card.label}</span>
-        </div>
-        <Pill tone={CHANGE_TONE[kpi.changeTone]} className="px-2.25 py-0.75 font-bold">
-          {kpi.change}
-        </Pill>
-      </div>
-
-      <div className="flex items-end justify-between gap-3">
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[2rem] leading-none font-bold tracking-[-0.03em] tabular-nums">{kpi.value}</span>
-          <span className="text-[0.78125rem] text-muted">{kpi.caption}</span>
-        </div>
-        <TrendBars values={trend} bars={card.bars} />
-      </div>
-    </div>
-  )
+/** Per-bucket values for a tile's sparkline (conversion per bucket, empty when nothing closed). */
+function sparkData(key, series) {
+  if (key !== 'conversion') return series.map((row) => ({ v: row[key] }))
+  return series.map((row) => ({ v: row.sales + row.junk > 0 ? (row.sales / (row.sales + row.junk)) * 100 : null }))
 }
 
-/** The four headline numbers. They change with the selected date range. */
-export function KpiCards({ range }) {
-  const kpis = kpisByRange[range]
+/** New leads, calls, sales and conversion, each with its change and a small trend line. */
+export function KpiCards({ data }) {
   return (
-    <div className="flex flex-wrap gap-4">
-      {KPI_CARDS.map((card) => (
-        <KpiCard key={card.key} card={card} kpi={kpis[card.key]} trend={kpiTrends[card.key]} />
-      ))}
+    <div className="grid gap-4 sm:grid-cols-2">
+      {TILES.map((tile, index) => {
+        const kpi = data.kpis[tile.key]
+        const Icon = tile.icon
+        const isRate = tile.key === 'conversion'
+        return (
+          <section
+            key={tile.key}
+            aria-label={tile.label}
+            className="flex min-w-0 flex-col gap-3 rounded-section border border-line bg-surface px-5 pt-5 pb-3 shadow-card motion-safe:animate-card-in"
+            style={{ animationDelay: `${index * 60}ms` }}
+          >
+            <div className="flex items-center gap-2.5">
+              <span className={cn('flex size-9 flex-none items-center justify-center rounded-xl', tile.tint)}>
+                <Icon size={18} />
+              </span>
+              <h2 className="text-[0.875rem] font-semibold text-ink-2">{tile.label}</h2>
+            </div>
+            <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1.5">
+              <p className="text-[1.875rem] leading-none font-bold tracking-[-0.02em]">
+                {isRate && kpi.value === null ? (
+                  <span className="text-muted">–</span>
+                ) : (
+                  <AnimatedNumber
+                    value={kpi.value}
+                    from={0}
+                    decimals={isRate ? 1 : 0}
+                    format={(n) => (isRate ? `${n.toFixed(1)}%` : n.toLocaleString('en-IN'))}
+                  />
+                )}
+              </p>
+              <ChangePill change={changeOf(tile.key, kpi)} range={data.range.key} />
+            </div>
+            {isRate && (
+              <p className="-mt-1 text-xs text-muted">
+                {kpi.closed ? `Of ${kpi.closed.toLocaleString('en-IN')} leads closed as sale or junk` : 'No leads closed in this time'}
+              </p>
+            )}
+            <Sparkline data={sparkData(tile.key, data.series)} dataKey="v" color={tile.color} id={tile.key} />
+          </section>
+        )
+      })}
     </div>
   )
 }

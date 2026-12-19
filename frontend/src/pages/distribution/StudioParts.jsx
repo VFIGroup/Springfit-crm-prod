@@ -1,32 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { AnimatedNumber } from '../../components/ui/AnimatedNumber'
 import { cn } from '../../lib/cn'
 import { STATUS_INFO } from './distributionFormat'
-
-/** A number that counts smoothly to its new value (instantly with reduced motion). */
-export function AnimatedNumber({ value, format = (n) => n.toLocaleString('en-IN'), className }) {
-  const [shown, setShown] = useState(value)
-  const from = useRef(value)
-  useEffect(() => {
-    if (typeof value !== 'number') return undefined
-    const start = from.current
-    from.current = value
-    if (typeof start !== 'number' || start === value || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setShown(value)
-      return undefined
-    }
-    const began = performance.now()
-    let frame
-    const tick = (now) => {
-      const progress = Math.min(1, (now - began) / 700)
-      const eased = 1 - (1 - progress) ** 3
-      setShown(Math.round(start + (value - start) * eased))
-      if (progress < 1) frame = requestAnimationFrame(tick)
-    }
-    frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
-  }, [value])
-  return <span className={cn('tabular-nums', className)}>{typeof value === 'number' ? format(shown) : value}</span>
-}
 
 /** Glowing status dot: pulses while live. */
 export function StatusOrb({ status, size = 'md' }) {

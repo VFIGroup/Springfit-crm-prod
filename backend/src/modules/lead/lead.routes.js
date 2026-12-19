@@ -22,6 +22,7 @@ import {
   moveLeadsSchema,
   missedIvrSchema,
   personProfileSchema,
+  dashboardSchema,
   summarySchema,
   pickUpSchema,
   requestTransferSchema,
@@ -42,6 +43,8 @@ router.use(authenticate, requirePermission(PERMISSIONS.LEAD_VIEW));
 // Fixed paths first, so they aren't read as an :id
 router.get('/config', leadController.getConfig);
 router.get('/summary', validate(summarySchema), leadController.getSummary);
+// Lead dashboard: numbers, charts and short lists for a range and brand, within the viewer's scope.
+router.get('/dashboard', validate(dashboardSchema), leadController.dashboard);
 router.get('/transfer-targets', requirePermission(PERMISSIONS.LEAD_TRANSFER), leadController.transferTargets);
 router.get('/future-summary', validate(futureSummarySchema), leadController.getFutureSummary);
 router.get('/updates', validate(leadUpdatesSchema), leadController.getUpdates);

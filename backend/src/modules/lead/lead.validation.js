@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   CALL_OUTCOMES,
+  DASHBOARD_RANGES,
   IVR_CALL_RESULTS,
   JUNK_REASONS,
   LEAD_BRAND_KEYS,
@@ -311,6 +312,14 @@ export const summarySchema = {
 };
 
 /** A person's profile page, for the last week, month or year. */
+/** Lead dashboard: a time range and, optionally, one brand. */
+export const dashboardSchema = {
+  query: z.object({
+    range: z.enum(DASHBOARD_RANGES).default('7d'),
+    brand: z.enum(LEAD_BRAND_KEYS).optional(),
+  }),
+};
+
 export const personProfileSchema = {
   params: z.object({ userId: objectId('Person') }),
   query: z.object({ period: z.enum(['week', 'month', 'year']).default('week') }),

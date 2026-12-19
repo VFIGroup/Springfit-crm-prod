@@ -1,21 +1,23 @@
 import { cn } from '../../lib/cn'
 import { focusRing } from '../../lib/styles'
-import { BRANDS, RANGES } from '../../mocks/dashboard'
+import { RANGES } from './chartTheme'
 
-/** Brand chips: All brands / Springfit / Serta / Simmons Beautyrest. */
-export function BrandFilter({ value, onChange }) {
+
+/** Brand chips: All brands, then every brand from the lead config. */
+export function BrandFilter({ brands, value, onChange }) {
+  const options = [{ key: '', label: 'All brands' }, ...brands]
   return (
     <div role="group" aria-label="Brand" className="flex flex-wrap gap-2">
-      {BRANDS.map((brand) => {
-        const selected = brand.id === value
+      {options.map((brand) => {
+        const selected = brand.key === value
         return (
           <button
-            key={brand.id}
+            key={brand.key || 'all'}
             type="button"
             aria-pressed={selected}
-            onClick={() => onChange(brand.id)}
+            onClick={() => onChange(brand.key)}
             className={cn(
-              'h-11 cursor-pointer rounded-full border px-4.5 text-[0.84375rem] font-semibold transition-colors',
+              'h-10 cursor-pointer rounded-full border px-4 text-[0.8125rem] font-semibold transition-colors',
               focusRing,
               selected
                 ? 'border-accent/33 bg-accent-tint text-accent-ink'
@@ -30,14 +32,10 @@ export function BrandFilter({ value, onChange }) {
   )
 }
 
-/** Today / 7 days / 30 days switch. */
+/** Today / 7 / 30 / 90 days. */
 export function RangeSwitch({ value, onChange }) {
   return (
-    <div
-      role="group"
-      aria-label="Date range"
-      className="flex gap-1 rounded-control border border-line bg-surface p-1 shadow-xs"
-    >
+    <div role="group" aria-label="Date range" className="flex gap-1 rounded-control border border-line bg-surface p-1 shadow-xs">
       {RANGES.map((range) => {
         const selected = range.id === value
         return (
@@ -47,7 +45,7 @@ export function RangeSwitch({ value, onChange }) {
             aria-pressed={selected}
             onClick={() => onChange(range.id)}
             className={cn(
-              'h-10 cursor-pointer rounded-[10px] px-4 text-[0.84375rem] font-semibold transition-colors',
+              'h-9 cursor-pointer rounded-[10px] px-3.5 text-[0.8125rem] font-semibold whitespace-nowrap transition-colors',
               focusRing,
               selected ? 'bg-accent text-white' : 'text-ink-3 hover:text-ink',
             )}

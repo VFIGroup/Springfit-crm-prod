@@ -227,3 +227,6 @@ export const LEAD_LIMITS = Object.freeze({
   sourceRef: 512,
   bulkIds: 100,
 });
+
+/** Time ranges on the Lead dashboard (modules/lead/lead-dashboard.service.js). */
+export const DASHBOARD_RANGES = Object.freeze(['today', '7d', '30d', '90d']);
