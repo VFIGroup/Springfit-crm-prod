@@ -49,29 +49,64 @@ export function SpeakerIcon({ muted, ...props }) {
   )
 }
 
+/** A four-point sparkle with softly curved sides, centred on (x, y), `r` from centre to tip. */
+function sparkle(x, y, r) {
+  const c = r * 0.13 // how far the sides bow out: small = sharp, thin tips
+  return [
+    `M${x} ${y - r}`,
+    `Q${x + c} ${y - c} ${x + r} ${y}`,
+    `Q${x + c} ${y + c} ${x} ${y + r}`,
+    `Q${x - c} ${y + c} ${x - r} ${y}`,
+    `Q${x - c} ${y - c} ${x} ${y - r}Z`,
+  ].join('')
+}
+
 /**
- * Orbi's mark: a small planet with a ring and a spark, in the theme's accent colour. Decorative:
- * the name is always written next to it or in the button's label.
+ * Orbi's logo: three sparkles (one large, one medium, one tiny) in one coral → pink → violet
+ * gradient. `animated` makes the small ones twinkle gently (never with reduced motion).
  */
-export function OrbiMark({ size = 32, className }) {
-  const gradient = useId()
+export function OrbiSparkles({ size = 24, animated = false, className }) {
+  const id = useId()
+  const twinkle = animated ? 'motion-safe:animate-orbi-twinkle' : ''
+  return (
+    <svg viewBox="0 0 32 32" width={size} height={size} fill="none" aria-hidden="true" className={className}>
+      <defs>
+        {/* Each star gets the whole blend, top-left coral to bottom-right violet. */}
+        <linearGradient id={`${id}-fill`} x1="0.25" y1="0" x2="0.75" y2="1">
+          <stop offset="0.2" style={{ stopColor: 'var(--color-orbi-1)' }} />
+          <stop offset="0.5" style={{ stopColor: 'var(--color-orbi-2)' }} />
+          <stop offset="0.8" style={{ stopColor: 'var(--color-orbi-3)' }} />
+        </linearGradient>
+      </defs>
+      <path d={sparkle(19.5, 12.5, 11.5)} fill={`url(#${id}-fill)`} />
+      <g className={twinkle} style={{ transformOrigin: '8.5px 22.5px', transformBox: 'view-box' }}>
+        <path d={sparkle(8.5, 22.5, 5.6)} fill={`url(#${id}-fill)`} />
+      </g>
+      <g className={twinkle} style={{ transformOrigin: '4.2px 14.6px', transformBox: 'view-box', animationDelay: '1.1s' }}>
+        <path d={sparkle(4.2, 14.6, 1.9)} fill={`url(#${id}-fill)`} />
+      </g>
+    </svg>
+  )
+}
+
+/**
+ * Orbi's mark: the sparkles on a frosted-glass disc (white glass on light themes, dark glass on
+ * dark ones, since it is the theme's surface colour). Decorative: the name is always written next to it
+ * or in the button's label.
+ */
+export function OrbiMark({ size = 32, animated = false, className }) {
   return (
     <span
       aria-hidden="true"
-      className={cn('grid flex-none place-items-center rounded-full bg-accent text-white shadow-accent', className)} // theme-ok: on the accent fill
+      className={cn(
+        'relative grid flex-none place-items-center overflow-hidden rounded-full border border-line/70 bg-surface/75 shadow-[0_4px_14px_-6px_rgb(124_92_255/0.45)] backdrop-blur-xl',
+        className,
+      )}
       style={{ width: size, height: size }}
     >
-      <svg viewBox="0 0 32 32" width={size * 0.72} height={size * 0.72} fill="none">
-        <defs>
-          <radialGradient id={gradient} cx="38%" cy="32%" r="70%">
-            <stop offset="0%" stopColor="currentColor" stopOpacity="1" />
-            <stop offset="100%" stopColor="currentColor" stopOpacity="0.55" />
-          </radialGradient>
-        </defs>
-        <circle cx="15" cy="17" r="7.2" fill={`url(#${gradient})`} />
-        <ellipse cx="15" cy="17" rx="13" ry="4.2" transform="rotate(-18 15 17)" stroke="currentColor" strokeWidth="1.6" strokeOpacity="0.85" />
-        <path d="M25.5 3.5l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z" fill="currentColor" />
-      </svg>
+      {/* A soft colour glow inside the glass. */}
+      <span className="absolute -inset-1/4 bg-[radial-gradient(circle_at_30%_25%,var(--color-orbi-1),transparent_55%),radial-gradient(circle_at_75%_80%,var(--color-orbi-3),transparent_55%)] opacity-15" />
+      <OrbiSparkles size={size * 0.68} animated={animated} className="relative" />
     </span>
   )
 }

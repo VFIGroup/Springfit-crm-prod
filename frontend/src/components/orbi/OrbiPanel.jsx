@@ -97,7 +97,7 @@ function Suggestions({ leads, onAsk, onPrefill }) {
           type="button"
           onClick={() => (item.prefill ? onPrefill(item.prefill) : onAsk(item.ask))}
           className={cn(
-            'rounded-full border border-line bg-surface px-3 py-1.5 text-left text-[0.8125rem] font-medium text-ink-2 transition-colors hover:border-accent/40 hover:bg-accent-tint hover:text-accent-ink',
+            'rounded-full border border-line/70 bg-surface/70 px-3 py-1.5 backdrop-blur text-left text-[0.8125rem] font-medium text-ink-2 transition-colors hover:border-accent/40 hover:bg-accent-tint hover:text-accent-ink',
             focusRing,
           )}
         >
@@ -112,10 +112,10 @@ function Thinking() {
   return (
     <div className="flex items-center gap-2 text-[0.8125rem] text-muted" role="status">
       <span className="flex gap-1" aria-hidden="true">
-        {[0, 1, 2].map((dot) => (
+        {['bg-orbi-1', 'bg-orbi-2', 'bg-orbi-3'].map((colour, dot) => (
           <span
             key={dot}
-            className="size-1.5 rounded-full bg-accent motion-safe:animate-bounce"
+            className={cn('size-1.5 rounded-full motion-safe:animate-bounce', colour)}
             style={{ animationDelay: `${dot * 140}ms` }}
           />
         ))}
@@ -244,15 +244,23 @@ export function OrbiPanel({ open, onClose, status }) {
       hidden={!open}
       onKeyDown={onKeyDown}
       className={cn(
-        'fixed z-40 flex-col overflow-hidden bg-page shadow-card',
+        // Frosted glass: the page shows through, blurred. (The theme's surface colour, so it is white
+        // glass on light themes and dark glass on dark ones.)
+        'fixed z-40 isolate flex-col overflow-hidden bg-surface/80 shadow-[0_24px_60px_-20px_rgb(40_20_90/0.35)] backdrop-blur-2xl backdrop-saturate-150',
         open ? 'flex' : 'hidden',
         // Phones: the whole screen. Larger screens: a window at the bottom right.
-        'inset-0 sm:inset-auto sm:right-5 sm:bottom-24 sm:h-[min(40rem,calc(100dvh-8rem))] sm:w-[26rem] sm:rounded-2xl sm:border sm:border-line',
+        'inset-0 sm:inset-auto sm:right-5 sm:bottom-24 sm:h-[min(40rem,calc(100dvh-8rem))] sm:w-[26rem] sm:rounded-3xl sm:border sm:border-line/70',
         'motion-safe:animate-card-in',
       )}
     >
-      <header className="flex flex-none items-center gap-3 border-b border-line bg-surface px-4 py-3">
-        <OrbiMark size={36} />
+      {/* Soft colour glows behind the glass, drifting slowly. Decorative. */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+        <span className="absolute -top-24 -right-20 size-72 rounded-full bg-orbi-2/20 blur-3xl motion-safe:animate-orbi-drift" />
+        <span className="absolute -bottom-28 -left-24 size-80 rounded-full bg-orbi-3/20 blur-3xl motion-safe:animate-orbi-drift [animation-delay:-7s]" />
+        <span className="absolute top-1/3 left-1/3 size-48 rounded-full bg-orbi-1/10 blur-3xl" />
+      </div>
+      <header className="flex flex-none items-center gap-3 border-b border-line/50 bg-surface/40 px-4 py-3">
+        <OrbiMark size={38} animated />
         <div className="min-w-0 flex-1">
           <h2 id={titleId} className="text-[0.9375rem] leading-tight font-bold text-ink">
             Orbi
@@ -304,14 +312,14 @@ export function OrbiPanel({ open, onClose, status }) {
 
       <div ref={listRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4" aria-live="polite">
         {messages.length === 0 && (
-          <div className="flex flex-col gap-4 pt-2">
-            <div className="flex items-start gap-3">
-              <OrbiMark size={32} />
-              <div className="rounded-2xl rounded-tl-md bg-surface px-3.5 py-2.5 text-[0.875rem] text-ink shadow-xs">
-                <p className="font-semibold">Hi {firstName}, how can I help?</p>
-                <p className="mt-1 text-[0.8125rem] text-ink-2">
-                  Ask me about your leads, find a colleague, write a message, or ask how to do something in the CRM.
-                  {mic.canListen && ' You can also tap the mic and speak.'}
+          <div className="flex flex-col gap-5 pt-4">
+            <div className="flex flex-col items-center gap-3 text-center">
+              <OrbiMark size={72} animated />
+              <div>
+                <p className="text-lg font-bold text-ink">Hi {firstName}, how can I help?</p>
+                <p className="mx-auto mt-1 max-w-72 text-[0.8125rem] text-ink-2">
+                  Ask about your leads, find a colleague, write a message, or ask how to do something in the CRM.
+                  {mic.canListen && ' Tap the mic to speak.'}
                 </p>
               </div>
             </div>
@@ -322,7 +330,7 @@ export function OrbiPanel({ open, onClose, status }) {
         {messages.map((message) =>
           message.role === 'user' ? (
             <div key={message.id} className="flex justify-end">
-              <p className="max-w-[85%] rounded-2xl rounded-br-md bg-accent px-3.5 py-2 text-[0.875rem] whitespace-pre-wrap text-white">
+              <p className="max-w-[85%] rounded-2xl rounded-br-md bg-accent px-3.5 py-2 text-[0.875rem] whitespace-pre-wrap text-white shadow-accent">
                 {message.text}
               </p>
             </div>
@@ -331,7 +339,7 @@ export function OrbiPanel({ open, onClose, status }) {
               <OrbiMark size={28} />
               <div className="flex min-w-0 flex-1 flex-col gap-2">
                 {message.error ? (
-                  <div className="rounded-2xl rounded-tl-md border border-rose/40 bg-surface px-3.5 py-2.5 text-[0.8125rem] text-ink">
+                  <div className="rounded-2xl rounded-tl-md border border-rose/40 bg-surface/85 px-3.5 py-2.5 text-[0.8125rem] text-ink backdrop-blur">
                     <p>{message.error}</p>
                     {message.retry && (
                       <button
@@ -344,7 +352,7 @@ export function OrbiPanel({ open, onClose, status }) {
                     )}
                   </div>
                 ) : (
-                  <div className="self-start rounded-2xl rounded-tl-md bg-surface px-3.5 py-2.5 text-[0.875rem] leading-relaxed text-ink-2 shadow-xs">
+                  <div className="self-start rounded-2xl rounded-tl-md border border-line/60 bg-surface/85 px-3.5 py-2.5 text-[0.875rem] leading-relaxed text-ink-2 shadow-[0_2px_10px_-6px_rgb(40_20_90/0.25)] backdrop-blur">
                     <OrbiText text={message.text} />
                   </div>
                 )}
@@ -365,7 +373,7 @@ export function OrbiPanel({ open, onClose, status }) {
       </div>
 
       <form
-        className="flex-none border-t border-line bg-surface px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        className="flex-none border-t border-line/50 bg-surface/50 px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         onSubmit={(event) => {
           event.preventDefault()
           send(draft)
@@ -394,7 +402,7 @@ export function OrbiPanel({ open, onClose, status }) {
             rows={1}
             maxLength={2000}
             placeholder={mic.listening ? 'Listening…' : 'Ask Orbi anything…'}
-            className="max-h-32 min-h-11 flex-1 resize-none rounded-xl border border-field-line bg-field px-3.5 py-2.5 text-[0.875rem] text-ink outline-none [field-sizing:content] placeholder:text-muted focus:border-focus focus:bg-surface focus:ring-3 focus:ring-focus-ring"
+            className="max-h-32 min-h-11 flex-1 resize-none rounded-2xl border border-field-line bg-field/80 px-3.5 py-2.5 text-[0.875rem] text-ink outline-none [field-sizing:content] placeholder:text-muted focus:border-focus focus:bg-surface focus:ring-3 focus:ring-focus-ring"
           />
           {mic.canListen && (
             <div className="flex flex-none flex-col items-center gap-1">

@@ -94,15 +94,20 @@ export function OrbiLauncher() {
           focusRing,
         )}
       >
-        {!seen && !open && (
-          <span aria-hidden="true" className="absolute inset-0 rounded-full bg-accent/40 motion-safe:animate-ping" />
-        )}
+        {/* A soft brand-coloured halo; it pulses until the first time Orbi is opened. */}
+        <span
+          aria-hidden="true"
+          className={cn(
+            'absolute -inset-1 rounded-full bg-[conic-gradient(from_200deg,var(--color-orbi-1),var(--color-orbi-2),var(--color-orbi-3),var(--color-orbi-1))] opacity-35 blur-md transition-opacity group-hover:opacity-60',
+            !seen && !open && 'motion-safe:animate-pulse',
+          )}
+        />
         {open ? (
-          <span className="grid size-14 place-items-center rounded-full bg-ink text-surface shadow-card">
+          <span className="relative grid size-14 place-items-center rounded-full border border-line/70 bg-surface/80 text-ink shadow-card backdrop-blur-xl">
             <CloseIcon size={22} />
           </span>
         ) : (
-          <OrbiMark size={56} className="relative ring-4 ring-accent/15" />
+          <OrbiMark size={56} animated className="relative shadow-[0_10px_28px_-10px_rgb(124_92_255/0.6)]" />
         )}
         <span className="sr-only">{open ? 'Close Orbi' : 'Ask Orbi, your CRM helper'}</span>
       </button>

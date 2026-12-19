@@ -64,6 +64,11 @@
   --color-chart-3: #0F9A8C;
   --color-chart-4: #9A6FE0;
   --color-chart-5: #D65C93;
+
+  /* Orbi's brand gradient (its logo and glow): fixed like a logo, the same in every theme. */
+  --color-orbi-1: #FF7A59;
+  --color-orbi-2: #F2428F;
+  --color-orbi-3: #7C5CFF;
   /* WhatsApp chats: wall, bubbles (in = customer, out = us), ticks, unread badge */
   --color-chat-wall: #EFEAE2;  --color-chat-pattern: #E3DCD2;
   --color-bubble-in: #FFFFFF;  --color-bubble-out: #D9FDD3;
@@ -125,6 +130,9 @@ Common patterns
   --animate-deplete: deplete 30s linear forwards;
   --animate-spin-slow: ring-spin 28s linear infinite;
   --animate-dash-flow: dash-flow 1.6s linear infinite;
+  /* Orbi: the logo's slow shimmer and the window's drifting colour glow. */
+  --animate-orbi-twinkle: orbi-twinkle 3.2s ease-in-out infinite;
+  --animate-orbi-drift: orbi-drift 14s ease-in-out infinite alternate;
 
   /* Distribution console: the router's dotted ring turns, connectors "flow" while live. */
   @keyframes ring-spin {
@@ -147,6 +155,14 @@ Common patterns
   @keyframes deplete {
     from { stroke-dashoffset: 0; }
     to { stroke-dashoffset: 56.5; }
+  }
+  @keyframes orbi-twinkle {
+    0%, 100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    50% { transform: scale(0.82) rotate(12deg); opacity: 0.75; }
+  }
+  @keyframes orbi-drift {
+    from { transform: translate(0, 0) scale(1); }
+    to { transform: translate(-18%, 14%) scale(1.15); }
   }
   /* "Live" dot halo */
   @keyframes ping-soft {

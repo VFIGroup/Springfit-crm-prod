@@ -64,6 +64,8 @@ Written for staff, not developers. Each section starts with `## key | Title | wo
 
 ## Screen (`frontend/src/components/orbi/`)
 
+- **Look:** frosted glass. The window, answer cards and chips use the theme's surface colour with transparency and backdrop blur, so they are white glass on light themes and dark glass on dark ones. Soft colour glows drift slowly behind the window; they stop when the person has reduced motion on.
+  - **The logo** (`OrbiSparkles` and `OrbiMark` in `OrbiIcons.jsx`) is three four-point sparkles: one large, one medium and one tiny. They use a coral → pink → violet gradient (`--color-orbi-1/2/3` in `index.css`). These colours are fixed like a logo, so they look the same in every theme. The small sparkles twinkle.
 - **`OrbiLauncher.jsx`** is mounted once in `AppLayout`, outside `<main>`.
   - It shows only when `/orbi/status` says Orbi is on and the AI key is set.
   - Ctrl/⌘+J opens and closes it, except while a modal dialog is open.
@@ -119,3 +121,4 @@ Morning briefing, "summarise this lead" on a lead's page, logging a call or chan
 ## Changes
 
 - 2026-12-19: Orbi added: floating button and window, lead counts and charts, lists, my day, people, message drafts (sent only by the person), CRM help, voice in and out, Developer switch and daily limit, cost on Usage and credit.
+- 2026-12-19: New look: a sparkle logo in coral, pink and violet; a frosted-glass window, button and cards with soft drifting colour glows.

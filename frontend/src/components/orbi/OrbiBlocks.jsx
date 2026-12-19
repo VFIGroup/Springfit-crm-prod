@@ -24,7 +24,8 @@ const ist = (options) => new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolk
 const shortMoment = ist({ day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 const moment = (date) => (date ? shortMoment.format(new Date(date)) : '')
 
-const box = 'rounded-xl border border-line bg-surface'
+// Frosted cards, like the window they sit in.
+const box = 'rounded-2xl border border-line/60 bg-surface/85 backdrop-blur'
 
 function StatBlock({ block }) {
   return (
