@@ -1,0 +1,121 @@
+# Orbi, the CRM helper
+
+The round button at the bottom right of every page. It opens a window where anyone signed in can ask, by typing or by voice:
+
+- **Data questions:** "how many leads came in today?", "Amore leads this week by day", "list my follow-ups". Orbi answers in a sentence or two and shows the number, a chart or a list, with an **Open in Leads** button that opens the same list on the Leads page.
+- **People:** "who is in the Amore team?"
+- **Messages:** "tell Neha the meeting moved to 4". Orbi shows an editable draft, which is sent only when the person presses **Send**.
+- **How to use the CRM:** "how do I transfer a lead?", answered from a staff guide.
+- **My day:** overdue and today's call-backs, fresh leads waiting, today's arrivals.
+
+Read this before changing the module, and update it (including "Changes") in the same commit.
+
+## Who uses it
+
+Everyone who is signed in. There is no permission for Orbi itself. Each tool checks the person's own permissions and scope:
+
+- **Lead tools** need `lead.view`, and go through `buildLeadFilter` (which starts with `leadScopeFilter`). A sales exec gets their own leads, a team lead their team's, and so on. People without lead access get no lead tools, and Orbi is told so.
+- **People** (`find_people`, and recipients in `draft_message`) are the same colleagues Messages already lists to everyone: active users with name, team, role and job title. No phone numbers or emails.
+- **Settings** (Developer, `ai.manage`): WhatsApp → AI assistant → Settings → "Orbi, the CRM helper": a switch for everyone, and questions per person per day (default 200).
+
+## Safety rules
+
+- **Orbi never acts.** Every tool only reads. A message is a `draft` block: the browser sends it with the normal Messages API (`POST /chat/conversations/direct`, then `/messages` with a `clientId`, so a retry never sends it twice), and only when the person clicks Send.
+- **No contact details reach the AI or the screen.** Lead rows carry name, brand, status, owner and times only.
+- **No conversation text is stored on the server.** The browser keeps the conversation in `localStorage` (`vfi.orbi.<userId>`, the last 30 messages; signing out removes every `vfi.orbi.*` key). The server records one `WhatsAppAiRun` per question with `kind: 'orbi'`: person, model, tokens, cost, tools used and errors. It does not record the question or the answer.
+- **Numbers come from the database, not the AI.** Tools return `{ forModel, blocks }`. The blocks (stat, stats, chart, leads, people, draft, link) go to the browser as they are, and the AI only writes a short sentence. The rules say "never invent numbers; use the tools".
+- Text in tool results and earlier messages is treated as data (prompt-injection rule in the instructions).
+
+## Cost (Claude Haiku 5.5)
+
+- **Always `claude-haiku-5-5`** (`ORBI` in `constants/ai.js`), at `effort: 'low'`, with at most 1,000 output tokens and 4 tool rounds.
+- **The instructions and tools are the same for everyone,** so they can be cached. Who is asking, their scope, the India date and time, and the page they are on go in a trailing `system` note.
+- **Only the last 6 messages are sent** (`trimHistory`: starts with the user, roles alternate). Lists send at most 20 rows. The help guide is a tool, read only when needed.
+- **Limits:** the daily limit counts that person's `orbi` runs since India midnight. There are also 12 questions a minute per person (in memory).
+- A question costs about $0.0005 (₹0.04). Runs show on **Usage and credit** as "Orbi (CRM helper)" (brand "No brand (Orbi)") and count toward the estimated credit. The WhatsApp model comparison (`aiStats`) leaves them out.
+
+## Tools (`backend/src/modules/orbi/orbi.tools.js`)
+
+| Tool | What it does |
+|---|---|
+| `lead_report` | Counts leads for filters, optionally grouped by time (hours for one day, days up to 92, then months, all India time), source, brand, status, owner or team (top 12 + Others). Returns a stat, a chart and a link. |
+| `list_leads` | Up to 20 leads (name, brand, status, owner, received, call-back) and a "See all N in Leads" link. |
+| `my_day` | Overdue and later-today call-backs for the person's own leads, the "waiting" number from `getSummary`, today's arrivals in scope, and the next 8 call-backs. |
+| `find_people` | Active colleagues by name, team name, or brand (that brand's teams), up to 30. |
+| `draft_message` | Finds one recipient (an exact name wins; if several match, a list to choose from and the AI asks). Returns a draft. Never sends. |
+| `crm_help` | One or two sections of `orbi-help.md`. |
+
+**Lead filters** are shared by the lead tools: `range` (today, yesterday, 7d, 30d, 90d, this_month, last_month, all), or `from`/`to` days; `brand`, `source`, `status` (lists); `view` (mine, unassigned, fresh, followups, future, reenquired); `owner` (a name or "me"); `team` (a name). A name that matches several people or teams comes back as a question.
+
+**The "Open in Leads" link** uses the Leads page's own URL filters (`view`, `brand`, `source`, `status`, `owner`, `team`, `range`). Preset ranges keep their names. Other periods are sent as `fromISO~toISO`, so the page shows exactly the leads that were counted. Like the Leads page, everything except the History view leaves History leads out.
+
+## The help guide (`backend/src/modules/orbi/orbi-help.md`)
+
+Written for staff, not developers. Each section starts with `## key | Title | words people use`, and the keys become the `crm_help` tool's topics. Use the button names exactly as they appear on screen. **When a screen changes, update its section here.**
+
+## Voice (browser only, free)
+
+`frontend/src/components/orbi/useSpeech.js` uses the Web Speech API:
+
+- **Speaking a question** uses `SpeechRecognition` / `webkitSpeechRecognition`, in English or Hindi (`en-IN` / `hi-IN`, chosen under the box). It works in Chrome, Edge, Safari and Android Chrome. Firefox has no speech recognition, so the mic is hidden there. The question is sent when the person stops talking.
+  - In Chrome the audio goes to Google's speech service to become text. No audio reaches the CRM.
+- **Hearing answers** uses `speechSynthesis`. It is off by default; the speaker button in the header turns it on. The choice is remembered in `vfi.orbiPrefs`.
+- **Upgrade path** if Hinglish recognition is weak: a paid speech-to-text service behind the same hook.
+
+## Screen (`frontend/src/components/orbi/`)
+
+- **`OrbiLauncher.jsx`** is mounted once in `AppLayout`, outside `<main>`.
+  - It shows only when `/orbi/status` says Orbi is on and the AI key is set.
+  - Ctrl/⌘+J opens and closes it, except while a modal dialog is open.
+  - A one-time pulse marks the first visit (`vfi.orbiSeen`).
+  - **Raised on pages with something at the bottom edge** (`RAISED`): the message boxes in Messages and the WhatsApp inbox, and the sticky Save or Submit bars on AI settings, beat plans, travel plans and customer import, plus the ticket pages' bottom bar on phones. A new page with a bottom bar needs an entry here.
+- **`OrbiPanel.jsx`** is a non-modal window (`role="dialog"`, `aria-modal="false"`): 26rem wide at the bottom right, or the whole screen on phones.
+  - It contains the greeting, suggestion chips (the lead ones only for people with lead access), the conversation, the input with mic and Send, the voice language, and "New chat".
+  - Escape closes it. On phones, following a link closes it too.
+  - It stays mounted while closed, so an answer that arrives after closing is not lost.
+- **`OrbiBlocks.jsx`** draws the blocks:
+  - The charts use Recharts with the dashboard's `chartTheme` colours and motion, and each has a hidden table for screen readers.
+  - Lead rows open `/leads?lead=<id>`.
+  - The draft card has Send and Cancel; once sent it shows "Sent" with "Open chat".
+
+## API
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/orbi/status` | `{ enabled, available, reason: null \| 'off' \| 'not_set_up', dailyLimit, left, leads }` |
+| POST | `/orbi/ask` | `{ messages: [{ role: user\|assistant, text }] (1–40; last 6 used), page? }` → `{ text, blocks, usage: { tokensIn, tokensOut, costInr } }`. Errors: 403 `ORBI_OFF`, 429 `ORBI_DAILY_LIMIT` / `ORBI_RATE_LIMIT`, 503 `AI_NOT_SET_UP` / provider problems. |
+
+Settings go through the existing `PATCH /whatsapp/ai/settings` (`orbiEnabled`, `orbiDailyLimit`).
+
+## Code
+
+- `backend/src/modules/orbi/orbi.routes.js`, `orbi.service.js` (instructions, history, limits, recording), `orbi.tools.js`, `orbi-help.md`.
+- `backend/src/modules/whatsapp/ai/ai.providers.js`: `run()` takes optional `maxTokens` and `effort`. The WhatsApp defaults (4,000 tokens, low effort) are unchanged.
+- `ai.model.js`: `kind: 'orbi'` (no brand), `orbiEnabled`, `orbiDailyLimit`. `ai.service.js`: `orbiSettings()`. `ai.usage.js`: the Orbi purpose.
+- `frontend/src/api/orbi.js`, `frontend/src/components/orbi/*`, the settings card in `pages/whatsapp/WhatsAppAiPage.jsx`, and `forgetOrbiChats()` in `auth/AuthProvider.jsx`.
+
+## Tests
+
+`backend/tests/orbi.test.js` uses a fake AI that calls tools. It covers:
+
+- The model, effort, output cap and the trailing note.
+- Counts within scope (exec, team lead, admin), with charts and links that match the Leads filters.
+- Owner and status filters, and an ambiguous name.
+- Lists without phone numbers or emails.
+- My day.
+- People by brand.
+- A draft that sends nothing, and the "who did you mean" list.
+- The help guide.
+- No lead tools for field staff.
+- Usage recorded without text, and shown on Usage and credit.
+- The daily limit, the off switch, and that only Developers change them.
+- Bad input.
+- `trimHistory` and the India-time periods.
+
+## Ideas for later
+
+Morning briefing, "summarise this lead" on a lead's page, logging a call or changing a status by voice (confirmed on screen), follow-up reminders, WhatsApp reply drafts for customers, nearest store for a pincode, manager summaries, assigning by instruction, warranty lookups, exporting a filtered list.
+
+## Changes
+
+- 2026-12-19: Orbi added: floating button and window, lead counts and charts, lists, my day, people, message drafts (sent only by the person), CRM help, voice in and out, Developer switch and daily limit, cost on Usage and credit.

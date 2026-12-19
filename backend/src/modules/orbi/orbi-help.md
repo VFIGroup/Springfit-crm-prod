@@ -1,0 +1,115 @@
+<!--
+How to use the CRM, for staff. Orbi answers "how do I…" questions from this file (its crm_help tool
+reads one or two sections at a time). Each section starts with "## key | Title | words people use".
+Keep it short and plain, use the button names exactly as they appear on screen, and say who can do
+what. Update it when a screen changes (docs/orbi.md).
+-->
+
+## leads | Finding and opening leads | leads list, search, filter, tabs, mine, unassigned, open a lead
+
+- **Leads** in the left menu lists the leads you can see: your own if you are a sales executive, your team's or region's if you lead one.
+- Tabs across the top: **All leads**, **Mine**, **Unassigned**, **Fresh**, **Follow-ups**, **Future**, **Re-enquired**, and **History** (old imported leads).
+- Filters: source, brand, lead type, status, owner, team and the date received ("Any time", "Today", "Last 7 days", or your own dates).
+- Search finds a lead by the start of a name, or by a full phone number. Press ⌘K / Ctrl+K anywhere to jump to the search box in the top bar.
+- Click a lead to open it on the right: enquiry details, progress, WhatsApp chat and timeline.
+
+## statuses | Lead statuses | status, fresh, follow up, interested, future, re-enquired, sale, junk, close a lead
+
+- **Fresh**: new enquiry, not worked yet.
+- **Follow up**: call back later (needs a call-back date).
+- **Interested**: wants to buy.
+- **Future**: buying later (needs a date).
+- **Re-enquired**: the person enquired again.
+- **Sale**: order won, the lead is closed.
+- **Junk**: closed, with a reason: did not enquire, budget issue, long-time mattress, not reachable (6 calls), or other (with a note).
+- To change it, open the lead and press **Change status** (needs permission to update leads).
+
+## calls | Logging a call | log call, call, called, not answered, busy, outcome
+
+- Open the lead and press **Log call**.
+- Pick what happened: Connected, Not answered, Busy, Switched off / not reachable, or Wrong number. You can change the status and set a call-back time in the same step, then **Save call**.
+- Calls you log count on the Dashboard and in your performance.
+
+## followups | Follow-ups and call-backs | follow up, call back, reminder, due, overdue
+
+- When you set **Follow up** or **Future**, you choose the date and time to call back.
+- The **Follow-ups** tab in Leads shows call-backs due today and overdue, most overdue first. The Dashboard shows them too.
+- Ask Orbi "what's on my day?" to see what is due and overdue.
+
+## add-lead | Adding a lead by hand | add lead, new lead, create lead, manual lead
+
+- Press **Add lead** on the Leads page or the Dashboard (needs permission to add leads).
+- Fill in the name, phone, brand and what they are interested in. If the phone already has an open lead for that brand, the CRM adds it to that lead instead of making a duplicate.
+
+## assign | Assigning leads | assign, reassign, give lead, owner, distribution, round robin, unassigned
+
+- People who can assign leads (team leads, managers, admins) open a lead and press **Assign**, or tick several leads in the list and use the bar at the bottom.
+- New leads are shared out automatically by **Distribution** (round robin within each brand team) when it is switched on. Leads waiting for an owner are in the **Unassigned** tab.
+
+## transfer | Transferring a lead to a teammate | transfer, hand over, give to colleague, accept transfer
+
+- Open the lead and press **Transfer**, pick a teammate and add a note if you like.
+- The teammate must **accept** it (they get a notification). Until then the lead stays yours, and you can cancel the request.
+
+## dashboard | The Dashboard | dashboard, numbers, charts, conversion, report
+
+- **Dashboard** shows new leads, calls, sales and conversion for today, 7, 30 or 90 days, with charts by day, source and brand, your follow-ups and the latest leads.
+- Pick a brand at the top to see just that brand. Numbers are limited to what you can see.
+
+## whatsapp | WhatsApp chats | whatsapp, chat with customer, reply, template, 24 hours
+
+- WhatsApp messages from customers become leads automatically, for the brand number they wrote to.
+- Open a lead and use its **WhatsApp** section, or **WhatsApp** in the menu for all your chats.
+- You can send free text and files only within 24 hours of the customer's last message. After that, only an approved template can be sent.
+- Reading the chat needs permission to view the lead; replying needs permission to update it.
+
+## messages | Messages (staff chat) | message colleague, chat, group, send message, staff chat
+
+- **Messages** in the top bar is the chat for staff: direct chats and groups (3 to 100 people).
+- You can reply, react, send photos and PDFs (up to 5, 4 MB each), edit your message for 24 hours, delete it, pin, mute and search.
+- ✨ in the message box fixes or improves what you typed before you send it.
+- You can also ask Orbi to write a message for you: Orbi shows it, and it is sent only when you press Send.
+
+## notifications | Notifications | notification, bell, alerts, unread
+
+- The bell in the top bar shows leads given to you, transfer requests and other alerts (visits, tickets, WhatsApp). Click one to open what it is about.
+
+## account | Your account, password and theme | password, change password, theme, dark mode, sign out, profile, appearance
+
+- Click your name at the top right to open your account.
+- **Appearance** changes the theme (light and dark styles).
+- **Change password**, and **Sign out of all devices** if you think someone else used your account.
+- **My performance** shows your own numbers.
+- You can also sign in with a 6-digit code sent to your email instead of your password ("Sign in with an email code" on the login page).
+
+## ivr | IVR desk (phone calls) | ivr, phone call lead, missed call, call desk
+
+- Leads from phone calls (IVR) go to the **IVR desk** first. The desk team works them and hands them over to sales; then they show in Leads like any other lead.
+- The **Missed IVR** tab lists missed calls to call back.
+
+## visits | Field visits and My day | field visit, my day, check in, dealer visit, beat plan, travel plan, team map
+
+- Field executives start on **My day**: start the day, check in at a shop with a live photo (location is recorded), write feedback, then check out. One open visit at a time, today's visits only.
+- **Add a shop** in My day adds a new dealer where you stand.
+- Managers see **Visits**, **Team map**, **Dealers** and **Beat plans** for their scope, schedule visits and approve beat plans. Travel plans can be uploaded from Excel.
+
+## dealers | Dealers and stores | dealer, store, shop, retailer, partner
+
+- **Dealers** lists the shops and their assigned executives (within your scope). People who manage visits can add, edit and import dealers.
+
+## tickets | Service tickets | ticket, complaint, service, warranty claim, pick-up, close ticket
+
+- **Tickets** is for complaints and service. Log one with **New ticket**: who it is from, the phone, the product and the nature of the complaint.
+- Stages: New, In Progress, Assigned, Visited, Follow Up, Reopened; waiting stages (Packed Images Pending, Pending from customer) pause the time limit; pick-up stages; and Closed (with an outcome).
+- People who work tickets take tickets from their team's queue; service managers assign them and see every ticket in their scope.
+
+## customers | Customers, warranties and products | customer, warranty, product, register warranty, order
+
+- **Customers**, **Warranties** and **Products** are under Account management. Contact details are hidden unless you are allowed to see them.
+- People who work service can add customers and register warranties. Online orders from the brand websites come in automatically.
+
+## orbi | About Orbi | orbi, what can you do, help, voice, mic, speak
+
+- Orbi answers questions about your leads (counts, lists and charts, with a link to the same list in Leads), finds colleagues, writes messages for you to check and send, and explains how to use the CRM.
+- Orbi only sees what you can see, never phone numbers or emails, and never sends anything by itself.
+- Tap the mic to speak (Chrome, Edge, Safari and Android), and the speaker button to hear answers read out.

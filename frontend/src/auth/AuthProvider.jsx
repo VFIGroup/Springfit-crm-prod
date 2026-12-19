@@ -5,6 +5,15 @@ import { queryClient } from '../lib/queryClient'
 import { AuthContext } from './AuthContext'
 
 const NO_PERMISSIONS = new Set()
+
+/** Orbi's conversations are kept in this browser (components/orbi); signing out removes them. */
+function forgetOrbiChats() {
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('vfi.orbi.')) localStorage.removeItem(key)
+  } catch {
+    // storage blocked: nothing was kept
+  }
+}
 const SIGNED_OUT = { status: 'unauthenticated', user: null, permissions: NO_PERMISSIONS, signedInWith: null }
 
 /** Holds who is signed in. Wrap the app in it once (see main.jsx). */
@@ -30,6 +39,7 @@ export function AuthProvider({ children }) {
     signedInUserId.current = null
     setAccessToken(null)
     queryClient.clear()
+    forgetOrbiChats()
     setSession(SIGNED_OUT)
   }, [])
 

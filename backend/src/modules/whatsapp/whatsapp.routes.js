@@ -87,6 +87,9 @@ const schemas = {
         maxRepliesPerDay: z.coerce.number().int().min(1).max(100).optional(),
         // Email Developers and Super Admins when estimated AI credit falls to this many US dollars.
         lowBalanceUsd: z.coerce.number().min(0.5, 'At least $0.50').max(100000).optional(),
+        // Orbi, the helper on every page.
+        orbiEnabled: z.boolean().optional(),
+        orbiDailyLimit: z.coerce.number().int().min(1).max(2000).optional(),
         brands: z
           .array(
             z

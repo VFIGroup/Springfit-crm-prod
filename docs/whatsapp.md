@@ -138,7 +138,7 @@ to the first enabled one.
 - **Usage and credit** (AI assistant → **Usage & credit**, the first tab):
   - **Usage:** tokens and estimated cost (₹ and $) of every run: today, last 7 days, and the chosen
     period (7 / 30 / 90 days); a daily cost chart (with a table view); and breakdowns by purpose
-    (auto-reply, suggestion, test), brand, model and who started it ("Automatic" when nobody did). The
+    (auto-reply, suggestion, test, and Orbi, the CRM helper: see `docs/orbi.md`), brand, model and who started it ("Automatic" when nobody did). The
     last 30 runs are listed without message text or phone numbers (`ai/ai.usage.js`).
   - **Credit left is an estimate.** Neither Anthropic nor OpenAI lets an app read a prepaid balance, so
     the Developer records what was bought (**Add credit**) and, now and then, **matches the console
@@ -329,3 +329,6 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 
 - **2026-12-16**: Stage 1. Chats become leads, the WhatsApp inbox, chat on the lead drawer, replies,
   files, templates, ticks and live updates.
+- **2026-12-19**: Orbi (the CRM helper, `docs/orbi.md`) records its cost as AI runs with `kind: 'orbi'` and no brand:
+  they show on Usage & credit and count toward the credit estimate, but not in the model comparison. Its switch
+  and daily limit are on the Settings tab. `aiProviders.run()` takes optional `maxTokens` and `effort`.

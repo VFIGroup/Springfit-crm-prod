@@ -17,6 +17,8 @@ Each larger module has a doc in `docs/`. Read it before changing that module, an
   templates (replaces Convertway).
 - `docs/chat.md`: Messages, the staff chat: direct chats and groups, reactions, files, live delivery,
   the AI writing helper.
+- `docs/orbi.md`: Orbi, the AI helper on every page: data questions with charts, people, message
+  drafts, CRM help, voice, cost limits.
 
 ## Checks before a commit
 

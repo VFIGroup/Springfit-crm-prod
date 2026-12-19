@@ -54,6 +54,7 @@ export const queryKeys = {
   // Staff messages: everything under ['chat'] refreshes together.
   chat: ['chat'],
   chatConversations: ['chat', 'conversations'],
+  orbiStatus: ['orbi', 'status'],
   chatMessages: (conversationId) => ['chat', 'messages', conversationId],
   chatPeople: (search) => ['chat', 'people', search],
   chatUnread: ['chat', 'unread'],

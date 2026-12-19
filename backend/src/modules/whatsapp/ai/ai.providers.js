@@ -1,7 +1,7 @@
 /**
  * The AI providers behind the WhatsApp assistant, behind one interface so the model is a setting:
  *
- *   aiProviders.run({ model, system, history, tools, executeTool, maxRounds })
+ *   aiProviders.run({ model, system, history, tools, executeTool, maxRounds, maxTokens?, effort? })
  *     -> { text, refused, usage: { input, cachedInput, cacheWrite, output, calls } }
  *
  * `history` is [{ role: 'user' | 'assistant' | 'system', text }] (a trailing 'system' entry is
@@ -95,7 +95,16 @@ function anthropicError(error) {
   return error;
 }
 
-async function runAnthropic({ model, system, history, tools, executeTool, maxRounds }) {
+async function runAnthropic({
+  model,
+  system,
+  history,
+  tools,
+  executeTool,
+  maxRounds,
+  maxTokens = MAX_OUTPUT_TOKENS,
+  effort = 'low',
+}) {
   const client = anthropic();
   const usage = emptyUsage();
   const messages = history.map((entry) => ({ role: entry.role, content: entry.text }));
@@ -108,14 +117,14 @@ async function runAnthropic({ model, system, history, tools, executeTool, maxRou
   for (let round = 0; round <= maxRounds; round += 1) {
     const params = {
       model,
-      max_tokens: MAX_OUTPUT_TOKENS,
+      max_tokens: maxTokens,
       // Caches the stable start (tools, instructions, brand info) and the chat so far.
       cache_control: { type: 'ephemeral' },
       system,
       // (No tools at all, e.g. rewriting a message: leave both out.)
       ...(toolDefs.length > 0 && { tools: toolDefs }),
       // A quick, conversational reply: low effort is the right depth for chat.
-      output_config: { effort: 'low' },
+      output_config: { effort },
       // Last round: answer now, no more tool calls.
       ...(toolDefs.length > 0 && round === maxRounds && { tool_choice: { type: 'none' } }),
       messages,
@@ -200,7 +209,15 @@ async function openaiRequest(body) {
   return data;
 }
 
-async function runOpenAi({ model, system, history, tools, executeTool, maxRounds }) {
+async function runOpenAi({
+  model,
+  system,
+  history,
+  tools,
+  executeTool,
+  maxRounds,
+  maxTokens = MAX_OUTPUT_TOKENS,
+}) {
   const usage = emptyUsage();
   const messages = [
     { role: 'system', content: system },
@@ -217,7 +234,7 @@ async function runOpenAi({ model, system, history, tools, executeTool, maxRounds
       messages,
       ...(toolDefs.length > 0 && { tools: toolDefs }),
       ...(toolDefs.length > 0 && round === maxRounds && { tool_choice: 'none' }),
-      max_completion_tokens: MAX_OUTPUT_TOKENS,
+      max_completion_tokens: maxTokens,
     });
     usage.calls += 1;
     const cached = data.usage?.prompt_tokens_details?.cached_tokens ?? 0;

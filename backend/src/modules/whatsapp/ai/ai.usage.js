@@ -20,6 +20,7 @@ const PURPOSES = {
   auto: 'Auto-replies',
   suggest: 'Suggested replies (staff)',
   test: 'Tests (Test & compare)',
+  orbi: 'Orbi (CRM helper)',
 };
 
 /** The sums every group reports. */
@@ -130,7 +131,10 @@ export async function usageReport({ days }, now = Date.now()) {
       tokens: shape(sums).tokensIn + shape(sums).tokensOut,
     })),
     byPurpose: labelled(purposes, (key) => PURPOSES[key] ?? key),
-    byBrand: labelled(brands, (key) => LEAD_BRANDS.find((brand) => brand.key === key)?.label ?? key),
+    // Orbi questions belong to no brand.
+    byBrand: labelled(brands, (key) =>
+      key ? (LEAD_BRANDS.find((brand) => brand.key === key)?.label ?? key) : 'No brand (Orbi)',
+    ),
     byModel: labelled(models, (key) => aiModel(key)?.label ?? key),
     // Who started the run: a person for suggested replies and tests; nobody for automatic replies.
     byPerson: labelled(people, (id) =>
@@ -143,7 +147,7 @@ export async function usageReport({ days }, now = Date.now()) {
         at: run.createdAt,
         purpose: PURPOSES[run.kind] ?? run.kind,
         kind: run.kind,
-        brand: LEAD_BRANDS.find((brand) => brand.key === run.brand)?.label ?? run.brand,
+        brand: run.brand ? (LEAD_BRANDS.find((brand) => brand.key === run.brand)?.label ?? run.brand) : '—',
         model: aiModel(run.model)?.label ?? run.model,
         by: run.by?.name ?? null,
         replied: Boolean(run.replied),

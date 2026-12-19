@@ -1,4 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { queryKeys } from '../../api/keys'
 import { useAiCredit, useAiSettings, useAiStats, useAiTest, useSaveAiSettings } from '../../api/whatsapp'
 import { AlertIcon, CheckCircleIcon, SendIcon, SparkleIcon } from '../../components/icons'
 import { PageHeader } from '../../components/PageHeader'
@@ -11,6 +13,7 @@ import { Pill } from '../../components/ui/Pill'
 import { Select } from '../../components/ui/Select'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { Spinner } from '../../components/ui/Spinner'
+import { Switch } from '../../components/ui/Switch'
 import { Textarea } from '../../components/ui/Textarea'
 import { useUrlParams } from '../../hooks/useUrlParams'
 import { cn } from '../../lib/cn'
@@ -82,6 +85,7 @@ function ModelOptions({ models, withDefault }) {
 // ---------------------------------------------------------------------------------------------
 
 function SettingsTab({ data }) {
+  const queryClient = useQueryClient()
   const save = useSaveAiSettings()
   const toast = useToast()
   const ids = useId()
@@ -103,8 +107,12 @@ function SettingsTab({ data }) {
         instructions: form.instructions,
         humanWaitMinutes: Number(form.humanWaitMinutes),
         maxRepliesPerDay: Number(form.maxRepliesPerDay),
+        orbiEnabled: form.orbiEnabled,
+        orbiDailyLimit: Number(form.orbiDailyLimit),
         brands: form.brands.map(({ brand, mode, model, knowledge }) => ({ brand, mode, model: model || null, knowledge })),
       })
+      // The Orbi button follows the switch straight away.
+      queryClient.invalidateQueries({ queryKey: queryKeys.orbiStatus })
       toast.success('AI settings saved')
     } catch (error) {
       toast.error("Couldn't save", error.message)
@@ -266,6 +274,42 @@ function SettingsTab({ data }) {
               onChange={(event) => setForm({ ...form, maxRepliesPerDay: event.target.value })}
             />
           </FormField>
+        </div>
+      </Card>
+
+      {/* Orbi, the helper on every page */}
+      <Card className="gap-4 py-5">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-[1.0625rem] font-bold">Orbi, the CRM helper</h2>
+            <p className="mt-1 text-[0.8125rem] text-muted">
+              The round button at the bottom right of every page. Everyone can ask it about their own leads, find
+              colleagues, draft messages and get help with the CRM. It always uses Claude Haiku 5.5 (the cheapest), sees
+              only what each person can see, and never sends anything by itself. Its cost shows under Usage and credit.
+            </p>
+          </div>
+          <Switch
+            checked={form.orbiEnabled}
+            onChange={(orbiEnabled) => setForm({ ...form, orbiEnabled })}
+            label="Orbi on for everyone"
+          />
+        </div>
+        <div className="sm:max-w-xs">
+        <FormField
+          id={`${ids}-orbi-limit`}
+          label="Questions per person per day"
+          hint="A cost limit. One question costs about ₹0.04."
+        >
+          <Input
+            id={`${ids}-orbi-limit`}
+            type="number"
+            min={1}
+            max={2000}
+            disabled={!form.orbiEnabled}
+            value={form.orbiDailyLimit}
+            onChange={(event) => setForm({ ...form, orbiDailyLimit: event.target.value })}
+          />
+        </FormField>
         </div>
       </Card>
 

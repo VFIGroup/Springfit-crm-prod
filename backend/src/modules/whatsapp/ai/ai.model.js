@@ -38,6 +38,9 @@ const aiSettingsSchema = new mongoose.Schema(
     // Developers and Super Admins get an email when a provider's estimated credit falls to this
     // (USD), and again at a third of it and when it's gone.
     lowBalanceUsd: { type: Number, min: 0.5, max: 100000, default: AI_LIMITS.defaultLowBalanceUsd },
+    // Orbi, the helper in the corner of every page: on for everyone, and questions per person per day.
+    orbiEnabled: { type: Boolean, default: true },
+    orbiDailyLimit: { type: Number, min: 1, max: 2000, default: AI_LIMITS.defaultOrbiDailyLimit },
     // The last low-credit warning sent for each provider, so each level is emailed once and then
     // once a day (ai.credit.js).
     creditAlerts: {
@@ -61,8 +64,16 @@ export const WhatsAppAiSettings = mongoose.model('WhatsAppAiSettings', aiSetting
  */
 const aiRunSchema = new mongoose.Schema(
   {
-    kind: { type: String, enum: ['auto', 'suggest', 'test'], required: true },
-    brand: { type: String, enum: LEAD_BRAND_KEYS, required: true },
+    // orbi: a question to Orbi, the CRM helper (modules/orbi). Only its cost is kept: no text.
+    kind: { type: String, enum: ['auto', 'suggest', 'test', 'orbi'], required: true },
+    brand: {
+      type: String,
+      enum: [...LEAD_BRAND_KEYS, null],
+      default: null,
+      required() {
+        return this.kind !== 'orbi';
+      },
+    },
     model: { type: String, required: true },
     provider: { type: String, required: true },
     conversation: { type: ObjectId, ref: 'WhatsAppConversation', default: null },
@@ -102,6 +113,7 @@ aiRunSchema.index({ createdAt: -1 });
 aiRunSchema.index({ model: 1, createdAt: -1 });
 aiRunSchema.index({ conversation: 1, createdAt: -1 });
 aiRunSchema.index({ provider: 1, createdAt: -1 });
+aiRunSchema.index({ by: 1, kind: 1, createdAt: -1 });
 
 export const WhatsAppAiRun = mongoose.model('WhatsAppAiRun', aiRunSchema);
 

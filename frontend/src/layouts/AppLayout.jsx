@@ -5,6 +5,7 @@ import { useNotificationStream } from '../api/useNotificationStream'
 import { IntegrationAlerts } from '../components/IntegrationAlerts'
 import { AppHeader } from '../components/AppHeader'
 import { MobileMenu } from '../components/MobileNav'
+import { OrbiLauncher } from '../components/orbi/OrbiLauncher'
 import { Sidebar } from '../components/Sidebar'
 import { useAppUpdate } from '../hooks/useAppUpdate'
 import { cn } from '../lib/cn'
@@ -30,6 +31,8 @@ function readCollapsed() {
  * Smaller screens: the top bar's menu button opens the sidebar as a slide-out panel.
  *
  * Pages render into <Outlet />. Start each page with <PageHeader> so they all look the same.
+ *
+ * Orbi (components/orbi) floats at the bottom right of every page.
  *
  * A page whose root element has `data-layout="fill"` gets exactly the screen height on desktop
  * instead of scrolling as a whole; it then scrolls its own content (e.g. the Leads table).
@@ -106,6 +109,9 @@ export function AppLayout() {
           </div>
         </main>
       </div>
+
+      {/* Orbi, the helper: a floating button and its window, above every page (fixed, outside <main>). */}
+      <OrbiLauncher />
     </div>
   )
 }

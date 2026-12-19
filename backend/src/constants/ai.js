@@ -90,6 +90,18 @@ export const AI_LIMITS = Object.freeze({
   defaultHumanWaitMinutes: 15,
   defaultMaxRepliesPerDay: 15, // per chat, a cost and loop guard
   defaultLowBalanceUsd: 3, // email Developers and Super Admins when estimated credit falls to this
+  defaultOrbiDailyLimit: 200, // questions to Orbi per person per day (India time)
+});
+
+/** Orbi, the CRM helper: always the cheapest Claude model, kept short. */
+export const ORBI = Object.freeze({
+  model: 'claude-haiku-5-5',
+  maxToolRounds: 4,
+  maxOutputTokens: 1000,
+  historyMessages: 6, // most recent messages of the conversation sent with a question
+  messageChars: 2000, // longest question
+  perMinute: 12, // questions per person per minute (a loop guard on top of the daily limit)
+  listRows: 20, // most rows a list sends to the AI and shows
 });
 
 /** Rupees per US dollar, an estimate for showing costs in rupees (providers bill in dollars). */

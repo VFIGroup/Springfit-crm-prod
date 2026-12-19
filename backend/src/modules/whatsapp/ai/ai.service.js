@@ -57,6 +57,15 @@ export function resetAiCache() {
   settingsCache = { at: 0, value: null };
 }
 
+/** Orbi's switch and daily limit (kept with the other AI settings). */
+export async function orbiSettings() {
+  const settings = await loadSettings();
+  return {
+    enabled: settings.orbiEnabled ?? true,
+    dailyLimit: settings.orbiDailyLimit ?? AI_LIMITS.defaultOrbiDailyLimit,
+  };
+}
+
 async function loadSettings() {
   if (settingsCache.value && Date.now() - settingsCache.at < SETTINGS_CACHE_MS) return settingsCache.value;
   const value = await WhatsAppAiSettings.findOneAndUpdate(
@@ -103,6 +112,8 @@ export async function getSettingsView() {
       instructions: settings.instructions ?? '',
       humanWaitMinutes: settings.humanWaitMinutes ?? AI_LIMITS.defaultHumanWaitMinutes,
       maxRepliesPerDay: settings.maxRepliesPerDay ?? AI_LIMITS.defaultMaxRepliesPerDay,
+      orbiEnabled: settings.orbiEnabled ?? true,
+      orbiDailyLimit: settings.orbiDailyLimit ?? AI_LIMITS.defaultOrbiDailyLimit,
       brands: LEAD_BRAND_KEYS.map((brand) => {
         const effective = forBrand(settings, brand);
         const stored = settings.brands?.find((entry) => entry.brand === brand);
@@ -141,7 +152,15 @@ export async function getSettingsView() {
 export async function updateSettings(actor, body) {
   const current = await loadSettings();
   const set = { updatedBy: actor.id };
-  for (const field of ['model', 'instructions', 'humanWaitMinutes', 'maxRepliesPerDay', 'lowBalanceUsd']) {
+  for (const field of [
+    'model',
+    'instructions',
+    'humanWaitMinutes',
+    'maxRepliesPerDay',
+    'lowBalanceUsd',
+    'orbiEnabled',
+    'orbiDailyLimit',
+  ]) {
     if (body[field] !== undefined) set[field] = body[field];
   }
   if (body.model !== undefined && !isEnabled(body.model)) {
@@ -662,7 +681,8 @@ export async function aiStats({ days = 30 } = {}) {
   const since = new Date(Date.now() - days * DAY);
   const [runs, ratings] = await Promise.all([
     WhatsAppAiRun.aggregate([
-      { $match: { createdAt: { $gte: since } } },
+      // WhatsApp runs only: Orbi questions are on the Usage and credit page, not in this comparison.
+      { $match: { createdAt: { $gte: since }, kind: { $in: ['auto', 'suggest', 'test'] } } },
       {
         $group: {
           _id: { model: '$model', kind: '$kind' },

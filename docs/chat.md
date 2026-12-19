@@ -206,3 +206,5 @@ hidden when no AI key is set up. The draft is passed inside `<message>` tags as 
 - **2026-12-18**: Chat list: the options (⋯) button no longer covers the time (it takes the badges' place on hover). Edit and delete moved out of the ⋯ menu into the message toolbar; deleted messages say who deleted them.
 - **2026-12-19**: Messages moved from the sidebar to a button in the new top bar (`components/AppHeader.jsx`),
   with the unread badge; it still updates live.
+- **2026-12-19**: Orbi (`docs/orbi.md`) can write a message for someone: it shows a draft, and the person's
+  **Send** posts it through the normal API (`/conversations/direct`, then `/messages` with a `clientId`).

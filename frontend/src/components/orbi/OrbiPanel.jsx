@@ -1,0 +1,458 @@
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useLocation } from 'react-router'
+import { useOrbiAsk } from '../../api/orbi'
+import { useAuth } from '../../auth/useAuth'
+import { cn } from '../../lib/cn'
+import { focusRing } from '../../lib/styles'
+import { CloseIcon, RefreshIcon, SendIcon } from '../icons'
+import { OrbiBlocks } from './OrbiBlocks'
+import { MicIcon, OrbiMark, SpeakerIcon } from './OrbiIcons'
+import { VOICE_LANGUAGES, useSpeechInput, useSpeechOutput } from './useSpeech'
+
+/**
+ * Orbi's window: the conversation, Orbi's answers with their charts, lists and drafts, and a box
+ * to type or speak in. The conversation is kept in this browser only (per person; cleared when
+ * they sign out, see auth/AuthProvider.jsx), and only its last few messages go to the server.
+ */
+
+const ORBI_STORAGE_PREFIX = 'vfi.orbi.'
+const PREFS_KEY = 'vfi.orbiPrefs'
+const KEEP_MESSAGES = 30
+
+function readJson(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? fallback
+  } catch {
+    return fallback
+  }
+}
+function writeJson(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // storage blocked or full: the conversation just won't survive a reload
+  }
+}
+
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
+
+/** Orbi's text: short paragraphs, "- " lists and **bold**. Nothing else is interpreted (no HTML). */
+function OrbiText({ text }) {
+  const bold = (line) =>
+    line.split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
+      part.startsWith('**') && part.endsWith('**') ? (
+        <strong key={index} className="font-semibold text-ink">
+          {part.slice(2, -2)}
+        </strong>
+      ) : (
+        <Fragment key={index}>{part}</Fragment>
+      ),
+    )
+  const groups = []
+  for (const line of text.split('\n')) {
+    const item = /^\s*[-•*]\s+(.*)$/.exec(line)
+    if (item) {
+      const last = groups.at(-1)
+      if (last?.list) last.items.push(item[1])
+      else groups.push({ list: true, items: [item[1]] })
+    } else if (line.trim()) {
+      groups.push({ list: false, text: line })
+    }
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      {groups.map((group, index) =>
+        group.list ? (
+          <ul key={index} className="ml-4 list-disc space-y-0.5 marker:text-muted">
+            {group.items.map((item, itemIndex) => (
+              <li key={itemIndex}>{bold(item)}</li>
+            ))}
+          </ul>
+        ) : (
+          <p key={index}>{bold(group.text)}</p>
+        ),
+      )}
+    </div>
+  )
+}
+
+function Suggestions({ leads, onAsk, onPrefill }) {
+  const items = [
+    ...(leads
+      ? [
+          { label: 'Leads received today', ask: 'How many leads came in today, by source?' },
+          { label: "What's on my day?", ask: "What's on my day?" },
+          { label: 'Leads this week by day', ask: 'Show leads received in the last 7 days by day' },
+        ]
+      : []),
+    { label: "Who's in the Amore team?", ask: "Who's in the Amore team?" },
+    { label: 'Send a message', prefill: 'Send a message to ' },
+    { label: 'How do I transfer a lead?', ask: 'How do I transfer a lead?' },
+  ]
+  return (
+    <div className="flex flex-wrap gap-2">
+      {items.map((item) => (
+        <button
+          key={item.label}
+          type="button"
+          onClick={() => (item.prefill ? onPrefill(item.prefill) : onAsk(item.ask))}
+          className={cn(
+            'rounded-full border border-line bg-surface px-3 py-1.5 text-left text-[0.8125rem] font-medium text-ink-2 transition-colors hover:border-accent/40 hover:bg-accent-tint hover:text-accent-ink',
+            focusRing,
+          )}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function Thinking() {
+  return (
+    <div className="flex items-center gap-2 text-[0.8125rem] text-muted" role="status">
+      <span className="flex gap-1" aria-hidden="true">
+        {[0, 1, 2].map((dot) => (
+          <span
+            key={dot}
+            className="size-1.5 rounded-full bg-accent motion-safe:animate-bounce"
+            style={{ animationDelay: `${dot * 140}ms` }}
+          />
+        ))}
+      </span>
+      Orbi is looking…
+    </div>
+  )
+}
+
+export function OrbiPanel({ open, onClose, status }) {
+  const { user } = useAuth()
+  const { pathname, search } = useLocation()
+  const storageKey = `${ORBI_STORAGE_PREFIX}${user.id}`
+  const [messages, setMessages] = useState(() => readJson(storageKey, []))
+  const [draft, setDraft] = useState('')
+  const [prefs, setPrefs] = useState(() => ({ speak: false, lang: 'en-IN', ...readJson(PREFS_KEY, {}) }))
+  const ask = useOrbiAsk()
+  const listRef = useRef(null)
+  const inputRef = useRef(null)
+  const inputId = useId()
+  const titleId = useId()
+
+  const speech = useSpeechOutput()
+  const { cancel: stopSpeaking } = speech
+
+  useEffect(() => writeJson(storageKey, messages.slice(-KEEP_MESSAGES)), [messages, storageKey])
+  useEffect(() => writeJson(PREFS_KEY, prefs), [prefs])
+
+  // Newest at the bottom, in view.
+  useEffect(() => {
+    if (!open) return
+    const list = listRef.current
+    list?.scrollTo({ top: list.scrollHeight, behavior: 'smooth' })
+  }, [messages, ask.isPending, open])
+
+  useEffect(() => {
+    if (open) inputRef.current?.focus()
+    else stopSpeaking()
+  }, [open, stopSpeaking])
+
+  // `before`: the conversation to add the question to (a retry drops the failed attempt first).
+  const send = useCallback(
+    (raw, before = messages) => {
+      const text = raw.trim()
+      if (!text || ask.isPending) return
+      const question = { id: newId(), role: 'user', text }
+      const next = [...before.filter((message) => !message.error), question]
+      setMessages(next)
+      setDraft('')
+      stopSpeaking()
+      ask.mutate(
+        {
+          messages: next.filter((message) => message.text).map(({ role, text: body }) => ({ role, text: body })),
+          page: `${pathname}${search}`.slice(0, 200),
+        },
+        {
+          onSuccess: (data) => {
+            const blocks = data.blocks.map((block) => (block.type === 'draft' ? { ...block, clientId: newId() } : block))
+            setMessages((current) => [...current, { id: newId(), role: 'assistant', text: data.text, blocks }])
+            if (prefs.speak) speech.speak(data.text, prefs.lang)
+          },
+          onError: (error) => {
+            setMessages((current) => [
+              ...current,
+              { id: newId(), role: 'assistant', text: '', error: error.message || 'Something went wrong. Try again.', retry: text },
+            ])
+          },
+        },
+      )
+    },
+    [ask, messages, pathname, search, prefs, speech, stopSpeaking],
+  )
+
+  const mic = useSpeechInput({
+    lang: prefs.lang,
+    onText: (heard, final) => {
+      if (final) send(heard)
+      else setDraft(heard)
+    },
+  })
+
+  function retry(message) {
+    // Drop the failed answer and the question it was for, then ask again.
+    const at = messages.findIndex((item) => item.id === message.id)
+    const before = messages.slice(0, at).filter((item, index) => !(index === at - 1 && item.role === 'user'))
+    send(message.retry, before)
+  }
+
+  function newChat() {
+    stopSpeaking()
+    setMessages([])
+    setDraft('')
+    inputRef.current?.focus()
+  }
+
+  function updateBlock(messageId, index, block) {
+    setMessages((current) =>
+      current.map((message) =>
+        message.id === messageId
+          ? { ...message, blocks: message.blocks.map((item, blockIndex) => (blockIndex === index ? block : item)) }
+          : message,
+      ),
+    )
+  }
+
+  // On a phone the window covers the page, so close it when a link leads somewhere.
+  const afterNavigate = () => {
+    if (window.matchMedia?.('(max-width: 639px)').matches) onClose()
+  }
+
+  const onKeyDown = (event) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      onClose()
+    }
+  }
+
+  const firstName = user.name?.split(' ')[0] ?? ''
+  const lowOnQuestions = status?.left != null && status.left <= 10
+
+  return (
+    <section
+      role="dialog"
+      aria-modal="false"
+      aria-labelledby={titleId}
+      hidden={!open}
+      onKeyDown={onKeyDown}
+      className={cn(
+        'fixed z-40 flex-col overflow-hidden bg-page shadow-card',
+        open ? 'flex' : 'hidden',
+        // Phones: the whole screen. Larger screens: a window at the bottom right.
+        'inset-0 sm:inset-auto sm:right-5 sm:bottom-24 sm:h-[min(40rem,calc(100dvh-8rem))] sm:w-[26rem] sm:rounded-2xl sm:border sm:border-line',
+        'motion-safe:animate-card-in',
+      )}
+    >
+      <header className="flex flex-none items-center gap-3 border-b border-line bg-surface px-4 py-3">
+        <OrbiMark size={36} />
+        <div className="min-w-0 flex-1">
+          <h2 id={titleId} className="text-[0.9375rem] leading-tight font-bold text-ink">
+            Orbi
+          </h2>
+          <p className="truncate text-xs text-muted">Your CRM helper</p>
+        </div>
+        {speech.canSpeak && (
+          <button
+            type="button"
+            onClick={() => {
+              if (prefs.speak) stopSpeaking()
+              setPrefs((current) => ({ ...current, speak: !current.speak }))
+            }}
+            aria-pressed={prefs.speak}
+            title={prefs.speak ? 'Stop reading answers aloud' : 'Read answers aloud'}
+            className={cn(
+              'grid size-9 place-items-center rounded-full transition-colors',
+              prefs.speak ? 'bg-accent-tint text-accent-ink' : 'text-muted hover:bg-page hover:text-ink',
+              focusRing,
+            )}
+          >
+            <SpeakerIcon size={18} muted={!prefs.speak} />
+            <span className="sr-only">{prefs.speak ? 'Reading answers aloud: on' : 'Reading answers aloud: off'}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={newChat}
+          title="New chat"
+          disabled={messages.length === 0}
+          className={cn(
+            'grid size-9 place-items-center rounded-full text-muted transition-colors hover:bg-page hover:text-ink disabled:opacity-40',
+            focusRing,
+          )}
+        >
+          <RefreshIcon size={17} />
+          <span className="sr-only">New chat</span>
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          title="Close"
+          className={cn('grid size-9 place-items-center rounded-full text-muted transition-colors hover:bg-page hover:text-ink', focusRing)}
+        >
+          <CloseIcon size={18} />
+          <span className="sr-only">Close Orbi</span>
+        </button>
+      </header>
+
+      <div ref={listRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4" aria-live="polite">
+        {messages.length === 0 && (
+          <div className="flex flex-col gap-4 pt-2">
+            <div className="flex items-start gap-3">
+              <OrbiMark size={32} />
+              <div className="rounded-2xl rounded-tl-md bg-surface px-3.5 py-2.5 text-[0.875rem] text-ink shadow-xs">
+                <p className="font-semibold">Hi {firstName}, how can I help?</p>
+                <p className="mt-1 text-[0.8125rem] text-ink-2">
+                  Ask me about your leads, find a colleague, write a message, or ask how to do something in the CRM.
+                  {mic.canListen && ' You can also tap the mic and speak.'}
+                </p>
+              </div>
+            </div>
+            <Suggestions leads={status?.leads} onAsk={send} onPrefill={(text) => (setDraft(text), inputRef.current?.focus())} />
+          </div>
+        )}
+
+        {messages.map((message) =>
+          message.role === 'user' ? (
+            <div key={message.id} className="flex justify-end">
+              <p className="max-w-[85%] rounded-2xl rounded-br-md bg-accent px-3.5 py-2 text-[0.875rem] whitespace-pre-wrap text-white">
+                {message.text}
+              </p>
+            </div>
+          ) : (
+            <div key={message.id} className="flex items-start gap-2.5">
+              <OrbiMark size={28} />
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                {message.error ? (
+                  <div className="rounded-2xl rounded-tl-md border border-rose/40 bg-surface px-3.5 py-2.5 text-[0.8125rem] text-ink">
+                    <p>{message.error}</p>
+                    {message.retry && (
+                      <button
+                        type="button"
+                        onClick={() => retry(message)}
+                        className={cn('mt-1.5 text-xs font-semibold text-accent-ink hover:underline', focusRing)}
+                      >
+                        Try again
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="self-start rounded-2xl rounded-tl-md bg-surface px-3.5 py-2.5 text-[0.875rem] leading-relaxed text-ink-2 shadow-xs">
+                    <OrbiText text={message.text} />
+                  </div>
+                )}
+                <OrbiBlocks
+                  blocks={message.blocks}
+                  onBlockChange={(index, block) => updateBlock(message.id, index, block)}
+                  onNavigate={afterNavigate}
+                  onPickPerson={(person) => {
+                    setDraft(`Send a message to ${person.name}: `)
+                    inputRef.current?.focus()
+                  }}
+                />
+              </div>
+            </div>
+          ),
+        )}
+        {ask.isPending && <Thinking />}
+      </div>
+
+      <form
+        className="flex-none border-t border-line bg-surface px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        onSubmit={(event) => {
+          event.preventDefault()
+          send(draft)
+        }}
+      >
+        {(mic.error || lowOnQuestions) && (
+          <p className="mb-2 px-1 text-xs text-muted" role="status">
+            {mic.error || `${status.left} question${status.left === 1 ? '' : 's'} left today.`}
+          </p>
+        )}
+        <div className="flex items-end gap-2">
+          <label htmlFor={inputId} className="sr-only">
+            Ask Orbi
+          </label>
+          <textarea
+            id={inputId}
+            ref={inputRef}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                send(draft)
+              }
+            }}
+            rows={1}
+            maxLength={2000}
+            placeholder={mic.listening ? 'Listening…' : 'Ask Orbi anything…'}
+            className="max-h-32 min-h-11 flex-1 resize-none rounded-xl border border-field-line bg-field px-3.5 py-2.5 text-[0.875rem] text-ink outline-none [field-sizing:content] placeholder:text-muted focus:border-focus focus:bg-surface focus:ring-3 focus:ring-focus-ring"
+          />
+          {mic.canListen && (
+            <div className="flex flex-none flex-col items-center gap-1">
+              <button
+                type="button"
+                onClick={() => (mic.listening ? mic.stop() : mic.listen())}
+                aria-pressed={mic.listening}
+                title={mic.listening ? 'Stop listening' : 'Speak'}
+                className={cn(
+                  'relative grid size-11 place-items-center rounded-full transition-colors',
+                  mic.listening ? 'bg-rose-solid text-white' : 'bg-page text-ink-2 hover:bg-accent-tint hover:text-accent-ink',
+                  focusRing,
+                )}
+              >
+                {mic.listening && (
+                  <span aria-hidden="true" className="absolute inset-0 rounded-full bg-rose-solid/50 motion-safe:animate-ping" />
+                )}
+                <MicIcon size={19} className="relative" />
+                <span className="sr-only">{mic.listening ? 'Stop listening' : 'Speak your question'}</span>
+              </button>
+            </div>
+          )}
+          <button
+            type="submit"
+            disabled={!draft.trim() || ask.isPending}
+            title="Send"
+            className={cn(
+              'grid size-11 flex-none place-items-center rounded-full bg-accent text-white shadow-accent transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50',
+              focusRing,
+            )}
+          >
+            <SendIcon size={18} />
+            <span className="sr-only">Ask</span>
+          </button>
+        </div>
+        {mic.canListen && (
+          <div className="mt-1.5 flex items-center gap-1 px-1 text-[0.6875rem] text-muted">
+            <span>Voice:</span>
+            {VOICE_LANGUAGES.map((language) => (
+              <button
+                key={language.key}
+                type="button"
+                onClick={() => setPrefs((current) => ({ ...current, lang: language.key }))}
+                aria-pressed={prefs.lang === language.key}
+                title={language.label}
+                className={cn(
+                  'rounded-md px-1.5 py-0.5 font-semibold transition-colors',
+                  prefs.lang === language.key ? 'bg-accent-tint text-accent-ink' : 'hover:text-ink',
+                  focusRing,
+                )}
+              >
+                {language.short}
+              </button>
+            ))}
+            <span className="ml-auto">Orbi can make mistakes. Check before acting.</span>
+          </div>
+        )}
+      </form>
+    </section>
+  )
+}
