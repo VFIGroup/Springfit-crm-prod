@@ -3,7 +3,8 @@ import { Outlet, useLocation } from 'react-router'
 import { useChatTitleBadge } from '../api/useChatTitleBadge'
 import { useNotificationStream } from '../api/useNotificationStream'
 import { IntegrationAlerts } from '../components/IntegrationAlerts'
-import { MobileMenu, MobileTopBar } from '../components/MobileNav'
+import { AppHeader } from '../components/AppHeader'
+import { MobileMenu } from '../components/MobileNav'
 import { Sidebar } from '../components/Sidebar'
 import { useAppUpdate } from '../hooks/useAppUpdate'
 import { cn } from '../lib/cn'
@@ -22,9 +23,11 @@ function readCollapsed() {
 /**
  * Shell for every signed-in screen.
  *
- * Desktop (1024px and up): the sidebar is fixed and only the content area on the right scrolls.
- * It can be collapsed to icons only; the choice is remembered in this browser.
- * Smaller screens: a top bar with a menu button opens the sidebar as a slide-out panel.
+ * A top bar (AppHeader: search, Messages, Notifications, the signed-in user) sits above the content
+ * area and never scrolls. Only <main> below it scrolls.
+ * Desktop (1024px and up): the sidebar is fixed on the left. It can be collapsed to icons only;
+ * the choice is remembered in this browser.
+ * Smaller screens: the top bar's menu button opens the sidebar as a slide-out panel.
  *
  * Pages render into <Outlet />. Start each page with <PageHeader> so they all look the same.
  *
@@ -84,22 +87,25 @@ export function AppLayout() {
       </div>
       <MobileMenu open={menuOpen} onClose={closeMenu} />
 
-      <main
-        id="main-content"
-        ref={contentRef}
-        tabIndex={-1}
-        // `relative` is required: it makes this box the containing block for absolutely positioned
-        // content (Tailwind's `sr-only` captions and labels, for example). Without it, such an element
-        // far down a long page sits outside this scroll area and stretches the whole document, so the
-        // sidebar scrolls away with the page. `npm run check:layout` guards this.
-        className="relative min-w-0 flex-1 overflow-y-auto outline-none [scrollbar-gutter:stable]"
-      >
-        <MobileTopBar menuOpen={menuOpen} onOpenMenu={openMenu} />
-        <div className="flex flex-col gap-5 px-4 pt-4 pb-8 lg:p-6 lg:has-[>[data-layout=fill]]:h-full">
-          <IntegrationAlerts />
-          <Outlet />
-        </div>
-      </main>
+      {/* The header must stay outside <main> (npm run check:layout): it never scrolls. */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <AppHeader menuOpen={menuOpen} onOpenMenu={openMenu} />
+        <main
+          id="main-content"
+          ref={contentRef}
+          tabIndex={-1}
+          // `relative` is required: it makes this box the containing block for absolutely positioned
+          // content (Tailwind's `sr-only` captions and labels, for example). Without it, such an element
+          // far down a long page sits outside this scroll area and stretches the whole document, so the
+          // sidebar scrolls away with the page. `npm run check:layout` guards this.
+          className="relative min-w-0 flex-1 overflow-y-auto outline-none [scrollbar-gutter:stable]"
+        >
+          <div className="flex flex-col gap-5 px-4 pt-4 pb-8 lg:p-6 lg:has-[>[data-layout=fill]]:h-full">
+            <IntegrationAlerts />
+            <Outlet />
+          </div>
+        </main>
+      </div>
     </div>
   )
 }

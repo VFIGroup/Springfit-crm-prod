@@ -36,7 +36,7 @@ export function MessagesPage() {
     // data-layout="fill": exactly the screen height on desktop (AppLayout), so the chat reaches the bottom.
     <div data-layout="fill" className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
       <title>VFI CRM · Messages</title>
-      <div className="grid h-[calc(100dvh-7.5rem)] min-h-[28rem] overflow-hidden rounded-section border border-line bg-surface shadow-card lg:h-auto lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(20rem,24rem)_1fr] lg:grid-rows-1">
+      <div className="grid h-[calc(100dvh-7rem)] min-h-[28rem] overflow-hidden rounded-section border border-line bg-surface shadow-card lg:h-auto lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(20rem,24rem)_1fr] lg:grid-rows-1">
         <div className={cn('flex min-h-0 flex-col border-r border-line', id && 'hidden lg:flex')}>
           <ConversationList
             conversations={conversations.data}

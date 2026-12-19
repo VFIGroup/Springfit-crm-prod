@@ -12,7 +12,6 @@ import { TeamsTree, useShowLeadTeams } from '../pages/leads/TeamsNav'
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon } from './icons'
 import { Eyebrow } from './ui/Card'
 import { Pill } from './ui/Pill'
-import { UserMenu } from './UserMenu'
 import { useSideTooltip } from './useSideTooltip'
 
 const STATUS_TONES = { Live: 'mint', Paused: 'sun', 'Dry run': 'sky', Off: 'neutral' }
@@ -198,8 +197,9 @@ function LeadsGroup({ item, collapsed, onNavigate, counts }) {
 }
 
 /**
- * App sidebar. The logo stays at the top and the signed-in user at the bottom; the menu
- * between them scrolls on its own, so any number of tabs fits on any screen height.
+ * App sidebar. The logo stays at the top and the menu below it scrolls on its own, so any number
+ * of tabs fits on any screen height. Messages, Notifications and the signed-in user live in the
+ * top bar (AppHeader), not here.
  * Menu items the user's role can't use are hidden.
  *
  * @param {boolean} collapsed            Show only icons (labels appear as tooltips)
@@ -294,9 +294,6 @@ export function Sidebar({ collapsed = false, onToggleCollapse, onNavigate, onClo
         </nav>
       </div>
 
-      <div className="mt-3.5 flex-none px-3.5">
-        <UserMenu collapsed={collapsed} onNavigate={onNavigate} />
-      </div>
     </aside>
   )
 }

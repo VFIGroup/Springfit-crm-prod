@@ -1,35 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { cn } from '../lib/cn'
-import { focusRing } from '../lib/styles'
-import { BrandMark } from './BrandMark'
-import { MenuIcon } from './icons'
 import { Sidebar } from './Sidebar'
 
-const MENU_ID = 'mobile-menu'
-
-/** Top bar with the logo and a menu button. Only on screens narrower than 1024px. */
-export function MobileTopBar({ menuOpen, onOpenMenu }) {
-  return (
-    <div className="sticky top-0 z-20 bg-page px-4 pt-4 pb-1 lg:hidden">
-      <div className="flex items-center justify-between rounded-section border border-line bg-surface py-2 pr-2 pl-4 shadow-card">
-        <BrandMark />
-        <button
-          type="button"
-          onClick={onOpenMenu}
-          aria-label="Open menu"
-          aria-expanded={menuOpen}
-          aria-controls={MENU_ID}
-          className={cn(
-            'flex size-11 cursor-pointer items-center justify-center rounded-control text-ink-2 transition-colors hover:bg-page',
-            focusRing,
-          )}
-        >
-          <MenuIcon />
-        </button>
-      </div>
-    </div>
-  )
-}
+/** id of the slide-out menu; the header's menu button points at it (aria-controls). */
+export const MOBILE_MENU_ID = 'mobile-menu'
 
 /** Slide-out version of the sidebar for small screens. Closes on Escape, backdrop click or navigation. */
 export function MobileMenu({ open, onClose }) {
@@ -47,7 +21,7 @@ export function MobileMenu({ open, onClose }) {
 
   return (
     <div
-      id={MENU_ID}
+      id={MOBILE_MENU_ID}
       inert={!open}
       className={cn('fixed inset-0 z-40 lg:hidden', !open && 'pointer-events-none')}
     >

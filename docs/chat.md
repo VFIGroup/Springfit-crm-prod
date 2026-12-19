@@ -1,6 +1,6 @@
 # Messages (staff chat)
 
-A chat for the people who work here, inside the CRM: **Messages** in the menu. Read this before
+A chat for the people who work here, inside the CRM: the **Messages** button in the top bar. Read this before
 changing the module, and update it (including "Changes") in the same commit.
 
 Built in stages:
@@ -34,8 +34,8 @@ list shows name and team only.
   given only to members of the chat, and a file nobody has sent yet can only be opened by who added it.
   Paste, drag and drop, or the paperclip.
 - **Live:** new messages, edits, reactions, "typing…" and "seen" ticks arrive without reloading.
-- **Unread:** a number per chat, one in the menu ("2 unread"), and `(2)` in the browser tab title.
-  Muted chats don't count in the menu. The open chat is marked read while the tab is visible; a
+- **Unread:** a number per chat, a badge on the top bar's Messages button, and `(2)` in the browser tab title.
+  Muted chats don't count in the top bar. The open chat is marked read while the tab is visible; a
   "New messages" line shows where you stopped reading.
 - **Edit and delete** are buttons in the toolbar that shows when you hover (or tap) your own message: a pencil
   (24 hours after sending) and a bin (group admins can also delete anyone's). A message you changed shows
@@ -122,7 +122,7 @@ message from a group).
 All under `/api/v1/chat`, signed-in users only.
 
 - `GET  /people?q&limit`: colleagues (`id`, `name`, `team`, `online`).
-- `GET  /unread`: `{ messages, chats }` for the menu badge (muted chats left out).
+- `GET  /unread`: `{ messages, chats }` for the top bar badge (muted chats left out).
 - `GET  /conversations`: my chats, newest first, each with `unread`, `pinned`, `muted`, `members`, `lastMessage`.
 - `POST /conversations/direct` `{ userId }`: opens (or creates) the chat with that person.
 - `POST /conversations/group` `{ name, memberIds }`.
@@ -204,3 +204,5 @@ hidden when no AI key is set up. The draft is passed inside `<message>` tags as 
 - **2026-12-18**: Link previews for ticket and customer links (checked per viewer, no contact details, no data stored).
 
 - **2026-12-18**: Chat list: the options (⋯) button no longer covers the time (it takes the badges' place on hover). Edit and delete moved out of the ⋯ menu into the message toolbar; deleted messages say who deleted them.
+- **2026-12-19**: Messages moved from the sidebar to a button in the new top bar (`components/AppHeader.jsx`),
+  with the unread badge; it still updates live.

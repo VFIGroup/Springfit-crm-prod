@@ -238,6 +238,10 @@ export function LeadsPage() {
   useEffect(() => {
     if (debouncedSearch !== filters.q) update({ q: debouncedSearch });
   }, [debouncedSearch]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The URL changed from elsewhere (the top bar's search, Back): show that text in the box.
+  useEffect(() => {
+    if (filters.q !== debouncedSearch) setSearchText(filters.q);
+  }, [filters.q]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // "/" jumps to search, unless typing somewhere or a dialog is open.
   useEffect(() => {

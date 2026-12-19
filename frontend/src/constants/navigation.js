@@ -1,7 +1,5 @@
 import {
-  BellIcon,
   ChatIcon,
-  MessagesIcon,
   SparkleIcon,
   BoxIcon,
   ContactIcon,
@@ -43,25 +41,8 @@ import {
  *   'plain' -> shown as a quiet number
  *   'status' -> a short word (e.g. "Off", "Live") in a matching colour
  */
+// Messages and Notifications are in the top bar (components/AppHeader.jsx), not in this menu.
 export const NAV_SECTIONS = [
-  {
-    // For everyone (sales, field and service staff), so no heading.
-    id: 'general',
-    items: [
-      {
-        label: 'Notifications',
-        path: '/notifications',
-        icon: BellIcon,
-        count: { key: 'notifications', style: 'pill', solid: true },
-      },
-      {
-        label: 'Messages',
-        path: '/messages',
-        icon: MessagesIcon,
-        count: { key: 'messages', style: 'pill', suffix: 'unread', tone: 'lavender' },
-      },
-    ],
-  },
   {
     id: 'main',
     title: 'Sales',
