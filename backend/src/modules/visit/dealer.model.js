@@ -28,6 +28,24 @@ const dealerSchema = new mongoose.Schema(
     type: { type: String, enum: Object.values(DEALER_TYPES), default: DEALER_TYPES.PARTNER },
     status: { type: String, enum: Object.values(DEALER_STATUSES), default: DEALER_STATUSES.ACTIVE },
     brands: { type: [{ type: String, enum: LEAD_BRAND_KEYS }], default: [] },
+    // What kind of shop it is, from the brands' store lists: "MBO", "Lounge", "Studio",
+    // "Distributor"… (free text; `type` above stays Partner / Exclusive). Empty when not known.
+    storeKind: { type: String, trim: true, maxlength: 40, default: '' },
+    // The store code each brand's store list gives this shop, so a later sync finds it again
+    // even when its name is written differently.
+    sheetCodes: {
+      type: [
+        new mongoose.Schema(
+          {
+            brand: { type: String, enum: LEAD_BRAND_KEYS, required: true },
+            code: { type: String, trim: true, maxlength: 60, required: true },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    sheetSyncedAt: { type: Date, default: null },
 
     contactName: { type: String, trim: true, maxlength: 100, default: '' },
     // Business numbers of the shop (not customer data), stored as E.164.

@@ -156,17 +156,19 @@ async function findStores(brand, input) {
   const pincode = text(input.pincode, 10).replace(/\D/g, '');
   if (!city && !pincode) return 'Ask the customer for their city or pincode first.';
   const base = { status: 'active', $or: [{ brands: brand }, { brands: { $size: 0 } }] };
-  const select = 'name address area city pincode phone location type';
+  const select = 'name address area city pincode phone location type storeKind';
   let stores = [];
   if (pincode.length === 6) {
     stores = await Dealer.find({ ...base, pincode })
       .select(select)
+      .sort({ type: 1, name: 1 }) // exclusive partners first
       .limit(3)
       .lean();
     // Same postal district (first 3 digits).
     if (stores.length === 0) {
       stores = await Dealer.find({ ...base, pincode: { $regex: `^${pincode.slice(0, 3)}` } })
         .select(select)
+        .sort({ type: 1, name: 1 }) // exclusive partners first
         .limit(3)
         .lean();
     }
@@ -175,6 +177,7 @@ async function findStores(brand, input) {
     const pattern = { $regex: escapeRegex(city), $options: 'i' };
     stores = await Dealer.find({ $and: [base, { $or: [{ city: pattern }, { area: pattern }] }] })
       .select(select)
+      .sort({ type: 1, name: 1 }) // exclusive partners first
       .limit(3)
       .lean();
   }
@@ -185,7 +188,10 @@ async function findStores(brand, input) {
       const [lng, lat] = store.location?.coordinates ?? [];
       const map = Number.isFinite(lat) ? ` Map: https://maps.google.com/?q=${lat},${lng}` : '';
       const address = [store.address, store.area, store.city, store.pincode].filter(Boolean).join(', ');
-      return `- ${store.name}: ${address}${store.phone ? `. Phone ${store.phone}` : ''}.${map}`;
+      const kind = [store.type === 'exclusive' ? 'Exclusive partner' : '', store.storeKind]
+        .filter(Boolean)
+        .join(', ');
+      return `- ${store.name}${kind ? ` (${kind})` : ''}: ${address}${store.phone ? `. Phone ${store.phone}` : ''}.${map}`;
     })
     .join('\n');
 }

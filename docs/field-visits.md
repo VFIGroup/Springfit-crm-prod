@@ -211,6 +211,46 @@ with that key exists in scope) comes back as **new**: the manager already said i
 - Shop keys are `NAME|CITY` with only A–Z, 0–9 and spaces, because the body sanitizer drops
   object keys containing `.` or starting with `$`.
 
+## Updating dealers from the store lists (Springfit, Serta, Simmons)
+
+The brands keep their offline stores in Google Business Profile sheets. `dealer-sheet-sync.js`
+brings the dealers in line with a sheet; the tool is `npm run dealer-sheets` (counts first, saves
+only with `--apply`). Fields added to `Dealer`: `storeKind` (MBO, Lounge, Studio, Distributor, My
+Sleep Store, Foam Dealer), `sheetCodes` (the store code each brand's list gives the shop) and
+`sheetSyncedAt`.
+
+- **Finding the shop:** by the store code saved on an earlier run, else by name and city with the
+  same matcher the travel plans use (`matchShop`). A close name is a **check** row: a person decides
+  (`{ "<sheet row>": "D-0042" | "new" | "skip" }`); until then it is left alone. The same distinctive
+  name (two or more telling words) in another city is taken as the same shop, with a note, because
+  the sheets sometimes name an area where the CRM has the city.
+- **What the sheet sets:** address, pincode, city (not when it is only "Bangalore" vs "Bengaluru"),
+  state, store kind, the brand (added to `brands`), `Exclusive partner` (green row, or category
+  Exclusive; never downgraded) and `Inactive` (red row; never deleted: it may come back). A phone is
+  only filled in when the CRM has none; a different one is reported and the CRM's kept.
+- **What stays:** executives, visits, map location, notes, aliases, and the area the field team set.
+- **New shops** are added unassigned (no team), with the next `D-xxxx` code, brand set, status
+  Inactive if red.
+- **Cleaning:** Serta's city column often holds a street, so its city comes from the Google name
+  ("Serta Mattress Store | Locality, City"); a Simmons shop name is the part after " - "; "560085.0"
+  becomes 560085; a store code on several shops (Simmons' "SIMMONS") and a phone on three or more
+  rows (the company's) are ignored; offices and warehouses are skipped; a row repeated in the sheet is
+  ignored.
+- **Unclear rows** (`--resolve-checks`): a same-city name that is close (0.8+) is linked; anything
+  else is added as a new shop. Then a second pass links a row that would be added as new to a shop no
+  row claimed when the name is the same and has a telling word (not just "The Furnishing Store"), the
+  states don't disagree, and only one row fits: the sheet writes "Rajahmundry" where the CRM had
+  "Rajamahendravaram". Such rows say "Linked by name" in the report, and the city is updated.
+- **Shops on no list** (`--retire-missing`, run after all three brands): shops no sync touched
+  (`sheetSyncedAt` empty) become Inactive with a note. Nothing is deleted; executives, visits and
+  locations stay, and setting a shop Active again brings it back.
+- **Order:** Springfit first, then Serta and Simmons, so a shop on two lists is found, not added twice.
+- New shops have no map location (the lists have only addresses), so there is no distance check or
+  "nearest store" for them until a location is set.
+- **The AI** (`find_stores`) searches these dealers: by pincode (now filled), then city; Exclusive
+  partners first; it shows the shop kind.
+- Keep the sheet exports out of the repository: they hold dealer phone numbers.
+
 ## Ticket visits (inspections at a customer's home)
 
 The service team sends a field executive to a customer to check a ticket's issue (the code is
@@ -347,6 +387,11 @@ Use made-up names and numbers in tests and examples (`example.com`, `demo.test`)
 public: never commit real dealer contacts, staff lists or uploaded plans.
 
 ## Changes
+
+- **2026-12-19**: Dealers can be brought in line with the brands' store lists
+  (`npm run dealer-sheets`): pincodes, addresses, store kind, brands, exclusive and inactive shops;
+  `Dealer` gained `storeKind`, `sheetCodes`, `sheetSyncedAt`. The WhatsApp AI's store search shows the
+  kind and lists Exclusive partners first.
 
 - **2026-12-15**: Ticket visits: the service team sends a field executive to a customer to
   check a ticket's issue; My day tabs Shops | Ticket visits, `/field/tickets`, inspection report
