@@ -180,7 +180,7 @@ function EntryRow({ entry, open, onToggle, onPickPerson }) {
               title={`Show only ${entry.actor.name}`}
               className="flex max-w-48 cursor-pointer items-center gap-2 rounded-full py-0.5 pr-2.5 pl-0.5 text-[0.78125rem] font-semibold text-ink-2 hover:bg-accent-tint hover:text-accent-ink"
             >
-              <Avatar name={entry.actor.name} size="sm" className="size-7 text-[0.625rem]" />
+              <Avatar name={entry.actor.name} userId={entry.actor.id} size="sm" className="size-7 text-[0.625rem]" />
               <span className="truncate">{entry.actor.name}</span>
             </button>
           ) : (
@@ -199,7 +199,7 @@ function EntryRow({ entry, open, onToggle, onPickPerson }) {
           onClick={() => onPickPerson(entry.actor.id)}
           className="ml-[6.5rem] flex w-fit items-center gap-1.5 text-[0.75rem] font-semibold text-ink-3 sm:hidden"
         >
-          <Avatar name={entry.actor.name} size="sm" className="size-5.5 text-[0.5625rem]" />
+          <Avatar name={entry.actor.name} userId={entry.actor.id} size="sm" className="size-5.5 text-[0.5625rem]" />
           {entry.actor.name}
         </button>
       )}

@@ -219,7 +219,7 @@ function AddPeopleDialog({ team, onClose }) {
                 <li key={user.id} className="border-t border-line-soft first:border-t-0">
                   <label className="flex cursor-pointer items-center gap-3 px-4 py-2.5 hover:bg-page/70">
                     <Checkbox checked={selected.has(user.id)} onChange={() => toggle(user.id)} />
-                    <Avatar name={user.name} tone={toneFor(user.id)} size="sm" />
+                    <Avatar name={user.name} userId={user.id} tone={toneFor(user.id)} size="sm" />
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="truncate text-[0.84375rem] font-semibold text-ink">{user.name}</span>
                       <span className="truncate text-xs text-muted">
@@ -556,7 +556,7 @@ function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filt
         <ul className="max-h-96 overflow-y-auto py-1">
           {members.map((member) => (
             <li key={member.id} className="group flex items-center gap-3 px-5 py-2">
-              <Avatar name={member.name} tone={toneFor(member.id)} size="sm" />
+              <Avatar name={member.name} userId={member.id} tone={toneFor(member.id)} size="sm" />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate text-[0.84375rem] font-semibold text-ink">{member.name}</span>

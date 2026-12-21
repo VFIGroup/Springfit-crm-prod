@@ -433,7 +433,7 @@ function DealerRow({ dealer, lookups, active, onOpen }) {
           <span className="flex min-w-0 items-center gap-2">
             <span className="flex flex-none -space-x-2">
               {people.slice(0, 3).map((person) => (
-                <Avatar key={person.id} name={person.name} size="sm" className="size-7 text-[0.625rem] ring-2 ring-surface" />
+                <Avatar key={person.id} name={person.name} userId={person.id} size="sm" className="size-7 text-[0.625rem] ring-2 ring-surface" />
               ))}
             </span>
             <span className="truncate text-ink-2">

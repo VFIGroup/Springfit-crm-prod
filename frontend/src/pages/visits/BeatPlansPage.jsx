@@ -138,7 +138,7 @@ function ApprovalList({ query }) {
         <li key={plan.id}>
           <Link to={`/beat-plans/${plan.id}`} className={cn(panel, 'flex flex-col gap-3 p-4 transition-shadow hover:shadow-accent', focusRing)}>
             <div className="flex items-center gap-3">
-              <Avatar name={plan.assignedTo?.name} size="sm" />
+              <Avatar name={plan.assignedTo?.name} userId={plan.assignedTo?.id} size="sm" />
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate font-semibold">{plan.assignedTo?.name}</span>
                 <span className="text-[0.75rem] text-muted">
@@ -220,7 +220,7 @@ function TeamPlans() {
               <tr key={person.id} className="border-b border-line last:border-0">
                 <td className="px-5 py-3">
                   <span className="flex items-center gap-3">
-                    <Avatar name={person.name} size="sm" />
+                    <Avatar name={person.name} userId={person.id} size="sm" />
                     <span className="flex min-w-0 flex-col">
                       <span className="truncate font-semibold">{person.name}</span>
                       <span className="text-[0.75rem] text-muted">{person.team?.name ?? person.title ?? ''}</span>

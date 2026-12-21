@@ -6,12 +6,13 @@ import { cn } from '../lib/cn'
 import { formatRelativeTime } from '../lib/format'
 import { focusRing } from '../lib/styles'
 import { useConfirm } from './confirm/useConfirm'
+import { ProfilePhotoAvatar } from './ProfilePhoto'
+import { useProfilePhoto } from './useProfilePhoto'
 import { SYSTEM_THEME, THEMES } from '../theme/themes'
 import { useTheme } from '../theme/useTheme'
 import { ChartIcon, CheckIcon, ChevronRightIcon, KeyIcon, LockIcon, LogoutIcon, MailIcon, ShieldIcon } from './icons'
 import { useToast } from './toast/useToast'
 import { Alert } from './ui/Alert'
-import { Avatar } from './ui/Avatar'
 import { Button } from './ui/Button'
 import { Eyebrow } from './ui/Card'
 import { Dialog } from './ui/Dialog'
@@ -298,7 +299,7 @@ function ProfileForm({ user, onBusyChange, onDirtyChange }) {
 }
 
 /**
- * The signed-in person's account: their details (name and phone editable), shortcuts to their
+ * The signed-in person's account: their photo and details (name and phone editable), shortcuts to their
  * performance and password, and signing out. Opened from their name at the bottom of the sidebar.
  */
 export function AccountDialog({ open, onClose, onNavigate }) {
@@ -307,6 +308,8 @@ export function AccountDialog({ open, onClose, onNavigate }) {
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
   const [dirty, setDirty] = useState(false)
+  const [photoBusy, setPhotoBusy] = useState(false)
+  const photo = useProfilePhoto(user, { onBusyChange: setPhotoBusy })
 
   function go(path) {
     onClose()
@@ -336,8 +339,8 @@ export function AccountDialog({ open, onClose, onNavigate }) {
       title="Account"
       description="Your profile and sign-in"
       size="lg"
-      busy={busy}
-      dismissOnBackdrop={!dirty}
+      busy={busy || photoBusy}
+      dismissOnBackdrop={!dirty && !photo.pending}
       footer={
         <>
           <Button
@@ -360,7 +363,8 @@ export function AccountDialog({ open, onClose, onNavigate }) {
     >
       <div className="flex flex-col gap-6">
         <section className="flex items-center gap-4">
-          <Avatar name={user.name} className="size-16 text-xl" />
+          {photo.input}
+          <ProfilePhotoAvatar user={user} pending={photo.pending} onPick={photo.pick} />
           <div className="flex min-w-0 flex-col gap-1.5">
             <p className="truncate text-lg font-bold tracking-[-0.01em]">{user.name}</p>
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -371,6 +375,7 @@ export function AccountDialog({ open, onClose, onNavigate }) {
               )}
               {placeLine && <span className="text-[0.8125rem] text-muted">{placeLine}</span>}
             </div>
+            <div className="pt-1">{photo.actions}</div>
           </div>
         </section>
 

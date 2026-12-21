@@ -208,7 +208,7 @@ function TeamCard({ team, brandLabel }) {
                     <td className="px-2 py-2.5">
                       <span className="flex items-center gap-2.5">
                         <span className="relative flex-none">
-                          <Avatar name={member.name} tone={toneFor(member.id)} size="sm" />
+                          <Avatar name={member.name} userId={member.id} tone={toneFor(member.id)} size="sm" />
                           <span
                             title={member.online ? 'Online' : 'Offline'}
                             className={cn(

@@ -84,7 +84,7 @@ function UserRow({ user, isSelf, onOpen }) {
       )}
     >
       <div role="cell" className="flex min-w-0 items-center gap-3">
-        <Avatar name={user.name} tone={toneFor(user.id)} className={cn(!user.isActive && 'opacity-60')} />
+        <Avatar name={user.name} userId={user.id} tone={toneFor(user.id)} className={cn(!user.isActive && 'opacity-60')} />
         <div className="flex min-w-0 flex-col gap-0.5">
           {/* The name is the keyboard-accessible way to open the row */}
           <span className="flex min-w-0 items-center gap-2">

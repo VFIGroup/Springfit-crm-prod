@@ -150,7 +150,7 @@ export function SessionsView() {
               return (
                 <li key={user.id} className="flex flex-col gap-1 px-5 py-3.5">
                   <div className="flex flex-wrap items-center gap-3">
-                    <Avatar name={user.name} size="md" />
+                    <Avatar name={user.name} userId={user.id} size="md" />
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="flex flex-wrap items-center gap-2">
                         <Link

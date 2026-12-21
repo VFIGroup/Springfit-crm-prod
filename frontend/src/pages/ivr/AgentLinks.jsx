@@ -137,7 +137,7 @@ function AgentRow({ agent, lookups, onLink }) {
         {agent.user ? (
           <>
             <span className="flex items-center gap-2">
-              <Avatar name={agent.user.name} tone={toneFor(agent.user.id)} size="sm" />
+              <Avatar name={agent.user.name} userId={agent.user.id} tone={toneFor(agent.user.id)} size="sm" />
               <span className="flex flex-col">
                 <span className="text-[0.8125rem] font-semibold text-ink">{agent.user.name}</span>
                 <span className="flex items-center gap-1 text-[0.6875rem] text-mint-ink">

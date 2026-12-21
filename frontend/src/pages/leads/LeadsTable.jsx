@@ -30,7 +30,7 @@ function OwnerCell({ lead, canAssign, onAssign }) {
   if (lead.assignedTo) {
     return (
       <div className="flex min-w-0 items-center gap-2">
-        <Avatar name={lead.assignedTo.name} tone={toneFor(lead.assignedTo.id)} size="sm" className="size-7 text-[0.65625rem]" />
+        <Avatar name={lead.assignedTo.name} userId={lead.assignedTo.id} tone={toneFor(lead.assignedTo.id)} size="sm" className="size-7 text-[0.65625rem]" />
         <div className="flex min-w-0 flex-col">
           <span className="truncate font-medium text-ink-2">{lead.assignedTo.name}</span>
           {lead.team && <span className="truncate text-[0.71875rem] text-muted">{lead.team.name}</span>}

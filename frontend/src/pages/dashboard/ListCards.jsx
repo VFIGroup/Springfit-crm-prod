@@ -44,7 +44,7 @@ export function TeamCard({ team }) {
                 <tr key={row.id} className="border-t border-line">
                   <td className="py-2.5 pr-3 pl-6.5">
                     <Link to={`/people/${row.id}`} className={cn('flex items-center gap-2.5 rounded-md font-semibold hover:text-accent-ink', focusRing)}>
-                      <Avatar name={row.name} tone={toneFor(row.id)} size="sm" />
+                      <Avatar name={row.name} userId={row.id} tone={toneFor(row.id)} size="sm" />
                       <span className="truncate">{row.name}</span>
                     </Link>
                   </td>

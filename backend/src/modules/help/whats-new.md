@@ -6,6 +6,10 @@ as on screen. A note added here appears after the next deploy; after that the De
 hide it in Developer → Help content (the app keeps their version).
 -->
 
+## 2026-12-21 | Add your photo
+
+- **Your photo next to your name:** click your name at the top right, press **Add photo**, choose a picture and press **Save photo**. It shows in Messages, on your leads, in teams and everywhere your initials showed before. You can change or remove it any time.
+
 ## 2026-12-21 | A quick tour, and a summary when you take over a chat
 
 - **First time in the CRM?** A short tour shows you the main parts. You can see it again from Help.

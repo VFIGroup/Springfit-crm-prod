@@ -139,7 +139,7 @@ export function MoveLeadsDialog({ person, team, onClose }) {
                     : 'border-transparent hover:bg-page',
                 )}
               >
-                <Avatar name={member.name} tone={toneFor(member.id)} size="sm" />
+                <Avatar name={member.name} userId={member.id} tone={toneFor(member.id)} size="sm" />
                 <span className="min-w-0 flex-1 truncate text-sm font-semibold">{member.name}</span>
                 <span className="text-xs text-muted tabular-nums">{member.open} open</span>
               </button>

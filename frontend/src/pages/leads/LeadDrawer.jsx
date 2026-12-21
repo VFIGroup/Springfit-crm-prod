@@ -576,7 +576,7 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
             <div className="flex flex-wrap items-center gap-3 border-t border-line bg-surface/70 px-4 py-3">
               {lead.assignedTo ? (
                 <>
-                  <Avatar name={lead.assignedTo.name} tone={toneFor(lead.assignedTo.id)} size="sm" />
+                  <Avatar name={lead.assignedTo.name} userId={lead.assignedTo.id} tone={toneFor(lead.assignedTo.id)} size="sm" />
                   <div className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate text-[0.84375rem] font-semibold">{lead.assignedTo.name}</span>
                     <span className="truncate text-[0.71875rem] text-muted">

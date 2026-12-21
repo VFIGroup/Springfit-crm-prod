@@ -28,7 +28,7 @@ export function UserMenu() {
           focusRing,
         )}
       >
-        <Avatar name={user.name} size="md" />
+        <Avatar name={user.name} userId={user.id} size="md" />
         <span className="hidden min-w-0 flex-col sm:flex">
           <span className="truncate text-sm leading-tight font-semibold">{user.name}</span>
           <span className="truncate text-xs leading-tight text-muted">{user.role?.name}</span>

@@ -6,6 +6,8 @@ export const queryKeys = {
   users: ['users'],
   userList: (filters) => ['users', 'list', filters],
   user: (id) => ['users', 'detail', id],
+  // { [userId]: link } for everyone with a profile photo.
+  userPhotos: ['users', 'photos'],
   roles: ['roles'],
   permissionCatalog: ['permission-catalog'],
   regions: ['regions'],

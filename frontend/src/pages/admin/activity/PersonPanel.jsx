@@ -41,7 +41,7 @@ export function PersonPanel({ userId, onClose }) {
   return (
     <Card className="gap-4 px-5 py-4.5">
       <div className="flex flex-wrap items-start gap-3">
-        <Avatar name={user.name} size="xl" />
+        <Avatar name={user.name} userId={user.id} size="xl" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex flex-wrap items-center gap-2">
             <h2 className="text-[1.0625rem] font-bold">{user.name}</h2>

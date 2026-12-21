@@ -3,9 +3,16 @@ import { useId, useState } from 'react'
 import { useAuditTrail } from '../../../api/audit'
 import { useRegions, useTeams } from '../../../api/org'
 import { useRoles } from '../../../api/roles'
-import { useEmailEnabled, useSendWelcomeEmail, useUpdateUser, useUser } from '../../../api/users'
+import {
+  useEmailEnabled,
+  useRemoveUserPhoto,
+  useSendWelcomeEmail,
+  useUpdateUser,
+  useUser,
+  useUserPhotos,
+} from '../../../api/users'
 import { useAuth } from '../../../auth/useAuth'
-import { KeyIcon, MailIcon, PencilIcon, UserOffIcon, UsersIcon } from '../../../components/icons'
+import { KeyIcon, MailIcon, PencilIcon, TrashIcon, UserOffIcon, UsersIcon } from '../../../components/icons'
 import { useToast } from '../../../components/toast/useToast'
 import { Alert } from '../../../components/ui/Alert'
 import { Avatar } from '../../../components/ui/Avatar'
@@ -207,6 +214,8 @@ export function UserDrawer({ userId, onClose }) {
   const updateUser = useUpdateUser()
   const emailEnabled = useEmailEnabled()
   const sendWelcome = useSendWelcomeEmail()
+  const photos = useUserPhotos()
+  const removePhoto = useRemoveUserPhoto()
 
   const [mode, setMode] = useState('view')
   const [dialog, setDialog] = useState(null) // 'reset' | 'status'
@@ -225,6 +234,17 @@ export function UserDrawer({ userId, onClose }) {
       action: () => sendWelcome.mutateAsync(user.id),
     })
     if (done) toast.success('Welcome email sent', done.result?.message ?? `To ${user.email}`)
+  }
+
+  async function removeTheirPhoto() {
+    const done = await confirm({
+      title: `Remove ${user.name}’s photo?`,
+      body: 'Their initials show instead. They can add a photo again from their Account.',
+      confirmLabel: 'Remove photo',
+      tone: 'danger',
+      action: () => removePhoto.mutateAsync(user.id),
+    })
+    if (done) toast.success('Photo removed')
   }
 
   async function toggleActive() {
@@ -275,11 +295,22 @@ export function UserDrawer({ userId, onClose }) {
         {user && !editing && (
           <div className="flex flex-col gap-6">
             <div className="flex items-start gap-4">
-              <Avatar name={user.name} size="xl" className="size-14 text-base" />
+              <Avatar name={user.name} userId={user.id} size="xl" className="size-14 text-base" />
               <div className="flex min-w-0 flex-col gap-1.5">
                 <p className="text-lg leading-tight font-bold wrap-break-word">{user.name}</p>
                 <p className="text-[0.84375rem] break-all text-muted">{user.email}</p>
                 <UserBadges user={user} isSelf={isSelf} />
+                {canManage && photos.data?.[user.id] && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={removeTheirPhoto}
+                    className="-ml-2 self-start text-rose-ink hover:bg-rose hover:text-rose-ink"
+                  >
+                    <TrashIcon size={15} />
+                    Remove photo
+                  </Button>
+                )}
               </div>
             </div>
 

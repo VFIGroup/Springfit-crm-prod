@@ -64,3 +64,45 @@ export function useEmailEnabled() {
   })
   return query.data?.passwordResetByEmail === true
 }
+
+// ---- Profile photos ------------------------------------------------------------------------------
+
+/**
+ * Links to everyone's profile photo ({ [userId]: url }). The links last about 20 minutes, so they
+ * are fetched again every 5; a photo that changes refreshes everyone at once (photos_changed).
+ */
+export function useUserPhotos({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.userPhotos,
+    queryFn: ({ signal }) => api.get('/users/photos', { signal }).then((res) => res.data.photos),
+    staleTime: 4 * 60_000,
+    refetchInterval: 5 * 60_000,
+    enabled,
+  })
+}
+
+/** Saves your own photo (a Blob already cropped and shrunk in the browser). */
+export function useSetMyPhoto() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (blob) => api.post('/users/me/photo', blob).then((res) => res.data),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.userPhotos }),
+  })
+}
+
+export function useRemoveMyPhoto() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.delete('/users/me/photo').then((res) => res.data),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.userPhotos }),
+  })
+}
+
+/** Removes someone else's photo (people who manage users). */
+export function useRemoveUserPhoto() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id) => api.delete(`/users/${id}/photo`).then((res) => res.data),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.userPhotos }),
+  })
+}

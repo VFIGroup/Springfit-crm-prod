@@ -53,6 +53,11 @@ export function useNotificationStream() {
         queryClient.invalidateQueries()
         return
       }
+      // Someone set, changed or removed their profile photo.
+      if (event.type === 'photos_changed') {
+        queryClient.invalidateQueries({ queryKey: queryKeys.userPhotos })
+        return
+      }
       // A WhatsApp message arrived, or ticks changed, on one of the person's chats.
       // (An open chat refreshes itself from the WhatsApp live stream, after marking itself read.)
       if (event.type === 'whatsapp') {

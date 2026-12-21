@@ -6,7 +6,7 @@ import { toneOf } from './chatFormat'
 
 const SIZE_CLASS = { sm: 'size-8.5', md: 'size-9', lg: 'size-9.5', xl: 'size-10', '2xl': 'size-16' }
 
-/** A person's initials with an online dot, or a group's icon. */
+/** A person's photo or initials with an online dot, or a group's icon. */
 export function ChatAvatar({ chat, person, size = 'lg', showOnline = true, className }) {
   const group = chat?.type === 'group'
   const who = person ?? chat?.other
@@ -20,14 +20,9 @@ export function ChatAvatar({ chat, person, size = 'lg', showOnline = true, class
           <UsersIcon size={size === '2xl' ? 28 : 18} />
         </span>
       ) : size === '2xl' ? (
-        <span
-          aria-hidden="true"
-          className={cn('flex items-center justify-center rounded-full text-lg font-bold', TONE_CLASSES[toneOf(who?.id)], SIZE_CLASS[size])}
-        >
-          {(who?.name ?? '?').split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('')}
-        </span>
+        <Avatar name={who?.name ?? '?'} userId={who?.id} tone={toneOf(who?.id)} className="size-16 text-lg" />
       ) : (
-        <Avatar name={who?.name ?? '?'} tone={toneOf(who?.id)} size={size} />
+        <Avatar name={who?.name ?? '?'} userId={who?.id} tone={toneOf(who?.id)} size={size} />
       )}
       {showOnline && !group && who?.online && (
         <span

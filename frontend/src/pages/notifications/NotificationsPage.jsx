@@ -320,7 +320,7 @@ function IncomingRequest({ transfer, now, answerer }) {
   return (
     <li className="flex flex-col gap-3 rounded-control border border-line bg-surface p-4 shadow-xs">
       <div className="flex items-start gap-3">
-        <Avatar name={transfer.from?.name} tone={toneFor(transfer.from?.id)} size="lg" />
+        <Avatar name={transfer.from?.name} userId={transfer.from?.id} tone={toneFor(transfer.from?.id)} size="lg" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <p className="text-[0.90625rem] font-semibold">
             <span className="font-bold">{transfer.from?.name}</span> wants to hand this lead to you

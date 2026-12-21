@@ -401,7 +401,7 @@ function PlanCard({ plan, walked, context, people, onPerson, busy, showInclude, 
     <Card className={cn('gap-4 p-0 py-0', !included && 'opacity-60')}>
       <header className="flex flex-wrap items-center gap-3 px-5 pt-5">
         {showInclude && <Checkbox checked={included} onChange={(event) => onInclude(event.target.checked)} aria-label={`Include ${plan.employee || 'this plan'}`} />}
-        <Avatar name={plan.person?.name ?? plan.employee} size="xl" />
+        <Avatar name={plan.person?.name ?? plan.employee} userId={plan.person?.id} size="xl" />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <SearchSelect

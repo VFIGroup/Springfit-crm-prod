@@ -116,7 +116,7 @@ export function TransferLeadDialog({ lead, onClose }) {
                       : 'border-transparent hover:bg-page',
                   )}
                 >
-                  <Avatar name={person.name} tone={toneFor(person.id)} />
+                  <Avatar name={person.name} userId={person.id} tone={toneFor(person.id)} />
                   <span className="flex min-w-0 flex-col">
                     <span className="truncate text-sm font-semibold">{person.name}</span>
                     {person.title && <span className="truncate text-xs text-muted">{person.title}</span>}

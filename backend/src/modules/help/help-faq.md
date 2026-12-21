@@ -105,6 +105,10 @@ Contact details are only shown to roles that are allowed to see them. Ask your m
 
 Click your name at the top right, then **Change password**. You can also sign in with a 6-digit code sent to your email ("Sign in with an email code" on the sign-in page).
 
+## How do I add or change my profile photo? |
+
+Click your name at the top right to open your account, then press **Add photo** (or click your picture). Choose a picture, check the preview and press **Save photo**. The middle square of the picture is used, so a picture with your face in the middle works best. **Change photo** picks a new one and **Remove** goes back to your initials. Everyone sees your photo next to your name.
+
 ## How do I switch to dark mode? |
 
 Click your name at the top right and choose a theme under **Appearance**.

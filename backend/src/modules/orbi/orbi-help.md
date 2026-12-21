@@ -77,9 +77,10 @@ what. Update it when a screen changes (docs/orbi.md).
 
 - The bell in the top bar shows leads given to you, transfer requests and other alerts (visits, tickets, WhatsApp). Click one to open what it is about.
 
-## account | Your account, password and theme | password, change password, theme, dark mode, sign out, profile, appearance
+## account | Your account, password and theme | password, change password, theme, dark mode, sign out, profile, appearance, photo, profile picture, avatar
 
 - Click your name at the top right to open your account.
+- **Add photo** (or click your picture) sets your profile photo: choose a picture, check the preview, press **Save photo**. The middle square is used. **Change photo** and **Remove** are next to it. Everyone sees it next to your name.
 - **Appearance** changes the theme (light and dark styles).
 - **Change password**, and **Sign out of all devices** if you think someone else used your account.
 - **My performance** shows your own numbers.

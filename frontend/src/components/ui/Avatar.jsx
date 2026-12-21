@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { useUserPhotos } from '../../api/users'
+import { useAuth } from '../../auth/useAuth'
 import { TONE_CLASSES } from '../../constants/tones'
 import { cn } from '../../lib/cn'
 import { getInitials } from '../../lib/format'
@@ -9,19 +12,34 @@ const SIZES = {
   xl: 'size-10 text-[0.8125rem]', // 40px, signed-in user
 }
 
-/** Round initials badge. Pass `name` (initials are worked out) or `label` to show as-is. */
-export function Avatar({ name, label, tone = 'lavender', size = 'md', className }) {
+/**
+ * Round badge for a person: their profile photo when they have one (pass `userId`), otherwise
+ * initials. Pass `name` (initials are worked out) or `label` to show as-is. `src` shows a picture
+ * that isn't saved yet (the Account window's preview).
+ */
+export function Avatar({ name, label, userId, src, tone = 'lavender', size = 'md', className }) {
+  const { status } = useAuth()
+  const photos = useUserPhotos({ enabled: Boolean(userId) && status === 'authenticated' })
+  const url = src ?? (userId ? photos.data?.[String(userId)] : null)
+  // A link that stopped working (expired on a page left open) falls back to initials.
+  const [brokenUrl, setBrokenUrl] = useState(null)
+  const showPhoto = Boolean(url) && url !== brokenUrl
+
   return (
     <span
       aria-hidden="true"
       className={cn(
-        'flex flex-none items-center justify-center rounded-full font-bold',
+        'flex flex-none items-center justify-center overflow-hidden rounded-full font-bold',
         TONE_CLASSES[tone],
         SIZES[size],
         className,
       )}
     >
-      {label ?? getInitials(name)}
+      {showPhoto ? (
+        <img src={url} alt="" draggable={false} className="size-full object-cover" onError={() => setBrokenUrl(url)} />
+      ) : (
+        (label ?? getInitials(name))
+      )}
     </span>
   )
 }

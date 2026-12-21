@@ -167,7 +167,7 @@ function FutureRow({ lead, serial, bucket, lookups, onOpen, active }) {
         <div className="hidden min-w-0 items-center gap-2 md:flex">
           {lead.assignedTo ? (
             <>
-              <Avatar name={lead.assignedTo.name} tone={toneFor(lead.assignedTo.id)} size="sm" className="size-7 text-[0.65625rem]" />
+              <Avatar name={lead.assignedTo.name} userId={lead.assignedTo.id} tone={toneFor(lead.assignedTo.id)} size="sm" className="size-7 text-[0.65625rem]" />
               <span className="truncate text-[0.8125rem] font-medium text-ink-2">{lead.assignedTo.name}</span>
             </>
           ) : (

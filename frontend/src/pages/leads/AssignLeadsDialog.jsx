@@ -57,7 +57,7 @@ function PersonRow({ person, selected, multi, isCurrent, onToggle }) {
       )}
     >
       <span className="relative flex-none">
-        <Avatar name={person.name} tone={toneFor(person.id)} size="sm" />
+        <Avatar name={person.name} userId={person.id} tone={toneFor(person.id)} size="sm" />
         {person.online && (
           <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-surface bg-src-web" />
         )}

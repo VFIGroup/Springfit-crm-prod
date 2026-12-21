@@ -59,10 +59,15 @@ const userSchema = new mongoose.Schema(
     // The first-login tour (finished or skipped), and when they last opened What's new on Help.
     tourDoneAt: { type: Date, default: null },
     whatsNewSeenAt: { type: Date, default: null },
+    // Profile photo (profile-photo.service.js): a private file; screens get links from /users/photos.
+    photo: {
+      type: new mongoose.Schema({ file: String, mime: String, at: Date }, { _id: false }),
+      default: null,
+    },
   },
   {
     timestamps: true,
-    toJSON: toJSONOptions({ hide: ['password', 'tokenVersion'] }),
+    toJSON: toJSONOptions({ hide: ['password', 'tokenVersion', 'photo'] }),
   },
 );
 

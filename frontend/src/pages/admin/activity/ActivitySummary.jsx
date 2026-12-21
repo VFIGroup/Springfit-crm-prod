@@ -118,7 +118,7 @@ export function SummarySide({ summary, filters, onFilter, onPickPerson }) {
                     className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-1.5 py-1.5 text-left hover:bg-page"
                   >
                     <span className="w-4 text-right text-[0.71875rem] text-muted tabular-nums">{index + 1}</span>
-                    <Avatar name={person.name} size="sm" className="size-7.5 text-[0.625rem]" />
+                    <Avatar name={person.name} userId={person.id} size="sm" className="size-7.5 text-[0.625rem]" />
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="truncate text-[0.8125rem] font-semibold">{person.name}</span>
                       {person.role && <span className="truncate text-[0.71875rem] text-muted">{person.role}</span>}

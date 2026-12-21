@@ -20,6 +20,7 @@ Each larger module has a doc in `docs/`. Read it before changing that module, an
   the AI writing helper.
 - `docs/orbi.md`: Orbi, the AI helper on every page: data questions with charts, people, message
   drafts, CRM help, voice, cost limits, who can use it, privacy.
+- `docs/profile-photos.md`: profile photos (set, change, remove your own; where they show).
 - `docs/help.md`: the Help tab (FAQs, What's new, help bot, message the developer, feedback), the
   first-login tour, Developer → Feedback and Help content, the welcome email. For a release staff
   will notice, add a short note to `backend/src/modules/help/whats-new.md`.

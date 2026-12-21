@@ -184,7 +184,7 @@ function PeopleBlock({ block, onPick }) {
         {block.rows.map((person) => (
           <li key={person.id} className="flex items-center gap-3 px-3 py-2">
             <span className="relative">
-              <Avatar name={person.name} tone={toneFor(person.id)} size="sm" />
+              <Avatar name={person.name} userId={person.id} tone={toneFor(person.id)} size="sm" />
               {person.online && (
                 <span className="absolute right-0 bottom-0 size-2.5 rounded-full bg-mint-solid ring-2 ring-surface" aria-label="Online" />
               )}
@@ -272,7 +272,7 @@ function DraftBlock({ block, onChange, onNavigate }) {
   return (
     <div className={cn(box, 'p-3 ring-1 ring-accent/25')}>
       <div className="mb-2 flex items-center gap-2">
-        <Avatar name={block.to.name} tone={toneFor(block.to.id)} size="sm" />
+        <Avatar name={block.to.name} userId={block.to.id} tone={toneFor(block.to.id)} size="sm" />
         <div className="min-w-0">
           <p className="text-[0.71875rem] font-semibold tracking-wide text-muted uppercase">Message to</p>
           <p className="truncate text-sm font-semibold text-ink">
