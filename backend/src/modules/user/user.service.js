@@ -8,6 +8,7 @@
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { SCOPES } from '#constants/scopes.js';
+import { returnLeadsOfDeactivated } from '#modules/lead/lead-owner.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { diffChanges, recordAudit } from '#modules/audit/audit.service.js';
 import { TOKEN_TYPES } from '#modules/auth/one-time-token.model.js';
@@ -304,12 +305,17 @@ export async function updateUser(actor, userId, updates, requestInfo) {
 
   await user.save();
   if (deactivated) await revokeAllSessions(user._id);
+  // Their open leads go back to the queue, so nobody's customers wait on an account nobody uses.
+  const leadsReturned = deactivated ? await returnLeadsOfDeactivated(user, actor) : 0;
 
   await recordAudit({
     actor,
     action: AUDIT_ACTIONS.USER_UPDATE,
     target: { type: 'user', id: user._id },
-    changes: diffChanges(before, userSnapshot(user)),
+    changes: {
+      ...diffChanges(before, userSnapshot(user)),
+      ...(leadsReturned > 0 && { leadsReturnedToQueue: { from: null, to: leadsReturned } }),
+    },
     requestInfo,
   });
 

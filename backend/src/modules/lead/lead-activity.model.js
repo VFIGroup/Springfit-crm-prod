@@ -19,6 +19,8 @@ export const LEAD_ACTIVITY_TYPES = Object.freeze({
   TRANSFER_EXPIRED: 'transfer_expired',
   // The IVR desk sent the lead to sales (a brand team's rotation or a named person).
   HANDED_OVER: 'handed_over',
+  // Another lead for the same person was merged into this one (lead-merge.service.js).
+  MERGED: 'merged',
 });
 
 /**
@@ -33,6 +35,9 @@ export const LEAD_ACTIVITY_TYPES = Object.freeze({
  *   status_changed          { from, to, followUpAt?, junkReason?, junkNote? }
  *   assigned                also { via: 'round_robin' } when the rotation picked the person
  *   transfer_*              { from: {id, name}, to: {id, name}, note?, reason? }
+ *   assigned                via: 'returning_customer' | 'same_email' (went to the person who dealt
+ *                           with them) | 'owner_left' (back to the queue: the owner was deactivated)
+ *   merged                  { other: { name, source, status, receivedAt, enquiryCount } }
  */
 const leadActivitySchema = new mongoose.Schema(
   {

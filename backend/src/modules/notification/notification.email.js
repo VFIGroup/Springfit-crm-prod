@@ -1,6 +1,7 @@
 /**
  * Which in-app notifications also go out by email, and what that email says. Only things a
- * person should act on (or know about) even when they're not in the CRM: lead transfers,
+ * person should act on (or know about) even when they're not in the CRM: returning customers,
+ * repeat enquiries and possible duplicates on their leads, lead transfers,
  * changes a manager makes to a field executive's visits or beat plan, tickets assigned to them
  * and overdue tickets. Ticket emails carry the ticket number, customer name and city only.
  * Each lead's new-lead notification stays in-app only, so inboxes don't fill up.
@@ -14,7 +15,22 @@ import { emailService } from '#services/email/email.service.js';
 import { frontendLinks } from '#utils/frontend-links.js';
 import { NOTIFICATION_TYPES } from './notification.model.js';
 
+const openLead = (payload) => ({ buttonLabel: 'Open the lead', link: frontendLinks.lead(payload.lead) });
+
 const EMAILS = {
+  [NOTIFICATION_TYPES.LEAD_RETURNED]: (payload) => ({
+    ...openLead(payload),
+    footnote: 'They dealt with you before, so the new lead came straight to you instead of the rotation.',
+  }),
+  [NOTIFICATION_TYPES.LEAD_RE_ENQUIRED]: (payload) => ({
+    ...openLead(payload),
+    footnote:
+      'It is the same lead (no duplicate was made). You get at most one of these emails per lead every 12 hours.',
+  }),
+  [NOTIFICATION_TYPES.LEAD_POSSIBLE_DUPLICATE]: (payload) => ({
+    ...openLead(payload),
+    footnote: 'If it is the same person, open the lead and press Merge under "Same person".',
+  }),
   [NOTIFICATION_TYPES.TRANSFER_REQUESTED]: () => ({
     buttonLabel: 'Accept or decline',
     link: frontendLinks.notifications(),

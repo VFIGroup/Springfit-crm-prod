@@ -14,6 +14,7 @@ export const queryKeys = {
   auditFor: (targetId) => ['audit', targetId],
   // Everything under ['leads'] is refreshed together after a lead changes.
   leads: ['leads'],
+  freshStart: ['fresh-start'],
   leadList: (filters) => ['leads', 'list', filters],
   leadSummary: ['leads', 'summary'],
   leadUpdates: (filters, since) => ['leads', 'updates', filters, since],

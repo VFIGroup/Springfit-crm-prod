@@ -22,6 +22,7 @@ import { recordAudit } from '#modules/audit/audit.service.js';
 import { triggerDistribution } from '#modules/distribution/distribution.service.js';
 import { startOfDayIST } from '#modules/distribution/office-hours.js';
 import { LEAD_ACTIVITY_TYPES, LeadActivity } from '#modules/lead/lead-activity.model.js';
+import { freshStartLimitFor, workingLeadsCondition } from '#modules/lead/fresh-start.js';
 import { LEAD_LIST_POPULATE } from '#modules/lead/lead.access.js';
 import { Lead } from '#modules/lead/lead.model.js';
 import { toLeadDTO } from '#modules/lead/lead.serializer.js';
@@ -54,6 +55,12 @@ const DESK = onIvrDesk();
 const OPEN_DESK = { ...DESK, isOpen: true };
 const BATCH_SIZE = 200;
 const VIA = { ROTATION: 'ivr_desk', TAKEN: 'ivr_take', ASSIGNED: 'ivr_assign' };
+
+/** After the fresh start: only new-start leads (for this person, or for everyone when no one is given). */
+function fresh(condition, actor) {
+  const limit = actor ? freshStartLimitFor(actor) : workingLeadsCondition();
+  return limit ? { $and: [condition, limit] } : condition;
+}
 export const HANDOVERS = Object.freeze({ ANSWERED: 'answered', PICKED_UP: 'picked_up', DESK: 'desk' });
 const CALL_BACK_STATUSES = [IVR_CALL_STATUSES.MISSED, IVR_CALL_STATUSES.VOICEMAIL];
 const CALL_LABELS = { answered: 'Answered call', missed: 'Missed call', voicemail: 'Voicemail' };
@@ -221,7 +228,8 @@ export async function runIvrCycle({ now = new Date() } = {}) {
   const desk = await getIvrDesk();
   if (!desk.autoAssign || !desk.isActive) return { assigned: 0, more: false };
 
-  const waiting = await Lead.find({ ...OPEN_DESK, assignedTo: null })
+  // Older calls than the fresh start stay where they are.
+  const waiting = await Lead.find(fresh({ ...OPEN_DESK, assignedTo: null }))
     .sort({ lastEnquiryAt: 1, _id: 1 })
     .limit(BATCH_SIZE)
     .select('name brand city team lastIvrCall')
@@ -303,6 +311,10 @@ const TO_CALL_BACK = {
 };
 
 function viewCondition(view, actor) {
+  return fresh(deskView(view, actor), actor);
+}
+
+function deskView(view, actor) {
   const mine = canManageIvrDesk(actor) ? {} : { assignedTo: actor.id };
   switch (view) {
     case 'to_call_back':
@@ -403,7 +415,7 @@ async function describeMembers(desk, today) {
   const ids = members.map((member) => member._id);
   const [openRows, todayRows] = await Promise.all([
     Lead.aggregate([
-      { $match: { ...OPEN_DESK, assignedTo: { $in: ids } } },
+      { $match: fresh({ ...OPEN_DESK, assignedTo: { $in: ids } }) },
       { $group: { _id: '$assignedTo', count: { $sum: 1 } } },
     ]),
     LeadActivity.aggregate([
@@ -457,8 +469,8 @@ export async function getOverview(actor) {
       { $match: { startedAt: { $gte: today }, status: IVR_CALL_STATUSES.ANSWERED, duration: { $gt: 0 } } },
       { $group: { _id: null, average: { $avg: '$duration' } } },
     ]),
-    Lead.countDocuments({ ...TO_CALL_BACK, ...mine }),
-    Lead.countDocuments({ ...OPEN_DESK, assignedTo: null }),
+    Lead.countDocuments(fresh({ ...TO_CALL_BACK, ...mine }, actor)),
+    Lead.countDocuments(fresh({ ...OPEN_DESK, assignedTo: null }, actor)),
     Lead.countDocuments({ handedOverAt: { $gte: today }, ...(manager ? {} : { handedOverBy: actor.id }) }),
   ]);
   const calls = Object.fromEntries(callRows.map((row) => [row._id, row.count]));
@@ -809,18 +821,18 @@ async function missedCallBrand(actor) {
   return team?.brand ?? null;
 }
 
-const missedCondition = (brand) => ({ ...OPEN_DESK, assignedTo: null, brand });
+const missedCondition = (brand, actor) => fresh({ ...OPEN_DESK, assignedTo: null, brand }, actor);
 
 /** How many missed calls wait for this person's team, or null if they have no brand team. */
 export async function missedCallCount(actor) {
   const brand = await missedCallBrand(actor);
-  return brand ? Lead.countDocuments(missedCondition(brand)) : null;
+  return brand ? Lead.countDocuments(missedCondition(brand, actor)) : null;
 }
 
 export async function listMissedCalls(actor, { page, limit, search }) {
   const brand = await missedCallBrand(actor);
   if (!brand) return { leads: [], pagination: paginationMeta({ page, limit }, 0), brand: null };
-  const filter = { $and: [missedCondition(brand), ...(search ? [searchCondition(search)] : [])] };
+  const filter = { $and: [missedCondition(brand, actor), ...(search ? [searchCondition(search)] : [])] };
   const [leads, total] = await Promise.all([
     Lead.find(filter)
       .sort({ 'lastIvrCall.at': -1, _id: -1 })

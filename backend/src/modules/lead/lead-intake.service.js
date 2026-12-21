@@ -6,7 +6,11 @@
  * Outcomes:
  *   created            a new lead
  *   merged             the person already has an open lead for this brand: the enquiry was
- *                      added to that lead's timeline and its owner kept
+ *                      added to that lead's timeline and its owner kept (and told; see lead-owner.js)
+ *
+ * A known person is matched by phone number (or a number merged into their lead). A new lead from a
+ * returning customer (earlier lead closed) goes to that lead's owner; one with the email of an open
+ * lead goes to that lead's owner and is marked a possible duplicate (lead-owner.js).
  *   duplicate_ignored  this exact enquiry (same source + source id) was already received
  *
  * History imports (`history: true`, older leads fetched once from a source) create History leads,
@@ -21,6 +25,15 @@ import { encryptField } from '#utils/field-encryption.js';
 import { maskEmail } from '#utils/mask.js';
 import { maskE164, normalizePhone } from '#utils/phone.js';
 import { LEAD_ACTIVITY_TYPES, LeadActivity } from './lead-activity.model.js';
+import {
+  OWNER_VIA,
+  afterRepeatEnquiry,
+  assignedToKnownOwner,
+  noticePossibleDuplicate,
+  noticeReturning,
+  ownerWhoCanTakeBack,
+  samePerson,
+} from './lead-owner.js';
 import { Lead } from './lead.model.js';
 import { leadIntakeInput } from './lead.validation.js';
 import { onLeadReceived } from '#modules/distribution/distribution.service.js';
@@ -166,10 +179,12 @@ export async function ingestLead(rawInput, { actor = null, placement, history = 
   // insert, the unique index rejects ours and the second pass merges into theirs.
   for (let attempt = 0; attempt < 2; attempt += 1) {
     // 2. Same person, same brand, lead still open: merge.
-    const open = await Lead.findOne({ phoneHash, brand: input.brand, isOpen: true });
+    const open = await Lead.findOne({ ...samePerson(phoneHash), brand: input.brand, isOpen: true });
     if (open) {
       const merged = await mergeIntoOpenLead(open, input, refKey, actor, { history });
       if (merged) {
+        // The owner hears about it (or, if they have left, the lead goes back to the queue).
+        if (!history) await afterRepeatEnquiry(merged, input);
         // IVR desk leads are shared out by the desk (ivr.service.js), not by distribution.
         if (!history && !isOnIvrDesk(merged)) onLeadReceived(merged, { reEnquiry: true });
         return { lead: merged, outcome: INTAKE_OUTCOMES.MERGED };
@@ -178,20 +193,37 @@ export async function ingestLead(rawInput, { actor = null, placement, history = 
     }
 
     // 3. New lead (linked to the most recent closed one for this person, if any).
-    const previous = await Lead.findOne({ phoneHash, brand: input.brand, isOpen: false })
+    const previous = await Lead.findOne({ ...samePerson(phoneHash), brand: input.brand, isOpen: false })
       .sort({ receivedAt: -1 })
-      .select('_id');
+      .select('_id assignedTo status closedAt');
+    // Another number with the email of an open lead: probably the same person.
+    const emailHash = input.email ? emailHashFor(input.email) : null;
+    const sameEmail =
+      !previous && emailHash
+        ? await Lead.findOne({ emailHash, brand: input.brand, isOpen: true }).select('_id name assignedTo')
+        : null;
     const now = new Date();
+
+    // A known person goes to the person who dealt with them, unless whoever added the lead by hand
+    // put it somewhere (themselves, their team or region; the central queue doesn't count).
+    const placedByHand = Boolean(placement?.assignedTo || placement?.team || placement?.region);
+    const known = !history && !placedByHand ? (previous ?? sameEmail) : null;
+    const owner = known ? await ownerWhoCanTakeBack(known.assignedTo, input.brand) : null;
+
     // Every IVR lead belongs to the IVR desk: it waits there for the desk's rotation (or stays
-    // with the desk member who added it by hand).
-    const desk = input.source === LEAD_SOURCES.IVR;
-    const where = desk
-      ? {
-          assignedTo: actor && (await isIvrDeskMember(actor)) ? actor.id : null,
-          team: await ivrDeskId(),
-          region: null,
-        }
-      : (placement ?? { assignedTo: null, team: null, region: null });
+    // with the desk member who added it by hand), unless it goes straight to a known owner.
+    const desk = input.source === LEAD_SOURCES.IVR && !owner;
+    const where = owner
+      ? { assignedTo: owner._id, team: owner.team ?? null, region: owner.region ?? null }
+      : desk
+        ? {
+            assignedTo: actor && (await isIvrDeskMember(actor)) ? actor.id : null,
+            team: await ivrDeskId(),
+            region: null,
+          }
+        : (placement ?? { assignedTo: null, team: null, region: null });
+    // An IVR call from a known person skips the desk: it is handed to their owner at once.
+    const skipsDesk = owner && input.source === LEAD_SOURCES.IVR;
 
     try {
       const lead = await Lead.create({
@@ -201,7 +233,7 @@ export async function ingestLead(rawInput, { actor = null, placement, history = 
         phoneHash,
         phoneMasked: maskE164(phone),
         emailEnc: input.email ? encryptField(input.email) : null,
-        emailHash: input.email ? emailHashFor(input.email) : null,
+        emailHash,
         emailMasked: input.email ? maskEmail(input.email) : null,
         brand: input.brand,
         leadType: leadTypeFor(input),
@@ -215,10 +247,12 @@ export async function ingestLead(rawInput, { actor = null, placement, history = 
         receivedAt: input.receivedAt,
         lastEnquiryAt: input.receivedAt,
         previousLead: previous?._id ?? null,
+        duplicateOf: sameEmail?._id ?? null,
         isHistory: history,
         ...where,
         assignedAt: where.assignedTo ? now : null,
         assignedBy: where.assignedTo ? (actor?.id ?? null) : null,
+        ...(skipsDesk && { handedOverAt: now, ivrHandover: 'returning' }),
         createdBy: actor?.id ?? null,
         lastActivityAt: now,
       });
@@ -241,6 +275,16 @@ export async function ingestLead(rawInput, { actor = null, placement, history = 
         });
       }
       await LeadActivity.insertMany(activities);
+
+      if (owner) {
+        await assignedToKnownOwner(lead._id, owner, previous ? OWNER_VIA.RETURNING : OWNER_VIA.SAME_EMAIL);
+        if (previous) await noticeReturning(owner, lead, previous);
+        else await noticePossibleDuplicate(owner, lead, sameEmail);
+      } else if (sameEmail?.assignedTo && !history) {
+        // Not theirs to take (e.g. added by hand), but the owner of the other lead should still know.
+        const other = await ownerWhoCanTakeBack(sameEmail.assignedTo, input.brand);
+        if (other) await noticePossibleDuplicate(other, lead, sameEmail);
+      }
 
       if (!history && !desk) onLeadReceived(lead);
       return { lead, outcome: INTAKE_OUTCOMES.CREATED };

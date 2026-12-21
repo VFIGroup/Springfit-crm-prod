@@ -40,6 +40,7 @@ import { ApiError } from '#utils/api-error.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
 import { DISTRIBUTION_OUTCOMES, DistributionEvent } from './distribution-event.model.js';
 import { DistributionSettings } from './distribution-settings.model.js';
+import { freshStartAt } from '#modules/lead/fresh-start.js';
 import { HeldNotice } from './held-notice.model.js';
 import { isWithinOfficeHours, nextShiftStart, startOfDayIST } from './office-hours.js';
 
@@ -207,12 +208,17 @@ const WAITING = { assignedTo: null, isOpen: true, isHistory: false, ...notOnIvrD
 
 /**
  * Leads waiting to be distributed: enquired on or after the start, or handed over from the IVR
- * desk since then (an older call that the desk qualified today still counts as new).
+ * desk since then (an older call that the desk qualified today still counts as new). After the
+ * fresh start (lead/fresh-start.js), the start is never earlier than that moment.
  */
-export const eligibleFilter = (startFrom) => ({
-  ...WAITING,
-  $or: [{ lastEnquiryAt: { $gte: startFrom } }, { handedOverAt: { $gte: startFrom } }],
-});
+export const eligibleFilter = (startFrom) => {
+  const fresh = freshStartAt();
+  const from = fresh && new Date(fresh) > new Date(startFrom) ? fresh : startFrom;
+  return {
+    ...WAITING,
+    $or: [{ lastEnquiryAt: { $gte: from } }, { handedOverAt: { $gte: from } }],
+  };
+};
 
 const isHotel = (item) => item?.leadType === LEAD_TYPES.HOTEL;
 

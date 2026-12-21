@@ -19,6 +19,7 @@ import {
   leadUpdatesSchema,
   listLeadsSchema,
   logCallSchema,
+  mergeLeadSchema,
   moveLeadsSchema,
   missedIvrSchema,
   personProfileSchema,
@@ -42,6 +43,11 @@ router.use(authenticate, requirePermission(PERMISSIONS.LEAD_VIEW));
 
 // Fixed paths first, so they aren't read as an :id
 router.get('/config', leadController.getConfig);
+// Developer → Fresh start
+const freshStart = requirePermission(PERMISSIONS.LEAD_FRESH_START);
+router.get('/fresh-start', freshStart, leadController.freshStartStatus);
+router.post('/fresh-start', freshStart, leadController.startFreshStart);
+router.delete('/fresh-start', freshStart, leadController.undoFreshStart);
 router.get('/summary', validate(summarySchema), leadController.getSummary);
 // Lead dashboard: numbers, charts and short lists for a range and brand, within the viewer's scope.
 router.get('/dashboard', validate(dashboardSchema), leadController.dashboard);
@@ -89,6 +95,12 @@ router.post(
 );
 
 router.get('/:id', validate(leadIdSchema), leadController.getLead);
+router.post(
+  '/:id/merge',
+  requirePermission(PERMISSIONS.LEAD_UPDATE),
+  validate(mergeLeadSchema),
+  leadController.mergeLead,
+);
 router.post(
   '/:id/pick-up',
   requirePermission(PERMISSIONS.LEAD_UPDATE),

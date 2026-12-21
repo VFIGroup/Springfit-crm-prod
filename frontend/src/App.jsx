@@ -23,6 +23,7 @@ import { LeadsPage } from './pages/leads/LeadsPage'
 import { DistributionStudioPage } from './pages/distribution/DistributionStudioPage'
 import { IvrDeskPage } from './pages/ivr/IvrDeskPage'
 import { WhatsAppAiPage } from './pages/whatsapp/WhatsAppAiPage'
+import { FreshStartPage } from './pages/developer/FreshStartPage'
 import { WhatsAppInboxPage } from './pages/whatsapp/WhatsAppInboxPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotificationsPage } from './pages/notifications/NotificationsPage'
@@ -145,6 +146,7 @@ function App() {
         <Route path="/messages/:id" element={<OpenRoute><MessagesPage /></OpenRoute>} />
         <Route path="/whatsapp" element={<RequirePermission anyOf={[P.LEAD_VIEW]}><WhatsAppInboxPage /></RequirePermission>} />
         <Route path="/whatsapp/ai" element={<RequirePermission anyOf={[P.AI_MANAGE]}><WhatsAppAiPage /></RequirePermission>} />
+        <Route path="/developer/fresh-start" element={<RequirePermission anyOf={[P.LEAD_FRESH_START]}><FreshStartPage /></RequirePermission>} />
         <Route
           path="/distribution"
           element={<RequirePermission anyOf={[P.LEAD_DISTRIBUTION_MANAGE]}><DistributionStudioPage /></RequirePermission>}

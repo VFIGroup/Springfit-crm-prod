@@ -59,6 +59,8 @@ const AUDIT_ENTRIES = {
 
   [AUDIT_ACTIONS.LEAD_BULK_ASSIGN]: ['Assigned leads in bulk', 'leads'],
   [AUDIT_ACTIONS.DISTRIBUTION_UPDATE]: ['Changed lead distribution', 'leads'],
+  [AUDIT_ACTIONS.LEAD_FRESH_START]: ['Changed the leads fresh start', 'leads', 'sun'],
+  [AUDIT_ACTIONS.LEAD_MERGE]: ['Merged two leads', 'leads'],
 
   [AUDIT_ACTIONS.CUSTOMER_UPDATE]: ['Changed a customer', 'service'],
   [AUDIT_ACTIONS.WARRANTY_VOID]: ['Voided a warranty', 'service', 'rose'],

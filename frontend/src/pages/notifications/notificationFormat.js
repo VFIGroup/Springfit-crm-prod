@@ -11,7 +11,7 @@ export const TRANSFER_TYPES = new Set([
 ])
 
 /** Types that change who owns a lead, so lead lists and counts must refresh. */
-const LEAD_CHANGING_TYPES = new Set(['lead_assigned', 'transfer_accepted'])
+const LEAD_CHANGING_TYPES = new Set(['lead_assigned', 'transfer_accepted', 'lead_returned', 'lead_re_enquired', 'lead_possible_duplicate'])
 
 export const changesLeads = (notification) => LEAD_CHANGING_TYPES.has(notification.type)
 

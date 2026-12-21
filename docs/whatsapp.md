@@ -31,7 +31,10 @@ leads (`inbound-lead.*`), so nothing is lost if the database or Meta is slow.
   filed under the brand of the number they wrote to, and shared out by automatic distribution to that
   brand's team.
   - If the person already has an **open lead for that brand** (from Meta, the website…), it is
-    merged into it as a re-enquiry, and the chat shows on that lead.
+    merged into it as a re-enquiry, and the chat shows on that lead. Its owner gets a notice and an
+    email (see `docs/leads.md`).
+  - If their last lead for that brand is **closed** (Sale or Junk), the new lead goes back to the
+    person who had it, with an email.
 - **More messages in the same conversation** are only added to the chat. They don't count as new
   enquiries.
 - These messages **count as a new enquiry** (re-enquired):
@@ -287,6 +290,8 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 
 ## Changes
 
+- **2026-12-21**: A chat from someone with a closed lead goes back to that lead's owner, and owners get an
+  email when a person enquires again (details in `docs/leads.md`).
 - **2026-12-18**: Fixed the whole page scrolling (sidebar and all) on WhatsApp → AI assistant. Cause:
   Tailwind's `sr-only` table captions are `position: absolute`; the content area wasn't a positioned
   box, so one far down the page stretched the whole document. The content area (`<main>` in

@@ -93,7 +93,7 @@ const leadSchema = new mongoose.Schema(
     handedOverBy: { type: ObjectId, ref: 'User', default: null },
     // How it left the desk: given to the person who answered the call, picked up by a salesperson
     // from their team's Missed IVR list, or handed over by the desk.
-    ivrHandover: { type: String, enum: ['answered', 'picked_up', 'desk', null], default: null },
+    ivrHandover: { type: String, enum: ['answered', 'picked_up', 'desk', 'returning', null], default: null },
     // IVR calls from this person (each one is an IvrCall): how many, and the latest one.
     ivrCallCount: { type: Number, default: 0, min: 0 },
     lastIvrCall: {
@@ -131,6 +131,21 @@ const leadSchema = new mongoose.Schema(
     lastEnquiryAt: { type: Date, required: true },
     // Set when this lead was created because an earlier lead for the same person was closed.
     previousLead: { type: ObjectId, ref: 'Lead', default: null },
+    // Created while an open lead of the same brand had the same email but another phone number:
+    // probably the same person. Cleared when the two are merged (lead-merge.service.js).
+    duplicateOf: { type: ObjectId, ref: 'Lead', default: null },
+    // The person's other numbers, from leads merged into this one. Matched like the main number.
+    altPhones: {
+      type: [
+        new mongoose.Schema(
+          { enc: { type: String, required: true }, hash: { type: String, required: true }, masked: String },
+          { _id: false },
+        ),
+      ],
+      default: undefined,
+    },
+    // When the owner was last told this person enquired again (at most one notice per lead per 12 h).
+    reEnquiryNoticeAt: { type: Date, default: null },
 
     // Imported from before the CRM went live (e.g. Meta's last 90 days). History leads are kept
     // out of the working views, queues and waiting alerts, and only shown in the History view.
@@ -148,7 +163,7 @@ const leadSchema = new mongoose.Schema(
   {
     timestamps: true,
     toJSON: toJSONOptions({
-      hide: ['phoneEnc', 'phoneHash', 'emailEnc', 'emailHash', 'nameKeys', 'sourceRefs'],
+      hide: ['phoneEnc', 'phoneHash', 'emailEnc', 'emailHash', 'nameKeys', 'sourceRefs', 'altPhones'],
     }),
   },
 );
@@ -158,6 +173,16 @@ leadSchema.index(
   { sourceRefs: 1 },
   { unique: true, partialFilterExpression: { sourceRefs: { $type: 'string' } } },
 );
+// A merged-in number finds the lead it was merged into.
+leadSchema.index(
+  { 'altPhones.hash': 1 },
+  { partialFilterExpression: { 'altPhones.hash': { $exists: true } } },
+);
+leadSchema.index(
+  { emailHash: 1, brand: 1, isOpen: 1 },
+  { partialFilterExpression: { emailHash: { $type: 'string' } } },
+);
+
 // One open lead per person per brand. Also stops two simultaneous webhooks creating twins.
 leadSchema.index({ phoneHash: 1, brand: 1 }, { unique: true, partialFilterExpression: { isOpen: true } });
 leadSchema.index({ emailHash: 1 });

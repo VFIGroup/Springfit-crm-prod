@@ -48,6 +48,11 @@ export function useNotificationStream() {
         handleChatEvent(queryClient, event, { me: user?.id, toast, navigate })
         return
       }
+      // Developer → Fresh start was pressed (or undone): which leads people see changed, everywhere.
+      if (event.type === 'leads_reset') {
+        queryClient.invalidateQueries()
+        return
+      }
       // A WhatsApp message arrived, or ticks changed, on one of the person's chats.
       // (An open chat refreshes itself from the WhatsApp live stream, after marking itself read.)
       if (event.type === 'whatsapp') {

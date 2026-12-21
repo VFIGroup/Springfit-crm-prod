@@ -8,6 +8,7 @@ Each larger module has a doc in `docs/`. Read it before changing that module, an
 (including its "Changes" list) in the same commit:
 
 - `docs/dashboard.md`: the Lead dashboard (numbers, charts, scope) and the top bar.
+- `docs/leads.md`: duplicate leads, returning customers, merge, staff who leave, the fresh start.
 - `docs/field-visits.md`: dealers, visits, beat plans, travel plans, My day, team map.
 - `docs/account-management.md`: customers, products, warranties, customer import, tickets
   (claims, approvals and service reports next).

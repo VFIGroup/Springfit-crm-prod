@@ -5,25 +5,32 @@
  * IVR leads are never part of the Leads tab, for anyone, until the IVR desk hands them over to
  * sales: they are listed by the IVR desk (modules/ivr). People who can use the desk may still open and work them through
  * the ordinary lead endpoints, via leadAccessFilter().
+ *
+ * After the fresh start (fresh-start.js), people without `lead.old.view` only get leads that belong
+ * to the new start, in both filters.
  */
 import { notOnIvrDesk, onIvrDesk } from '#constants/leads.js';
 import { SCOPES } from '#constants/scopes.js';
 import { canUseIvrDesk } from '#modules/ivr/ivr-desk.js';
 import { scopeFilter } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
+import { freshStartLimitFor } from './fresh-start.js';
 import { Lead } from './lead.model.js';
 
 export const LEAD_SCOPE_FIELDS = Object.freeze({ ownerField: 'assignedTo' });
 
 /** Mongo filter for the Leads-tab leads this user may see. Combine with `$and`, never spread. */
 export function leadScopeFilter(actor) {
-  return { $and: [scopeFilter(actor, LEAD_SCOPE_FIELDS), notOnIvrDesk()] };
+  const fresh = freshStartLimitFor(actor);
+  return { $and: [scopeFilter(actor, LEAD_SCOPE_FIELDS), notOnIvrDesk(), ...(fresh ? [fresh] : [])] };
 }
 
 /** Leads this user may open and work: their Leads-tab scope, plus the IVR desk if they use it. */
 export function leadAccessFilter(actor) {
   if (!canUseIvrDesk(actor)) return leadScopeFilter(actor);
-  return { $or: [leadScopeFilter(actor), onIvrDesk()] };
+  const fresh = freshStartLimitFor(actor);
+  const either = { $or: [leadScopeFilter(actor), onIvrDesk()] };
+  return fresh ? { $and: [either, fresh] } : either;
 }
 
 /** Populate before serializing, so owner/team/region carry their names. */

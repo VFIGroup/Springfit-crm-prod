@@ -1,0 +1,107 @@
+# Leads: duplicates, returning customers and the fresh start
+
+How the CRM handles the same person enquiring more than once, staff who leave, and the
+**fresh start** that hides older leads from sales staff. The rest of the Leads tab (statuses,
+follow-ups, transfers, distribution) is described in the code and in `docs/dashboard.md`.
+
+Every source (Meta, Google, website, IVR, WhatsApp, added by hand) goes through one function,
+`ingestLead()` in `backend/src/modules/lead/lead-intake.service.js`, so these rules apply to all of
+them.
+
+## The same person enquires again
+
+A person is matched by **phone number + brand**. The phone number is compared by its hash
+(`phoneHash`), and also against numbers merged in from other leads (`altPhones`, see Merge below).
+
+1. **The same webhook twice** (a source resending the same lead) is ignored (`sourceRefs`).
+2. **They already have an open lead for that brand**: the enquiry is added to it as a re-enquiry
+   (the count goes up, the source and campaign are added to the timeline). No new lead.
+   - **The owner is told** in the app and **by email**: "{name} enquired again". At most one notice
+     per lead every **12 hours** (`reEnquiryNoticeAt`), so a person filling three forms in a row
+     doesn't flood the inbox. WhatsApp messages inside an ongoing chat are not re-enquiries (see
+     `docs/whatsapp.md`), so they don't send this.
+   - **If the owner has left** (account switched off), the lead goes back to the queue and is shared
+     out again. The timeline says "Back in the queue".
+3. **Their last lead for that brand is closed** (Sale or Junk, any age): a new lead is made, linked to
+   the old one (`previousLead`), and it goes **straight to the person who had the old one**, with an
+   in-app notice and an **email** ("{name} is back"). This is called a **returning customer**.
+   - Only if that person can still take it: their account is on, their role can view and update
+     leads, and they are not now in another brand's team. Otherwise the lead goes to the rotation as
+     usual.
+   - A returning IVR caller **skips the IVR desk**: the lead goes to the owner, marked "Phoned in: a
+     returning customer".
+   - A lead that someone places by hand (Add lead with an owner, team or region chosen) keeps that
+     placement. History imports are never given out this way.
+
+### Same email, another phone number
+
+When a new lead has no match by phone but has the **same email as an open lead of that brand**:
+
+- It is marked as a **possible duplicate** (`duplicateOf`): a "Duplicate?" tag in the Leads list and
+  "Possible duplicate" on the lead.
+- It goes to **that lead's owner** (same rules as a returning customer), who gets a notice and an
+  email ("Possible duplicate: {name}") and can merge the two.
+- If that lead has no owner yet, the new lead goes to the rotation as usual.
+
+### Same person, other brands
+
+Leads for different brands stay separate (each brand has its own team). The lead shows a **Same
+person** list: the person's other leads for any brand, found by phone or email, with brand, status,
+owner and date. That way two callers from different brands know about each other. People can open the
+leads they are allowed to see; for the rest they only see that the lead exists and who has it.
+
+## Merge
+
+On a lead, **Same person** shows **Merge into this lead** next to another open lead of the same brand
+(found by phone or email). Needs `lead.update`, and both leads must be ones you can see.
+
+- The other lead's timeline, notes, calls, WhatsApp chat, transfers, tickets and notifications move to
+  this lead. Its enquiry count, IVR call count and unread WhatsApp messages are added up. Its phone
+  number is kept as an extra number (`altPhones`), so a later enquiry from either number finds this
+  lead. Empty fields here (email, city, pincode, interest…) are filled from the other lead.
+- This lead keeps its owner and status. The other lead is then deleted. It can't be undone.
+- Pending transfers of the other lead are cancelled.
+- The timeline gets "Merged with another lead for {name}", and Activity logs get "Merged two leads".
+- Refused: leads of different brands, a closed lead, or the same lead twice.
+
+`POST /leads/:id/merge` with `{ otherId }` (`lead-merge.service.js`).
+
+## When someone leaves
+
+When an account is **switched off** (Users → deactivate), all their **open** leads go back to the
+queue straight away (team and region are kept) and are shared out again by distribution or the IVR
+rotation. Their pending transfers are cancelled. Each lead's timeline says "Back in the queue", and
+the Activity logs entry for the deactivation lists how many leads went back. Closed leads keep the
+old owner's name, as a record.
+
+## Fresh start
+
+**Developer → Fresh start** (`lead.fresh_start`, the Developer role only) sets a start time. From then
+on:
+
+- **Sales staff only see "fresh" leads**: a lead counts as fresh if, after the start time, it was
+  received or enquired again (`lastEnquiryAt`), given to someone (`assignedAt`), handed over from the
+  IVR desk (`handedOverAt`) or got a WhatsApp message (`whatsappAt`). So old customers who come back
+  show up again, and a manager can bring an older lead back by assigning it.
+- **Admin, Super Admin and Developer still see every lead**, through the role permission
+  `lead.old.view` ("See leads from before the fresh start"). It can be given to other roles in Roles.
+- **Distribution, the IVR desk, open-lead limits and follow-up reminders ignore older leads**, so
+  people's old open leads don't count against their limit and aren't handed out again.
+- **Nothing is changed or deleted.** **Undo** on the same page shows every lead to everyone again.
+- The page shows, before you press it, how many leads it sets aside (all, open, waiting for an owner,
+  with how many people) and how many staff are in the CRM right now. Pressing it tells every open
+  screen to reload its leads (`leads_reset` on the notification stream).
+- All of it goes through the central lead filters (`leadScopeFilter` and `leadAccessFilter` in
+  `lead.access.js`), so the Leads tab, dashboard, teams, profile, Orbi, WhatsApp inbox, export and
+  customers all follow it.
+- Settings are in the `leadsettings` collection; each server process re-reads them every 30 seconds
+  (`fresh-start.js`).
+- `GET / POST / DELETE /leads/fresh-start`. Starting and undoing are in Activity logs ("Changed the
+  leads fresh start").
+
+## Changes
+
+- **2026-12-21**: First version of this doc. Returning customers (after Sale or Junk) go back to
+  their old owner with an email; owners get an email for repeat enquiries (at most one per lead per
+  12 hours); same-email leads are flagged and sent to the owner; Same person list and Merge on the
+  lead; open leads of a deactivated account go back to the queue; Developer → Fresh start.

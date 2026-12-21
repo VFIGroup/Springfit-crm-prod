@@ -38,6 +38,10 @@ export const AUDIT_ACTIONS = Object.freeze({
   LEAD_PHONE_REVEAL: 'lead.phone_reveal',
   LEAD_BULK_ASSIGN: 'lead.bulk_assign',
   DISTRIBUTION_UPDATE: 'lead.distribution_update',
+  // Developer → Fresh start (started or undone)
+  LEAD_FRESH_START: 'lead.fresh_start',
+  // Two leads for the same person made one
+  LEAD_MERGE: 'lead.merge',
 
   // Account management
   CUSTOMER_CONTACT_REVEAL: 'customer.contact_reveal',

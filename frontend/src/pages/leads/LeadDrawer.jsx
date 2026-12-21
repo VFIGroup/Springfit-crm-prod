@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { useAddLeadNote, useLead, useLeadActivity } from '../../api/leads'
+import { useAddLeadNote, useLead, useLeadActivity, useMergeLeads } from '../../api/leads'
 import { useCancelTransfer } from '../../api/notifications'
 import { useAuth } from '../../auth/useAuth'
 import { HotelBadge } from '../../components/HotelBadge'
@@ -77,6 +77,73 @@ function BoughtOnline({ purchases, canOpen }) {
   )
 }
 
+/**
+ * "Same person": the person's other leads (any brand), found by phone number or email. Another
+ * brand's lead shows who has it, so two callers know of each other. A possible duplicate of the same
+ * brand can be merged into this lead.
+ */
+function SamePerson({ lead, lookups }) {
+  const merge = useMergeLeads(lead.id)
+  const confirm = useConfirm()
+  const toast = useToast()
+
+  async function mergeIn(other) {
+    const done = await confirm({
+      title: `Merge ${other.name} into this lead?`,
+      body:
+        'Its timeline, calls, chat and phone number move to this lead, and its enquiries are added up. ' +
+        'This lead keeps its owner and status. The other lead is then removed. This can’t be undone.',
+      confirmLabel: 'Merge',
+      action: () => merge.mutateAsync(other.id),
+    })
+    if (done) toast.success('Leads merged', `${other.name} is now part of this lead.`)
+  }
+
+  return (
+    <Section title={`Same person · ${lead.samePerson.length}`}>
+      <ul className="flex flex-col divide-y divide-line-soft rounded-control border border-line">
+        {lead.samePerson.map((other) => {
+          const status = lookups.status(other.status)
+          const duplicate = other.brand === lead.brand && other.isOpen && lead.isOpen
+          return (
+            <li key={other.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-2.5">
+              <span className="size-2 flex-none rounded-full" style={{ background: brandColor(other.brand) }} />
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="flex flex-wrap items-center gap-1.5 text-[0.84375rem] font-semibold">
+                  {other.canOpen ? (
+                    <Link to={`/leads?lead=${other.id}`} className="truncate hover:underline">
+                      {other.name}
+                    </Link>
+                  ) : (
+                    <span className="truncate">{other.name}</span>
+                  )}
+                  <Pill tone={status.tone} size="sm">{status.label}</Pill>
+                  {duplicate && <Pill tone="sun" size="sm">Possible duplicate</Pill>}
+                </span>
+                <span className="truncate text-[0.75rem] text-muted">
+                  {[
+                    lookups.brand(other.brand),
+                    other.owner ? `with ${other.owner.name}` : other.isOpen ? 'waiting for an owner' : null,
+                    other.match === 'email' ? 'same email, another number' : 'same number',
+                    `${other.isOpen ? 'received' : 'closed'} ${formatRelativeTime(other.isOpen ? other.receivedAt : (other.closedAt ?? other.receivedAt))}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </div>
+              {other.canMerge && (
+                <Button variant="soft" size="sm" className="h-8 rounded-lg" onClick={() => mergeIn(other)}>
+                  Merge into this lead
+                </Button>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </Section>
+  )
+}
+
 function Fact({ label, children, wide = false }) {
   return (
     <div className={cn('flex min-w-0 flex-col gap-0.5 rounded-xl bg-page px-3.5 py-2.5', wide && 'sm:col-span-2')}>
@@ -117,6 +184,7 @@ const ACTIVITY_STYLE = {
   transfer_cancelled: { icon: XCircleIcon, tile: 'bg-neutral text-neutral-ink' },
   transfer_expired: { icon: ClockIcon, tile: 'bg-neutral text-neutral-ink' },
   handed_over: { icon: TransferIcon, tile: 'bg-sky text-sky-ink' },
+  merged: { icon: UsersIcon, tile: 'bg-sun text-sun-ink' },
 }
 
 const TRANSFER_CANCEL_TEXT = {
@@ -131,6 +199,8 @@ const ASSIGNED_VIA = {
   ivr_desk: 'IVR desk rotation',
   ivr_take: 'Picked up on the IVR desk',
   ivr_assign: 'Given out on the IVR desk',
+  returning_customer: 'Returning customer: back to the person who dealt with them',
+  same_email: 'Same email as another of their leads',
 }
 
 const labelIn = (list, key) => list?.find((item) => item.key === key)?.label ?? key
@@ -145,6 +215,9 @@ function describeActivity(activity, lookups) {
     case 're_enquired':
       return { title: `Enquired again${via ? ` via ${via}` : ''}`, detail: [campaign, data.interest].filter(Boolean).join(' · ') }
     case 'assigned': {
+      if (data.via === 'owner_left') {
+        return { title: 'Back in the queue', detail: `${data.from?.user?.name || 'The owner'} no longer works in the CRM` }
+      }
       const to = data.to?.user ? data.to.user.name : data.to?.team ? `${data.to.team.name} queue` : 'someone'
       const from = data.from?.user?.name ?? (data.from?.team ? `${data.from.team.name} queue` : null)
       const via =
@@ -191,6 +264,16 @@ function describeActivity(activity, lookups) {
             title: `Handed over to the ${lookups.brand(data.to?.brand)} team`,
             detail: 'From the IVR desk · shared out by the team rotation',
           }
+    case 'merged': {
+      const other = data.other ?? {}
+      const detail = [
+        other.source && `via ${lookups.source(other.source).label}`,
+        other.status && lookups.status(other.status).label,
+        other.receivedAt && `received ${formatDateTime(other.receivedAt)}`,
+        other.enquiryCount > 1 && `${other.enquiryCount} enquiries`,
+      ]
+      return { title: `Merged with another lead for ${other.name ?? 'the same person'}`, detail: detail.filter(Boolean).join(' · ') }
+    }
     case 'note':
       return { title: 'Note', note: data.text }
     case 'call_logged':
@@ -440,6 +523,7 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
                 </Pill>
                 <HotelBadge lead={lead} />
                 {lead.ivrHandover === 'picked_up' && <Pill tone="rose">Missed IVR</Pill>}
+                {lead.duplicateOf && <Pill tone="sun">Possible duplicate</Pill>}
                 {lead.enquiryCount > 1 && (
                   <Pill tone="sky" className="gap-1">
                     <RefreshIcon size={12} strokeWidth={2.4} />
@@ -462,6 +546,9 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
 
               <div className="flex flex-col gap-3 rounded-control bg-surface/85 p-3.5 shadow-[0_1px_2px_rgba(29,27,47,0.04)]">
                 <PhoneReveal lead={lead} />
+                {lead.otherPhones?.length > 0 && (
+                  <span className="-mt-1.5 text-[0.78125rem] text-muted">Also: {lead.otherPhones.join(', ')}</span>
+                )}
                 <div className="flex flex-wrap gap-x-5 gap-y-2 text-[0.8125rem] text-ink-2">
                   <span className="inline-flex min-w-0 items-center gap-2">
                     <MailIcon size={15} className="flex-none text-muted" />
@@ -551,7 +638,9 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
                     ? 'Answered the IVR call'
                     : lead.ivrHandover === 'picked_up'
                       ? 'Picked up from the Missed IVR list'
-                      : 'From the IVR desk'}
+                      : lead.ivrHandover === 'returning'
+                        ? 'Phoned in: a returning customer, so it skipped the IVR desk'
+                        : 'From the IVR desk'}
                   {' · '}
                   {formatRelativeTime(lead.handedOverAt)}
                   {lead.handedOverBy && ` by ${lead.handedOverBy.name}`}
@@ -561,6 +650,8 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
           )}
 
           {lead.purchases?.length > 0 && <BoughtOnline purchases={lead.purchases} canOpen={canAny(CUSTOMER_PAGE_READERS)} />}
+
+          {lead.samePerson?.length > 0 && <SamePerson lead={lead} lookups={lookups} />}
 
           <Section title="Progress">
             <LeadProgress lead={lead} lookups={lookups} />

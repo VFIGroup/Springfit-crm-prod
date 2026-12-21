@@ -70,12 +70,18 @@ export function toLeadDTO(lead, viewer, { detail = false } = {}) {
     ivrHandover: lead.ivrHandover ?? null,
     ivrCallCount: lead.ivrCallCount ?? 0,
     lastIvrCall: lead.lastIvrCall?.at ? { status: lead.lastIvrCall.status, at: lead.lastIvrCall.at } : null,
+    // Another open lead of this brand has the same email (lead-owner.js): probably the same person.
+    duplicateOf: idOf(lead.duplicateOf),
     createdAt: lead.createdAt,
   };
 
   if (detail) {
     dto.formAnswers = (lead.formAnswers ?? []).map(({ question, answer }) => ({ question, answer }));
     dto.previousLead = idOf(lead.previousLead);
+    // The person's other numbers (from merged leads), shown like the main one.
+    dto.otherPhones = (lead.altPhones ?? []).map((phone) =>
+      full ? formatPhone(decryptField(phone.enc)) : phone.masked,
+    );
     dto.createdBy = ref(lead.createdBy);
     dto.assignedBy = ref(lead.assignedBy);
     dto.lastActivityAt = lead.lastActivityAt ?? null;

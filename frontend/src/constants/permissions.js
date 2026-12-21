@@ -10,6 +10,8 @@ export const P = Object.freeze({
   IVR_DESK_MANAGE: 'ivr.desk.manage',
   WHATSAPP_MANAGE: 'whatsapp.manage',
   AI_MANAGE: 'ai.manage',
+  LEAD_FRESH_START: 'lead.fresh_start',
+  LEAD_OLD_VIEW: 'lead.old.view',
   IVR_DESK_WORK: 'ivr.desk.work',
   LEAD_EXPORT: 'lead.export',
   LEAD_PHONE_VIEW: 'lead.phone.view',

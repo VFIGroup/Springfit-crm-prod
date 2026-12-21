@@ -43,3 +43,10 @@ export function subscribeTopic(name, listener) {
 export function topicListenerCount(name) {
   return emitter.listenerCount(topic(name));
 }
+
+/** Sends an event to everyone who has the CRM open (e.g. "reload your lead lists"). */
+export function publishAll(event) {
+  for (const name of emitter.eventNames()) {
+    if (typeof name === 'string' && name.startsWith('user:')) emitter.emit(name, event);
+  }
+}

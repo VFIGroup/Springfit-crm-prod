@@ -16,6 +16,7 @@
 import { PERMISSIONS } from '#constants/permissions.js';
 import { Role } from '#modules/role/role.model.js';
 import { User } from '#modules/user/user.model.js';
+import { workingLeadsCondition } from './fresh-start.js';
 import { LEAD_ACTIVITY_TYPES, LeadActivity } from './lead-activity.model.js';
 import { Lead } from './lead.model.js';
 
@@ -42,8 +43,10 @@ export async function rotationFilter(teamId) {
 /** { "<userId>": number of open leads } */
 export async function openLeadCounts(userIds) {
   if (userIds.length === 0) return new Map();
+  const working = workingLeadsCondition();
   const rows = await Lead.aggregate([
-    { $match: { assignedTo: { $in: userIds }, isOpen: true } },
+    // Leads from before the fresh start don't count towards anyone's limit.
+    { $match: { assignedTo: { $in: userIds }, isOpen: true, ...(working && { $and: [working] }) } },
     { $group: { _id: '$assignedTo', count: { $sum: 1 } } },
   ]);
   return new Map(rows.map((row) => [String(row._id), row.count]));

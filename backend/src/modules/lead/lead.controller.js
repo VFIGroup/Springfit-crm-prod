@@ -23,6 +23,8 @@ import { streamCallRecording } from '#modules/ivr/ivr-recording.js';
 import { listCalls, listMissedCalls, missedCallCount, pickUpMissedCall } from '#modules/ivr/ivr.service.js';
 import { sendSuccess } from '#utils/api-response.js';
 import { getRequestInfo } from '#utils/request.js';
+import * as freshStart from './fresh-start.service.js';
+import { mergeLeads } from './lead-merge.service.js';
 import * as leadTeams from './lead-teams.service.js';
 import { leadDashboard } from './lead-dashboard.service.js';
 import { personProfile as buildPersonProfile } from './person-profile.service.js';
@@ -105,6 +107,11 @@ export async function getUpdates(req, res) {
 
 export async function getLead(req, res) {
   sendSuccess(res, { data: { lead: await leadService.getLead(req.user, req.params.id) } });
+}
+
+export async function mergeLead(req, res) {
+  const keptId = await mergeLeads(req.user, req.params.id, req.body.otherId, getRequestInfo(req));
+  sendSuccess(res, { message: 'Leads merged', data: { lead: await leadService.getLead(req.user, keptId) } });
 }
 
 export async function listActivity(req, res) {
@@ -225,4 +232,18 @@ export async function exportLeads(req, res) {
   });
   await streamExport(res, req.user, plan);
   res.end();
+}
+
+// Developer → Fresh start
+
+export async function freshStartStatus(_req, res) {
+  sendSuccess(res, { data: await freshStart.freshStartStatus() });
+}
+
+export async function startFreshStart(req, res) {
+  sendSuccess(res, { data: await freshStart.startFreshStart(req.user, getRequestInfo(req)) });
+}
+
+export async function undoFreshStart(req, res) {
+  sendSuccess(res, { data: await freshStart.undoFreshStart(req.user, getRequestInfo(req)) });
 }

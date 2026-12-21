@@ -235,7 +235,13 @@ describe('MyOperator calls', () => {
     await send(summary({ status: 'missed' })).expect(200);
     const both = await waitForCalls(lead._id, 2);
     assert.equal(both.length, 2);
-    const updated = await Lead.findById(lead._id).lean();
+    // The lead's count and latest call are updated just after the call is stored: wait for them.
+    let updated = await Lead.findById(lead._id).lean();
+    const caughtUp = () => updated.ivrCallCount >= 2 && updated.lastIvrCall?.status === 'missed';
+    for (let tries = 0; !caughtUp() && tries < 50; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      updated = await Lead.findById(lead._id).lean();
+    }
     assert.equal(updated.ivrCallCount, 2);
     assert.equal(updated.lastIvrCall.status, 'missed');
   });

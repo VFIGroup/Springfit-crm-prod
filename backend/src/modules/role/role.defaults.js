@@ -79,6 +79,7 @@ export const DEFAULT_ROLES = Object.freeze([
       P.LEAD_PHONE_VIEW,
       // Also needed so Admin can assign the roles below (you can only grant what you hold).
       P.LEAD_PHONE_REVEAL,
+      P.LEAD_OLD_VIEW,
       P.REPORT_VIEW,
       P.LEAD_CONFIG_MANAGE,
       P.USER_VIEW,
@@ -171,5 +172,10 @@ export const ROLE_GRANTS = Object.freeze([
     key: 'grant-2026-12-account-management',
     add: { admin: ACCOUNT_MANAGEMENT, 'sales-exec': SERVICE_WORKER },
     create: [SERVICE_MANAGER_ROLE],
+  },
+  {
+    // Admin keeps seeing leads from before the fresh start (Super Admin and Developer get every permission).
+    key: 'grant-2026-12-old-leads',
+    add: { admin: [P.LEAD_OLD_VIEW] },
   },
 ]);

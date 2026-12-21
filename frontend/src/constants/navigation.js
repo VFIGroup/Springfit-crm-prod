@@ -1,5 +1,6 @@
 import {
   ChatIcon,
+  RefreshIcon,
   SparkleIcon,
   BoxIcon,
   ContactIcon,
@@ -171,7 +172,10 @@ export const NAV_SECTIONS = [
     // Developer tools (the Developer role, and Super Admin). Developer-only pages go here.
     id: 'developer',
     title: 'Developer',
-    items: [{ label: 'AI assistant', path: '/whatsapp/ai', icon: SparkleIcon, permissions: ['ai.manage'] }],
+    items: [
+      { label: 'AI assistant', path: '/whatsapp/ai', icon: SparkleIcon, permissions: ['ai.manage'] },
+      { label: 'Fresh start', path: '/developer/fresh-start', icon: RefreshIcon, permissions: ['lead.fresh_start'] },
+    ],
   },
   {
     id: 'admin',

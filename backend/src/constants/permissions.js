@@ -19,6 +19,8 @@ export const PERMISSIONS = Object.freeze({
   LEAD_EXPORT: 'lead.export',
   LEAD_PHONE_VIEW: 'lead.phone.view',
   LEAD_PHONE_REVEAL: 'lead.phone.reveal',
+  // Leads from before the fresh start (Developer → Fresh start), which everyone else no longer sees.
+  LEAD_OLD_VIEW: 'lead.old.view',
 
   // IVR desk: phone-call leads, worked apart from the Leads tab
   IVR_DESK_MANAGE: 'ivr.desk.manage',
@@ -56,6 +58,8 @@ export const PERMISSIONS = Object.freeze({
 
   // Developer tools (the Developer role): building and tuning the CRM, no customer data needed
   AI_MANAGE: 'ai.manage',
+  // The fresh start: from that moment, people without lead.old.view only see newer leads.
+  LEAD_FRESH_START: 'lead.fresh_start',
 
   // System
   INTEGRATION_MANAGE: 'integration.manage',
@@ -68,7 +72,7 @@ export const ALL_PERMISSIONS = Object.freeze(Object.values(PERMISSIONS));
  * Developer tools: only the built-in Developer role has these (not even Super Admin), so these
  * pages stay with the people who build the CRM.
  */
-export const DEVELOPER_PERMISSIONS = Object.freeze([PERMISSIONS.AI_MANAGE]);
+export const DEVELOPER_PERMISSIONS = Object.freeze([PERMISSIONS.AI_MANAGE, PERMISSIONS.LEAD_FRESH_START]);
 
 /**
  * Permissions that come from what a person is, not from their role, so they are never stored on
@@ -101,6 +105,12 @@ export const PERMISSION_GROUPS = Object.freeze([
       {
         key: PERMISSIONS.LEAD_PHONE_REVEAL,
         description: 'Reveal one phone number at a time (logged, daily limit)',
+      },
+      {
+        key: PERMISSIONS.LEAD_OLD_VIEW,
+        description:
+          'See leads from before the fresh start. Without it, a person only sees leads that came in ' +
+          '(or were given to them) after it.',
       },
     ],
   },
@@ -210,6 +220,11 @@ export const PERMISSION_GROUPS = Object.freeze([
         key: PERMISSIONS.AI_MANAGE,
         description:
           'Set up and test the WhatsApp AI assistant: model, brand info, on/off per brand, test & compare, results',
+      },
+      {
+        key: PERMISSIONS.LEAD_FRESH_START,
+        description:
+          'Start the CRM fresh: hide older leads from everyone without "see leads from before the fresh start"',
       },
     ],
   },

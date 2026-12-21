@@ -82,6 +82,19 @@ export function useLead(id) {
   })
 }
 
+/** Folds another lead for the same person into this one (the other lead is deleted). */
+export function useMergeLeads(leadId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (otherId) => api.post(`/leads/${leadId}/merge`, { otherId }).then((res) => res.data.lead),
+    onSuccess: (lead) => {
+      queryClient.setQueryData(queryKeys.lead(leadId), lead)
+      queryClient.invalidateQueries({ queryKey: queryKeys.leads })
+      queryClient.invalidateQueries({ queryKey: queryKeys.leadActivity(leadId) })
+    },
+  })
+}
+
 export function useLeadActivity(id) {
   return useQuery({
     queryKey: queryKeys.leadActivity(id),
@@ -247,3 +260,25 @@ export function useNavCounts() {
     distribution: DISTRIBUTION_BADGE[distribution.data?.status],
   }
 }
+
+/** Developer → Fresh start: what it sets aside, and who is online. */
+export function useFreshStart() {
+  return useQuery({
+    queryKey: queryKeys.freshStart,
+    queryFn: ({ signal }) => api.get('/leads/fresh-start', { signal }).then((res) => res.data),
+    refetchInterval: 30_000,
+  })
+}
+
+/** Starts the fresh start (`on: true`) or undoes it. Every screen reloads its leads afterwards. */
+export function useSetFreshStart() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (on) => (on ? api.post('/leads/fresh-start') : api.delete('/leads/fresh-start')).then((res) => res.data),
+    onSuccess: (data) => {
+      queryClient.setQueryData(queryKeys.freshStart, data)
+      queryClient.invalidateQueries()
+    },
+  })
+}
+

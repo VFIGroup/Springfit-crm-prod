@@ -21,6 +21,7 @@ import { startTicketJobs } from '#modules/service/ticket-jobs.js';
 import { startMorningVisitEmails } from '#modules/visit/visit-emails.js';
 import { startVisitJobs } from '#modules/visit/visit-jobs.js';
 import { logStorageSetup } from '#services/file-storage.js';
+import { refreshFreshStart } from '#modules/lead/fresh-start.js';
 import { createApp } from './app.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -48,6 +49,7 @@ async function start() {
   await connectDatabase();
   await ensureDefaultRoles();
   await getIvrDesk(); // creates the IVR desk team on first start
+  await refreshFreshStart(); // which leads sales staff see (Developer → Fresh start)
 
   const app = createApp();
   const server = app.listen(config.port, (error) => {
@@ -119,6 +121,7 @@ async function start() {
   const releaseNotices = () =>
     releaseHeldNotices().catch((error) => logger.error({ err: error }, 'Could not send held lead notices'));
   const distribution = setInterval(() => {
+    refreshFreshStart();
     triggerDistribution();
     triggerIvrAssignment();
     releaseNotices();

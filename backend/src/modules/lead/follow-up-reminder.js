@@ -14,6 +14,7 @@ import { claimDailyJob } from '#modules/system/daily-job.model.js';
 import { User } from '#modules/user/user.model.js';
 import { emailService } from '#services/email/email.service.js';
 import { frontendLinks } from '#utils/frontend-links.js';
+import { workingLeadsCondition } from './fresh-start.js';
 import { Lead } from './lead.model.js';
 
 const MINUTE = 60 * 1000;
@@ -95,10 +96,13 @@ export async function sendFollowUpReminders(now = new Date()) {
   if (!(await claimDailyJob(JOB_KEY, istDay(now), now))) return { skipped: true, people: 0, sent: 0 };
 
   const tomorrow = new Date(startOfDayIST(now).getTime() + DAY_MS);
+  // Leads from before the fresh start are left out (their owners no longer see them).
+  const working = workingLeadsCondition();
   const leads = await Lead.find({
     isOpen: true,
     assignedTo: { $ne: null },
     nextFollowUpAt: { $ne: null, $lt: tomorrow },
+    ...(working && { $and: [working] }),
   })
     .sort({ nextFollowUpAt: 1 })
     .select('name brand status nextFollowUpAt callAttempts assignedTo')

@@ -174,6 +174,14 @@ function LeadRow({
                 {lead.enquiryCount}
               </span>
             )}
+            {lead.duplicateOf && (
+              <span
+                title="Same email as another open lead, but another phone number. Open it to merge the two."
+                className="inline-flex flex-none items-center rounded-full bg-sun px-1.5 py-0.5 text-[0.65625rem] font-bold text-sun-ink"
+              >
+                Duplicate?
+              </span>
+            )}
             {markHistory && lead.isHistory && (
               <span
                 title="An older lead from before the CRM went live"

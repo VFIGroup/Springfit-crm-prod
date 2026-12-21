@@ -5,6 +5,12 @@ const { ObjectId } = mongoose.Schema.Types;
 /** Add a type here (and a title in notification.service.js callers) to add a notification kind. */
 export const NOTIFICATION_TYPES = Object.freeze({
   LEAD_ASSIGNED: 'lead_assigned',
+  // A customer whose earlier lead was closed (Sale or Junk) came back, and the new lead went to its old owner.
+  LEAD_RETURNED: 'lead_returned',
+  // Someone enquired again on an open lead (merged into it).
+  LEAD_RE_ENQUIRED: 'lead_re_enquired',
+  // A new lead has the same email as an open one (another phone number): probably the same person.
+  LEAD_POSSIBLE_DUPLICATE: 'lead_possible_duplicate',
   TRANSFER_REQUESTED: 'transfer_requested',
   TRANSFER_ACCEPTED: 'transfer_accepted',
   TRANSFER_DECLINED: 'transfer_declined',

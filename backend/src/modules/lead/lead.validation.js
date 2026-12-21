@@ -160,6 +160,12 @@ export const leadActivitySchema = {
   query: z.object({ ...paginationQuery, limit: z.coerce.number().int().min(1).max(100).default(50) }),
 };
 
+/** Merge another lead for the same person into this one. */
+export const mergeLeadSchema = {
+  params: idParams('Lead id'),
+  body: z.object({ otherId: objectId('Other lead id') }),
+};
+
 export const addNoteSchema = {
   params: idParams('Lead id'),
   body: z.object({

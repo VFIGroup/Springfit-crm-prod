@@ -39,6 +39,7 @@ import { LEAD_ACTIVITY_TYPES, LeadActivity } from './lead-activity.model.js';
 import { TRANSFER_CANCEL_REASONS } from './lead-transfer.model.js';
 import { cancelPendingTransfers, pendingTransferFor } from './lead-transfer.service.js';
 import { LEAD_DETAIL_POPULATE, LEAD_LIST_POPULATE, findLeadInScope, leadScopeFilter } from './lead.access.js';
+import { samePersonLeads } from './lead-merge.service.js';
 import { Lead } from './lead.model.js';
 import { toActivityDTO, toLeadDTO } from './lead.serializer.js';
 import { LEAD_WORKER_PERMISSIONS, leadWorkerRoleIds, loadTeamPool } from './round-robin.service.js';
@@ -291,13 +292,15 @@ export async function getFutureSummary(actor, filters) {
 
 export async function getLead(actor, leadId) {
   const lead = await findLeadInScope(actor, leadId, { populate: LEAD_DETAIL_POPULATE });
-  const [pendingTransfer, purchases] = await Promise.all([
+  const [pendingTransfer, purchases, samePerson] = await Promise.all([
     pendingTransferFor(lead._id),
     // Online store orders from the same phone number ("Bought online"). The lead's status is
     // left to the salesperson.
     purchasesForPhoneHash(lead.phoneHash),
+    // The person's other leads (any brand) and possible duplicates, with Merge where allowed.
+    samePersonLeads(actor, lead),
   ]);
-  return { ...toLeadDTO(lead, actor, { detail: true }), pendingTransfer, purchases };
+  return { ...toLeadDTO(lead, actor, { detail: true }), pendingTransfer, purchases, samePerson };
 }
 
 export async function listActivity(actor, leadId, { page, limit }) {
