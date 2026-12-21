@@ -7,6 +7,7 @@
 export const CRM_PAGES = Object.freeze([
   { label: 'Dashboard', path: '/dashboard', permissions: ['lead.view'] },
   { label: 'Leads', path: '/leads', permissions: ['lead.view'] },
+  { label: 'My customers', path: '/my-customers', permissions: ['lead.view'] },
   { label: 'IVR desk', path: '/ivr', permissions: ['ivr.desk.manage', 'ivr.desk.work'] },
   { label: 'WhatsApp', path: '/whatsapp', permissions: ['lead.view'] },
   { label: 'Distribution', path: '/distribution', permissions: ['lead.distribution.manage'] },
@@ -44,7 +45,7 @@ export const CRM_PAGES = Object.freeze([
   { label: 'Products', path: '/products', permissions: ['customer.manage', 'service.manage'] },
   { label: 'AI assistant', path: '/whatsapp/ai', permissions: ['ai.manage'] },
   { label: 'Fresh start', path: '/developer/fresh-start', permissions: ['lead.fresh_start'] },
-  { label: 'Welcome email', path: '/developer/welcome-email', permissions: ['welcome.send'] },
+  { label: 'Emails', path: '/developer/emails', permissions: ['welcome.send'] },
   { label: 'Feedback', path: '/developer/feedback', permissions: ['feedback.manage'] },
   { label: 'Help content', path: '/developer/help-content', permissions: ['feedback.manage'] },
   { label: 'Integrations', path: '/developer/integrations', permissions: ['integration.manage'] },

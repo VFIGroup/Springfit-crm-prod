@@ -20,13 +20,14 @@ import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
 import { EmailPreferencesPage } from './pages/EmailPreferencesPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { LeadsPage } from './pages/leads/LeadsPage'
+import { MyCustomersPage } from './pages/leads/MyCustomersPage'
 import { DistributionStudioPage } from './pages/distribution/DistributionStudioPage'
 import { IvrDeskPage } from './pages/ivr/IvrDeskPage'
 import { WhatsAppAiPage } from './pages/whatsapp/WhatsAppAiPage'
 import { FreshStartPage } from './pages/developer/FreshStartPage'
 import { FeedbackInboxPage } from './pages/developer/FeedbackInboxPage'
 import { HelpContentPage } from './pages/developer/HelpContentPage'
-import { WelcomeEmailPage } from './pages/developer/WelcomeEmailPage'
+import { EmailsPage } from './pages/developer/EmailsPage'
 import { HelpPage } from './pages/help/HelpPage'
 import { WhatsAppInboxPage } from './pages/whatsapp/WhatsAppInboxPage'
 import { LoginPage } from './pages/LoginPage'
@@ -139,6 +140,7 @@ function App() {
       <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
         <Route path="/dashboard" element={<DashboardGate><DashboardPage /></DashboardGate>} />
         <Route path="/leads" element={<RequirePermission anyOf={[P.LEAD_VIEW]}><LeadsPage /></RequirePermission>} />
+        <Route path="/my-customers" element={<RequirePermission anyOf={[P.LEAD_VIEW]}><MyCustomersPage /></RequirePermission>} />
         <Route
           path="/ivr"
           element={
@@ -152,7 +154,9 @@ function App() {
         <Route path="/whatsapp" element={<RequirePermission anyOf={[P.LEAD_VIEW]}><WhatsAppInboxPage /></RequirePermission>} />
         <Route path="/whatsapp/ai" element={<RequirePermission anyOf={[P.AI_MANAGE]}><WhatsAppAiPage /></RequirePermission>} />
         <Route path="/developer/fresh-start" element={<RequirePermission anyOf={[P.LEAD_FRESH_START]}><FreshStartPage /></RequirePermission>} />
-        <Route path="/developer/welcome-email" element={<RequirePermission anyOf={[P.WELCOME_SEND]}><WelcomeEmailPage /></RequirePermission>} />
+        <Route path="/developer/emails" element={<RequirePermission anyOf={[P.WELCOME_SEND]}><EmailsPage /></RequirePermission>} />
+        <Route path="/developer/emails/welcome" element={<RequirePermission anyOf={[P.WELCOME_SEND]}><EmailsPage tab="welcome" /></RequirePermission>} />
+        <Route path="/developer/welcome-email" element={<Navigate to="/developer/emails/welcome" replace />} />
         <Route path="/developer/feedback" element={<RequirePermission anyOf={[P.FEEDBACK_MANAGE]}><FeedbackInboxPage /></RequirePermission>} />
         <Route path="/developer/integrations" element={<RequirePermission anyOf={[P.INTEGRATION_MANAGE]}><IntegrationsPage /></RequirePermission>} />
         {/* The old address (bookmarks, Shopify installs) goes to the new one, query kept. */}

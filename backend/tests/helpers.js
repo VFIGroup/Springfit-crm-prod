@@ -93,6 +93,10 @@ export async function startTestServer({ env = {} } = {}) {
     outbox.push({ type: 'welcome-guide', to: user.email, name: user.name, ...guide });
     return true;
   });
+  mock.method(emailService, 'sendAnnouncement', async (user, message) => {
+    outbox.push({ type: 'announcement', to: user.email, name: user.name, ...message });
+    return true;
+  });
   mock.method(emailService, 'sendLoginCode', async (user, code) => {
     outbox.push({ type: 'login-code', to: user.email, code });
     return true;
@@ -112,6 +116,31 @@ export async function startTestServer({ env = {} } = {}) {
 
   await connectDatabase(mongod.getUri());
   await ensureDefaultRoles();
+  // Tests only: "cce", the Sales Exec role as it was before 2026-12-21 (adds leads, works tickets
+  // and customers). The real Sales Exec role no longer has those.
+  {
+    await Role.updateOne(
+      { slug: 'cce' },
+      {
+        $setOnInsert: {
+          slug: 'cce',
+          name: 'Customer Care (test)',
+          description: 'Test role',
+          scope: 'own',
+          permissions: [
+            'lead.view',
+            'lead.create',
+            'lead.update',
+            'lead.transfer',
+            'lead.phone.reveal',
+            'customer.view',
+            'service.work',
+          ],
+        },
+      },
+      { upsert: true },
+    );
+  }
   await Promise.all([User.init(), Region.init(), Team.init()]); // unique indexes ready
 
   const app = createApp();

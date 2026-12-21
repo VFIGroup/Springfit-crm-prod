@@ -65,7 +65,13 @@ before(async () => {
     200,
   );
   assert.equal(
-    (await ravi.api.post(`/leads/${raviSale}/status`, { status: 'sale', note: 'Bought' })).status,
+    (
+      await ravi.api.post(`/leads/${raviSale}/status`, {
+        status: 'sale',
+        note: 'Bought',
+        sale: { items: [{ name: 'Test mattress', unitPrice: 20000 }] },
+      })
+    ).status,
     200,
   );
   const junk = await sana.api.post(`/leads/${sanaJunk}/status`, {

@@ -127,16 +127,12 @@ export const DEFAULT_ROLES = Object.freeze([
   {
     slug: 'sales-exec',
     name: 'Sales Exec / Telecaller',
-    description: 'Calls leads assigned to them, updates status, adds notes and follow-ups.',
+    description:
+      'Calls leads assigned to them, updates status, adds notes and follow-ups, and sees their own sales.',
     scope: SCOPES.OWN,
-    permissions: [
-      P.LEAD_VIEW,
-      P.LEAD_CREATE,
-      P.LEAD_UPDATE,
-      P.LEAD_TRANSFER,
-      P.LEAD_PHONE_REVEAL,
-      ...SERVICE_WORKER,
-    ],
+    // No adding leads by hand, and no Tickets / Customers / Warranties (2026-12-21): their
+    // customers are under My customers (the leads they sold).
+    permissions: [P.LEAD_VIEW, P.LEAD_UPDATE, P.LEAD_TRANSFER, P.LEAD_PHONE_REVEAL],
   },
   {
     slug: 'field-exec',
@@ -164,6 +160,7 @@ export const DEFAULT_ROLES = Object.freeze([
 /**
  * One-time changes to roles that already exist. Each runs once ever, keyed by `key`:
  *   add     permissions added to existing roles, by slug (a missing role is skipped)
+ *   remove  permissions taken away from existing roles, by slug
  *   create  roles created if no role has that slug or name yet
  * Never edit a grant that has shipped; add a new one with a new key.
  */
@@ -177,5 +174,11 @@ export const ROLE_GRANTS = Object.freeze([
     // Admin keeps seeing leads from before the fresh start (Super Admin and Developer get every permission).
     key: 'grant-2026-12-old-leads',
     add: { admin: [P.LEAD_OLD_VIEW] },
+  },
+  {
+    // Sales Executives: no "Add lead", and no Tickets / Customers / Warranties (their sold leads
+    // show under My customers instead).
+    key: 'grant-2026-12-sales-exec-focus',
+    remove: { 'sales-exec': [P.LEAD_CREATE, P.CUSTOMER_VIEW, P.SERVICE_WORK] },
   },
 ]);

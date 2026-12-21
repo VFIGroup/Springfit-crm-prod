@@ -28,10 +28,10 @@ function Count({ label, value, hint }) {
 }
 
 /**
- * Developer → Welcome email: the guide each person gets (only their parts of the CRM), a preview
+ * Developer → Emails → Welcome email: the guide each person gets (only their parts of the CRM), a preview
  * per role, a test to yourself, and sending to everyone (also from Fresh start).
  */
-export function WelcomeEmailPage() {
+export function WelcomeEmailPage({ embedded = false }) {
   const { user } = useAuth()
   const status = useWelcomeStatus()
   const data = status.data
@@ -71,7 +71,7 @@ export function WelcomeEmailPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Welcome email" eyebrow="Developer" />
+      {!embedded && <PageHeader title="Welcome email" eyebrow="Developer" />}
 
       {status.isError && <Alert>{status.error.message}</Alert>}
       {data && !data.emailOn && <Alert tone="warning">Email isn’t set up on the server, so nothing can be sent.</Alert>}

@@ -10,6 +10,7 @@ import {
   LEAD_SOURCES,
   LEAD_STATUSES,
   LEAD_VIEWS,
+  SALE_LIMITS,
 } from '#constants/leads.js';
 import { idParams, objectId, paginationQuery, requiredString } from '#utils/validation.js';
 
@@ -202,6 +203,38 @@ const statusFields = {
     .max(LEAD_LIMITS.junkNote, `Keep the reason under ${LEAD_LIMITS.junkNote} characters`)
     .optional()
     .transform((value) => value || undefined),
+  // For "Sale": what was sold. Checked against the catalogue in lead-sale.service.js.
+  sale: z
+    .object({
+      items: z
+        .array(
+          z
+            .object({
+              productId: objectId('Product').optional(),
+              name: z
+                .string({ error: 'Enter the product' })
+                .trim()
+                .min(1, 'Enter the product')
+                .max(SALE_LIMITS.name, `Keep the product name under ${SALE_LIMITS.name} characters`),
+              size: z.string().trim().max(SALE_LIMITS.size).optional().default(''),
+              quantity: z.coerce
+                .number({ error: 'Enter the quantity' })
+                .int('Enter a whole number')
+                .min(1, 'At least 1')
+                .max(SALE_LIMITS.quantity, `At most ${SALE_LIMITS.quantity}`)
+                .default(1),
+              unitPrice: z.coerce
+                .number({ error: 'Enter the price' })
+                .min(1, 'Enter the price')
+                .max(SALE_LIMITS.price, 'That price is too high'),
+            })
+            .strict(),
+        )
+        .min(1, 'Add the product that was sold')
+        .max(SALE_LIMITS.items, `At most ${SALE_LIMITS.items} products`),
+    })
+    .strict()
+    .optional(),
 };
 
 export const missedIvrSchema = {
@@ -355,4 +388,24 @@ export const moveLeadsSchema = {
       message: 'Pick the teammate to give the leads to',
       path: ['toUserId'],
     }),
+};
+
+// My customers: sales the person can see.
+export const listSalesSchema = {
+  query: z.object({
+    ...paginationQuery,
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    search: z.string().trim().max(100).optional(),
+    from: z.coerce.date().optional(),
+    to: z.coerce.date().optional(),
+    ownerId: objectId('Owner').optional(),
+  }),
+};
+
+// Products for the Sale form.
+export const saleProductsSchema = {
+  query: z.object({
+    search: z.string().trim().max(80).optional(),
+    brand: z.enum(LEAD_BRAND_KEYS).optional(),
+  }),
 };

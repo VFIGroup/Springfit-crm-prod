@@ -1,4 +1,5 @@
 import {
+  BagIcon,
   BoltIcon,
   ChatIcon,
   RefreshIcon,
@@ -63,6 +64,8 @@ export const NAV_SECTIONS = [
         // Managers get their teams and people under Leads (pages/leads/TeamsNav.jsx).
         subnav: 'teams',
       },
+      // Sold leads (customers) in the person's scope, with what was bought and totals.
+      { label: 'My customers', path: '/my-customers', icon: BagIcon, permissions: ['lead.view'], leadsOnly: true },
       {
         label: 'IVR desk',
         path: '/ivr',
@@ -179,7 +182,7 @@ export const NAV_SECTIONS = [
     items: [
       { label: 'AI assistant', path: '/whatsapp/ai', icon: SparkleIcon, permissions: ['ai.manage'] },
       { label: 'Fresh start', path: '/developer/fresh-start', icon: RefreshIcon, permissions: ['lead.fresh_start'] },
-      { label: 'Welcome email', path: '/developer/welcome-email', icon: MailIcon, permissions: ['welcome.send'] },
+      { label: 'Emails', path: '/developer/emails', icon: MailIcon, permissions: ['welcome.send'] },
       {
         label: 'Feedback',
         path: '/developer/feedback',

@@ -16,6 +16,7 @@ import {
   REENQUIRED_WINDOW_DAYS,
   isOpenStatus,
   statusInfo,
+  SALE_CORRECTION_HOURS,
 } from '#constants/leads.js';
 import { PERMISSIONS } from '#constants/permissions.js';
 import { SCOPES } from '#constants/scopes.js';
@@ -41,6 +42,7 @@ import { TRANSFER_CANCEL_REASONS } from './lead-transfer.model.js';
 import { cancelPendingTransfers, pendingTransferFor } from './lead-transfer.service.js';
 import { LEAD_DETAIL_POPULATE, LEAD_LIST_POPULATE, findLeadInScope, leadScopeFilter } from './lead.access.js';
 import { samePersonLeads } from './lead-merge.service.js';
+import { linkSaleCustomer, resolveSale, saleActivity, sameSale } from './lead-sale.service.js';
 import { Lead } from './lead.model.js';
 import { toActivityDTO, toLeadDTO } from './lead.serializer.js';
 import { LEAD_WORKER_PERMISSIONS, leadWorkerRoleIds, loadTeamPool } from './round-robin.service.js';
@@ -346,10 +348,13 @@ const conflictError = () =>
 /**
  * Works out the update for moving `lead` to a new status, or null if nothing would change.
  * Rules: Follow up / Future need a future callback date; Junk needs a reason ("other" also a note);
- * "Fresh" can't be chosen by hand; closed leads (Sale/Junk) can only be reopened by people who
- * assign leads (managers, admins).
+ * Sale needs what was sold (`sale`, already checked by resolveSale); "Fresh" can't be chosen by
+ * hand; closed leads (Sale/Junk) can only be reopened by people who assign leads (managers,
+ * admins). A sold lead's sale details can be corrected by choosing Sale again: by its owner within
+ * SALE_CORRECTION_HOURS of the sale (or any time if no details were recorded yet), by a manager
+ * any time.
  */
-function statusUpdate(actor, lead, { status, followUpAt, junkReason, junkNote }, now) {
+function statusUpdate(actor, lead, { status, followUpAt, junkReason, junkNote, sale }, now) {
   if (!status) return null;
   const info = statusInfo(status);
   if (status === LEAD_STATUSES.NEW && lead.status !== LEAD_STATUSES.NEW) {
@@ -357,6 +362,18 @@ function statusUpdate(actor, lead, { status, followUpAt, junkReason, junkNote },
   }
   if (!lead.isOpen && status !== lead.status && !hasPermission(actor, PERMISSIONS.LEAD_ASSIGN)) {
     throw ApiError.forbidden('This lead is closed. Ask a manager to reopen it.', { code: 'LEAD_CLOSED' });
+  }
+  if (
+    info.needsSale &&
+    lead.status === status &&
+    lead.sale?.at &&
+    now.getTime() - lead.sale.at.getTime() > SALE_CORRECTION_HOURS * 60 * 60 * 1000 &&
+    !hasPermission(actor, PERMISSIONS.LEAD_ASSIGN)
+  ) {
+    throw ApiError.forbidden(
+      `Sales can be corrected for ${SALE_CORRECTION_HOURS} hours. Ask a manager to change this one.`,
+      { code: 'SALE_LOCKED' },
+    );
   }
   if (info.needsDate) {
     if (!followUpAt) {
@@ -376,12 +393,16 @@ function statusUpdate(actor, lead, { status, followUpAt, junkReason, junkNote },
       throw ApiError.badRequest('Write a short reason', { code: 'JUNK_NOTE_REQUIRED' });
     }
   }
+  if (info.needsSale && !sale) {
+    throw ApiError.badRequest('Add the product sold and its price', { code: 'SALE_DETAILS_REQUIRED' });
+  }
 
   const nextFollowUpAt = info.needsDate ? followUpAt : null;
   const sameDate = (lead.nextFollowUpAt?.getTime?.() ?? null) === (nextFollowUpAt?.getTime() ?? null);
   const sameJunk =
     !info.needsReason || (lead.junkReason === junkReason && (lead.junkNote ?? null) === (junkNote ?? null));
-  if (status === lead.status && sameDate && sameJunk) return null;
+  const sameSaleDetails = !info.needsSale || sameSale(lead.sale, sale);
+  if (status === lead.status && sameDate && sameJunk && sameSaleDetails) return null;
 
   const open = isOpenStatus(status);
   const set = {
@@ -391,6 +412,10 @@ function statusUpdate(actor, lead, { status, followUpAt, junkReason, junkNote },
     nextFollowUpAt,
     junkReason: info.needsReason ? junkReason : null,
     junkNote: info.needsReason ? (junkNote ?? null) : null,
+    // A correction keeps the day it was sold.
+    sale: info.needsSale
+      ? { ...sale, at: lead.status === status && lead.sale?.at ? lead.sale.at : now, by: actor.id }
+      : null,
     closedAt: open ? null : lead.isOpen ? now : lead.closedAt,
     closedBy: open ? null : lead.isOpen ? actor.id : lead.closedBy,
     lastActivityAt: now,
@@ -400,6 +425,10 @@ function statusUpdate(actor, lead, { status, followUpAt, junkReason, junkNote },
   if (info.needsReason) {
     data.junkReason = junkReason;
     if (junkNote) data.junkNote = junkNote;
+  }
+  if (info.needsSale) {
+    data.sale = saleActivity(sale);
+    if (lead.status === status) data.saleCorrected = true;
   }
   return { set, data };
 }
@@ -445,7 +474,7 @@ async function saveFlowUpdate(lead, update) {
 export async function changeStatus(actor, leadId, input) {
   const lead = await findLeadInScope(actor, leadId);
   const now = new Date();
-  const change = statusUpdate(actor, lead, input, now);
+  const change = statusUpdate(actor, lead, { ...input, sale: await resolveSale(input.sale) }, now);
   if (!change) return getLead(actor, lead._id);
   requireRemarks(change, input.note);
 
@@ -457,6 +486,8 @@ export async function changeStatus(actor, leadId, input) {
     actor: actor.id,
     data: { ...change.data, note: input.note },
   });
+  // The first time it's sold (not a correction): the buyer becomes a customer.
+  if (change.set.sale && lead.status !== LEAD_STATUSES.SALE) await linkSaleCustomer(actor, lead._id);
   return getLead(actor, lead._id);
 }
 
@@ -472,7 +503,12 @@ export async function logCall(actor, leadId, { outcome, note, ...statusInput }) 
     });
   }
   const now = new Date();
-  const change = statusUpdate(actor, lead, statusInput, now);
+  const change = statusUpdate(
+    actor,
+    lead,
+    { ...statusInput, sale: await resolveSale(statusInput.sale) },
+    now,
+  );
   requireRemarks(change, note);
   const attempt = (lead.callAttempts ?? 0) + 1;
 
@@ -506,6 +542,7 @@ export async function logCall(actor, leadId, { outcome, note, ...statusInput }) 
   if (change && !change.set.isOpen) {
     await cancelPendingTransfers([lead._id], TRANSFER_CANCEL_REASONS.CLOSED, actor.id);
   }
+  if (change?.set.sale && lead.status !== LEAD_STATUSES.SALE) await linkSaleCustomer(actor, lead._id);
   return getLead(actor, lead._id);
 }
 

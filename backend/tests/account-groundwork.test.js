@@ -43,7 +43,11 @@ function upload(who, bytes, type, query = '') {
 async function rolesBeforeGrant() {
   const { Role } = server.models;
   await Migration.deleteMany({});
-  await Role.updateMany({ isSystem: false }, { $pull: { permissions: { $in: NEW_PERMISSIONS } } });
+  // (The test-only CCE role keeps its permissions.)
+  await Role.updateMany(
+    { isSystem: false, slug: { $ne: 'cce' } },
+    { $pull: { permissions: { $in: NEW_PERMISSIONS } } },
+  );
   await Role.deleteOne({ slug: 'service-manager' });
 }
 
@@ -53,8 +57,8 @@ before(async () => {
   ({ Migration } = await import('#modules/system/migration.model.js'));
   fileService = await import('#modules/service/service-file.service.js');
   admin = await server.signedIn({ role: 'admin' });
-  cce = await server.signedIn({ role: 'sales-exec' });
-  otherCce = await server.signedIn({ role: 'sales-exec' });
+  cce = await server.signedIn({ role: 'cce' });
+  otherCce = await server.signedIn({ role: 'cce' });
   fieldExec = await server.signedIn({ role: 'field-exec' });
   roles = async () =>
     Object.fromEntries((await server.models.Role.find().lean()).map((role) => [role.slug, role]));
@@ -71,9 +75,10 @@ describe('Account management roles', () => {
       NEW_PERMISSIONS.filter((key) => !bySlug.admin.permissions.includes(key)),
       [],
     );
-    assert.ok(bySlug['sales-exec'].permissions.includes('service.work'));
-    assert.ok(bySlug['sales-exec'].permissions.includes('customer.view'));
-    assert.ok(!bySlug['sales-exec'].permissions.includes('customer.contact.view'));
+    // Since 2026-12-21 Sales Execs have no Tickets / Customers and can't add leads by hand.
+    for (const key of ['service.work', 'customer.view', 'customer.contact.view', 'lead.create']) {
+      assert.ok(!bySlug['sales-exec'].permissions.includes(key), key);
+    }
     const manager = bySlug['service-manager'];
     assert.equal(manager.scope, 'all');
     assert.ok(manager.permissions.includes('claim.approve'));
@@ -93,39 +98,39 @@ describe('Account management roles', () => {
       NEW_PERMISSIONS.filter((key) => !after.admin.permissions.includes(key)),
       [],
     );
-    assert.deepEqual(after['sales-exec'].permissions.filter((key) => NEW_PERMISSIONS.includes(key)).sort(), [
-      'customer.view',
-      'service.work',
-    ]);
+    // The account-management grant gave Sales Execs ticket work; the 2026-12-21 grant takes it away.
+    assert.deepEqual(
+      after['sales-exec'].permissions.filter((key) => NEW_PERMISSIONS.includes(key)),
+      [],
+    );
     assert.ok(after['service-manager'], 'Service Manager role created');
     // Roles that weren't in the grant are left alone.
     assert.ok(!after['field-exec'].permissions.some((key) => NEW_PERMISSIONS.includes(key)));
     assert.ok(!after.management.permissions.some((key) => NEW_PERMISSIONS.includes(key)));
 
     const logged = await server.models.AuditLog.find({ 'changes.grant': GRANT_KEY }).lean();
-    assert.equal(logged.length, 3, 'admin, sales-exec and the new role');
+    // At the test server's first start the grant already gave Sales Exec ticket work once (and the
+    // 2026-12-21 grant took it away), so that start logged one entry; this run logs three more.
+    assert.equal(logged.length, 4, 'sales-exec at first start, then admin, sales-exec and the new role');
     assert.ok(logged.every((entry) => entry.actor === null));
   });
 
   it('never puts back a permission an admin removed later', async () => {
     const { ensureDefaultRoles } = await import('#modules/role/role.service.js');
     const superAdmin = await server.signedIn({ role: 'super-admin' });
-    const salesExec = (await roles())['sales-exec'];
-    const res = await superAdmin.api.patch(`/roles/${salesExec._id}`, {
-      permissions: salesExec.permissions.filter((key) => key !== 'service.work'),
+    const adminRole = (await roles()).admin;
+    const res = await superAdmin.api.patch(`/roles/${adminRole._id}`, {
+      permissions: adminRole.permissions.filter((key) => key !== 'service.work'),
     });
     assert.equal(res.status, 200, JSON.stringify(res.body));
 
     await ensureDefaultRoles(); // a restart
     await ensureDefaultRoles();
-    assert.ok(!(await roles())['sales-exec'].permissions.includes('service.work'));
+    assert.ok(!(await roles()).admin.permissions.includes('service.work'));
     assert.equal(await Migration.countDocuments({ key: GRANT_KEY }), 1);
 
     // Put it back for the tests below.
-    await server.models.Role.updateOne(
-      { slug: 'sales-exec' },
-      { $addToSet: { permissions: 'service.work' } },
-    );
+    await server.models.Role.updateOne({ slug: 'admin' }, { $addToSet: { permissions: 'service.work' } });
   });
 
   it("doesn't create Service Manager when a role already has that name", async () => {

@@ -97,7 +97,26 @@ chosen person is no longer active, it is the first active user whose role has `f
   sender within 15 minutes of sending, are stored as `feedback/<year>/<month>/<uuid>.<ext>`, and open
   through a short-lived link for the sender or a feedback manager.
 
-## Welcome email (Developer → Welcome email, `WelcomeEmailPage.jsx`)
+## Developer → Emails (`EmailsPage.jsx`, `/developer/emails`)
+
+Two tabs, both `welcome.send` (Developer only). The old `/developer/welcome-email` address redirects
+to the Welcome email tab.
+
+### Announcements (`AnnouncementsPanel.jsx`, `announcement.service.js`)
+
+- An email about an important update or a rollout: subject, message (a blank line starts a
+  paragraph, lines starting "- " become a list, `**bold**`; everything is escaped), an optional
+  button (a CRM page like `/leads`, or an `https://` address; anything else is `BAD_LINK`).
+- **Who gets it:** everyone, or chosen roles. Only active users with a real address
+  (`canReceiveEmail`). The preview (`announcementTemplate`) shows the email and how many get it.
+- **Send me a test** goes to the person writing it. **Send** runs in the background, about 5 a
+  second (`announcementTiming.gapMs`), one announcement at a time (`ANNOUNCEMENT_RUNNING`); each is
+  saved (`Announcement` model) with its audience and sent / failed counts, listed under **Sent**. A
+  send cut short by a restart shows as Stopped.
+- **"Also put it on What's new"** creates a What's new note for everyone (only when sending to
+  everyone, `WHATS_NEW_EVERYONE`).
+
+### Welcome email (`WelcomeEmailPage.jsx`)
 
 - **Made for each person** from their role's permissions (`welcome-content.js`,
   `welcomeGuideTemplate` in `email.templates.js`): hello, their role and team, how to sign in
@@ -149,6 +168,10 @@ chosen person is no longer active, it is the first active user whose role has `f
 | GET | `/help/welcome/preview` | `welcome.send` | `?roleId` → `{ subject, html, sections }` |
 | POST | `/help/welcome/test` | `welcome.send` | Sends the guide to the person asking. |
 | POST | `/help/welcome/send` | `welcome.send` | `{ again? }`; starts the background send. |
+| GET | `/help/announcements` | `welcome.send` | Sent announcements (last 50), roles, `emailOn`, `sending`. |
+| POST | `/help/announcements/preview` | `welcome.send` | `{ subject, body, buttonLabel?, buttonUrl?, roleIds? }` → `{ subject, html, recipients }` |
+| POST | `/help/announcements/test` | `welcome.send` | Same body; sends it to the person asking. |
+| POST | `/help/announcements` | `welcome.send` | Same body plus `whatsNew?`; starts the background send (201). |
 
 ## Code
 
@@ -189,3 +212,6 @@ the runs.
   (the files are the starting set); What's new on Help with a "new" count in the sidebar; the
   first-login tour (Take the tour on Help); help-bot numbers, 👍 / 👎 saved, and "Send this question to
   the developer" with Add to FAQ.
+- **2026-12-21**: Developer → Welcome email becomes **Developer → Emails**, with Announcements
+  (emails about updates and rollouts to everyone or chosen roles, preview, test, history, optional
+  What's new note) next to the welcome email.

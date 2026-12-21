@@ -372,11 +372,22 @@ describe('Assigning leads', () => {
 });
 
 describe('Adding leads by hand', () => {
+  // Sales Execs can't add leads (since 2026-12-21); a role with lead.create can (here the test CCE).
+  let adder;
+  before(async () => {
+    adder = await server.signedIn({ role: 'cce', team: teamA, name: 'Care Adder' });
+  });
+
+  it("isn't open to Sales Execs", async () => {
+    const res = await execA1.api.post('/leads', { name: 'Walk In', phone: nextPhone(), brand: 'serta' });
+    assert.equal(res.status, 403);
+  });
+
   it('places the lead where its creator can see it', async () => {
-    const exec = await execA1.api.post('/leads', { name: 'Walk In', phone: nextPhone(), brand: 'serta' });
+    const exec = await adder.api.post('/leads', { name: 'Walk In', phone: nextPhone(), brand: 'serta' });
     assert.equal(exec.status, 201);
     assert.equal(exec.body.data.outcome, 'created');
-    assert.equal(exec.body.data.lead.assignedTo.id, String(execA1.user._id));
+    assert.equal(exec.body.data.lead.assignedTo.id, String(adder.user._id));
     assert.equal(exec.body.data.lead.source, 'manual');
 
     const lead = await teamLead.api.post('/leads', { name: 'Phone In', phone: nextPhone(), brand: 'serta' });
@@ -387,7 +398,7 @@ describe('Adding leads by hand', () => {
   it("merges into someone else's open lead without revealing it", async () => {
     const phone = nextPhone();
     await ingest({ phone, brand: 'simmons' }, placeWith(execC.user));
-    const res = await execA1.api.post('/leads', {
+    const res = await adder.api.post('/leads', {
       name: 'Same Person',
       phone,
       brand: 'simmons',
@@ -400,7 +411,7 @@ describe('Adding leads by hand', () => {
   });
 
   it('rejects unknown fields (e.g. trying to set the owner)', async () => {
-    const res = await execA1.api.post('/leads', {
+    const res = await adder.api.post('/leads', {
       name: 'Sneaky',
       phone: nextPhone(),
       brand: 'serta',

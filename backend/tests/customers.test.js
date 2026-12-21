@@ -48,8 +48,8 @@ before(async () => {
   const uploadDir = await mkdtemp(path.join(os.tmpdir(), 'vfi-customers-'));
   server = await startTestServer({ env: { UPLOAD_DIR: uploadDir } });
   admin = await server.signedIn({ role: 'admin' });
-  cce = await server.signedIn({ role: 'sales-exec' });
-  otherCce = await server.signedIn({ role: 'sales-exec' });
+  cce = await server.signedIn({ role: 'cce' });
+  otherCce = await server.signedIn({ role: 'cce' });
   fieldExec = await server.signedIn({ role: 'field-exec' });
   const { Customer } = await import('#modules/customer/customer.model.js');
   const { Warranty } = await import('#modules/customer/warranty.model.js');
@@ -100,7 +100,7 @@ describe('Customers', () => {
   });
 
   it('reveals contacts one customer at a time, logged, sharing the daily limit with lead phones (3 in tests)', async () => {
-    const reveals = await server.signedIn({ role: 'sales-exec' });
+    const reveals = await server.signedIn({ role: 'cce' });
     const customers = [await addCustomer(), await addCustomer(), await addCustomer()];
     // A lead phone revealed earlier today uses one of the three.
     await server.models.AuditLog.create({

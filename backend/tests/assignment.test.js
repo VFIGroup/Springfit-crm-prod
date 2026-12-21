@@ -304,7 +304,11 @@ describe('Transfer requests', () => {
     const closed = await leadOwnedBy(ravi);
     const t2 = (await ravi.api.post(`/leads/${closed}/transfers`, { toUserId: String(sana.user._id) })).body
       .data.transfer;
-    await ravi.api.post(`/leads/${closed}/status`, { note: 'Spoke to them', status: 'sale' });
+    await ravi.api.post(`/leads/${closed}/status`, {
+      note: 'Spoke to them',
+      status: 'sale',
+      sale: { items: [{ name: 'Test mattress', unitPrice: 20000 }] },
+    });
     assert.equal((await LeadTransfer.findById(t2.id)).cancelReason, 'closed');
   });
 
@@ -389,7 +393,11 @@ describe('Person profile', () => {
       (await tara.api.post(`/leads/${leadId}/calls`, { outcome: 'busy', note: 'Busy, call later' })).status,
       200,
     );
-    await tara.api.post(`/leads/${leadId}/status`, { status: 'sale', note: 'Bought a mattress' });
+    await tara.api.post(`/leads/${leadId}/status`, {
+      status: 'sale',
+      note: 'Bought a mattress',
+      sale: { items: [{ name: 'Test mattress', unitPrice: 20000 }] },
+    });
 
     const res = await tara.api.get(`/leads/people/${tara.user._id}/profile?period=month`);
     assert.equal(res.status, 200);

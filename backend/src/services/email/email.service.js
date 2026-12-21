@@ -153,6 +153,15 @@ export const emailService = {
     return sendMail({ to: user.email, ...noticeTemplate({ name: user.name, ...notice }) });
   },
 
+  /**
+   * An announcement from Developer → Emails, already made for this person
+   * (announcementTemplate). Skips people who can't receive email.
+   */
+  sendAnnouncement(user, message) {
+    if (!canReceiveEmail(user?.email)) return Promise.resolve(false);
+    return sendMail({ to: user.email, ...message });
+  },
+
   /** The welcome guide (help/welcome.service.js). Skips people who can't receive email. */
   sendWelcomeGuide(user, guide) {
     if (!canReceiveEmail(user?.email)) return Promise.resolve(false);

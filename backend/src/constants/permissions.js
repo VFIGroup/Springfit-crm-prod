@@ -240,7 +240,10 @@ export const PERMISSION_GROUPS = Object.freeze([
         description:
           "Run the Help page: answer staff feedback (and get an email for each), choose the help contact, edit the FAQs and What's new, see what the help bot couldn't answer",
       },
-      { key: PERMISSIONS.WELCOME_SEND, description: 'Preview and send everyone the welcome email' },
+      {
+        key: PERMISSIONS.WELCOME_SEND,
+        description: 'Developer → Emails: the welcome email and announcements to staff',
+      },
     ],
   },
   {

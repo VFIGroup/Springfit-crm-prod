@@ -16,6 +16,8 @@ import { BOT_QUESTION_STATUSES, HELP_CONTENT_LIMITS } from './help-content.model
 import * as editor from './help-editor.service.js';
 import { FEEDBACK_LIMITS, FEEDBACK_STATUSES, FEEDBACK_TYPES } from './help.model.js';
 import * as help from './help.service.js';
+import { ANNOUNCEMENT_LIMITS } from './announcement.model.js';
+import * as announcements from './announcement.service.js';
 import * as welcome from './welcome.service.js';
 
 const TYPES = FEEDBACK_TYPES.map((item) => item.key);
@@ -68,6 +70,18 @@ const schemas = {
   contact: { body: z.object({ userId: objectId('Person') }).strict() },
   preview: { query: z.object({ roleId: objectId('Role').optional() }) },
   welcomeSend: { body: z.object({ again: z.boolean().optional() }).strict() },
+  announcement: {
+    body: z
+      .object({
+        subject: z.string().trim().min(3, 'Write a subject').max(ANNOUNCEMENT_LIMITS.subject),
+        body: z.string().trim().min(3, 'Write the message').max(ANNOUNCEMENT_LIMITS.body),
+        buttonLabel: z.string().trim().max(ANNOUNCEMENT_LIMITS.buttonLabel).optional(),
+        buttonUrl: z.string().trim().max(ANNOUNCEMENT_LIMITS.buttonUrl).optional(),
+        roleIds: z.array(objectId('Role')).max(ANNOUNCEMENT_LIMITS.roles).optional(),
+        whatsNew: z.boolean().optional(),
+      })
+      .strict(),
+  },
   rating: {
     body: z.object({ runId: objectId('Answer'), value: z.enum(['up', 'down']).nullable() }).strict(),
   },
@@ -240,7 +254,7 @@ router.patch('/manage/questions/:id', manage, validate(schemas.questionUpdate), 
   });
 });
 
-// Developer → Welcome email: status, preview as a role, a test to yourself, send to everyone.
+// Developer → Emails → Welcome email: status, preview as a role, a test to yourself, send to everyone.
 router.get('/welcome', sendsWelcome, async (_req, res) =>
   sendSuccess(res, { data: await welcome.welcomeStatus() }),
 );
@@ -254,6 +268,26 @@ router.post('/welcome/test', sendsWelcome, async (req, res) => {
 router.post('/welcome/send', sendsWelcome, validate(schemas.welcomeSend), async (req, res) => {
   const result = await welcome.startWelcomeSend(req.user, { again: req.body.again === true });
   sendSuccess(res, { message: `Sending to ${result.total} people`, data: result });
+});
+
+// Developer → Emails → Announcements: preview, a test to yourself, send, and what was sent.
+router.get('/announcements', sendsWelcome, async (_req, res) =>
+  sendSuccess(res, { data: await announcements.listAnnouncements() }),
+);
+router.post('/announcements/preview', sendsWelcome, validate(schemas.announcement), async (req, res) => {
+  sendSuccess(res, { data: await announcements.previewAnnouncement(req.body) });
+});
+router.post('/announcements/test', sendsWelcome, validate(schemas.announcement), async (req, res) => {
+  const result = await announcements.sendTestAnnouncement(req.user, req.body);
+  sendSuccess(res, { message: `Sent to ${result.to}`, data: result });
+});
+router.post('/announcements', sendsWelcome, validate(schemas.announcement), async (req, res) => {
+  const result = await announcements.startAnnouncement(req.user, req.body);
+  sendSuccess(res, {
+    statusCode: 201,
+    message: `Sending to ${result.announcement.total} people`,
+    data: result,
+  });
 });
 
 export default router;

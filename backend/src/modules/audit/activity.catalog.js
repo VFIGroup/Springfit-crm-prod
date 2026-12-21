@@ -92,6 +92,7 @@ const SERVICE_LABELS = {
   customer_created: 'Added a customer',
   customer_updated: 'Changed a customer',
   customer_imported: 'Customer imported',
+  lead_sale: 'Recorded a sale for a customer',
   contact_revealed: 'Revealed a customer’s contact',
   email_preference: 'Customer email preference changed',
   warranty_registered: 'Registered a warranty',

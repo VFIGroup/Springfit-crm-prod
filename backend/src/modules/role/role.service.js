@@ -62,11 +62,24 @@ export async function ensureDefaultRoles() {
 const NAME_COLLATION = { locale: 'en', strength: 2 };
 
 /**
- * Adds permissions to existing roles and creates new ones, as one system change in the audit log.
- * Safe to repeat: permissions are added with $addToSet and a role is only created if neither its
- * slug nor its name is taken.
+ * Adds or removes permissions on existing roles and creates new ones, each recorded in the audit
+ * log as a system change. Safe to repeat: permissions are added with $addToSet and removed with
+ * $pull, and a role is only created if neither its slug nor its name is taken.
  */
-async function applyRoleGrant({ key, add = {}, create = [] }) {
+async function applyRoleGrant({ key, add = {}, remove = {}, create = [] }) {
+  for (const [slug, permissions] of Object.entries(remove)) {
+    const role = await Role.findOne({ slug, isSystem: false });
+    if (!role) continue;
+    const present = permissions.filter((permission) => role.permissions.includes(permission));
+    if (present.length === 0) continue;
+    await Role.updateOne({ _id: role._id }, { $pull: { permissions: { $in: present } } });
+    await recordAudit({
+      actor: null,
+      action: AUDIT_ACTIONS.ROLE_UPDATE,
+      target: { type: 'role', id: role._id },
+      changes: { permissions: { removed: present }, grant: key },
+    });
+  }
   for (const [slug, permissions] of Object.entries(add)) {
     const role = await Role.findOne({ slug, isSystem: false });
     if (!role) continue;

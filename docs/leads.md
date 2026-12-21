@@ -123,6 +123,32 @@ existing assignment endpoint with the displayed lead IDs, `assigneeId`, `expecte
 The server checks scope, ownership and eligibility again at write time and reports skipped leads.
 Only the selected leads change owner. Incoming routing stays unchanged and there is no automatic return.
 
+## Sale details and My customers
+
+- **Sale needs what was sold.** `LEAD_STATUS_INFO.sale.needsSale`: `POST /leads/:id/status` and
+  `/calls` with `status: 'sale'` need `sale: { items: [{ productId?, name, size?, quantity, unitPrice }] }`
+  (1–10 items, quantity 1–50, price up to ₹1 crore, `SALE_LIMITS`), else 400
+  `SALE_DETAILS_REQUIRED`. `resolveSale` (`lead-sale.service.js`) uses the catalogue name for a
+  chosen product (`PRODUCT_NOT_FOUND` if it is gone) and works out the total. Saved on the lead as
+  `sale { items, total, at, by }`; the `status_changed` activity carries the items and total.
+- **Corrections:** choosing Sale again with other details corrects it (`saleCorrected` in the
+  activity; the sale date stays). The owner can do this for `SALE_CORRECTION_HOURS` (24) after the
+  sale, or any time if no details were recorded yet (older sales); after that only people with
+  `lead.assign` (`SALE_LOCKED`). Reopening a sold lead clears `sale`.
+- **The buyer becomes a customer** (`linkSaleCustomer`, see `docs/account-management.md`);
+  `lead.customer` links them.
+- **The form** (`LeadProgress.jsx`, `SaleItemsField.jsx`, `saleFormat.js`): product from the brand's
+  catalogue (`GET /leads/sale-products?brand=`, up to 400, with sizes and prices; a size fills in its
+  price) or "Not in the list: type the name", size, quantity, price each, live total. The lead panel
+  shows "Sold for ₹…" with the items and **Correct** / **Add details**.
+- **My customers** (`/my-customers`, `MyCustomersPage.jsx`, `lead.view`, leads people only):
+  `GET /leads/sales?search&from&to&ownerId&page&limit` lists sale leads in the person's lead scope
+  (own for a sales executive, team or region for managers, the fresh-start rules included), newest
+  sale first, with totals (`count`, `amount`, `pieces`, `withoutDetails` for older sales without
+  products). Managers see "Customers & sales" with a Sold by column. A row opens the lead in place.
+- **Sales Exec role** (since 2026-12-21): no `lead.create` (no Add lead), `customer.view` or
+  `service.work` (no Tickets, Customers or Warranties); see `docs/account-management.md`.
+
 ## Changes
 
 - **2026-12-21**: First version of this doc. Returning customers (after Sale or Junk) go back to
@@ -134,3 +160,6 @@ Only the selected leads change owner. Incoming routing stays unchanged and there
   queue and the dashboard start empty.
 - **2026-12-21**: Orbi can preview moving today's open leads from one person to another; a click
   confirms it through the normal assign endpoint (see "Orbi reassignment preview").
+- **2026-12-21**: Marking a lead Sale asks for the products, quantities and prices (total worked
+  out), the buyer becomes a customer, and **My customers** lists sales in scope with totals. Sales
+  Execs can no longer add leads by hand.

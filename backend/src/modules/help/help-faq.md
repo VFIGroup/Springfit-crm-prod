@@ -23,6 +23,18 @@ Open **Leads** and type the start of the name, or the full phone number, in the 
 
 Open the lead and press **Change status**. Follow up and Future need a call-back date. Junk needs a reason. Sale and Junk close the lead.
 
+## How do I mark a lead as Sale? | lead.update
+
+Open the lead and press **Change status** (or **Log call**), choose **Sale**, then fill in what they bought: pick the product from the list (or choose "Not in the list: type the name"), the size, the quantity and the price each. Press **Add another product** if they bought more than one thing. Write remarks and save. The lead shows "Sold for ₹…" with what was bought.
+
+## I made a mistake in a sale. How do I fix it? | lead.update
+
+Open the lead and press **Correct** next to "Sold for ₹…". You can correct your own sale for 24 hours; after that, ask your manager.
+
+## Where do I see the customers I sold to? | lead.view
+
+**My customers** in the left menu lists everyone you sold to, what they bought, the amount and the date, with totals for the time you choose. Managers see their team's sales there.
+
 ## How do I log a call? | lead.update
 
 Open the lead and press **Log call**. Choose what happened (Connected, Not answered, Busy, Switched off / not reachable or Wrong number), optionally change the status and set a call-back time, then **Save call**.

@@ -6,6 +6,12 @@ as on screen. A note added here appears after the next deploy; after that the De
 hide it in Developer → Help content (the app keeps their version).
 -->
 
+## 2026-12-21 | Record what was sold, and My customers | lead.view
+
+- **Marking a lead Sale now asks what they bought:** the product, size, quantity and price each. The total is worked out for you. Made a mistake? Press **Correct** on the lead (for 24 hours).
+- **My customers** (in the left menu) lists the people you sold to, what they bought and how much, with totals. Managers see their team's sales there.
+- **Hey Orbi** keeps listening after it answers, and the Hey Orbi switch is only in your Account window (click your name at the top right).
+
 ## 2026-12-21 | Add your photo
 
 - **Your photo next to your name:** click your name at the top right, press **Add photo**, choose a picture and press **Save photo**. It shows in Messages, on your leads, in teams and everywhere your initials showed before. You can change or remove it any time.

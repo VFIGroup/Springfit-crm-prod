@@ -1,6 +1,6 @@
 /**
  * The welcome guide email: made for each person from what their role can do (welcome-content.js),
- * sent to everyone when the CRM starts fresh (or from Developer → Welcome email). Sending runs in
+ * sent to everyone when the CRM starts fresh (or from Developer → Emails → Welcome email). Sending runs in
  * the background, about 5 a second, and marks each person so nobody gets it twice.
  */
 import { config } from '#config/env.js';

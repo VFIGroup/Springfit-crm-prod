@@ -174,14 +174,37 @@ function useLeadFlowMutation(leadId, path) {
   })
 }
 
-/** body: { outcome, note?, status?, followUpAt?, junkReason?, junkNote? } */
+/** body: { outcome, note?, status?, followUpAt?, junkReason?, junkNote?, sale? } */
 export function useLogCall(leadId) {
   return useLeadFlowMutation(leadId, 'calls')
 }
 
-/** body: { status, followUpAt?, junkReason?, junkNote? } */
+/**
+ * body: { status, followUpAt?, junkReason?, junkNote?, sale? }
+ * sale (status "sale"): { items: [{ productId?, name, size?, quantity, unitPrice }] }
+ */
 export function useChangeStatus(leadId) {
   return useLeadFlowMutation(leadId, 'status')
+}
+
+/** Catalogue products for the Sale form (the lead's brand), with sizes and prices. */
+export function useSaleProducts(brand, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.saleProducts(brand),
+    queryFn: ({ signal }) =>
+      api.get('/leads/sale-products', { query: brand ? { brand } : {}, signal }).then((res) => res.data.products),
+    staleTime: 5 * 60_000,
+    enabled,
+  })
+}
+
+/** My customers: sold leads in the person's scope, with totals. filters: { search, from, to, ownerId, page } */
+export function useLeadSales(filters) {
+  return useQuery({
+    queryKey: queryKeys.leadSales(filters),
+    queryFn: ({ signal }) => api.get('/leads/sales', { query: filters, signal }).then((res) => res.data),
+    placeholderData: keepPreviousData,
+  })
 }
 
 /** Teams the manager looks after, each with its people and their open leads. */

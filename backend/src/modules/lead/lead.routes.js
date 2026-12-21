@@ -4,7 +4,9 @@ import { authenticate } from '#middlewares/authenticate.js';
 import { requireAnyPermission, requirePermission } from '#middlewares/authorize.js';
 import { exportLimiter } from '#middlewares/rate-limiter.js';
 import { validate } from '#middlewares/validate.js';
+import { sendSuccess } from '#utils/api-response.js';
 import * as leadController from './lead.controller.js';
+import { listSales, saleProducts } from './lead-sale.service.js';
 import {
   addNoteSchema,
   assignLeadsSchema,
@@ -18,6 +20,7 @@ import {
   leadIdSchema,
   leadUpdatesSchema,
   listLeadsSchema,
+  listSalesSchema,
   logCallSchema,
   mergeLeadSchema,
   moveLeadsSchema,
@@ -27,6 +30,7 @@ import {
   summarySchema,
   pickUpSchema,
   requestTransferSchema,
+  saleProductsSchema,
 } from './lead.validation.js';
 
 const router = Router();
@@ -68,6 +72,16 @@ router.post(
 );
 // Team view (managers): people and their leads, moving one person's leads to teammates.
 router.get('/teams', leadController.teamsOverview);
+// My customers (sales in the person's scope, with totals) and the products for the Sale form.
+router.get('/sales', validate(listSalesSchema), async (req, res) => {
+  sendSuccess(res, { data: await listSales(req.user, req.query) });
+});
+router.get(
+  '/sale-products',
+  requirePermission(PERMISSIONS.LEAD_UPDATE),
+  validate(saleProductsSchema),
+  async (req, res) => sendSuccess(res, { data: await saleProducts(req.query) }),
+);
 // Missed IVR: missed calls of the person's brand team, picked up as their own leads.
 router.get('/missed-ivr', validate(missedIvrSchema), leadController.listMissedIvr);
 // One person's profile: today, pipeline and week/month/year numbers (self, or people in scope).

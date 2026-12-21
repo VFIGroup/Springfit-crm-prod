@@ -102,7 +102,8 @@ export function leadTypeFor({ campaign } = {}) {
  *
  * `isOpen` decides which leads count for duplicate detection (a repeat enquiry merges into an
  * open lead, a closed one starts a new lead). `needsDate`: a callback date is required.
- * `needsReason`: a reason from JUNK_REASONS is required.
+ * `needsReason`: a reason from JUNK_REASONS is required. `needsSale`: what was sold (product,
+ * quantity, price) is required, so sales can be tracked (lead-sale.service.js).
  */
 export const LEAD_STATUSES = Object.freeze({
   NEW: 'new',
@@ -152,7 +153,14 @@ export const LEAD_STATUS_INFO = Object.freeze([
     tone: 'neutral',
     isOpen: true,
   },
-  { key: LEAD_STATUSES.SALE, label: 'Sale', description: 'Order won, closed', tone: 'mint', isOpen: false },
+  {
+    key: LEAD_STATUSES.SALE,
+    label: 'Sale',
+    description: 'Order won, closed',
+    tone: 'mint',
+    isOpen: false,
+    needsSale: true,
+  },
   {
     key: LEAD_STATUSES.JUNK,
     label: 'Junk',
@@ -165,6 +173,12 @@ export const LEAD_STATUS_INFO = Object.freeze([
 
 export const isOpenStatus = (status) => LEAD_STATUS_INFO.find((info) => info.key === status)?.isOpen ?? true;
 export const statusInfo = (status) => LEAD_STATUS_INFO.find((info) => info.key === status);
+
+/** What a sale can hold: up to `items` products, each up to `quantity` pieces and `price` rupees. */
+/** How long the seller can correct a recorded sale (managers can any time). */
+export const SALE_CORRECTION_HOURS = 24;
+
+export const SALE_LIMITS = Object.freeze({ items: 10, quantity: 50, price: 10_000_000, name: 120, size: 60 });
 
 /** Why a lead was closed as Junk. "other" needs a short note. */
 export const JUNK_REASONS = Object.freeze([

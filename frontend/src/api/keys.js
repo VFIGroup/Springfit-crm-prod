@@ -39,6 +39,10 @@ export const queryKeys = {
   personProfile: (userId, period) => ['leads', 'people', userId, period],
   leadDashboard: (range, brand) => ['leads', 'dashboard', range, brand ?? 'all'],
   leadConfig: ['lead-config'],
+  // Sales (My customers) sit under ['leads'], so a sale saved anywhere refreshes them.
+  leadSales: (filters) => ['leads', 'sales', filters],
+  saleProducts: (brand) => ['sale-products', brand ?? 'all'],
+  announcements: ['help', 'announcements'],
   // Notifications and transfer requests (refreshed live by the notification stream).
   notifications: ['notifications'],
   notificationList: (filter) => ['notifications', 'list', filter],

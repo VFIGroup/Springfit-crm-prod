@@ -19,8 +19,8 @@ before(async () => {
     brand: 'springfit',
   });
   manager = await server.signedIn({ role: 'service-manager', name: 'Sam Service' });
-  cceA = await server.signedIn({ role: 'sales-exec', team, name: 'Asha CCE' });
-  cceB = await server.signedIn({ role: 'sales-exec', team, name: 'Bala CCE' });
+  cceA = await server.signedIn({ role: 'cce', team, name: 'Asha CCE' });
+  cceB = await server.signedIn({ role: 'cce', team, name: 'Bala CCE' });
   fieldExec = await server.signedIn({ role: 'field-exec', name: 'Fay Field' });
   const res = await cceA.api.post('/tickets', {
     customer: { name: 'Ravi Demo', phone: '+91 98765 50001', city: 'Pune' },

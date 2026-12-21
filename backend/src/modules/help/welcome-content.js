@@ -13,6 +13,7 @@ export const WELCOME_SECTIONS = Object.freeze([
     lines: [
       '**Leads** lists the leads you can see. The tabs (Mine, Fresh, Follow-ups…) and filters narrow it down; press Ctrl+K / ⌘K to search by name or phone.',
       'Open a lead to **Log call**, **Change status** and set a call-back. The **Follow-ups** tab shows what is due today and overdue.',
+      'Choosing **Sale** asks what they bought and the price. **My customers** lists everyone you sold to, with totals.',
       'A customer who comes back (even after Sale or Junk) is given back to you, and you get an email.',
     ],
   },

@@ -11,6 +11,8 @@ export const SERVICE_EVENT_TYPES = Object.freeze([
   'customer_created',
   'customer_updated',
   'customer_imported',
+  // Bought through a sales lead (data: { leadId, brand, items, total }).
+  'lead_sale',
   'contact_revealed',
   'email_preference',
   'warranty_registered',

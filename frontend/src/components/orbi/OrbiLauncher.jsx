@@ -96,7 +96,7 @@ export function OrbiLauncher() {
         type="button"
         onClick={toggle}
         aria-expanded={open}
-        title={open ? 'Close Orbi' : 'Ask Orbi (Ctrl+J)'}
+        title={open ? 'Close Orbi' : wake ? 'Ask Orbi (Ctrl+J) · listening for “Hey Orbi”' : 'Ask Orbi (Ctrl+J)'}
         className={cn(
           'group fixed right-4 z-40 grid size-14 place-items-center rounded-full transition-[transform,bottom] duration-200 ease-out hover:scale-105 active:scale-95 motion-reduce:transition-none sm:right-5',
           raised ? raised.className : 'bottom-4 sm:bottom-5',
@@ -105,7 +105,13 @@ export function OrbiLauncher() {
           focusRing,
         )}
       >
-        {wake && !open && <span className="absolute right-full mr-2 whitespace-nowrap rounded-full bg-surface px-2 py-1 text-xs text-ink shadow-card">Hey Orbi on</span>}
+        {/* "Hey Orbi" is listening (switched on in the Account window). */}
+        {wake && !open && (
+          <span
+            title="Listening for “Hey Orbi”"
+            className="absolute top-0.5 right-0.5 z-10 size-3 rounded-full bg-mint-solid ring-2 ring-surface"
+          />
+        )}
         {/* A soft brand-coloured halo; it pulses until the first time Orbi is opened. */}
         <span
           aria-hidden="true"

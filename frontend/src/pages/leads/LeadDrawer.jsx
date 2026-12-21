@@ -39,6 +39,7 @@ import { WhatsAppChat } from '../whatsapp/WhatsAppChat'
 import { brandColor } from '../distribution/distributionFormat'
 import { toneFor } from './leadFormat'
 import { Link } from 'react-router'
+import { formatRupees, saleItemLabel } from './saleFormat'
 
 function Section({ title, action, children, className }) {
   return (
@@ -286,8 +287,11 @@ function describeActivity(activity, lookups) {
       if (data.followUpAt) detail.push(`Call back ${formatDateTime(data.followUpAt)}`)
       if (data.junkReason) detail.push(labelIn(lookups.config?.junkReasons, data.junkReason))
       if (data.junkNote) detail.push(data.junkNote)
+      if (data.sale) {
+        detail.push(`${data.sale.items.map(saleItemLabel).join(', ')}: ${formatRupees(data.sale.total)}`)
+      }
       return {
-        title: `${lookups.status(data.from).label} → ${lookups.status(data.to).label}`,
+        title: data.saleCorrected ? 'Sale corrected' : `${lookups.status(data.from).label} → ${lookups.status(data.to).label}`,
         detail: detail.join(' · ') || (activity.actor ? '' : 'They enquired again'),
         note: data.note,
       }

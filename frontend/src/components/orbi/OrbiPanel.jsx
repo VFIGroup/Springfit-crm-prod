@@ -454,7 +454,6 @@ export function OrbiPanel({ open, onClose, status, wake, onWakeFailure, onOpen }
                 {language.short}
               </button>
             ))}
-            {wake && <span className="ml-1.5 shrink-0 whitespace-nowrap rounded-md bg-accent-tint px-1.5 py-0.5 font-semibold text-accent-ink">Hey Orbi on</span>}
             <span className="ml-auto">Orbi can make mistakes. Check before acting.</span>
           </div>
         )}

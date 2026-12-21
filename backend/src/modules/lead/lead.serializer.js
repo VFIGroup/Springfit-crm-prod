@@ -72,6 +72,21 @@ export function toLeadDTO(lead, viewer, { detail = false } = {}) {
     lastIvrCall: lead.lastIvrCall?.at ? { status: lead.lastIvrCall.status, at: lead.lastIvrCall.at } : null,
     // Another open lead of this brand has the same email (lead-owner.js): probably the same person.
     duplicateOf: idOf(lead.duplicateOf),
+    // What was sold (lead-sale.service.js) and the Customer the buyer became.
+    sale: lead.sale
+      ? {
+          items: (lead.sale.items ?? []).map(({ product, name, size, quantity, unitPrice }) => ({
+            productId: idOf(product),
+            name,
+            size: size || '',
+            quantity,
+            unitPrice,
+          })),
+          total: lead.sale.total,
+          at: lead.sale.at,
+        }
+      : null,
+    customerId: idOf(lead.customer),
     createdAt: lead.createdAt,
   };
 

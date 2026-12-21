@@ -8,7 +8,16 @@ const ORDER_CHANGE = { fulfilled: 'shipped', partial: 'partly shipped', partiall
 
 /** One line per event (customer history and ticket timeline). `lookups` turns keys into labels. */
 const EVENT_TEXT = {
-  customer_created: (event) => (event.data?.via === 'shopify' ? `Added as a customer from online order ${event.data.order ?? ''}` : 'Added as a customer'),
+  customer_created: (event) =>
+    event.data?.via === 'shopify'
+      ? `Added as a customer from online order ${event.data.order ?? ''}`
+      : event.data?.via === 'lead'
+        ? 'Added as a customer from a sale'
+        : 'Added as a customer',
+  lead_sale: (event) =>
+    `Bought ${(event.data?.items ?? []).map((item) => `${item.name}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`).join(', ')}${
+      event.data?.total ? ` · ₹${Number(event.data.total).toLocaleString('en-IN')}` : ''
+    } (sale from a lead)`,
   customer_imported: () => 'Imported from a spreadsheet',
   customer_updated: (event) => `Details changed: ${(event.data?.fields ?? []).join(', ')}`,
   contact_revealed: () => 'Contact details viewed',

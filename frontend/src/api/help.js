@@ -118,6 +118,44 @@ export function useSendWelcome() {
   })
 }
 
+// ---- Developer → Emails → Announcements ---------------------------------------------------------
+
+/** What was sent (newest first), the roles to choose from, and whether email works. */
+export function useAnnouncements() {
+  return useQuery({
+    queryKey: queryKeys.announcements,
+    queryFn: ({ signal }) => api.get('/help/announcements', { signal }).then((res) => res.data),
+    // Progress while one is being sent.
+    refetchInterval: (query) => (query.state.data?.sending ? 2_000 : false),
+  })
+}
+
+/** draft: { subject, body, buttonLabel?, buttonUrl?, roleIds? }; null = nothing to show yet. */
+export function useAnnouncementPreview(draft) {
+  return useQuery({
+    queryKey: [...queryKeys.announcements, 'preview', draft],
+    queryFn: ({ signal }) => api.post('/help/announcements/preview', draft, { signal }).then((res) => res.data),
+    enabled: Boolean(draft),
+    placeholderData: keepPreviousData,
+    retry: false,
+  })
+}
+
+export function useSendAnnouncementTest() {
+  return useMutation({ mutationFn: (draft) => api.post('/help/announcements/test', draft).then((res) => res.data) })
+}
+
+export function useSendAnnouncement() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (draft) => api.post('/help/announcements', draft).then((res) => res.data.announcement),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.announcements })
+      queryClient.invalidateQueries({ queryKey: queryKeys.whatsNew })
+    },
+  })
+}
+
 // ---- What's new, the tour, the help bot (everyone) ------------------------------------------------
 
 /** The notes this person may see, and how many are new to them. */

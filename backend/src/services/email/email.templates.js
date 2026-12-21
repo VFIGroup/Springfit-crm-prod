@@ -170,6 +170,43 @@ export function welcomeGuideTemplate({
   };
 }
 
+/**
+ * The body of an announcement as email: paragraphs split by a blank line, lines starting with
+ * "- " become a bullet list, **this** is bold. Everything is escaped first.
+ */
+function announcementBodyHtml(body) {
+  return String(body)
+    .trim()
+    .split(/\n\s*\n/)
+    .map((block) => {
+      const lines = block
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+      if (lines.length && lines.every((line) => line.startsWith('- '))) {
+        return `<ul style="margin:12px 0;padding-left:20px;">${lines
+          .map((line) => `<li style="margin:4px 0;">${richLine(line.slice(2))}</li>`)
+          .join('')}</ul>`;
+      }
+      return `<p>${lines.map((line) => richLine(line.replace(/^- /, '• '))).join('<br>')}</p>`;
+    })
+    .join('');
+}
+
+/** An announcement from the Developer to staff (Developer → Emails). */
+export function announcementTemplate({ name, subject, body, buttonLabel, link }) {
+  return {
+    subject,
+    text: `Hi ${name},\n\n${plainLine(body)}\n${link ? `\n${buttonLabel}: ${link}\n` : ''}`,
+    html: layout(
+      subject,
+      `<p>Hi ${escapeHtml(name)},</p>
+       ${announcementBodyHtml(body)}
+       ${link ? button(link, buttonLabel) : ''}`,
+    ),
+  };
+}
+
 /** An admin set a new temporary password for this person (they don't get the password by email). */
 export function passwordResetByAdminTemplate({ name, adminName, signInLink }) {
   return {

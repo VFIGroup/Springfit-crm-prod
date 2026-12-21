@@ -4,6 +4,7 @@ import {
   JUNK_REASONS,
   LEAD_BRAND_KEYS,
   LEAD_LIMITS,
+  SALE_LIMITS,
   LEAD_SOURCES,
   LEAD_STATUSES,
   LEAD_TYPE_KEYS,
@@ -151,6 +152,34 @@ const leadSchema = new mongoose.Schema(
     // out of the working views, queues and waiting alerts, and only shown in the History view.
     // A lead leaves History when the person enquires again or it is given to a person.
     isHistory: { type: Boolean, default: false },
+
+    // What was sold, when it was marked Sale (lead-sale.service.js): products (from the catalogue
+    // or typed), quantity and the price for each, and the total. Cleared if the lead is reopened
+    // (the lead's activity keeps the old details). `customer`: the Customer the buyer became.
+    sale: {
+      type: new mongoose.Schema(
+        {
+          items: [
+            new mongoose.Schema(
+              {
+                product: { type: ObjectId, ref: 'Product', default: null },
+                name: { type: String, trim: true, maxlength: SALE_LIMITS.name, required: true },
+                size: { type: String, trim: true, maxlength: SALE_LIMITS.size, default: '' },
+                quantity: { type: Number, min: 1, max: SALE_LIMITS.quantity, default: 1 },
+                unitPrice: { type: Number, min: 0, max: SALE_LIMITS.price, required: true },
+              },
+              { _id: false },
+            ),
+          ],
+          total: { type: Number, min: 0, required: true },
+          at: { type: Date, required: true },
+          by: { type: ObjectId, ref: 'User', default: null },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    customer: { type: ObjectId, ref: 'Customer', default: null },
     // Moved to History by Developer → Fresh start (so Undo can bring exactly these back).
     freshStartMovedAt: { type: Date, default: null },
 
@@ -212,5 +241,7 @@ leadSchema.index({ nextFollowUpAt: 1 });
 // The IVR desk's lists and rotation, and leads whose call history is still to be rebuilt.
 leadSchema.index({ source: 1, handedOverAt: 1, isOpen: 1, assignedTo: 1, lastEnquiryAt: -1 });
 leadSchema.index({ ivrCallCount: 1, source: 1 });
+// My customers: sales, newest first.
+leadSchema.index({ status: 1, 'sale.at': -1 });
 
 export const Lead = mongoose.model('Lead', leadSchema);

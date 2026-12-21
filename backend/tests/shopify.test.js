@@ -211,7 +211,7 @@ before(async () => {
     },
   });
   admin = await server.signedIn({ role: 'admin' });
-  cce = await server.signedIn({ role: 'sales-exec' });
+  cce = await server.signedIn({ role: 'cce' });
   const { Order } = await import('#modules/customer/order.model.js');
   const { Customer } = await import('#modules/customer/customer.model.js');
   const { Warranty } = await import('#modules/customer/warranty.model.js');

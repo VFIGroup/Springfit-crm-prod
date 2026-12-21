@@ -75,7 +75,7 @@ before(async () => {
   });
   const field = await server.models.Team.create({ name: 'Pune Field', region: region._id });
   manager = await server.signedIn({ role: 'service-manager', name: 'Sam Service' });
-  cce = await server.signedIn({ role: 'sales-exec', team, name: 'Asha CCE' });
+  cce = await server.signedIn({ role: 'cce', team, name: 'Asha CCE' });
   exec = await server.signedIn({ role: 'field-exec', team: field, name: 'Farhan Field' });
   otherExec = await server.signedIn({ role: 'field-exec', team: field, name: 'Gita Field' });
   const { Notification } = await import('#modules/notification/notification.model.js');

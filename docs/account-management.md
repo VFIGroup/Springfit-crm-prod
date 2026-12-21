@@ -9,10 +9,10 @@ order (see "Coming next"). Read this before changing anything under `backend/src
 
 | Permission               | Who                                   | What they can do                                                                                   |
 | ------------------------ | ------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `customer.view`          | Sales Exec / Telecaller, Service Manager, Admin | Customers, warranties and products. Phone, email and address are masked.            |
+| `customer.view`          | Service Manager, Admin (not Sales Exec since 2026-12-21) | Customers, warranties and products. Phone, email and address are masked.            |
 | `customer.manage`        | Service Manager, Admin                | Add and edit products, import customers and products, cancel a warranty entered by mistake.        |
 | `customer.contact.view`  | Service Manager, Admin                | See phone, email and address in full without "Show contact details".                               |
-| `service.work`           | Sales Exec / Telecaller, Service Manager, Admin | Add and edit customers, register and edit warranties. Log, take and work tickets (own, plus their team's queue). Claims later. |
+| `service.work`           | Service Manager, Admin (not Sales Exec since 2026-12-21) | Add and edit customers, register and edit warranties. Log, take and work tickets (own, plus their team's queue). Claims later. |
 | `service.manage`         | Service Manager, Admin                | Make a warranty void (misuse). See every ticket in their scope, assign and reassign, service settings. |
 | `claim.approve`          | Service Manager, Admin                | Level-1 claim approvals (stage 3).                                                                 |
 | `claim.approve.goodwill` | Admin                                 | Level-2 approvals for goodwill decisions (stage 3).                                                |
@@ -33,6 +33,10 @@ ever. A permission an admin later removes is **not** added back. The first grant
 `service.work` to Sales Exec / Telecaller, and creates the **Service Manager** role (scope `all`,
 everything except goodwill approval, plus `report.view`) unless a role with that name exists.
 Admin needs all 8, or it couldn't assign Service Manager (`canGrantRole`).
+Grants can also take permissions away (`remove`): `grant-2026-12-sales-exec-focus` (2026-12-21)
+takes `lead.create`, `customer.view` and `service.work` from Sales Exec / Telecaller, so sales
+executives see no Add lead, Tickets, Customers or Warranties. A role an admin later edits is left
+alone after that. Tests use a test-only role `cce` (`tests/helpers.js`) for customer-care work.
 
 ### Home page
 
@@ -402,6 +406,15 @@ yet, a store admin can send orders straight to the CRM:
    the new secret is in the `.env`. To move to an app later, swap the app's secret in and connect
    as above.
 
+### Customers from sales
+
+When a lead is marked **Sale** (with what was sold, `docs/leads.md`), `linkSaleCustomer`
+(`lead-sale.service.js`) finds the customer with the same phone number or creates one
+(`source: 'lead'`, `customer_created` with `via: 'lead'`), fills in a missing email, city or pincode
+and adds the brand, records a `lead_sale` event (products, quantities, prices, total) on their
+timeline, and links the lead (`lead.customer`). A correction of the sale doesn't add a second event.
+It never fails the sale: a problem here is only logged.
+
 ## API
 
 All under `/api/v1`, all `no-store`.
@@ -602,3 +615,6 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
 - **2026-12-21**: Integrations moved from Users and roles to **Developer → Integrations**
   (`/developer/integrations`), Developer only: `integration.manage` is a developer permission now,
   so Super Admin no longer has it. Shopify installs return there; the old address redirects.
+- **2026-12-21**: Sales Exec / Telecaller loses `customer.view`, `service.work` and `lead.create`
+  (one-time grant with the new `remove`). A lead marked Sale makes the buyer a customer (or links the
+  one with that number) with a `lead_sale` event on their timeline.

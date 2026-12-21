@@ -63,6 +63,8 @@ export function useSpeechInput({ lang, onText }) {
       setListening(false)
       recognition.current = null
       if (heard.trim()) onTextRef.current(heard.trim(), true)
+      // Nothing usable heard: clear the half-heard words from the box.
+      else onTextRef.current('', false)
     }
     setError('')
     recognition.current = current
@@ -109,11 +111,29 @@ const spoken = (text) =>
 /** Reads Orbi's replies aloud, in the chosen language where the device has a voice for it. */
 export function useSpeechOutput() {
   const [speaking, setSpeaking] = useState(false)
+  // Chrome may drop an utterance nobody holds on to (then "end" never fires), and stops long
+  // speech after about 15 seconds without saying so. So: keep a reference, and check the speech
+  // engine itself twice a second while speaking.
+  const utteranceRef = useRef(null)
 
   const cancel = useCallback(() => {
     synth?.cancel()
+    utteranceRef.current = null
     setSpeaking(false)
   }, [])
+
+  useEffect(() => {
+    if (!speaking || !synth) return undefined
+    let quiet = 0
+    const timer = setInterval(() => {
+      quiet = synth.speaking || synth.pending ? 0 : quiet + 1
+      if (quiet >= 2) {
+        utteranceRef.current = null
+        setSpeaking(false)
+      }
+    }, 500)
+    return () => clearInterval(timer)
+  }, [speaking])
 
   const speak = useCallback((text, lang) => {
     if (!synth || !text) return
@@ -130,8 +150,14 @@ export function useSpeechOutput() {
     const voice = voices.filter((item) => rank(item) >= 0).sort((a, b) => rank(b) - rank(a))[0]
     if (voice) utterance.voice = voice
     utterance.rate = 0.98
-    utterance.onend = () => setSpeaking(false)
-    utterance.onerror = () => setSpeaking(false)
+    const done = () => {
+      if (utteranceRef.current !== utterance) return
+      utteranceRef.current = null
+      setSpeaking(false)
+    }
+    utterance.onend = done
+    utterance.onerror = done
+    utteranceRef.current = utterance
     setSpeaking(true)
     synth.speak(utterance)
   }, [])
@@ -158,6 +184,10 @@ export function wakeCommand(transcript) {
 }
 
 // Browser recognition may run remotely. Only a final, prefixed command reaches the CRM.
+// Listens in a loop while enabled and not paused: each session that ends (silence, a network blip,
+// after a wake) starts again, and a check every 10 seconds restarts it if the browser dropped it.
+// It only gives up (onFailure) when the microphone was never usable; once it has worked, errors just
+// mean waiting a little longer before trying again.
 export function useWakePhrase({ enabled, paused, lang, onWake, onFailure }) {
   const callbacks = useRef({})
   useEffect(() => { callbacks.current = { onWake, onFailure } })
@@ -166,58 +196,78 @@ export function useWakePhrase({ enabled, paused, lang, onWake, onFailure }) {
     let current
     let timer
     let errors = 0
+    let worked = false
+    let stopped = false
     function stop() {
       clearTimeout(timer)
       const previous = current
       current = null
       previous?.abort()
     }
-    function fail() {
-      stop()
-      callbacks.current.onFailure()
+    function later(ms) {
+      clearTimeout(timer)
+      timer = setTimeout(start, ms)
     }
     function start() {
-      if (document.hidden || current) return
+      if (stopped || document.hidden || current) return
       const session = new Recognition()
       current = session
       session.lang = lang
       session.continuous = true
+      session.onstart = () => {
+        worked = true
+      }
       session.onresult = (event) => {
         if (session !== current || document.hidden) return
+        errors = 0
         for (const result of Array.from(event.results).slice(event.resultIndex)) {
           if (!result.isFinal) continue
           const command = wakeCommand(result[0].transcript)
           if (command !== null) {
             stop()
             callbacks.current.onWake(command)
+            // Listen again soon, even if nothing else changes (Orbi pauses it while answering).
+            later(2500)
             return
           }
         }
       }
       session.onerror = (event) => {
         if (session !== current) return
-        // No microphone, or it isn't allowed: stop and say so. Anything else (silence, a network
-        // blip, the speech service restarting) just starts listening again from onend.
-        if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(event.error)) fail()
-        else if (event.error !== 'no-speech' && event.error !== 'aborted') errors += 1
-        if (errors >= 6) fail()
+        if (event.error === 'no-speech' || event.error === 'aborted') return
+        errors += 1
+        const blocked = ['not-allowed', 'service-not-allowed', 'audio-capture'].includes(event.error)
+        if (blocked && !worked) {
+          stopped = true
+          stop()
+          callbacks.current.onFailure()
+        }
       }
-      session.onresult = ((handle) => (event) => {
-        errors = 0
-        handle(event)
-      })(session.onresult)
       session.onend = () => {
         if (session !== current) return
         current = null
-        timer = setTimeout(start, errors ? Math.min(8000, 1000 * errors) : 300)
+        later(errors ? Math.min(10_000, 1000 * errors) : 300)
       }
-      try { session.start() } catch { fail() }
+      try {
+        session.start()
+      } catch {
+        current = null
+        errors += 1
+        later(Math.min(10_000, 1000 * errors))
+      }
     }
-    const visibility = () => document.hidden ? stop() : start()
+    const visibility = () => (document.hidden ? stop() : start())
+    const heartbeat = setInterval(() => {
+      if (!current && !document.hidden) start()
+    }, 10_000)
     document.addEventListener('visibilitychange', visibility)
+    window.addEventListener('focus', start)
     start()
     return () => {
+      stopped = true
+      clearInterval(heartbeat)
       document.removeEventListener('visibilitychange', visibility)
+      window.removeEventListener('focus', start)
       stop()
     }
   }, [enabled, paused, lang])

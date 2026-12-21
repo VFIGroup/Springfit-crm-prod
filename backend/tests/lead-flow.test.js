@@ -206,7 +206,11 @@ describe('Closing leads', () => {
 
   it('closed leads are final for sales execs; a manager can reopen them', async () => {
     const { id } = await leadFor(exec);
-    await exec.api.post(`/leads/${id}/status`, { note: 'Spoke to them', status: 'sale' });
+    await exec.api.post(`/leads/${id}/status`, {
+      note: 'Spoke to them',
+      status: 'sale',
+      sale: { items: [{ name: 'Test mattress', unitPrice: 20000 }] },
+    });
 
     const reopen = await exec.api.post(`/leads/${id}/status`, {
       note: 'Spoke to them',
@@ -230,7 +234,11 @@ describe('Closing leads', () => {
 
   it("a new enquiry after a Sale starts a new lead, so the old one can't be reopened next to it", async () => {
     const { id, phone } = await leadFor(exec);
-    await exec.api.post(`/leads/${id}/status`, { note: 'Spoke to them', status: 'sale' });
+    await exec.api.post(`/leads/${id}/status`, {
+      note: 'Spoke to them',
+      status: 'sale',
+      sale: { items: [{ name: 'Test mattress', unitPrice: 20000 }] },
+    });
     await leadFor(null, { phone });
 
     const res = await admin.api.post(`/leads/${id}/status`, { note: 'Spoke to them', status: 'interested' });

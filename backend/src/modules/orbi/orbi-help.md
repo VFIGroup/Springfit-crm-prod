@@ -22,7 +22,7 @@ what. Update it when a screen changes (docs/orbi.md).
 - **Interested**: wants to buy.
 - **Future**: buying later (needs a date).
 - **Re-enquired**: the person enquired again.
-- **Sale**: order won, the lead is closed.
+- **Sale**: order won, the lead is closed. Choosing Sale asks what they bought: the product (from the brand's list, or typed when it isn't there), size, quantity and price each; the total is worked out.
 - **Junk**: closed, with a reason: did not enquire, budget issue, long-time mattress, not reachable (6 calls), or other (with a note).
 - To change it, open the lead and press **Change status** (needs permission to update leads).
 
@@ -37,6 +37,13 @@ what. Update it when a screen changes (docs/orbi.md).
 - When you set **Follow up** or **Future**, you choose the date and time to call back.
 - The **Follow-ups** tab in Leads shows call-backs due today and overdue, most overdue first. The Dashboard shows them too.
 - Ask Orbi "what's on my day?" to see what is due and overdue.
+
+## sales | Sales and My customers | sale, sold, what was sold, price, amount, my customers, my sales, customers I sold to, correct a sale | lead.view
+
+- Mark a lead **Sale** with **Change status** (or after **Log call**): pick each product from the list (or "Not in the list: type the name"), its size, quantity and price each, then add remarks and save. **Add another product** for more than one.
+- The lead then shows "Sold for ₹…" with what was bought. The person who sold it can press **Correct** for 24 hours; after that a manager can.
+- **My customers** in the left menu lists the people you sold to, with what they bought, the amount and the date, and totals (sales, amount, pieces) for the time you choose. Managers see their team's sales there (the page is called "Customers & sales") with who sold each one. Click a row to open the lead.
+- Each buyer also becomes a customer in the CRM (one per phone number), so service staff can find their purchase.
 
 ## add-lead | Adding a lead by hand | add lead, new lead, create lead, manual lead | lead.create
 
@@ -148,6 +155,11 @@ what. Update it when a screen changes (docs/orbi.md).
 
 - **Developer → AI assistant** sets the WhatsApp AI per brand (Off, Suggest or Auto-reply), its instructions and limits, and Orbi (switch, daily questions, and which roles can use it).
 - **Usage & credit** shows what the AI costs and the estimated credit left.
+
+## emails | Emails to staff | announcement, email everyone, send update, rollout, welcome email | welcome.send
+
+- **Developer → Emails → Announcements**: write a subject and message (a blank line for a new paragraph, "- " for a list, **two stars** for bold), add a button to a CRM page if you like, choose everyone or some roles, look at the preview, **Send me a test**, then **Send to … people**. It goes out in the background; **Sent** lists each one with how many got it. Tick "Also put it on What's new" to show it on the Help page too (only when sending to everyone).
+- **Developer → Emails → Welcome email**: the welcome guide made for each role; preview, test and send.
 
 ## fresh-start | Fresh start | fresh start, hide old leads, clean start | lead.fresh_start
 
