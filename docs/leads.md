@@ -114,6 +114,15 @@ It also sets a start time. From then on:
 - `GET / POST / DELETE /leads/fresh-start` (`POST` takes `{ sendWelcome? }`). Starting and undoing are in Activity logs ("Changed the
   leads fresh start"), with how many leads moved to History or came back.
 
+## Orbi reassignment preview
+
+People with lead view and assignment access can preview moving up to 100 open, non-history leads
+received today (IST) from one active person to another eligible salesperson. Confirming uses the
+existing assignment endpoint with the displayed lead IDs, `assigneeId`, `expectedOwnerId` and
+`dayStart` (IST midnight as an ISO UTC timestamp). The preview expires at the next IST midnight.
+The server checks scope, ownership and eligibility again at write time and reports skipped leads.
+Only the selected leads change owner. Incoming routing stays unchanged and there is no automatic return.
+
 ## Changes
 
 - **2026-12-21**: First version of this doc. Returning customers (after Sale or Junk) go back to
@@ -123,3 +132,5 @@ It also sets a start time. From then on:
 - **2026-12-21**: Fresh start can send everyone the welcome email (checkbox, `sendWelcome`).
 - **2026-12-21**: Fresh start moves every lead to History (Undo moves them back), so every list,
   queue and the dashboard start empty.
+- **2026-12-21**: Orbi can preview moving today's open leads from one person to another; a click
+  confirms it through the normal assign endpoint (see "Orbi reassignment preview").

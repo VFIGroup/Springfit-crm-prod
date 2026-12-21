@@ -23,10 +23,10 @@ Everyone who is signed in, unless the Developer switched Orbi off for their role
 
 ## Safety rules
 
-- **Orbi never acts.** Every tool only reads. A message is a `draft` block: the browser sends it with the normal Messages API (`POST /chat/conversations/direct`, then `/messages` with a `clientId`, so a retry never sends it twice), and only when the person clicks Send.
+- **Tools only preview changes.** Confirm assignment submits the displayed snapshot to the Leads API. A message is a `draft` block: the browser sends it with the normal Messages API (`POST /chat/conversations/direct`, then `/messages` with a `clientId`, so a retry never sends it twice), and only when the person clicks Send.
 - **No contact details reach the AI or the screen.** Lead rows carry name, brand, status, owner and times only.
 - **No conversation text is stored on the server.** The browser keeps the conversation in `localStorage` (`vfi.orbi.<userId>`, the last 30 messages; signing out removes every `vfi.orbi.*` key). The server records one `WhatsAppAiRun` per question with `kind: 'orbi'`: person, model, tokens, cost, tools used and errors. It does not record the question or the answer.
-- **Numbers come from the database, not the AI.** Tools return `{ forModel, blocks }`. The blocks (stat, stats, chart, leads, people, draft, link) go to the browser as they are, and the AI only writes a short sentence. The rules say "never invent numbers; use the tools".
+- **Numbers come from the database, not the AI.** Tools return `{ forModel, blocks }`. The blocks (stat, stats, chart, leads, people, draft, reassignment, link) go to the browser as they are, and the AI only writes a short sentence. The rules say "never invent numbers; use the tools".
 - Text in tool results and earlier messages is treated as data (prompt-injection rule in the instructions).
 - **Privacy rules in the instructions:** never talk about other staff members' work, numbers or accounts beyond what the tools returned; never about AI costs and credit, Activity logs, sign-ins and devices, passwords, roles and permissions or settings unless the note says the person has that permission; otherwise "That's for your admin."
 
@@ -46,6 +46,7 @@ Everyone who is signed in, unless the Developer switched Orbi off for their role
 | `list_leads` | Up to 20 leads (name, brand, status, owner, received, call-back) and a "See all N in Leads" link. |
 | `my_day` | Overdue and later-today call-backs for the person's own leads, the "waiting" number from `getSummary`, today's arrivals in scope, and the next 8 call-backs. |
 | `find_people` | Active colleagues by name, team name, or brand (that brand's teams), up to 30. |
+| `draft_reassignment` | Requires lead.view and lead.assign. Preview up to 100 open, active leads received today in India and still owned by the named person in scope. The browser posts the IDs, expected owner, recipient and day to /leads/assign after a click. Changed leads are skipped individually. |
 | `draft_message` | Finds one recipient (an exact name wins; if several match, a list to choose from and the AI asks). Returns a draft. Never sends. |
 | `crm_help` | One or two sections of `orbi-help.md` that the person may see. |
 | `help_faq` | Up to 4 matching questions and answers from the Help page's FAQs (database, edited in Developer → Help content), filtered by permission. |
@@ -66,6 +67,8 @@ Written for staff, not developers. Each section starts with `## key | Title | wo
 - **Speaking a question** uses `SpeechRecognition` / `webkitSpeechRecognition`, in English or Hindi (`en-IN` / `hi-IN`, chosen under the box). It works in Chrome, Edge, Safari and Android Chrome. Firefox has no speech recognition, so the mic is hidden there. The question is sent when the person stops talking.
   - In Chrome the audio goes to Google's speech service to become text. No audio reaches the CRM.
 - **Hearing answers** uses `speechSynthesis`. It is off by default; the speaker button in the header turns it on. The choice is remembered in `vfi.orbiPrefs`.
+- **Hey Orbi** is off by default. Enable it in the panel for the current session. The visible CRM tab can keep listening with the panel closed. The browser may send ambient audio to its provider. A final phrase starting with “Hey Orbi” opens the panel and submits the command, or starts the regular mic if spoken alone. Reload or toggle off to stop. Wake detection pauses during speech, pending answers, drafts and hidden tabs.
+- **Spoken replies** favor natural or enhanced voices where installed. Voice requests carry a boolean flag so Orbi uses short conversational sentences. Test English and Hindi on the intended devices, including permission refusal, switching tabs, speaker feedback and a noisy office.
 - **Upgrade path** if Hinglish recognition is weak: a paid speech-to-text service behind the same hook.
 
 ## Screen (`frontend/src/components/orbi/`)
@@ -121,9 +124,19 @@ Written for staff, not developers. Each section starts with `## key | Title | wo
 - Bad input.
 - `trimHistory` and the India-time periods.
 
-## Ideas for later
+## Automation roadmap
 
-Morning briefing, logging a call or changing a status by voice (confirmed on screen), follow-up reminders, WhatsApp reply drafts for customers, nearest store for a pincode, manager summaries, assigning by instruction, warranty lookups, exporting a filtered list.
+| Priority | Example | How it would work |
+|---|---|---|
+| 1. Absence coverage | “Have Puja cover Neha until 6 pm.” | Ask whether to cover new arrivals, today's callbacks, or both. Show the end time in IST, availability, workload and affected count. Require manager approval. |
+| 2. Daily briefing | “Every weekday at 9, show me overdue calls and fresh leads.” | Schedule a private in-app digest using my_day. Check permissions at delivery and suppress duplicate runs. |
+| 3. Lead response alerts | “Flag fresh leads untouched for 15 minutes.” | Run during office hours. Recheck activity and owner before notifying. Escalate once to the team lead if still untouched. |
+| 4. Call follow-up | “They want a quote. Remind me Friday at 3.” | Preview the lead, note and exact local time. Confirm before saving. Offer a WhatsApp draft for separate review. |
+| 5. Workload balancing | “Spread unassigned leads across available staff.” | Simulate the split using team, brand and capacity rules. Show skipped people and reasons. Require approval for the batch. |
+
+For temporary coverage, store a time-limited delegation separately from permanent ownership. Check it when routing each new enquiry. Reject overlapping rules and loops. If Puja becomes unavailable, queue the lead and alert the manager. At expiry, resume normal routing and return untouched delegated tasks. Show worked leads and future promises for explicit handover. Cancelling early follows the same process.
+
+Pilot with one team in preview mode. Test absence across midnight, duplicate events, permission changes, reassignment during review and interrupted jobs. Record who approved each rule, its expiry and each outcome. Track missed callbacks, time to first contact, duplicate notifications and incorrect transfers before expanding.
 
 ## Changes
 
@@ -131,3 +144,4 @@ Morning briefing, logging a call or changing a status by voice (confirmed on scr
 - 2026-12-19: New look: a sparkle logo in coral, pink and violet; a frosted-glass window, button and cards with soft drifting colour glows.
 - 2026-12-21: Help-mode runs record `helpBot` (`needPerson`, 👍 / 👎) and `/orbi/ask` returns `runId` in help mode (see `docs/help.md`). `help_faq` reads the FAQs from the database.
 - 2026-12-21: Orbi per role ("Who can use Orbi"); privacy rules; help topics, FAQs and pages filtered by permission; "Management" for admin role names; `this_lead` for the lead on screen; `help_faq`; help mode for the Help page's bot.
+- 2026-12-21: Added opt-in Hey Orbi, conversational voice responses, and confirmed reassignment of today’s open arrivals. Remaining automation ideas are in the roadmap above.

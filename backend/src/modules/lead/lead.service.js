@@ -4,6 +4,7 @@
  * Every function that touches leads limits itself to the actor's scope (leadScopeFilter),
  * and every lead is serialized with toLeadDTO, which applies phone/email masking.
  */
+import { startOfDayIST } from '#modules/distribution/office-hours.js';
 import { config } from '#config/env.js';
 import {
   COUNT_CAP,
@@ -602,8 +603,17 @@ export async function listAssignees(actor, { search, teamId }) {
   };
 }
 
+export function reassignmentFilter(actor, ownerId, now = new Date()) {
+  return {
+    $and: [
+      leadScopeFilter(actor),
+      { ...ACTIVE, assignedTo: ownerId, isOpen: true, receivedAt: { $gte: startOfDayIST(now), $lte: now } },
+    ],
+  };
+}
+
 /** Checks a person can receive leads from this actor. Returns { id, name, team, region }. */
-async function resolveAssignee(actor, userId) {
+export async function resolveAssignee(actor, userId) {
   const user = await User.findOne({
     $and: [{ _id: userId, isActive: true }, scopeFilter(actor, USER_SCOPE_FIELDS)],
   })
@@ -671,7 +681,15 @@ async function notifyAssignees(actor, received, { roundRobin }) {
  * already with someone in that team stays with them. If nobody in the team is available, leads
  * wait in the team's queue.
  */
-export async function assignLeads(actor, { leadIds, assigneeId, teamId, distributeTo }, requestInfo) {
+export async function assignLeads(
+  actor,
+  { leadIds, assigneeId, teamId, distributeTo, expectedOwnerId, dayStart },
+  requestInfo,
+) {
+  const guard = expectedOwnerId && reassignmentFilter(actor, expectedOwnerId);
+  if (guard && dayStart !== startOfDayIST().toISOString()) {
+    throw ApiError.badRequest('This preview has expired. Ask Orbi for a new one.');
+  }
   // Work out the target(s) first, so a bad target fails before anything changes.
   let team = null;
   let people = [];
@@ -690,7 +708,7 @@ export async function assignLeads(actor, { leadIds, assigneeId, teamId, distribu
     }
   }
 
-  const leads = await Lead.find({ $and: [{ _id: { $in: leadIds } }, leadScopeFilter(actor)] })
+  const leads = await Lead.find({ $and: [{ _id: { $in: leadIds } }, guard || leadScopeFilter(actor)] })
     .select('name assignedTo team region isHistory')
     .populate([
       { path: 'assignedTo', select: 'name' },
@@ -705,6 +723,7 @@ export async function assignLeads(actor, { leadIds, assigneeId, teamId, distribu
   let unchanged = 0;
   let fromHistory = 0;
   let toTeamQueue = 0;
+  let assignmentError;
   // A hand-picked team uses its rotation method; the open-lead limit is for automatic distribution only.
   const pool = team ? await loadTeamPool(team) : null;
 
@@ -748,7 +767,7 @@ export async function assignLeads(actor, { leadIds, assigneeId, teamId, distribu
     const leavesHistory = lead.isHistory && Boolean(set.assignedTo);
     if (leavesHistory) fromHistory += 1;
 
-    writes.push({
+    const write = {
       updateOne: {
         filter: { _id: lead._id },
         update: {
@@ -761,7 +780,19 @@ export async function assignLeads(actor, { leadIds, assigneeId, teamId, distribu
           },
         },
       },
-    });
+    };
+    // A guarded transfer needs individual outcomes to avoid logging or notifying skipped leads.
+    if (guard) {
+      try {
+        const result = await Lead.updateOne({ _id: lead._id, ...guard }, write.updateOne.update);
+        if (!result.matchedCount) continue;
+      } catch (error) {
+        // Finish recording successful transfers before propagating the failure.
+        assignmentError = error;
+        break;
+      }
+    }
+    writes.push(write);
     activities.push({
       lead: lead._id,
       type: LEAD_ACTIVITY_TYPES.ASSIGNED,
@@ -776,7 +807,7 @@ export async function assignLeads(actor, { leadIds, assigneeId, teamId, distribu
   }
 
   if (writes.length > 0) {
-    await Lead.bulkWrite(writes, { ordered: false });
+    if (!guard) await Lead.bulkWrite(writes, { ordered: false });
     await LeadActivity.insertMany(activities);
     await cancelPendingTransfers(
       writes.map((write) => write.updateOne.filter._id),
@@ -789,19 +820,20 @@ export async function assignLeads(actor, { leadIds, assigneeId, teamId, distribu
   const result = {
     assigned: writes.length,
     unchanged,
-    skipped: leadIds.length - leads.length,
+    skipped: guard ? leadIds.length - writes.length - unchanged : leadIds.length - leads.length,
     fromHistory,
     toTeamQueue,
     people: received.size,
   };
 
-  if (leadIds.length > 1) {
+  if (guard || leadIds.length > 1) {
     await recordAudit({
       actor,
       action: AUDIT_ACTIONS.LEAD_BULK_ASSIGN,
       target: { type: 'lead' },
       changes: {
         ...result,
+        ...(guard && { expectedOwnerId, dayStart }),
         to: team
           ? [{ team: String(team._id), roundRobin: true }]
           : people.map((member) => ({ user: String(member.id) })),
@@ -809,6 +841,7 @@ export async function assignLeads(actor, { leadIds, assigneeId, teamId, distribu
       requestInfo,
     });
   }
+  if (assignmentError) throw assignmentError;
   return result;
 }
 

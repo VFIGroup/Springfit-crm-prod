@@ -26,6 +26,7 @@ const askSchema = {
         .min(1)
         .max(40),
       // The page the person is on ("/leads"), so "this page" makes sense.
+      voice: z.boolean().optional(),
       page: z.string().max(200).optional(),
       // 'help': the Help page's bot (how-to only). 'orbi' (default): Orbi.
       mode: z.enum(['orbi', 'help']).optional(),

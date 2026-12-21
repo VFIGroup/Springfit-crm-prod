@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { ORBI } from '#constants/ai.js';
 import { MAX_MESSAGE_CHARS } from '#constants/chat.js';
 import {
+  LEAD_LIMITS,
   LEAD_BRANDS,
   LEAD_BRAND_KEYS,
   LEAD_SOURCE_INFO,
@@ -23,7 +24,12 @@ import {
 } from '#constants/leads.js';
 import { PERMISSIONS } from '#constants/permissions.js';
 import { startOfDayIST } from '#modules/distribution/office-hours.js';
-import { getSummary, buildLeadFilter } from '#modules/lead/lead.service.js';
+import {
+  getSummary,
+  buildLeadFilter,
+  resolveAssignee,
+  reassignmentFilter,
+} from '#modules/lead/lead.service.js';
 import { Lead } from '#modules/lead/lead.model.js';
 import { isOnline } from '#modules/notification/presence.js';
 import { Team } from '#modules/org/team.model.js';
@@ -900,6 +906,57 @@ const HELP_FAQ_TOOL = {
   run: helpFaq,
 };
 
+const REASSIGNMENT_TOOL = {
+  name: 'draft_reassignment',
+  description:
+    "Preview moving one person's open leads received today (IST) to another person. Permanent ownership change on click only. No future routing or automatic return.",
+  schema: {
+    type: 'object',
+    properties: { from: { type: 'string' }, to: { type: 'string' } },
+    required: ['from', 'to'],
+  },
+  async run(actor, input, now) {
+    const problem = (forModel) => ({ forModel, blocks: [] });
+    const people = [];
+    for (const name of [input.from, input.to]) {
+      const matches = await matchPeople(name);
+      if (matches.length !== 1) return problem('Ask for a unique full name for ' + name + '.');
+      people.push(matches[0]);
+    }
+    const [from, to] = people;
+    if (String(from._id) === String(to._id)) return problem('Choose two different people.');
+    try {
+      await resolveAssignee(actor, to._id);
+    } catch (error) {
+      if (error.code === 'INVALID_ASSIGNEE')
+        return problem('That recipient cannot receive leads. Choose another sales person.');
+      throw error;
+    }
+    const leads = await Lead.find(reassignmentFilter(actor, from._id, now))
+      .select('_id')
+      .limit(LEAD_LIMITS.bulkIds + 1)
+      .lean();
+    if (!leads.length) return problem('No open leads received today in your scope for ' + from.name + '.');
+    if (leads.length > LEAD_LIMITS.bulkIds)
+      return problem(
+        'Too many leads for one assignment. Use the Leads page in batches of ' + LEAD_LIMITS.bulkIds + '.',
+      );
+    const person = (user) => ({ id: String(user._id), name: user.name });
+    return {
+      forModel: `Preview only. ${leads.length} open leads received today from ${from.name} to ${to.name}. Ask the user to review and click to confirm. Ownership will not revert automatically.`,
+      blocks: [
+        {
+          type: 'reassignment',
+          from: person(from),
+          to: person(to),
+          leadIds: leads.map((lead) => String(lead._id)),
+          dayStart: startOfDayIST(now).toISOString(),
+        },
+      ],
+    };
+  },
+};
+
 const THIS_LEAD_TOOL = {
   name: 'this_lead',
   leads: true,
@@ -919,6 +976,7 @@ export function toolsFor(actor, { mode = 'orbi', leadId = null } = {}) {
   const canLeads = hasPermission(actor, PERMISSIONS.LEAD_VIEW);
   return [
     ...TOOLS.filter((tool) => !tool.leads || canLeads),
+    ...(canLeads && hasPermission(actor, PERMISSIONS.LEAD_ASSIGN) ? [REASSIGNMENT_TOOL] : []),
     ...(canLeads && leadId ? [THIS_LEAD_TOOL] : []),
     ...help,
   ];

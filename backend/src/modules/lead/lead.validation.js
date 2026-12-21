@@ -280,6 +280,8 @@ export const assignLeadsSchema = {
   body: z
     .object({
       leadIds: leadIdList,
+      expectedOwnerId: objectId('Current owner').optional(),
+      dayStart: z.string().datetime().optional(),
       // Exactly one of these three:
       assigneeId: objectId('Assignee').optional(),
       teamId: objectId('Team').optional(),
@@ -291,6 +293,15 @@ export const assignLeadsSchema = {
         .optional(),
     })
     .strict()
+    .refine(
+      (body) =>
+        (!body.expectedOwnerId && !body.dayStart) ||
+        (body.expectedOwnerId &&
+          body.dayStart &&
+          body.assigneeId &&
+          body.assigneeId !== body.expectedOwnerId),
+      'Choose a different recipient and provide the original owner and preview date',
+    )
     .refine(
       (body) => [body.assigneeId, body.teamId, body.distributeTo].filter(Boolean).length === 1,
       'Choose one person, one team, or people to share the leads between',

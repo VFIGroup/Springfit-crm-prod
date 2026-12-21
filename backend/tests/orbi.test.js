@@ -106,6 +106,13 @@ beforeEach(() => {
 });
 
 describe('Orbi', () => {
+  it('requests conversational phrasing for spoken questions', async () => {
+    const res = await ask(ravi, 'my day', { voice: true });
+    assert.equal(res.status, 200);
+    assert.match(calls[0].history.at(-1).text, /Spoken question/);
+    assert.equal((await ask(ravi, 'hello', { voice: 'yes' })).status, 400);
+  });
+
   it('answers with a short text, on Haiku, low effort, capped output, and the person in a note', async () => {
     const res = await ask(ravi, 'hi');
     assert.equal(res.status, 200, JSON.stringify(res.body));
@@ -334,4 +341,23 @@ describe('Orbi helpers', () => {
     const custom = periodFor({ from: '2026-12-01', to: '2026-12-05' }, now);
     assert.equal(custom.link, '2026-11-30T18:30:00.000Z~2026-12-05T18:29:59.999Z');
   });
+});
+
+it('confirms only the previewed leads still with the original owner, even on retry', async () => {
+  const { blocks } = await withTool(admin, 'draft_reassignment', { from: 'Ravi Kumar', to: 'Sana' });
+  const [preview] = blocks;
+  assert.equal(preview.type, 'reassignment');
+  assert.equal(preview.leadIds.length, 2);
+  const { leadIds, from, to, dayStart } = preview;
+  const body = { leadIds, expectedOwnerId: from.id, assigneeId: to.id, dayStart };
+  assert.equal(await Lead.countDocuments({ _id: { $in: leadIds }, assignedTo: from.id }), 2);
+  await Lead.updateOne({ _id: leadIds[0] }, { assignedTo: seema.user._id });
+  const result = await admin.api.post('/leads/assign', body);
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.equal(result.body.data.assigned, 1);
+  assert.equal(result.body.data.skipped, 1);
+  assert.equal(String((await Lead.findById(leadIds[0])).assignedTo), String(seema.user._id));
+  assert.equal(String((await Lead.findById(leadIds[1])).assignedTo), to.id);
+  const retry = await admin.api.post('/leads/assign', body);
+  assert.equal(retry.body.data.assigned, 0);
 });

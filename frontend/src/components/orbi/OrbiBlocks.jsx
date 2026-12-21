@@ -1,6 +1,7 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Link } from 'react-router'
 import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { useAssignLeads } from '../../api/leads'
 import { sendDraft } from '../../api/orbi'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../../api/keys'
@@ -325,6 +326,56 @@ function LinkBlock({ block, onNavigate }) {
   )
 }
 
+function ReassignmentBlock({ block, onChange }) {
+  const assign = useAssignLeads()
+  const { from, to, dayStart, leadIds, outcome } = block
+  const date = new Date(dayStart).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' })
+  const expiresAt = Date.parse(dayStart) + 86400000
+  const [expired, setExpired] = useState(() => Date.now() >= expiresAt)
+  useEffect(() => {
+    if (expired || outcome) return
+    const timer = setTimeout(() => setExpired(true), Math.max(0, expiresAt - Date.now()))
+    return () => clearTimeout(timer)
+  }, [expired, expiresAt, outcome])
+
+  async function confirm() {
+    try {
+      const { assigned } = await assign.mutateAsync({
+        leadIds,
+        expectedOwnerId: from.id,
+        assigneeId: to.id,
+        dayStart,
+      })
+      onChange({ ...block, outcome: `Assigned ${assigned} of ${leadIds.length} to ${to.name}.` })
+    } catch {
+      // The mutation exposes the server error below.
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-line p-3 text-sm">
+      <p className="font-semibold">{from.name} → {to.name}</p>
+      <p className="mt-1">{leadIds.length} open {leadIds.length === 1 ? 'lead' : 'leads'} received on {date} (IST)</p>
+      {outcome || expired ? (
+        <p role="status">{outcome || 'Preview expired. Ask again for today.'}</p>
+      ) : (
+        <>
+          <p className="my-2 text-xs text-muted">Ownership stays with {to.name} after today. Future leads are unaffected.</p>
+          {assign.error && <p role="alert" className="text-xs text-rose-ink">{assign.error.message}</p>}
+          <div className="flex flex-wrap justify-end gap-1">
+            <Button variant="ghost" size="sm" disabled={assign.isPending} onClick={() => onChange({ ...block, outcome: 'Cancelled' })}>
+              Cancel
+            </Button>
+            <Button size="sm" disabled={assign.isPending} onClick={confirm}>
+              {assign.isPending ? 'Assigning…' : 'Confirm assignment'}
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 /** All of a reply's blocks. `onBlockChange(index, block)` keeps a draft's state in the conversation. */
 export function OrbiBlocks({ blocks, onBlockChange, onNavigate, onPickPerson }) {
   if (!blocks?.length) return null
@@ -343,6 +394,8 @@ export function OrbiBlocks({ blocks, onBlockChange, onNavigate, onPickPerson }) 
             return <LeadsBlock key={key} block={block} onNavigate={onNavigate} />
           case 'people':
             return <PeopleBlock key={key} block={block} onPick={onPickPerson} />
+          case 'reassignment':
+            return <ReassignmentBlock key={key} block={block} onChange={(next) => onBlockChange(index, next)} />
           case 'draft':
             return (
               <DraftBlock

@@ -38,6 +38,7 @@ function readSeen() {
  */
 export function OrbiLauncher() {
   const status = useOrbiStatus()
+  const [wake, setWake] = useState(false)
   const [open, setOpen] = useState(false)
   const [seen, setSeen] = useState(readSeen)
   const { pathname } = useLocation()
@@ -79,7 +80,7 @@ export function OrbiLauncher() {
 
   return (
     <>
-      <OrbiPanel open={open} onClose={close} status={status.data} />
+      <OrbiPanel wake={wake} setWake={setWake} onOpen={() => setOpen(true)} open={open} onClose={close} status={status.data} />
       <button
         ref={buttonRef}
         type="button"
@@ -94,6 +95,7 @@ export function OrbiLauncher() {
           focusRing,
         )}
       >
+        {wake && !open && <span className="absolute right-full mr-2 whitespace-nowrap rounded-full bg-surface px-2 py-1 text-xs text-ink shadow-card">Hey Orbi on</span>}
         {/* A soft brand-coloured halo; it pulses until the first time Orbi is opened. */}
         <span
           aria-hidden="true"

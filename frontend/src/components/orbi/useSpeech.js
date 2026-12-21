@@ -38,12 +38,15 @@ export function useSpeechInput({ lang, onText }) {
     current.maxAlternatives = 1
     let heard = ''
     current.onresult = (event) => {
+      if (recognition.current !== current) return
       heard = Array.from(event.results)
         .map((result) => result[0].transcript)
         .join('')
       onTextRef.current(heard, false)
     }
     current.onerror = (event) => {
+      if (recognition.current !== current) return
+      heard = ''
       if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
         setError('Allow the microphone for this site to talk to Orbi.')
       } else if (event.error === 'no-speech') {
@@ -53,6 +56,7 @@ export function useSpeechInput({ lang, onText }) {
       }
     }
     current.onend = () => {
+      if (recognition.current !== current) return
       setListening(false)
       recognition.current = null
       if (heard.trim()) onTextRef.current(heard.trim(), true)
@@ -63,13 +67,28 @@ export function useSpeechInput({ lang, onText }) {
       current.start()
       setListening(true)
     } catch {
+      recognition.current = null
+      setListening(false)
       setError('Voice is not working right now. Type instead.')
     }
   }, [lang])
 
-  useEffect(() => () => recognition.current?.abort(), [])
+  const abort = useCallback(() => {
+    const session = recognition.current
+    recognition.current = null
+    session?.abort()
+    setListening(false)
+  }, [])
+  useEffect(() => {
+    const hide = () => { if (document.hidden) abort() }
+    document.addEventListener('visibilitychange', hide)
+    return () => {
+      document.removeEventListener('visibilitychange', hide)
+      abort()
+    }
+  }, [abort])
 
-  return { canListen: Boolean(Recognition), listening, listen, stop, error, clearError: () => setError('') }
+  return { canListen: Boolean(Recognition), listening, listen, stop, abort, error, clearError: () => setError('') }
 }
 
 const synth = typeof window !== 'undefined' ? window.speechSynthesis : null
@@ -79,6 +98,8 @@ const spoken = (text) =>
   text
     .replace(/\*\*/g, '')
     .replace(/^\s*-\s+/gm, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/([^.!?।\s]) *\n+/g, '$1. ')
     .replace(/\s+/g, ' ')
     .trim()
 
@@ -96,9 +117,16 @@ export function useSpeechOutput() {
     synth.cancel()
     const utterance = new SpeechSynthesisUtterance(spoken(text))
     utterance.lang = lang
-    const voice = synth.getVoices().find((item) => item.lang?.replace('_', '-') === lang)
+    const voices = synth.getVoices()
+    const rank = (voice) => {
+      const locale = voice.lang?.replace('_', '-').toLowerCase()
+      if (!locale || locale.split('-')[0] !== lang.split('-')[0]) return -1
+      const quality = /natural|neural|premium|enhanced/i.test(voice.name) ? 8 : /google/i.test(voice.name) ? 3 : 0
+      return quality + (locale === lang.toLowerCase() ? 5 : 0)
+    }
+    const voice = voices.filter((item) => rank(item) >= 0).sort((a, b) => rank(b) - rank(a))[0]
     if (voice) utterance.voice = voice
-    utterance.rate = 1.02
+    utterance.rate = 0.98
     utterance.onend = () => setSpeaking(false)
     utterance.onerror = () => setSpeaking(false)
     setSpeaking(true)
@@ -108,4 +136,65 @@ export function useSpeechOutput() {
   useEffect(() => () => synth?.cancel(), [])
 
   return { canSpeak: Boolean(synth), speaking, speak, cancel }
+}
+
+// An empty command opens the mic for a follow-up. Null means ignore this utterance.
+export function wakeCommand(transcript) {
+  return transcript.trim().match(/^(?:hey|हे|हाय)\s+(?:orbi|orby|ऑर्बी|ओर्बी|ऑर्बि)(?=$|[\s,.!?।])[\s,.!?।]*(.*)$/i)?.[1] ?? null
+}
+
+// Browser recognition may run remotely. Only a final, prefixed command reaches the CRM.
+export function useWakePhrase({ enabled, paused, lang, onWake, onFailure }) {
+  const callbacks = useRef({})
+  useEffect(() => { callbacks.current = { onWake, onFailure } })
+  useEffect(() => {
+    if (!Recognition || !enabled || paused) return
+    let current
+    let timer
+    function stop() {
+      clearTimeout(timer)
+      const previous = current
+      current = null
+      previous?.abort()
+    }
+    function fail() {
+      stop()
+      callbacks.current.onFailure()
+    }
+    function start() {
+      if (document.hidden || current) return
+      const session = new Recognition()
+      current = session
+      session.lang = lang
+      session.continuous = true
+      session.onresult = (event) => {
+        if (session !== current || document.hidden || document.querySelector('dialog[open]')) return
+        for (const result of Array.from(event.results).slice(event.resultIndex)) {
+          if (!result.isFinal) continue
+          const command = wakeCommand(result[0].transcript)
+          if (command !== null) {
+            stop()
+            callbacks.current.onWake(command)
+            return
+          }
+        }
+      }
+      session.onerror = (event) => {
+        if (session === current && event.error !== 'no-speech') fail()
+      }
+      session.onend = () => {
+        if (session !== current) return
+        current = null
+        timer = setTimeout(start, 500)
+      }
+      try { session.start() } catch { fail() }
+    }
+    const visibility = () => document.hidden ? stop() : start()
+    document.addEventListener('visibilitychange', visibility)
+    start()
+    return () => {
+      document.removeEventListener('visibilitychange', visibility)
+      stop()
+    }
+  }, [enabled, paused, lang])
 }

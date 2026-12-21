@@ -46,6 +46,7 @@ what. Update it when a screen changes (docs/orbi.md).
 ## assign | Assigning leads | assign, reassign, give lead, owner, distribution, round robin, unassigned | lead.view
 
 - People who can assign leads (team leads, managers, admins) open a lead and press **Assign**, or tick several leads in the list and use the bar at the bottom.
+- If you can assign leads, ask Orbi “Move today’s leads from Neha to Puja.” Review the names and count and press **Confirm assignment**. This moves up to 100 open leads received today in your scope. Ownership stays changed after today. Future leads are unaffected.
 - New leads are shared out automatically by **Distribution** (round robin within each brand team) when it is switched on. Leads waiting for an owner are in the **Unassigned** tab.
 
 ## transfer | Transferring a lead to a teammate | transfer, hand over, give to colleague, accept transfer | lead.view
@@ -117,6 +118,7 @@ what. Update it when a screen changes (docs/orbi.md).
 - Orbi answers questions about your leads (counts, lists and charts, with a link to the same list in Leads), finds colleagues, writes messages for you to check and send, and explains how to use the CRM.
 - Orbi only sees what you can see, never phone numbers or emails, and never sends anything by itself.
 - Tap the mic to speak (Chrome, Edge, Safari and Android), and the speaker button to hear answers read out.
+- On supported browsers, turn on **Hey Orbi** and allow microphone access. Say “Hey Orbi, what’s on my day?” with the CRM tab visible. Your browser may send surrounding audio to its speech service. Closing the panel keeps listening enabled. Switch it off or reload to stop.
 
 ## help | Getting help, FAQs and feedback | help, faq, stuck, problem, bug, suggestion, feedback, idea, contact developer
 
