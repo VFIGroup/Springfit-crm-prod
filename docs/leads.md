@@ -149,6 +149,16 @@ Only the selected leads change owner. Incoming routing stays unchanged and there
 - **Sales Exec role** (since 2026-12-21): no `lead.create` (no Add lead), `customer.view` or
   `service.work` (no Tickets, Customers or Warranties); see `docs/account-management.md`.
 
+## Sales Team Lead (all teams)
+
+A role for someone who leads every sales team and also sells (`sales-team-lead`, created once by
+`grant-2026-12-sales-team-lead`): scope `all`, `lead.view`, `lead.update`, `lead.assign`,
+`lead.transfer`, `lead.phone.reveal`, `report.view`, `user.view`. With scope `all` they get the
+**All teams** tab and the teams / people list under Leads (`useShowLeadTeams`); because they stay in
+their own brand team they also get **Mine** and stay in that team's lead rotation (a lead worker has
+`lead.view` + `lead.update`). No Add lead, export, delete, distribution settings or user management.
+An Admin can give the role (it holds nothing Admin lacks).
+
 ## Changes
 
 - **2026-12-21**: First version of this doc. Returning customers (after Sale or Junk) go back to
@@ -163,3 +173,5 @@ Only the selected leads change owner. Incoming routing stays unchanged and there
 - **2026-12-21**: Marking a lead Sale asks for the products, quantities and prices (total worked
   out), the buyer becomes a customer, and **My customers** lists sales in scope with totals. Sales
   Execs can no longer add leads by hand.
+- **2026-12-21**: New role **Sales Team Lead (all teams)**: all teams' leads team-wise and
+  person-wise, assign and transfer, plus their own leads (Mine) and their team's rotation.

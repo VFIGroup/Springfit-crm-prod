@@ -62,6 +62,24 @@ export const SERVICE_MANAGER_ROLE = Object.freeze({
   permissions: [...ACCOUNT_MANAGEMENT.filter((key) => key !== P.CLAIM_APPROVE_GOODWILL), P.REPORT_VIEW],
 });
 
+export const SALES_TEAM_LEAD_ROLE = Object.freeze({
+  slug: 'sales-team-lead',
+  name: 'Sales Team Lead (all teams)',
+  description:
+    'Leads every sales team and sells too: sees all teams’ leads team-wise and person-wise, assigns ' +
+    'and transfers them, and works their own leads (Mine) like a Sales Exec.',
+  scope: SCOPES.ALL,
+  permissions: [
+    P.LEAD_VIEW,
+    P.LEAD_UPDATE,
+    P.LEAD_ASSIGN,
+    P.LEAD_TRANSFER,
+    P.LEAD_PHONE_REVEAL,
+    P.REPORT_VIEW,
+    P.USER_VIEW,
+  ],
+});
+
 export const DEFAULT_ROLES = Object.freeze([
   {
     slug: 'admin',
@@ -180,6 +198,13 @@ export const ROLE_GRANTS = Object.freeze([
     // show under My customers instead).
     key: 'grant-2026-12-sales-exec-focus',
     remove: { 'sales-exec': [P.LEAD_CREATE, P.CUSTOMER_VIEW, P.SERVICE_WORK] },
+  },
+  {
+    // A team lead over every sales team who also sells: sees all teams' leads (team-wise and
+    // person-wise under Leads), assigns and transfers them, and keeps her own leads (Mine tab, and
+    // the lead rotation of her own team, like a Sales Exec).
+    key: 'grant-2026-12-sales-team-lead',
+    create: [SALES_TEAM_LEAD_ROLE],
   },
   {
     // Admin gets Users (add, edit, deactivate staff). Not roles or the Developer role: only the
