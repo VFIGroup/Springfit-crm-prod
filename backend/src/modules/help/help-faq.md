@@ -127,6 +127,10 @@ Click your name at the top right and open **My performance**.
 
 The round button at the bottom right of every page. Ask it about your leads (counts, lists and charts), find colleagues, get help with the CRM, or have it write a message to a colleague. It only sees what you can see, and it never sends anything by itself.
 
+## How do I talk to Orbi with "Hey Orbi"? |
+
+Click your name at the top right, and under **Orbi** switch on **Hey Orbi**. Allow the microphone when the browser asks. Then, with the CRM on screen, say “Hey Orbi” and your question, for example “Hey Orbi, show my leads for today”. It works in Chrome, Edge and Safari. Switch it off in the same place.
+
 ## How do I message a colleague? |
 
 Open **Messages** in the top bar and start a chat, or a group of 3 to 100 people. You can send photos and PDFs, react, reply and pin messages.

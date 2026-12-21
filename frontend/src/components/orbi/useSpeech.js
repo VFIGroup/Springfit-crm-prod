@@ -8,6 +8,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  */
 const Recognition = typeof window !== 'undefined' ? (window.SpeechRecognition ?? window.webkitSpeechRecognition) : null
 
+/** Whether this browser can turn speech into text (no in Firefox). */
+export const canRecognizeSpeech = Boolean(Recognition)
+
 export const VOICE_LANGUAGES = [
   { key: 'en-IN', short: 'EN', label: 'English' },
   { key: 'hi-IN', short: 'हि', label: 'Hindi' },
@@ -138,9 +141,20 @@ export function useSpeechOutput() {
   return { canSpeak: Boolean(synth), speaking, speak, cancel }
 }
 
+// The browser's speech service rarely writes "Orbi" as one word it knows, so the usual ways it
+// hears it count too ("Orbit", "Orby", "Arby"…), after "hey", "hi", "hello" or "ok". The phrase must
+// start what was said (one filler word like "uh" or "so" may come first), so a sentence that only
+// mentions Orbi in the middle doesn't trigger it.
+const WAKE_GREETING = String.raw`(?:hey|hi|hii|hello|ok|okay|हे|हाय|हेलो|ओके)`
+const WAKE_NAME = String.raw`(?:orbi|orby|orbie|orbee|orbit|orbits|orbis|orbe|arbi|arby|aurby|ourbi|ऑर्बी|ओर्बी|ऑर्बि|ओरबी|ऑर्बिट)`
+const WAKE = new RegExp(
+  String.raw`^(?:(?:uh|um|so|okay|ok|and|haan|अरे)[\s,]+)?${WAKE_GREETING}[\s,]+${WAKE_NAME}(?=$|[\s,.!?।])[\s,.!?।]*(.*)$`,
+  'i',
+)
+
 // An empty command opens the mic for a follow-up. Null means ignore this utterance.
 export function wakeCommand(transcript) {
-  return transcript.trim().match(/^(?:hey|हे|हाय)\s+(?:orbi|orby|ऑर्बी|ओर्बी|ऑर्बि)(?=$|[\s,.!?।])[\s,.!?।]*(.*)$/i)?.[1] ?? null
+  return transcript.trim().match(WAKE)?.[1] ?? null
 }
 
 // Browser recognition may run remotely. Only a final, prefixed command reaches the CRM.
@@ -151,6 +165,7 @@ export function useWakePhrase({ enabled, paused, lang, onWake, onFailure }) {
     if (!Recognition || !enabled || paused) return
     let current
     let timer
+    let errors = 0
     function stop() {
       clearTimeout(timer)
       const previous = current
@@ -168,7 +183,7 @@ export function useWakePhrase({ enabled, paused, lang, onWake, onFailure }) {
       session.lang = lang
       session.continuous = true
       session.onresult = (event) => {
-        if (session !== current || document.hidden || document.querySelector('dialog[open]')) return
+        if (session !== current || document.hidden) return
         for (const result of Array.from(event.results).slice(event.resultIndex)) {
           if (!result.isFinal) continue
           const command = wakeCommand(result[0].transcript)
@@ -180,12 +195,21 @@ export function useWakePhrase({ enabled, paused, lang, onWake, onFailure }) {
         }
       }
       session.onerror = (event) => {
-        if (session === current && event.error !== 'no-speech') fail()
+        if (session !== current) return
+        // No microphone, or it isn't allowed: stop and say so. Anything else (silence, a network
+        // blip, the speech service restarting) just starts listening again from onend.
+        if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(event.error)) fail()
+        else if (event.error !== 'no-speech' && event.error !== 'aborted') errors += 1
+        if (errors >= 6) fail()
       }
+      session.onresult = ((handle) => (event) => {
+        errors = 0
+        handle(event)
+      })(session.onresult)
       session.onend = () => {
         if (session !== current) return
         current = null
-        timer = setTimeout(start, 500)
+        timer = setTimeout(start, errors ? Math.min(8000, 1000 * errors) : 300)
       }
       try { session.start() } catch { fail() }
     }

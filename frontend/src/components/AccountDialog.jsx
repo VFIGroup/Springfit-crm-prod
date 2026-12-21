@@ -1,11 +1,13 @@
 import { useEffect, useId, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { useOrbiStatus } from '../api/orbi'
 import { useAuth } from '../auth/useAuth'
 import { P } from '../constants/permissions'
 import { cn } from '../lib/cn'
 import { formatRelativeTime } from '../lib/format'
 import { focusRing } from '../lib/styles'
 import { useConfirm } from './confirm/useConfirm'
+import { OrbiWakeSetting } from './orbi/OrbiWakeSetting'
 import { ProfilePhotoAvatar } from './ProfilePhoto'
 import { useProfilePhoto } from './useProfilePhoto'
 import { SYSTEM_THEME, THEMES } from '../theme/themes'
@@ -96,6 +98,18 @@ function ActionRow({ icon: Icon, title, hint, onClick, tone = 'accent' }) {
       </span>
       <ChevronRightIcon size={16} className="flex-none text-muted transition-transform group-hover:translate-x-0.5" />
     </button>
+  )
+}
+
+/** "Hey Orbi" for this browser (hidden when Orbi isn't switched on for them). */
+function OrbiSection() {
+  const status = useOrbiStatus()
+  if (!status.data?.available) return null
+  return (
+    <section className="flex flex-col gap-3">
+      <Eyebrow>Orbi</Eyebrow>
+      <OrbiWakeSetting />
+    </section>
   )
 }
 
@@ -388,6 +402,8 @@ export function AccountDialog({ open, onClose, onNavigate }) {
           <Eyebrow>Appearance</Eyebrow>
           <AppearancePicker />
         </section>
+
+        <OrbiSection />
 
         <section className="flex flex-col gap-3">
           <Eyebrow>Shortcuts and security</Eyebrow>

@@ -95,7 +95,7 @@ function Thinking() {
   )
 }
 
-export function OrbiPanel({ open, onClose, status, wake, setWake, onOpen }) {
+export function OrbiPanel({ open, onClose, status, wake, onWakeFailure, onOpen }) {
   const { user } = useAuth()
   const { pathname, search } = useLocation()
   const storageKey = `${ORBI_STORAGE_PREFIX}${user.id}`
@@ -175,7 +175,8 @@ export function OrbiPanel({ open, onClose, status, wake, setWake, onOpen }) {
     if (!open) abortMic()
   }, [open, abortMic])
 
-  const [wakeError, setWakeError] = useState('')
+  // "Hey Orbi" (switched on in the Account window): listens while this tab is visible, even with
+  // the window closed, and pauses while Orbi is listening, speaking, answering or being typed in.
   useWakePhrase({
     enabled: wake,
     paused: mic.listening || speech.speaking || ask.isPending || Boolean(draft),
@@ -183,12 +184,10 @@ export function OrbiPanel({ open, onClose, status, wake, setWake, onOpen }) {
     onWake: (command) => {
       onOpen()
       if (command) send(command, messages, true)
-      else mic.listen()
+      // Just "Hey Orbi": open the mic for the question (once the wake listener has let go of it).
+      else setTimeout(() => mic.listen(), 300)
     },
-    onFailure: () => {
-      setWake(false)
-      setWakeError('Hey Orbi stopped. Check microphone access and try again.')
-    },
+    onFailure: onWakeFailure,
   })
 
   function retry(message) {
@@ -373,9 +372,9 @@ export function OrbiPanel({ open, onClose, status, wake, setWake, onOpen }) {
           send(draft)
         }}
       >
-        {(mic.error || wakeError || lowOnQuestions) && (
+        {(mic.error || lowOnQuestions) && (
           <p className="mb-2 px-1 text-xs text-muted" role="status">
-            {mic.error || wakeError || `${status.left} question${status.left === 1 ? '' : 's'} left today.`}
+            {mic.error || `${status.left} question${status.left === 1 ? '' : 's'} left today.`}
           </p>
         )}
         <div className="flex items-end gap-2">
@@ -405,10 +404,7 @@ export function OrbiPanel({ open, onClose, status, wake, setWake, onOpen }) {
                 onClick={() => {
                   stopSpeaking()
                   if (mic.listening) mic.stop()
-                  else {
-                    setWake(false)
-                    mic.listen()
-                  }
+                  else mic.listen()
                 }}
                 aria-pressed={mic.listening}
                 title={mic.listening ? 'Stop listening' : 'Speak'}
@@ -458,13 +454,7 @@ export function OrbiPanel({ open, onClose, status, wake, setWake, onOpen }) {
                 {language.short}
               </button>
             ))}
-            <button type="button" aria-pressed={wake} className={cn('shrink-0 rounded-md px-2 py-1 font-semibold', wake ? 'bg-accent-tint text-accent-ink' : 'bg-page', focusRing)}
-              onClick={() => {
-                setWakeError('')
-                if (wake || window.confirm('Listen for “Hey Orbi” while this CRM tab is visible, even with the panel closed? Your browser may send surrounding audio to its speech service. Commands after the phrase are submitted automatically. Turn off here or reload to stop.')) setWake(!wake)
-              }}>
-              Hey Orbi {wake ? 'on' : 'off'}
-            </button>
+            {wake && <span className="ml-1.5 shrink-0 whitespace-nowrap rounded-md bg-accent-tint px-1.5 py-0.5 font-semibold text-accent-ink">Hey Orbi on</span>}
             <span className="ml-auto">Orbi can make mistakes. Check before acting.</span>
           </div>
         )}

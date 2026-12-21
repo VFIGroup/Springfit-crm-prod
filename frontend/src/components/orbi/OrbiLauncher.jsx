@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
 import { useOrbiStatus } from '../../api/orbi'
+import { useAuth } from '../../auth/useAuth'
 import { cn } from '../../lib/cn'
 import { focusRing } from '../../lib/styles'
 import { CloseIcon } from '../icons'
+import { useToast } from '../toast/useToast'
 import { OrbiMark } from './OrbiIcons'
 import { OrbiPanel } from './OrbiPanel'
+import { setWakeOn, useWakeOn } from './wakeStore'
 
 const SEEN_KEY = 'vfi.orbiSeen'
 
@@ -38,7 +41,14 @@ function readSeen() {
  */
 export function OrbiLauncher() {
   const status = useOrbiStatus()
-  const [wake, setWake] = useState(false)
+  const { user } = useAuth()
+  const toast = useToast()
+  // "Hey Orbi" is switched on or off in the Account window (wakeStore).
+  const wake = useWakeOn(user?.id) && Boolean(status.data?.available)
+  const onWakeFailure = useCallback(() => {
+    setWakeOn(user?.id, false)
+    toast.error('Hey Orbi stopped', 'The microphone isn’t available. Allow it for this site, then switch Hey Orbi on again in your Account.')
+  }, [user?.id, toast])
   const [open, setOpen] = useState(false)
   const [seen, setSeen] = useState(readSeen)
   const { pathname } = useLocation()
@@ -80,7 +90,7 @@ export function OrbiLauncher() {
 
   return (
     <>
-      <OrbiPanel wake={wake} setWake={setWake} onOpen={() => setOpen(true)} open={open} onClose={close} status={status.data} />
+      <OrbiPanel wake={wake} onWakeFailure={onWakeFailure} onOpen={() => setOpen(true)} open={open} onClose={close} status={status.data} />
       <button
         ref={buttonRef}
         type="button"
