@@ -15,11 +15,16 @@ export function hasPermission(user, permission) {
   return user.permissions.has(permission);
 }
 
+export const DEVELOPER_ROLE_SLUG = 'developer';
+
 /**
  * True if `actor` already has every permission in `role` and at least as wide a scope.
  * Used for every role assignment and role edit, so nobody can hand out more access than they hold.
+ * The Developer role is the Developer's alone: only a Developer can give it, take it away, or
+ * manage someone who has it (an Admin or Super Admin can't, whatever permissions they get later).
  */
 export function canGrantRole(actor, role) {
+  if (role.slug === DEVELOPER_ROLE_SLUG && String(role.id ?? role._id) !== String(actor.roleId)) return false;
   const hasAllPermissions = [...role.permissions].every((permission) => actor.permissions.has(permission));
   return hasAllPermissions && SCOPE_RANK[role.scope] <= SCOPE_RANK[actor.scope];
 }

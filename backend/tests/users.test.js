@@ -236,6 +236,70 @@ describe('No privilege escalation', () => {
   });
 });
 
+describe('The Developer role is the Developer’s alone', () => {
+  it('Admin and Super Admin can’t give it, take it away or manage a Developer', async () => {
+    const developer = await server.signedIn({ role: 'developer', name: 'Dev Only' });
+    for (const person of [admin, superAdmin]) {
+      const create = await person.api.post(
+        '/users',
+        newUserBody({ roleId: roleIds.developer, teamId: undefined }),
+      );
+      assert.equal(create.status, 403);
+      assert.equal(create.body.code, 'ROLE_NOT_ASSIGNABLE');
+      const demote = await person.api.patch(`/users/${developer.user._id}`, {
+        roleId: roleIds['sales-exec'],
+      });
+      assert.equal(demote.status, 403);
+      assert.equal(demote.body.code, 'USER_NOT_MANAGEABLE');
+      const off = await person.api.patch(`/users/${developer.user._id}`, { isActive: false });
+      assert.equal(off.status, 403);
+    }
+    const exec = (await admin.api.post('/users', newUserBody()).expect(201)).body.data.user;
+    const promote = await admin.api.patch(`/users/${exec.id}`, { roleId: roleIds.developer, teamId: null });
+    assert.equal(promote.status, 403);
+    assert.equal(promote.body.code, 'ROLE_NOT_ASSIGNABLE');
+  });
+
+  it('even someone holding every permission needs to be a Developer', async () => {
+    const { canGrantRole } = await import('#utils/access-control.js');
+    const { ALL_PERMISSIONS } = await import('#constants/permissions.js');
+    const role = { id: roleIds.developer, slug: 'developer', scope: 'all', permissions: ALL_PERMISSIONS };
+    const everything = { permissions: new Set(ALL_PERMISSIONS), scope: 'all' };
+    assert.equal(canGrantRole({ ...everything, roleId: roleIds['super-admin'] }, role), false);
+    assert.equal(canGrantRole({ ...everything, roleId: roleIds.developer }, role), true);
+  });
+
+  it('a Developer can add another Developer and move one to another role', async () => {
+    const developer = await server.signedIn({ role: 'developer', name: 'Dev Boss' });
+    const made = await developer.api.post(
+      '/users',
+      newUserBody({ roleId: roleIds.developer, teamId: undefined }),
+    );
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const moved = await developer.api.patch(`/users/${made.body.data.user.id}`, {
+      roleId: roleIds['sales-exec'],
+      teamId: String(teamA._id),
+    });
+    assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  });
+
+  it('Admin gets Users once (one-time grant), not roles', async () => {
+    const { ensureDefaultRoles } = await import('#modules/role/role.service.js');
+    const { Migration } = await import('#modules/system/migration.model.js');
+    const { invalidateRoleCache } = await import('#modules/role/role.cache.js');
+    await server.models.Role.updateOne(
+      { slug: 'admin' },
+      { $pull: { permissions: { $in: ['user.view', 'user.manage'] } } },
+    );
+    await Migration.deleteOne({ key: 'grant-2026-12-admin-users' });
+    await ensureDefaultRoles();
+    invalidateRoleCache();
+    const adminRole = await server.models.Role.findOne({ slug: 'admin' }).lean();
+    assert.ok(adminRole.permissions.includes('user.view') && adminRole.permissions.includes('user.manage'));
+    assert.ok(!adminRole.permissions.includes('role.manage'));
+  });
+});
+
 describe('Data scope on the user list', () => {
   let teamLead;
   let salesManager;

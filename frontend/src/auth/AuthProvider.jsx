@@ -139,9 +139,11 @@ export function AuthProvider({ children }) {
       /**
        * Same rule as the API: you may assign or edit a role only if you already hold all of its
        * permissions and your scope is at least as wide. Used to lock what can't be granted.
+       * The Developer role: only a Developer gives it, takes it away or manages its holders.
        */
       canGrant: (role) =>
         Boolean(role) &&
+        (role.slug !== 'developer' || session.user?.role?.slug === 'developer') &&
         role.permissions.every((permission) => session.permissions.has(permission)) &&
         SCOPE_RANK[role.scope] <= SCOPE_RANK[session.user?.role?.scope ?? 'own'],
       login,

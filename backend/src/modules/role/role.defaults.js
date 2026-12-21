@@ -181,4 +181,10 @@ export const ROLE_GRANTS = Object.freeze([
     key: 'grant-2026-12-sales-exec-focus',
     remove: { 'sales-exec': [P.LEAD_CREATE, P.CUSTOMER_VIEW, P.SERVICE_WORK] },
   },
+  {
+    // Admin gets Users (add, edit, deactivate staff). Not roles or the Developer role: only the
+    // Developer gives or takes that (canGrantRole).
+    key: 'grant-2026-12-admin-users',
+    add: { admin: [P.USER_VIEW, P.USER_MANAGE] },
+  },
 ]);

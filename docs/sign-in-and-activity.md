@@ -210,6 +210,18 @@ several collections. Each collection is read up to the cursor, merged by time, t
   - you can't sign out yourself or someone with more access;
   - the CSV download works and is logged.
 
+## Who manages users
+
+- **Admin** has Users (`user.view`, `user.manage`) since 2026-12-21 (one-time grant
+  `grant-2026-12-admin-users`): add staff, edit them, reset passwords, deactivate. Not roles
+  (`role.manage`) or teams and regions (`org.manage`).
+- Nobody can give a role with more access than their own (`canGrantRole`), or manage someone who has
+  one.
+- **The Developer role is the Developer's alone:** only a Developer can give it, take it away, or
+  manage (edit, deactivate, reset) someone who has it. This holds even for someone with every
+  permission (`canGrantRole` in `utils/access-control.js`; the screens hide it via `canGrant` in
+  `AuthProvider.jsx`).
+
 ## Changes
 
 - **2026-12-18**: "Forgot password" now emails a 6-digit code (then the code and a new password on
@@ -227,3 +239,5 @@ several collections. Each collection is read up to the cursor, merged by time, t
   - Refresh and Download CSV sit next to the view switch.
 - **2026-12-21**: The email switches moved with Integrations to Developer → Integrations →
   Email (Developer only).
+- **2026-12-21**: Admin gets Users (add, edit, deactivate staff). Only a Developer can give or take
+  the Developer role, or manage a Developer.
