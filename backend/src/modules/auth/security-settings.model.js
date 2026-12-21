@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 
 /**
  * Sign-in security switches (one document). Super Admins change them in
- * Admin → Integrations → Email, because they depend on email working.
+ * Developer → Integrations → Email, because they depend on email working.
  */
 const securitySettingsSchema = new mongoose.Schema(
   {

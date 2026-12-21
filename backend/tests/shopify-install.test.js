@@ -147,7 +147,7 @@ describe('Connecting a store by install link', () => {
 
     const done = await get(`/callback?${signed({ shop: SHOP, code: 'good-code', state, timestamp: now() })}`);
     assert.equal(done.status, 302, done.text);
-    assert.match(done.headers.location, /\/admin\/integrations\?shopify=amore$/);
+    assert.match(done.headers.location, /\/developer\/integrations\?shopify=amore$/);
     const exchange = fake.state.exchanges.at(-1);
     assert.equal(exchange.expiring, '1', 'asks for an expiring token with a refresh token');
     assert.equal(exchange.client_id, CLIENT_ID);

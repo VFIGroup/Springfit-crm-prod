@@ -497,7 +497,7 @@ describe('Emailed code for password changes', () => {
     }));
     t.after(() => status.mock.restore());
 
-    const superAdmin = await server.signedIn({ role: 'super-admin' });
+    const superAdmin = await server.signedIn({ role: 'developer' });
     const toggle = await superAdmin.api.patch('/integrations/email/security', { passwordChangeCode: true });
     t.after(() => server.models.AuditLog.db.collection('securitysettings').deleteMany({}));
     assert.equal(toggle.status, 200);
@@ -535,7 +535,7 @@ describe('Emailed code for password changes', () => {
       from: 'x',
     }));
     t.after(() => status.mock.restore());
-    const superAdmin = await server.signedIn({ role: 'super-admin' });
+    const superAdmin = await server.signedIn({ role: 'developer' });
     await superAdmin.api.patch('/integrations/email/security', { passwordChangeCode: true });
 
     const person = await server.signedIn();
@@ -557,7 +557,7 @@ describe('Emailed code for password changes', () => {
   });
 
   it("can't be switched on while email isn't set up", async () => {
-    const superAdmin = await server.signedIn({ role: 'super-admin' });
+    const superAdmin = await server.signedIn({ role: 'developer' });
     const res = await superAdmin.api.patch('/integrations/email/security', { passwordChangeCode: true });
     assert.equal(res.body.code, 'EMAIL_OFF');
   });

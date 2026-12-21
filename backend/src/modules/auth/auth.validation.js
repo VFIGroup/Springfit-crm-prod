@@ -57,7 +57,7 @@ export const changePasswordSchema = {
       // Optional only for a temporary password after signing in with an email code (checked there).
       currentPassword: existingPassword('Current password').optional(),
       newPassword: passwordField,
-      // The emailed code, when password changes need one (Admin → Integrations → Email).
+      // The emailed code, when password changes need one (Developer → Integrations → Email).
       code: sixDigitCode.optional(),
     })
     .refine((body) => body.currentPassword !== body.newPassword, {

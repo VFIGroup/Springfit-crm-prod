@@ -113,7 +113,7 @@ describe('Sign in with an email code', () => {
     assert.equal(res.body.code, 'INVALID_CURRENT_PASSWORD');
   });
 
-  it('can be switched off by a Super Admin', async (t) => {
+  it('can be switched off by the Developer', async (t) => {
     const { emailService } = await import('#services/email/email.service.js');
     const status = mock.method(emailService, 'status', () => ({
       enabled: true,
@@ -123,7 +123,7 @@ describe('Sign in with an email code', () => {
     t.after(() => status.mock.restore());
     t.after(() => models.AuditLog.db.collection('securitysettings').deleteMany({}));
 
-    const superAdmin = await server.signedIn({ role: 'super-admin' });
+    const superAdmin = await server.signedIn({ role: 'developer' });
     const toggle = await superAdmin.api.patch('/integrations/email/security', { emailSignIn: false });
     assert.equal(toggle.status, 200);
     assert.equal(toggle.body.data.security.emailSignIn, false);

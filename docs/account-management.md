@@ -488,7 +488,7 @@ All under `/api/v1`, all `no-store`.
 - The Customer page gets a **Tickets** tab, and its History links ticket numbers
   (`ServiceTimeline.jsx`, shared with the ticket page).
 - **Leads**: the lead drawer shows a "Bought online" note when the phone has online orders.
-- **Admin → Integrations**: an "Online stores (Shopify)" card per store.
+- **Developer → Integrations** (Developer only): an "Online stores (Shopify)" card per store.
 - **Email preferences** (`/email-preferences`, public): the customer's unsubscribe page.
 
 Images are shrunk in the browser before upload (`lib/compressImage.js`, 1600 px, JPEG), PDFs must
@@ -599,3 +599,6 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
   sending visits.
 - **2026-12-16**: New ticket no longer asks "Who handles it?" (only the service manager logs
   tickets for now); a ticket stays with whoever logs it.
+- **2026-12-21**: Integrations moved from Users and roles to **Developer → Integrations**
+  (`/developer/integrations`), Developer only: `integration.manage` is a developer permission now,
+  so Super Admin no longer has it. Shopify installs return there; the old address redirects.

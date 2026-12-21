@@ -1,4 +1,4 @@
-/** Admin → Integrations → Email: is sending set up, and does it work? */
+/** Developer → Integrations → Email: is sending set up, and does it work? */
 import { z } from 'zod';
 import { logger } from '#config/logger.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';

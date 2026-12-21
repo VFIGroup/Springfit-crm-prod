@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 
 /**
- * One Facebook Login attempt by an admin (Admin → Integrations → Connect a page).
+ * One Facebook Login attempt by an admin (Developer → Integrations → Connect a page).
  *
  * 1. "Connect" creates it with the hash of a random `state` and sends the admin to Facebook.
  * 2. Facebook sends the admin back with a code; the API checks the state (same admin, not

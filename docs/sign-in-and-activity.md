@@ -9,7 +9,8 @@ when and from where, for everyone or one person, plus every device that is signe
 - **Admins** (`audit.view`: Super Admin and Admin / CRM Manager by default) read Activity logs.
 - **Signing someone out** also needs `user.manage`, and the same rule as editing a user: not
   yourself, and not someone with more access than you.
-- **Super Admins** switch "Sign in with an email code" on or off in Admin → Integrations → Email.
+- **The Developer** switches "Sign in with an email code" on or off in Developer → Integrations →
+  Email (Integrations is Developer only).
 
 ## Sign in with an email code
 
@@ -166,7 +167,7 @@ several collections. Each collection is read up to the cursor, merged by time, t
 | POST | `/auth/forgot-password/code` | Public | Email a password reset code `{ email }` |
 | POST | `/auth/reset-password/code` | Public | Choose a new password `{ email, code, password }` |
 | GET | `/auth/options` | Public | Adds `emailSignIn` |
-| PATCH | `/integrations/email/security` | Super Admin | `{ emailSignIn?, passwordChangeCode? }` |
+| PATCH | `/integrations/email/security` | Developer | `{ emailSignIn?, passwordChangeCode? }` |
 | GET | `/activity/catalog` | audit.view | Kinds and actions for the filters |
 | GET | `/activity` | audit.view | Feed: `userId, category, action, ip, from, to, limit, cursor` |
 | GET | `/activity/summary` | audit.view | Tiles and side panel: `userId, from, to` |
@@ -224,3 +225,5 @@ several collections. Each collection is read up to the cursor, merged by time, t
     list scroll.
   - The picked person shows at the top of the side panel.
   - Refresh and Download CSV sit next to the view switch.
+- **2026-12-21**: The email switches moved with Integrations to Developer → Integrations →
+  Email (Developer only).

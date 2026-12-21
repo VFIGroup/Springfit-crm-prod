@@ -47,10 +47,11 @@ export const CRM_PAGES = Object.freeze([
   { label: 'Welcome email', path: '/developer/welcome-email', permissions: ['welcome.send'] },
   { label: 'Feedback', path: '/developer/feedback', permissions: ['feedback.manage'] },
   { label: 'Help content', path: '/developer/help-content', permissions: ['feedback.manage'] },
+  { label: 'Integrations', path: '/developer/integrations', permissions: ['integration.manage'] },
   {
     label: 'Users and roles',
     path: '/admin',
-    permissions: ['user.view', 'role.manage', 'org.manage', 'integration.manage'],
+    permissions: ['user.view', 'role.manage', 'org.manage'],
   },
   { label: 'Activity logs', path: '/admin/activity', permissions: ['audit.view'] },
   { label: 'Help', path: '/help', permissions: [] },

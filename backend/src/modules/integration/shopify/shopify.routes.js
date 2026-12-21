@@ -100,7 +100,10 @@ router.get(
   '/callback',
   page(async (req, res) => {
     const store = await finishInstall(req.query);
-    res.redirect(302, `${config.clientUrl}/admin/integrations?shopify=${encodeURIComponent(store.brand)}`);
+    res.redirect(
+      302,
+      `${config.clientUrl}/developer/integrations?shopify=${encodeURIComponent(store.brand)}`,
+    );
   }),
 );
 

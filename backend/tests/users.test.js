@@ -384,10 +384,13 @@ describe('Welcome emails', () => {
     assert.equal(res.status, 200);
     assert.equal(res.body.data.passwordResetByEmail, true);
 
-    const status = await superAdmin.api.get('/integrations/email');
+    // Developer → Integrations → Email is for the Developer only.
+    const developer = await server.signedIn({ role: 'developer' });
+    const status = await developer.api.get('/integrations/email');
     assert.equal(status.status, 200);
     assert.equal(status.body.data.email.enabled, false);
-    assert.equal((await superAdmin.api.post('/integrations/email/test')).body.code, 'EMAIL_OFF');
+    assert.equal((await developer.api.post('/integrations/email/test')).body.code, 'EMAIL_OFF');
     assert.equal((await admin.api.get('/integrations/email')).status, 403);
+    assert.equal((await superAdmin.api.get('/integrations/email')).status, 403);
   });
 });

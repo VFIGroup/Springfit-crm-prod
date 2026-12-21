@@ -62,9 +62,9 @@ async function metaPageProblems() {
         : `Meta is blocking leads from "${page.pageName ?? page.pageId}"`,
     detail:
       page.status === META_PAGE_STATUSES.NEEDS_RECONNECT
-        ? 'New leads from this page wait until someone who manages it signs in with Facebook again (Admin → Integrations).'
+        ? 'New leads from this page wait until someone who manages it signs in with Facebook again (Developer → Integrations).'
         : 'The page owner has to allow this app in Business Settings → Integrations → Leads access.',
-    link: frontendLinks.page('/admin/integrations'),
+    link: frontendLinks.page('/developer/integrations'),
   }));
 }
 
@@ -140,8 +140,8 @@ async function quietProblems(now) {
     problems.push({
       key: 'meta-quiet',
       title: 'No Meta leads for 4 hours',
-      detail: `${metaYesterday} came in the day before. Check the Meta webhook and the pages in Admin → Integrations.`,
-      link: frontendLinks.page('/admin/integrations'),
+      detail: `${metaYesterday} came in the day before. Check the Meta webhook and the pages in Developer → Integrations.`,
+      link: frontendLinks.page('/developer/integrations'),
     });
   }
   if (!ivrRecent && ivrYesterday >= 10) {
@@ -235,7 +235,8 @@ export async function runSystemChecks(now = new Date(), { problems } = {}) {
 
   const toEmail = [...fresh, ...remind];
   if (toEmail.length > 0) {
-    const link = toEmail.find((problem) => problem.link)?.link ?? frontendLinks.page('/admin/integrations');
+    const link =
+      toEmail.find((problem) => problem.link)?.link ?? frontendLinks.page('/developer/integrations');
     const heading =
       toEmail.length === 1
         ? `CRM alert: ${toEmail[0].title}`

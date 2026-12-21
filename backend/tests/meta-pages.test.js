@@ -1,5 +1,5 @@
 /**
- * Facebook pages connected through Facebook Login (Admin → Integrations), next to the
+ * Facebook pages connected through Facebook Login (Developer → Integrations), next to the
  * System User pages from META_PAGE_BRANDS.
  */
 import assert from 'node:assert/strict';
@@ -224,7 +224,7 @@ before(async () => {
   ({ resetGraphThrottle } = await import('#modules/integration/meta/meta.graph.js'));
   await Promise.all([Lead.init(), InboundLead.init(), MetaPageConnection.init(), MetaLoginSession.init()]);
   mock.method(globalThis, 'fetch', fakeGraph);
-  superAdmin = await server.signedIn({ role: 'super-admin' });
+  superAdmin = await server.signedIn({ role: 'developer' });
 });
 
 beforeEach(async () => {
@@ -323,7 +323,7 @@ describe('Connecting a page with Facebook Login', () => {
 
     const start = await superAdmin.api.post('/integrations/meta/login');
     const otherState = new URL(start.body.data.url).searchParams.get('state');
-    const other = await server.signedIn({ role: 'super-admin' });
+    const other = await server.signedIn({ role: 'developer' });
     const stolen = await other.api.post('/integrations/meta/login/callback', {
       code: 'good-code',
       state: otherState,
@@ -351,10 +351,12 @@ describe('Connecting a page with Facebook Login', () => {
     assert.equal(await MetaPageConnection.countDocuments(), 0);
   });
 
-  it('is for Super Admins only (integration.manage)', async () => {
-    const admin = await server.signedIn({ role: 'admin' });
-    assert.equal((await admin.api.get('/integrations/meta')).status, 403);
-    assert.equal((await admin.api.post('/integrations/meta/login')).status, 403);
+  it('is for the Developer only (integration.manage)', async () => {
+    for (const role of ['admin', 'super-admin']) {
+      const person = await server.signedIn({ role });
+      assert.equal((await person.api.get('/integrations/meta')).status, 403, role);
+      assert.equal((await person.api.post('/integrations/meta/login')).status, 403, role);
+    }
   });
 });
 

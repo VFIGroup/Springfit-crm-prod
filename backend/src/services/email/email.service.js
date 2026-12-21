@@ -79,7 +79,7 @@ async function sendMail({ to, subject, text, html, headers }) {
 }
 
 export const emailService = {
-  /** Whether emails really go out, and from where (Admin → Integrations → Email). */
+  /** Whether emails really go out, and from where (Developer → Integrations → Email). */
   status() {
     return {
       enabled: isSmtpConfigured,

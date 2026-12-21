@@ -1,5 +1,5 @@
 /**
- * Admin → Integrations: Facebook pages connected through Facebook Login.
+ * Developer → Integrations: Facebook pages connected through Facebook Login.
  *
  * For pages the System User can't be given (owned by a business portfolio we can't access), a
  * person who manages the page signs in with Facebook through our "VFI CRM" app:

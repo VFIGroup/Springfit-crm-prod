@@ -261,7 +261,7 @@ export function loginCodeTemplate({ name, code, expiresInMinutes }) {
   };
 }
 
-/** Admin → Integrations → Email: checks that sending works end to end. */
+/** Developer → Integrations → Email: checks that sending works end to end. */
 export function testEmailTemplate({ name }) {
   return {
     subject: `${APP_NAME} test email`,

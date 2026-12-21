@@ -94,6 +94,7 @@ function OpenRoute({ children }) {
 }
 
 const BUILT_PATHS = new Set([
+  '/developer/integrations',
   '/dashboard',
   '/leads',
   '/ivr',
@@ -153,6 +154,11 @@ function App() {
         <Route path="/developer/fresh-start" element={<RequirePermission anyOf={[P.LEAD_FRESH_START]}><FreshStartPage /></RequirePermission>} />
         <Route path="/developer/welcome-email" element={<RequirePermission anyOf={[P.WELCOME_SEND]}><WelcomeEmailPage /></RequirePermission>} />
         <Route path="/developer/feedback" element={<RequirePermission anyOf={[P.FEEDBACK_MANAGE]}><FeedbackInboxPage /></RequirePermission>} />
+        <Route path="/developer/integrations" element={<RequirePermission anyOf={[P.INTEGRATION_MANAGE]}><IntegrationsPage /></RequirePermission>} />
+        {/* The old address (bookmarks, Shopify installs) goes to the new one, query kept. */}
+        <Route path="/admin/integrations" element={<Navigate to={{ pathname: '/developer/integrations', search: window.location.search }} replace />} />
+        {/* Facebook Login sends people back here: the address is registered in the Meta app, so it stays. */}
+        <Route path="/admin/integrations/meta/callback" element={<RequirePermission anyOf={[P.INTEGRATION_MANAGE]}><MetaCallbackPage /></RequirePermission>} />
         <Route path="/developer/help-content" element={<RequirePermission anyOf={[P.FEEDBACK_MANAGE]}><HelpContentPage /></RequirePermission>} />
         <Route path="/help" element={<HelpPage />} />
         <Route
@@ -218,14 +224,6 @@ function App() {
           <Route
             path="activity"
             element={<RequirePermission anyOf={[P.AUDIT_VIEW]}><ActivityPage /></RequirePermission>}
-          />
-          <Route
-            path="integrations"
-            element={<RequirePermission anyOf={[P.INTEGRATION_MANAGE]}><IntegrationsPage /></RequirePermission>}
-          />
-          <Route
-            path="integrations/meta/callback"
-            element={<RequirePermission anyOf={[P.INTEGRATION_MANAGE]}><MetaCallbackPage /></RequirePermission>}
           />
         </Route>
 

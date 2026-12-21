@@ -166,7 +166,7 @@ export function explainGraphError(error, pageId) {
 /**
  * The token to read a page's leads with.
  *
- * - Pages connected through Facebook Login (Admin → Integrations): that page's own token.
+ * - Pages connected through Facebook Login (Developer → Integrations): that page's own token.
  * - Every other page (META_PAGE_BRANDS): a Page token handed out by the System User token,
  *   or the System User token as it is if it already is a Page token.
  */
@@ -177,7 +177,7 @@ export async function pageTokenFor(pageId) {
       throw new InboundLeadError(
         'META_PAGE_NEEDS_RECONNECT',
         `The Facebook sign-in for page "${connection.pageName ?? pageId}" is no longer valid. ` +
-          'Reconnect it in Admin → Integrations; waiting leads are fetched again automatically.',
+          'Reconnect it in Developer → Integrations; waiting leads are fetched again automatically.',
       );
     }
     return connection.token;
@@ -318,7 +318,7 @@ export async function processMetaLead(item) {
       'BRAND_NOT_MAPPED',
       `No brand set for Facebook page ${pageId}${formId ? ` (form ${formId})` : ''}. ` +
         'Add it to META_PAGE_BRANDS (or the form to META_FORM_BRANDS) and restart, ' +
-        'or connect the page in Admin → Integrations.',
+        'or connect the page in Developer → Integrations.',
     );
   }
 
@@ -347,7 +347,7 @@ export async function explainConnectedPageError(pageId, error) {
   if (status === META_PAGE_STATUSES.NEEDS_RECONNECT) {
     return new InboundLeadError(
       'META_PAGE_NEEDS_RECONNECT',
-      `The Facebook sign-in for page ${pageId} is no longer valid ${detail}. Reconnect it in Admin → Integrations.`,
+      `The Facebook sign-in for page ${pageId} is no longer valid ${detail}. Reconnect it in Developer → Integrations.`,
       { graph },
     );
   }

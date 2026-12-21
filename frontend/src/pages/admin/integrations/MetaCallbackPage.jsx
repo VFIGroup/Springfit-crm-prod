@@ -129,7 +129,7 @@ export function MetaCallbackPage() {
       const problems = pages.filter((page) => page.status !== 'active')
       if (problems.length === 0) toast.success(`${pages.length === 1 ? 'Page' : 'Pages'} connected`, 'New leads now come in live.')
       else toast.error('Connected, but there’s a problem', 'See the details on the Integrations screen.')
-      navigate('/admin/integrations', { replace: true })
+      navigate('/developer/integrations', { replace: true })
     } catch {
       // shown below
     }
@@ -143,7 +143,7 @@ export function MetaCallbackPage() {
           tone="rose"
           title="Facebook Login was cancelled"
           description={facebookError}
-          action={<ButtonLink to="/admin/integrations" variant="secondary">Back to Integrations</ButtonLink>}
+          action={<ButtonLink to="/developer/integrations" variant="secondary">Back to Integrations</ButtonLink>}
         />
       </Card>
     )
@@ -157,7 +157,7 @@ export function MetaCallbackPage() {
           tone="rose"
           title="Couldn’t finish connecting"
           description={error.message}
-          action={<ButtonLink to="/admin/integrations" variant="secondary">Back to Integrations</ButtonLink>}
+          action={<ButtonLink to="/developer/integrations" variant="secondary">Back to Integrations</ButtonLink>}
         />
       </Card>
     )
@@ -186,7 +186,7 @@ export function MetaCallbackPage() {
           icon={AlertIcon}
           title="This Facebook account manages no pages"
           description="Sign in with an account that has a role on the page (Page settings → Page access)."
-          action={<ButtonLink to="/admin/integrations" variant="secondary">Back to Integrations</ButtonLink>}
+          action={<ButtonLink to="/developer/integrations" variant="secondary">Back to Integrations</ButtonLink>}
         />
       ) : (
         <>
@@ -204,7 +204,7 @@ export function MetaCallbackPage() {
           <div className="flex flex-col gap-3 border-t border-line-soft px-6 py-5">
             {connect.error && <Alert>{connect.error.message}</Alert>}
             <div className="flex flex-wrap items-center justify-end gap-2.5">
-              <ButtonLink to="/admin/integrations" variant="secondary">
+              <ButtonLink to="/developer/integrations" variant="secondary">
                 Cancel
               </ButtonLink>
               <Button onClick={save} loading={connect.isPending} disabled={selected.length === 0 || missingBrand}>

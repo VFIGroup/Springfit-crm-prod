@@ -13,7 +13,7 @@ before(async () => {
   ({ runSystemChecks } = await import('#modules/system/system-monitor.js'));
   ({ SystemAlert } = await import('#modules/system/system-alert.model.js'));
   ({ canReceiveEmail } = await import('#services/email/email.service.js'));
-  superAdmin = await server.createUser({ role: 'super-admin', name: 'Root' });
+  superAdmin = await server.createUser({ role: 'developer', name: 'Root' });
   await server.createUser({ role: 'sales-exec' }); // not told about system problems
 });
 
@@ -30,7 +30,7 @@ const problem = {
 };
 
 describe('System alerts', () => {
-  it('emails Super Admins once, reminds after 6 hours, and says when it is fixed', async () => {
+  it('emails the Developer once, reminds after 6 hours, and says when it is fixed', async () => {
     const start = new Date('2026-12-14T06:00:00Z');
     const first = await runSystemChecks(start, { problems: [problem] });
     assert.equal(first.emailed, 1);

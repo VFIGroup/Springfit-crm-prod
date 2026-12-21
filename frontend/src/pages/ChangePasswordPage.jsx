@@ -29,7 +29,7 @@ export function ChangePasswordPage() {
   const [values, setValues] = useState({ currentPassword: '', newPassword: '', confirmPassword: '', code: '' })
   const [errors, setErrors] = useState({ formError: '', fieldErrors: {} })
   const [submitting, setSubmitting] = useState(false)
-  // When switched on (Admin → Integrations → Email), the change also needs a code sent by email.
+  // When switched on (Developer → Integrations → Email), the change also needs a code sent by email.
   const options = useQuery({
     queryKey: queryKeys.authOptions,
     queryFn: ({ signal }) => api.get('/auth/options', { signal }).then((res) => res.data),

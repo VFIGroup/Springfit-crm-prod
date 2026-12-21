@@ -3,7 +3,7 @@ import { api } from '../lib/api'
 import { queryKeys } from './keys'
 
 /**
- * Admin → Integrations (integration.manage).
+ * Developer → Integrations (integration.manage).
  * The API never sends access tokens to the browser: only page names, ids and statuses.
  */
 

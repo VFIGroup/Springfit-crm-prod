@@ -1,3 +1,4 @@
+import { PageHeader } from '../../../components/PageHeader'
 import { useId, useState } from 'react'
 import {
   useCheckMetaPage,
@@ -237,7 +238,7 @@ function PagesSkeleton() {
   )
 }
 
-/** Admin → Integrations: Facebook pages connected through Facebook Login. */
+/** Developer → Integrations: Facebook pages connected through Facebook Login. */
 export function IntegrationsPage() {
   const toast = useToast()
   const { data, isPending, isError, error, refetch } = useMetaIntegration()
@@ -253,6 +254,7 @@ export function IntegrationsPage() {
 
   return (
     <div className="flex flex-col gap-5">
+      <PageHeader title="Integrations" eyebrow="Developer · email, online stores and Facebook pages" />
       <EmailCard />
       <ShopifyCard />
       <Card className="gap-5 px-0 py-0">

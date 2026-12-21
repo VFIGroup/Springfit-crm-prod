@@ -1,4 +1,5 @@
 import {
+  BoltIcon,
   ChatIcon,
   RefreshIcon,
   HelpIcon,
@@ -186,6 +187,7 @@ export const NAV_SECTIONS = [
         permissions: ['feedback.manage'],
         count: { key: 'feedbackNew', style: 'pill', suffix: 'new', tone: 'sky' },
       },
+      { label: 'Integrations', path: '/developer/integrations', icon: BoltIcon, permissions: ['integration.manage'] },
       {
         label: 'Help content',
         path: '/developer/help-content',
@@ -203,7 +205,7 @@ export const NAV_SECTIONS = [
         label: 'Users and roles',
         path: '/admin',
         icon: ShieldIcon,
-        permissions: ['user.view', 'role.manage', 'org.manage', 'integration.manage'],
+        permissions: ['user.view', 'role.manage', 'org.manage'],
         // Activity logs has its own item below, so don't light this one up there.
         exclude: ['/admin/activity'],
       },

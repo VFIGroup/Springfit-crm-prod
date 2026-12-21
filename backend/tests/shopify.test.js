@@ -770,9 +770,9 @@ describe('Catch-up sync through the Admin API', () => {
     assert.equal((await sync.catchUpStore(store)).skipped, 'locked');
   });
 
-  it('shows each store on Admin -> Integrations', async () => {
+  it('shows each store on Developer -> Integrations', async () => {
     await models.ShopifyStoreState.updateOne({ store: SHOP }, { $set: { lockedUntil: null } });
-    const superAdmin = await server.signedIn({ role: 'super-admin' });
+    const superAdmin = await server.signedIn({ role: 'developer' });
     const res = await superAdmin.api.get('/integrations/shopify');
     assert.equal(res.status, 200);
     const [store] = res.body.data.stores;

@@ -17,7 +17,7 @@ export function IntegrationAlerts() {
   const { pathname } = useLocation()
   const allowed = can(P.INTEGRATION_MANAGE)
   const { data } = useMetaIntegration({ enabled: allowed })
-  if (!allowed || pathname.startsWith('/admin/integrations')) return null
+  if (!allowed || pathname.startsWith('/developer/integrations')) return null
 
   const problems = (data?.pages ?? []).filter((page) => page.status !== 'active')
   if (problems.length === 0) return null
@@ -38,7 +38,7 @@ export function IntegrationAlerts() {
             {page.heldLeads > 0 && <>{page.heldLeads} lead{page.heldLeads === 1 ? '' : 's'} waiting. </>}
             <span className="font-mono text-xs break-all opacity-90">{problemLine(page.problem)}</span>
           </span>
-          <TextLink to="/admin/integrations" className="text-current underline">
+          <TextLink to="/developer/integrations" className="text-current underline">
             Fix it
           </TextLink>
         </Alert>

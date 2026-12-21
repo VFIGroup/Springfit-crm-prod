@@ -390,7 +390,7 @@ const envSchema = z
     // Empty: calls still arrive, but recordings can't be played.
     MYOPERATOR_API_TOKENS: brandTokensMap,
 
-    // ---- Meta: pages connected through Facebook Login (Admin → Integrations). ----
+    // ---- Meta: pages connected through Facebook Login (Developer → Integrations). ----
     // For pages the System User can't be given (owned by a portfolio we can't access): someone
     // with access to the page signs in with Facebook, and the CRM keeps that page's token.
     // The VFI CRM app's id (developers.facebook.com → App settings → Basic). Turns the feature on.

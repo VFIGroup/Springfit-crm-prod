@@ -3,7 +3,7 @@ import { LEAD_BRAND_KEYS } from '#constants/leads.js';
 import { toJSONOptions } from '#utils/mongoose.js';
 
 /**
- * A Facebook page connected through Facebook Login (Admin → Integrations), for pages that can't
+ * A Facebook page connected through Facebook Login (Developer → Integrations), for pages that can't
  * be given to the System User (e.g. owned by a business portfolio we can't access).
  *
  * `tokenEnc` is the page access token, encrypted like lead contact details

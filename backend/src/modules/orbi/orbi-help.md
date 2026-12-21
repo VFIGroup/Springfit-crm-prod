@@ -132,7 +132,8 @@ what. Update it when a screen changes (docs/orbi.md).
 
 ## users | Users, roles and teams | add user, new user, deactivate, role, permissions, team, region, reset password | user.view, user.manage, role.manage, org.manage
 
-- **Users and roles** (Admin) has tabs **Users**, **Roles**, **Teams** and, for some, **Activity logs** and **Integrations**.
+- **Users and roles** (Admin) has tabs **Users**, **Roles**, **Teams** and, for some, **Activity logs**.
+- **Integrations** (email, the online stores, Facebook pages) is under **Developer**, for the Developer only.
 - **Add user** on the Users tab creates an account. The person gets an email to set their own password, and you can also share the temporary password shown.
 - Switching a user off signs them out, and their open leads go back to the queue to be shared out again.
 - **Roles** decide what people can do (permissions) and how much they see (their own, their team's, their region's or everything). Teams and regions are on the **Teams** tab.

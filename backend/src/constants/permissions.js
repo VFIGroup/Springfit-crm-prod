@@ -76,6 +76,8 @@ export const ALL_PERMISSIONS = Object.freeze(Object.values(PERMISSIONS));
  */
 export const DEVELOPER_PERMISSIONS = Object.freeze([
   PERMISSIONS.AI_MANAGE,
+  // Developer → Integrations: email, online stores, Facebook pages.
+  PERMISSIONS.INTEGRATION_MANAGE,
   PERMISSIONS.LEAD_FRESH_START,
   PERMISSIONS.FEEDBACK_MANAGE,
   PERMISSIONS.WELCOME_SEND,

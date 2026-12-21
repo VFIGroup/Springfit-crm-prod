@@ -14,7 +14,7 @@ export const SUPER_ADMIN_ROLE = Object.freeze({
   slug: SUPER_ADMIN_SLUG,
   name: 'Super Admin',
   description:
-    'Full access to everything, including integrations, settings and roles (not the developer tools).',
+    'Full access to everything, including settings and roles (not the developer tools: integrations, AI assistant and more).',
   scope: SCOPES.ALL,
   permissions: ALL_PERMISSIONS.filter((key) => !DEVELOPER_PERMISSIONS.includes(key)),
   isSystem: true,
@@ -28,7 +28,7 @@ export const SUPER_ADMIN_ROLE = Object.freeze({
 export const DEVELOPER_ROLE = Object.freeze({
   slug: 'developer',
   name: 'Developer',
-  description: 'Everything Super Admin has, plus the developer tools (AI assistant and more).',
+  description: 'Everything Super Admin has, plus the developer tools (integrations, AI assistant and more).',
   scope: SCOPES.ALL,
   permissions: ALL_PERMISSIONS,
   isSystem: true,
