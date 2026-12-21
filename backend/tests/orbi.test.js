@@ -125,7 +125,7 @@ describe('Orbi', () => {
     assert.match(note.text, /\/dashboard/);
     assert.deepEqual(
       call.tools.map((tool) => tool.name),
-      ['lead_report', 'list_leads', 'my_day', 'find_people', 'draft_message', 'crm_help'],
+      ['lead_report', 'list_leads', 'my_day', 'find_people', 'draft_message', 'crm_help', 'help_faq'],
     );
   });
 
@@ -235,7 +235,7 @@ describe('Orbi', () => {
     await ask(fieldExec, 'how many leads today?');
     assert.deepEqual(
       calls[0].tools.map((tool) => tool.name),
-      ['find_people', 'draft_message', 'crm_help'],
+      ['find_people', 'draft_message', 'crm_help', 'help_faq'],
     );
     assert.match(calls[0].history.at(-1).text, /no access to leads/);
     script = [{ tool: 'lead_report', input: {} }];

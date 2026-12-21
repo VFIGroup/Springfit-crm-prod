@@ -96,7 +96,10 @@ on:
   customers all follow it.
 - Settings are in the `leadsettings` collection; each server process re-reads them every 30 seconds
   (`fresh-start.js`).
-- `GET / POST / DELETE /leads/fresh-start`. Starting and undoing are in Activity logs ("Changed the
+- **"Also send everyone the welcome email"** (ticked by default for people with `welcome.send`):
+  starting also sends each active person their welcome email once (`docs/help.md`). The answer
+  includes `welcome: { total }`.
+- `GET / POST / DELETE /leads/fresh-start` (`POST` takes `{ sendWelcome? }`). Starting and undoing are in Activity logs ("Changed the
   leads fresh start").
 
 ## Changes
@@ -105,3 +108,4 @@ on:
   their old owner with an email; owners get an email for repeat enquiries (at most one per lead per
   12 hours); same-email leads are flagged and sent to the owner; Same person list and Merge on the
   lead; open leads of a deactivated account go back to the queue; Developer → Fresh start.
+- **2026-12-21**: Fresh start can send everyone the welcome email (checkbox, `sendWelcome`).

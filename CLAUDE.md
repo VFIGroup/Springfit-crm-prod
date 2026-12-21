@@ -19,7 +19,9 @@ Each larger module has a doc in `docs/`. Read it before changing that module, an
 - `docs/chat.md`: Messages, the staff chat: direct chats and groups, reactions, files, live delivery,
   the AI writing helper.
 - `docs/orbi.md`: Orbi, the AI helper on every page: data questions with charts, people, message
-  drafts, CRM help, voice, cost limits.
+  drafts, CRM help, voice, cost limits, who can use it, privacy.
+- `docs/help.md`: the Help tab (FAQs, help bot, message the developer, feedback), Developer → Feedback,
+  the welcome email.
 
 ## Checks before a commit
 

@@ -11,7 +11,7 @@ import {
   useUnreadCount,
 } from '../../api/notifications'
 import { useAuth } from '../../auth/useAuth'
-import { BellIcon, CalendarIcon, CheckCircleIcon, ClockIcon, CopyIcon, FlagIcon, InboxIcon, RefreshIcon, RouteIcon, TicketIcon, TransferIcon, UserPlusIcon, UsersIcon, XCircleIcon } from '../../components/icons'
+import { BellIcon, CalendarIcon, CheckCircleIcon, ClockIcon, CopyIcon, FlagIcon, LightbulbIcon, InboxIcon, RefreshIcon, RouteIcon, TicketIcon, TransferIcon, UserPlusIcon, UsersIcon, XCircleIcon } from '../../components/icons'
 import { PageHeader } from '../../components/PageHeader'
 import { useToast } from '../../components/toast/useToast'
 import { useConfirm } from '../../components/confirm/useConfirm'
@@ -40,6 +40,8 @@ const TYPE_STYLE = {
   lead_returned: { icon: UsersIcon, tile: 'bg-mint text-mint-ink' },
   lead_re_enquired: { icon: RefreshIcon, tile: 'bg-lavender text-lavender-ink' },
   lead_possible_duplicate: { icon: CopyIcon, tile: 'bg-sun text-sun-ink' },
+  feedback_new: { icon: LightbulbIcon, tile: 'bg-lavender text-lavender-ink' },
+  feedback_updated: { icon: LightbulbIcon, tile: 'bg-mint text-mint-ink' },
   transfer_requested: { icon: TransferIcon, tile: 'bg-lavender text-lavender-ink' },
   transfer_accepted: { icon: CheckCircleIcon, tile: 'bg-mint text-mint-ink' },
   transfer_declined: { icon: XCircleIcon, tile: 'bg-rose text-rose-ink' },

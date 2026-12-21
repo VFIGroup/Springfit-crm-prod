@@ -1,6 +1,9 @@
 import {
   ChatIcon,
   RefreshIcon,
+  HelpIcon,
+  LightbulbIcon,
+  MailIcon,
   SparkleIcon,
   BoxIcon,
   ContactIcon,
@@ -175,6 +178,14 @@ export const NAV_SECTIONS = [
     items: [
       { label: 'AI assistant', path: '/whatsapp/ai', icon: SparkleIcon, permissions: ['ai.manage'] },
       { label: 'Fresh start', path: '/developer/fresh-start', icon: RefreshIcon, permissions: ['lead.fresh_start'] },
+      { label: 'Welcome email', path: '/developer/welcome-email', icon: MailIcon, permissions: ['welcome.send'] },
+      {
+        label: 'Feedback',
+        path: '/developer/feedback',
+        icon: LightbulbIcon,
+        permissions: ['feedback.manage'],
+        count: { key: 'feedbackNew', style: 'pill', suffix: 'new', tone: 'sky' },
+      },
     ],
   },
   {
@@ -192,6 +203,12 @@ export const NAV_SECTIONS = [
       { label: 'Activity logs', path: '/admin/activity', icon: ListIcon, permissions: ['audit.view'] },
       { label: 'Settings', path: '/settings', icon: SlidersIcon, permissions: ['settings.manage'] },
     ],
+  },
+  {
+    // For everyone: FAQs, the help bot, feedback and a line to the developer.
+    id: 'help',
+    title: 'Support',
+    items: [{ label: 'Help', path: '/help', icon: HelpIcon }],
   },
 ]
 

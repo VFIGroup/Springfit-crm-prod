@@ -2,11 +2,13 @@
  * Developer → Fresh start: how many leads it sets aside, starting it, and undoing it.
  * The rules themselves are in fresh-start.js.
  */
+import { PERMISSIONS } from '#constants/permissions.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { recordAudit } from '#modules/audit/audit.service.js';
 import { publishAll } from '#modules/notification/notification.bus.js';
 import { isOnline } from '#modules/notification/presence.js';
 import { User } from '#modules/user/user.model.js';
+import { hasPermission } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
 import { LeadSettings, freshCondition, refreshFreshStart } from './fresh-start.js';
 import { Lead } from './lead.model.js';
@@ -50,7 +52,7 @@ export async function freshStartStatus() {
   };
 }
 
-export async function startFreshStart(actor, requestInfo) {
+export async function startFreshStart(actor, requestInfo, { sendWelcome = false } = {}) {
   const now = new Date();
   const counts = await setAsideCounts(now);
   const before = await LeadSettings.findOne({ key: SETTINGS_KEY }).select('freshStartAt').lean();
@@ -72,7 +74,13 @@ export async function startFreshStart(actor, requestInfo) {
   });
   // Everyone's open screens reload their leads now, not on their next click.
   publishAll({ type: 'leads_reset' });
-  return freshStartStatus();
+  // "Also send everyone the welcome email" (people who haven't had it yet).
+  let welcome = null;
+  if (sendWelcome && hasPermission(actor, PERMISSIONS.WELCOME_SEND)) {
+    const { startWelcomeSend } = await import('#modules/help/welcome.service.js');
+    welcome = await startWelcomeSend(actor).catch((error) => ({ error: error.message }));
+  }
+  return { ...(await freshStartStatus()), welcome };
 }
 
 /** Shows every lead to everyone again (nothing was changed on the leads, so nothing is lost). */

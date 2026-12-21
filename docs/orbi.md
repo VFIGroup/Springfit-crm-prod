@@ -12,10 +12,13 @@ Read this before changing the module, and update it (including "Changes") in the
 
 ## Who uses it
 
-Everyone who is signed in. There is no permission for Orbi itself. Each tool checks the person's own permissions and scope:
+Everyone who is signed in, unless the Developer switched Orbi off for their role (WhatsApp → AI assistant → Settings → "Who can use Orbi", stored as `orbiOffRoles`; new roles get Orbi). Then the button is hidden and `/orbi/ask` answers 403 `ORBI_ROLE_OFF`. The Help page's help bot (below) stays on for everyone. Each tool checks the person's own permissions and scope:
 
 - **Lead tools** need `lead.view`, and go through `buildLeadFilter` (which starts with `leadScopeFilter`). A sales exec gets their own leads, a team lead their team's, and so on. People without lead access get no lead tools, and Orbi is told so.
 - **People** (`find_people`, and recipients in `draft_message`) are the same colleagues Messages already lists to everyone: active users with name, team, role and job title. No phone numbers or emails.
+- **Help topics** (`crm_help`, `help_faq`) are filtered by permission: each section of `orbi-help.md` and each question in `help/help-faq.md` names the permissions it needs, and an exec never gets the Users, Activity logs, AI settings or Fresh start sections ("That's for your admin").
+- **Pages:** the trailing note lists only the pages this person can open (`backend/src/constants/pages.js`, a copy of the sidebar's permissions kept in step by `tests/orbi-privacy.test.js`).
+- **Admin role names** (Super Admin, Admin, Developer) show as "Management" in `find_people` to people without `user.view`.
 - **Settings** (Developer, `ai.manage`): WhatsApp → AI assistant → Settings → "Orbi, the CRM helper": a switch for everyone, and questions per person per day (default 200).
 
 ## Safety rules
@@ -25,6 +28,7 @@ Everyone who is signed in. There is no permission for Orbi itself. Each tool che
 - **No conversation text is stored on the server.** The browser keeps the conversation in `localStorage` (`vfi.orbi.<userId>`, the last 30 messages; signing out removes every `vfi.orbi.*` key). The server records one `WhatsAppAiRun` per question with `kind: 'orbi'`: person, model, tokens, cost, tools used and errors. It does not record the question or the answer.
 - **Numbers come from the database, not the AI.** Tools return `{ forModel, blocks }`. The blocks (stat, stats, chart, leads, people, draft, link) go to the browser as they are, and the AI only writes a short sentence. The rules say "never invent numbers; use the tools".
 - Text in tool results and earlier messages is treated as data (prompt-injection rule in the instructions).
+- **Privacy rules in the instructions:** never talk about other staff members' work, numbers or accounts beyond what the tools returned; never about AI costs and credit, Activity logs, sign-ins and devices, passwords, roles and permissions or settings unless the note says the person has that permission; otherwise "That's for your admin."
 
 ## Cost (Claude Haiku 5.5)
 
@@ -43,7 +47,9 @@ Everyone who is signed in. There is no permission for Orbi itself. Each tool che
 | `my_day` | Overdue and later-today call-backs for the person's own leads, the "waiting" number from `getSummary`, today's arrivals in scope, and the next 8 call-backs. |
 | `find_people` | Active colleagues by name, team name, or brand (that brand's teams), up to 30. |
 | `draft_message` | Finds one recipient (an exact name wins; if several match, a list to choose from and the AI asks). Returns a draft. Never sends. |
-| `crm_help` | One or two sections of `orbi-help.md`. |
+| `crm_help` | One or two sections of `orbi-help.md` that the person may see. |
+| `help_faq` | Up to 4 matching questions and answers from `help/help-faq.md`, filtered by permission. |
+| `this_lead` | Only when a lead is open on screen (`?lead=` or `?chat=`, sent as `leadId`) and the person can see it: status, owner, enquiry and the last 8 activities, with emails and phone numbers removed. For "summarise this lead" or "what should I say on the call". |
 
 **Lead filters** are shared by the lead tools: `range` (today, yesterday, 7d, 30d, 90d, this_month, last_month, all), or `from`/`to` days; `brand`, `source`, `status` (lists); `view` (mine, unassigned, fresh, followups, future, reenquired); `owner` (a name or "me"); `team` (a name). A name that matches several people or teams comes back as a question.
 
@@ -51,7 +57,7 @@ Everyone who is signed in. There is no permission for Orbi itself. Each tool che
 
 ## The help guide (`backend/src/modules/orbi/orbi-help.md`)
 
-Written for staff, not developers. Each section starts with `## key | Title | words people use`, and the keys become the `crm_help` tool's topics. Use the button names exactly as they appear on screen. **When a screen changes, update its section here.**
+Written for staff, not developers. Each section starts with `## key | Title | words people use | permissions` (comma-separated; empty means everyone, one match is enough), and the keys the person may see become the `crm_help` tool's topics. Use the button names exactly as they appear on screen. **When a screen changes, update its section here.**
 
 ## Voice (browser only, free)
 
@@ -85,9 +91,9 @@ Written for staff, not developers. Each section starts with `## key | Title | wo
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/orbi/status` | `{ enabled, available, reason: null \| 'off' \| 'not_set_up', dailyLimit, left, leads }` |
-| POST | `/orbi/ask` | `{ messages: [{ role: user\|assistant, text }] (1–40; last 6 used), page? }` → `{ text, blocks, usage: { tokensIn, tokensOut, costInr } }`. Errors: 403 `ORBI_OFF`, 429 `ORBI_DAILY_LIMIT` / `ORBI_RATE_LIMIT`, 503 `AI_NOT_SET_UP` / provider problems. |
+| POST | `/orbi/ask` | `{ messages: [{ role: user\|assistant, text }] (1–40; last 6 used), page?, leadId?, mode?: 'orbi' \| 'help' }` → `{ text, blocks, usage: { tokensIn, tokensOut, costInr }, needPerson? }`. Help mode (the Help page's bot) has only `crm_help` and `help_faq`, its own short instructions, works even when Orbi is off, and sets `needPerson` when the bot can't help (`[[NEED_PERSON]]`, removed from the text). Errors: 403 `ORBI_OFF` / `ORBI_ROLE_OFF`, 429 `ORBI_DAILY_LIMIT` / `ORBI_RATE_LIMIT`, 503 `AI_NOT_SET_UP` / provider problems. |
 
-Settings go through the existing `PATCH /whatsapp/ai/settings` (`orbiEnabled`, `orbiDailyLimit`).
+`/orbi/status` also returns `reason: 'role_off'` and `helpBot` (the AI key is set). Settings go through the existing `PATCH /whatsapp/ai/settings` (`orbiEnabled`, `orbiDailyLimit`, `orbiOffRoles`).
 
 ## Code
 
@@ -108,6 +114,7 @@ Settings go through the existing `PATCH /whatsapp/ai/settings` (`orbiEnabled`, `
 - People by brand.
 - A draft that sends nothing, and the "who did you mean" list.
 - The help guide.
+- `tests/orbi-privacy.test.js`: an exec gets only their help topics, pages and leads (grouped by owner too); "Management" for admin roles; `this_lead` scope and scrubbing; FAQ filtering; the per-role switch and help mode; the page list matches the sidebar.
 - No lead tools for field staff.
 - Usage recorded without text, and shown on Usage and credit.
 - The daily limit, the off switch, and that only Developers change them.
@@ -116,9 +123,10 @@ Settings go through the existing `PATCH /whatsapp/ai/settings` (`orbiEnabled`, `
 
 ## Ideas for later
 
-Morning briefing, "summarise this lead" on a lead's page, logging a call or changing a status by voice (confirmed on screen), follow-up reminders, WhatsApp reply drafts for customers, nearest store for a pincode, manager summaries, assigning by instruction, warranty lookups, exporting a filtered list.
+Morning briefing, logging a call or changing a status by voice (confirmed on screen), follow-up reminders, WhatsApp reply drafts for customers, nearest store for a pincode, manager summaries, assigning by instruction, warranty lookups, exporting a filtered list.
 
 ## Changes
 
 - 2026-12-19: Orbi added: floating button and window, lead counts and charts, lists, my day, people, message drafts (sent only by the person), CRM help, voice in and out, Developer switch and daily limit, cost on Usage and credit.
 - 2026-12-19: New look: a sparkle logo in coral, pink and violet; a frosted-glass window, button and cards with soft drifting colour glows.
+- 2026-12-21: Orbi per role ("Who can use Orbi"); privacy rules; help topics, FAQs and pages filtered by permission; "Management" for admin role names; `this_lead` for the lead on screen; `help_faq`; help mode for the Help page's bot.

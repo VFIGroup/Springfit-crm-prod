@@ -15,6 +15,12 @@ export const queryKeys = {
   // Everything under ['leads'] is refreshed together after a lead changes.
   leads: ['leads'],
   freshStart: ['fresh-start'],
+  helpFaq: ['help', 'faq'],
+  helpContact: ['help', 'contact'],
+  myFeedback: ['help', 'feedback', 'mine'],
+  feedbackInbox: ['help', 'feedback', 'inbox'],
+  feedbackCount: ['help', 'feedback', 'count'],
+  welcomeStatus: ['help', 'welcome'],
   leadList: (filters) => ['leads', 'list', filters],
   leadSummary: ['leads', 'summary'],
   leadUpdates: (filters, since) => ['leads', 'updates', filters, since],

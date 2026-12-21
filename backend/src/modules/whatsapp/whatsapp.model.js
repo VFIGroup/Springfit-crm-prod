@@ -40,6 +40,10 @@ const conversationSchema = new mongoose.Schema(
         {
           answeredSeq: { type: Number, default: 0 },
           humanAt: { type: Date, default: null },
+          // "Take over" on the chat: who pressed it and when (it also sets humanAt, like a reply).
+          takenOverAt: { type: Date, default: null },
+          takenOverBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+          takenOverByName: { type: String, default: null },
           handedOverAt: { type: Date, default: null },
           lockedUntil: { type: Date, default: null },
           suggestionEnc: { type: String, default: null },

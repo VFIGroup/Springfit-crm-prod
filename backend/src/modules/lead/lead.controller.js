@@ -241,7 +241,11 @@ export async function freshStartStatus(_req, res) {
 }
 
 export async function startFreshStart(req, res) {
-  sendSuccess(res, { data: await freshStart.startFreshStart(req.user, getRequestInfo(req)) });
+  sendSuccess(res, {
+    data: await freshStart.startFreshStart(req.user, getRequestInfo(req), {
+      sendWelcome: req.body?.sendWelcome === true,
+    }),
+  });
 }
 
 export async function undoFreshStart(req, res) {

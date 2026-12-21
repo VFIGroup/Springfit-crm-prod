@@ -31,6 +31,12 @@ const EMAILS = {
     ...openLead(payload),
     footnote: 'If it is the same person, open the lead and press Merge under "Same person".',
   }),
+  [NOTIFICATION_TYPES.FEEDBACK_NEW]: (payload) => ({
+    buttonLabel: 'Open the feedback',
+    link: frontendLinks.page(payload.data?.link ?? '/developer/feedback'),
+    footnote:
+      'Mark it Seen, Planned, Done or Not now, and reply if you like: the sender sees it under My feedback.',
+  }),
   [NOTIFICATION_TYPES.TRANSFER_REQUESTED]: () => ({
     buttonLabel: 'Accept or decline',
     link: frontendLinks.notifications(),
@@ -115,7 +121,8 @@ function sendTo(person, payload, extra) {
   }
   return emailService.sendNotice(person, {
     heading: payload.title,
-    lines: [payload.body].filter(Boolean),
+    // A notification can carry longer text for the email only (payload.email.lines).
+    lines: (payload.email?.lines ?? [payload.body]).filter(Boolean),
     buttonLabel: extra.buttonLabel,
     link: extra.link,
     footnote: extra.footnote,

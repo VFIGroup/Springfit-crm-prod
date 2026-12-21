@@ -37,6 +37,35 @@ function button(link, label) {
 
 const hours = (ms) => Math.round(ms / (60 * 60 * 1000));
 
+/** Escapes text, then turns **this** into bold (for the welcome guide's how-to lines). */
+const richLine = (text) =>
+  escapeHtml(text).replace(/\*\*(.+?)\*\*/g, `<strong style="color:${INK};">$1</strong>`);
+const plainLine = (text) => String(text).replace(/\*\*(.+?)\*\*/g, '$1');
+
+/** The guide's sections as compact HTML: a title, short lines and a link each. */
+function guideSectionsHtml(sections) {
+  return sections
+    .map(
+      (section) => `<div style="margin:18px 0;padding:14px 16px;border:1px solid #EEEEF4;border-radius:12px;">
+        <p style="margin:0 0 6px;font-size:15px;font-weight:700;color:${INK};">${escapeHtml(section.title)}</p>
+        ${section.lines.map((line) => `<p style="margin:6px 0;font-size:14px;">${richLine(line)}</p>`).join('')}
+        ${
+          section.link
+            ? `<p style="margin:8px 0 0;font-size:14px;"><a href="${escapeHtml(section.link)}" style="color:${ACCENT};font-weight:600;text-decoration:none;">${escapeHtml(section.linkLabel)} →</a></p>`
+            : ''
+        }
+      </div>`,
+    )
+    .join('');
+}
+const guideSectionsText = (sections) =>
+  sections
+    .map(
+      (section) =>
+        `${section.title}\n${section.lines.map((line) => `- ${plainLine(line)}`).join('\n')}${section.link ? `\n${section.linkLabel}: ${section.link}` : ''}`,
+    )
+    .join('\n\n');
+
 export function passwordResetTemplate({ name, link, expiresInMinutes }) {
   return {
     subject: `Reset your ${APP_NAME} password`,
@@ -65,11 +94,21 @@ export function passwordChangedTemplate({ name }) {
 }
 
 /** A new account. Never carries the temporary password: the admin shares that themselves. */
-export function welcomeTemplate({ name, email, invitedBy, setupLink, signInLink, expiresInMs }) {
+export function welcomeTemplate({
+  name,
+  email,
+  invitedBy,
+  setupLink,
+  signInLink,
+  expiresInMs,
+  sections = [],
+}) {
   const valid = hours(expiresInMs);
   return {
     subject: `Welcome to ${APP_NAME}`,
-    text: `Hi ${name},\n\n${invitedBy} has created your ${APP_NAME} account.\n\nYour sign-in email: ${email}\n\nChoose your password with this link (it works once, for ${valid} hours):\n${setupLink}\n\nAfter that, sign in at ${signInLink}\n\nIf your admin gave you a temporary password, you can use that instead; you'll be asked to choose your own.`,
+    text: `Hi ${name},\n\n${invitedBy} has created your ${APP_NAME} account.\n\nYour sign-in email: ${email}\n\nChoose your password with this link (it works once, for ${valid} hours):\n${setupLink}\n\nAfter that, sign in at ${signInLink}\n\nIf your admin gave you a temporary password, you can use that instead; you'll be asked to choose your own.${
+      sections.length ? `\n\nWhat you can do in the CRM\n\n${guideSectionsText(sections)}` : ''
+    }`,
     html: layout(
       `Welcome to ${APP_NAME}`,
       `<p>Hi ${escapeHtml(name)},</p>
@@ -81,7 +120,52 @@ export function welcomeTemplate({ name, email, invitedBy, setupLink, signInLink,
        ${button(setupLink, 'Set your password')}
        <p>The link works once, for ${valid} hours. After that, sign in at
          <a href="${escapeHtml(signInLink)}" style="color:${ACCENT};">${escapeHtml(signInLink)}</a>.</p>
-       <p style="font-size:13px;color:${MUTED};">If your admin gave you a temporary password, you can use that instead; you'll be asked to choose your own.</p>`,
+       <p style="font-size:13px;color:${MUTED};">If your admin gave you a temporary password, you can use that instead; you'll be asked to choose your own.</p>
+       ${sections.length ? `<h2 style="margin:28px 0 4px;font-size:17px;color:${INK};">What you can do in the CRM</h2>${guideSectionsHtml(sections)}` : ''}`,
+    ),
+  };
+}
+
+/**
+ * The welcome guide, sent to everyone when the CRM starts fresh: what this person can do (only
+ * their sections), how to sign in, and how to get help.
+ */
+export function welcomeGuideTemplate({
+  name,
+  roleName,
+  teamName,
+  email,
+  signInLink,
+  sections,
+  helpLink,
+  contactName,
+}) {
+  const who = [roleName, teamName].filter(Boolean).join(', ');
+  const helpLines = [
+    `**Help** in the left menu: answers to common questions, a help bot, and **Send feedback** for ideas and problems.`,
+    'Ask **Orbi** (the ✨ button) "how do I…?" on any page.',
+    contactName
+      ? `Still stuck? Press **Message the developer** on the Help page to chat with ${contactName} in Messages.`
+      : null,
+  ].filter(Boolean);
+  const help = { title: 'Getting help', lines: helpLines, link: helpLink, linkLabel: 'Open Help' };
+  return {
+    subject: `Welcome to the new ${APP_NAME}, ${name}`,
+    text: `Hi ${name},\n\nWelcome to ${APP_NAME}, where we work our leads, chats and customers.${who ? ` You're signed up as ${who}.` : ''}\n\nSign in at ${signInLink} with ${email}: use your password, or "Sign in with an email code" to get a 6-digit code by email.\n\nHere is what you can do:\n\n${guideSectionsText([...sections, help])}\n\nWelcome aboard!`,
+    html: layout(
+      `Welcome to the new ${APP_NAME}`,
+      `<p>Hi ${escapeHtml(name)},</p>
+       <p>Welcome to ${APP_NAME}, where we work our leads, chats and customers.${who ? ` You're signed up as <strong style="color:${INK};">${escapeHtml(who)}</strong>.` : ''}</p>
+       <p style="margin:16px 0;padding:12px 16px;background:#F6F6FB;border-radius:10px;">
+         Sign in with <strong style="color:${INK};">${escapeHtml(email)}</strong>: your password, or
+         “Sign in with an email code” to get a 6-digit code by email.
+       </p>
+       ${button(signInLink, `Sign in to ${APP_NAME}`)}
+       <h2 style="margin:28px 0 4px;font-size:17px;color:${INK};">What you can do</h2>
+       ${guideSectionsHtml(sections)}
+       <h2 style="margin:28px 0 4px;font-size:17px;color:${INK};">Getting help</h2>
+       ${guideSectionsHtml([{ ...help, title: 'Help, Orbi and the developer' }])}
+       <p>Welcome aboard!</p>`,
     ),
   };
 }

@@ -782,3 +782,40 @@ export function MessagesIcon(props) {
     </Icon>
   )
 }
+
+export function HelpIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M9.6 9.4a2.5 2.5 0 0 1 4.86.83c0 1.67-2.46 2.27-2.46 3.77" />
+      <path d="M12 16.9h.01" strokeWidth={2.4} />
+    </Icon>
+  )
+}
+
+export function LightbulbIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <path d="M9 17.5h6M10 20.5h4" />
+      <path d="M12 3.5a5.5 5.5 0 0 0-3.2 9.98c.5.36.7.9.7 1.47v.55h5v-.55c0-.57.2-1.11.7-1.47A5.5 5.5 0 0 0 12 3.5z" />
+    </Icon>
+  )
+}
+
+export function ThumbUpIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <path d="M7.5 10.5v9h-3v-9z" />
+      <path d="M7.5 10.5 11 4a2 2 0 0 1 2.9 2.2l-.7 3.3h5.1a2 2 0 0 1 2 2.4l-1.3 6a2 2 0 0 1-2 1.6H7.5" />
+    </Icon>
+  )
+}
+
+export function ThumbDownIcon(props) {
+  return (
+    <Icon strokeWidth={1.8} {...props}>
+      <path d="M7.5 13.5v-9h-3v9z" />
+      <path d="M7.5 13.5 11 20a2 2 0 0 0 2.9-2.2l-.7-3.3h5.1a2 2 0 0 0 2-2.4l-1.3-6a2 2 0 0 0-2-1.6H7.5" />
+    </Icon>
+  )
+}

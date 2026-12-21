@@ -6,6 +6,7 @@ import {
   useMarkChatRead,
   useRateAiMessage,
   useSuggestReply,
+  useTakeOverChat,
   useSendWhatsAppFile,
   useSendWhatsAppReaction,
   useSendWhatsAppTemplate,
@@ -675,6 +676,47 @@ function FileDialog({ leadId, file, onClose }) {
 // Composer
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Auto-reply chats: "AI is chatting · Take over" until a person is in this enquiry, then a quiet
+ * line saying the AI only steps in if the customer is left waiting.
+ */
+function AiChatStrip({ leadId, ai, onTakenOver }) {
+  const toast = useToast()
+  const takeOver = useTakeOverChat(leadId)
+  if (ai?.mode !== 'auto') return null
+
+  async function press() {
+    try {
+      await takeOver.mutateAsync()
+      onTakenOver()
+    } catch (error) {
+      toast.error("Couldn't take over", error.message)
+    }
+  }
+
+  if (ai.personInChat) {
+    return (
+      <p className="flex items-center gap-1.5 px-1 text-[0.75rem] text-muted">
+        <SparkleIcon size={13} className="flex-none text-accent-ink" />
+        {ai.takenOverBy ? `${ai.takenOverBy} took over from the AI. ` : 'A person is in this chat. '}
+        The AI steps in only if the customer waits {ai.waitMinutes} minutes.
+      </p>
+    )
+  }
+  return (
+    <div className="flex items-center gap-2.5 rounded-xl border border-line bg-page px-3 py-2">
+      <SparkleIcon size={16} className="flex-none text-accent-ink" />
+      <span className="min-w-0 flex-1 text-[0.8125rem] text-ink-2">
+        <span className="font-semibold text-ink">AI is chatting with this customer.</span> Take over to reply
+        yourself.
+      </span>
+      <Button size="sm" className="h-8 rounded-lg" loading={takeOver.isPending} onClick={press}>
+        Take over
+      </Button>
+    </div>
+  )
+}
+
 function Composer({ leadId, leadName, chat, replyTo, onClearReply, customerName, inputRef }) {
   const toast = useToast()
   const sendText = useSendWhatsAppText(leadId)
@@ -755,6 +797,7 @@ function Composer({ leadId, leadName, chat, replyTo, onClearReply, customerName,
 
   return (
     <div className="flex flex-col gap-2 border-t border-line bg-surface px-3 py-2.5">
+      <AiChatStrip leadId={leadId} ai={chat.ai} onTakenOver={() => inputRef.current?.focus()} />
       {autoSuggestion && !text && (
         <div className="flex items-start gap-2.5 rounded-xl border border-line bg-page px-3 py-2">
           <SparkleIcon size={16} className="mt-0.5 flex-none text-accent-ink" />

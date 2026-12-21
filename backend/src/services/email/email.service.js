@@ -21,6 +21,7 @@ import {
   passwordResetTemplate,
   testEmailTemplate,
   visitScheduleTemplate,
+  welcomeGuideTemplate,
   welcomeTemplate,
 } from './email.templates.js';
 
@@ -103,10 +104,11 @@ export const emailService = {
   },
 
   /** A new account: their sign-in email and a one-time "set your password" link. */
-  sendWelcome(user, token, { invitedBy }) {
+  sendWelcome(user, token, { invitedBy, sections = [] }) {
     return sendMail({
       to: user.email,
       ...welcomeTemplate({
+        sections,
         name: user.name,
         email: user.email,
         invitedBy,
@@ -149,6 +151,15 @@ export const emailService = {
   sendNotice(user, notice) {
     if (!canReceiveEmail(user?.email)) return Promise.resolve(false);
     return sendMail({ to: user.email, ...noticeTemplate({ name: user.name, ...notice }) });
+  },
+
+  /** The welcome guide (help/welcome.service.js). Skips people who can't receive email. */
+  sendWelcomeGuide(user, guide) {
+    if (!canReceiveEmail(user?.email)) return Promise.resolve(false);
+    return sendMail({
+      to: user.email,
+      ...welcomeGuideTemplate({ name: user.name, email: user.email, ...guide }),
+    });
   },
 
   /** The morning list of callbacks due (follow-up-reminder.js). Skips people who can't receive email. */

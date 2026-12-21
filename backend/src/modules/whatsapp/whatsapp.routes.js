@@ -90,6 +90,10 @@ const schemas = {
         // Orbi, the helper on every page.
         orbiEnabled: z.boolean().optional(),
         orbiDailyLimit: z.coerce.number().int().min(1).max(2000).optional(),
+        orbiOffRoles: z
+          .array(z.string().regex(/^[a-f\d]{24}$/i, 'Not a role'))
+          .max(200)
+          .optional(),
         brands: z
           .array(
             z
@@ -288,6 +292,12 @@ router.post(
 // Staff: a suggested reply for a chat, and 👍 / 👎 on the assistant's messages.
 router.post('/leads/:leadId/ai/suggest', canWrite, validate(schemas.lead), async (req, res) => {
   sendSuccess(res, { data: { suggestion: await assistant.suggestForLead(req.user, req.params.leadId) } });
+});
+router.post('/leads/:leadId/ai/take-over', canWrite, validate(schemas.lead), async (req, res) => {
+  sendSuccess(res, {
+    message: 'You took over this chat',
+    data: { ai: await assistant.takeOverChat(req.user, req.params.leadId) },
+  });
 });
 router.post('/messages/:messageId/rating', canWrite, validate(schemas.rate), async (req, res) => {
   sendSuccess(res, { data: await assistant.rateMessage(req.user, req.params.messageId, req.body.value) });

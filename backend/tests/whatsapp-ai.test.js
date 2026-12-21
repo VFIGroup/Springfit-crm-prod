@@ -331,6 +331,33 @@ describe('WhatsApp AI assistant', () => {
     assert.match(alert.title, /AI replied to Priya Sharma/);
   });
 
+  it('"Take over" works like a reply: the AI steps back, and still steps in after the wait', async () => {
+    await turnOn([{ brand: 'springfit', mode: 'auto' }], { humanWaitMinutes: 15 });
+    const from = nextPhone();
+    const leadId = await chat({ from });
+
+    let res = await owner.api.get(`/whatsapp/leads/${leadId}`).expect(200);
+    assert.equal(res.body.data.chat.ai.personInChat, false);
+    assert.equal(res.body.data.chat.ai.waitMinutes, 15);
+
+    // Someone who can't see the lead can't take it over.
+    await exec.api.post(`/whatsapp/leads/${leadId}/ai/take-over`).expect(404);
+
+    // Ravi takes over before the AI has answered: it doesn't answer the waiting message.
+    res = await owner.api.post(`/whatsapp/leads/${leadId}/ai/take-over`).expect(200);
+    assert.equal(res.body.data.ai.personInChat, true);
+    assert.equal(res.body.data.ai.takenOverBy, 'Ravi Sales');
+    assert.equal(await runAfter(leadId, 11 * MINUTE), 'waiting_for_person');
+    assert.equal((await aiMessages(leadId)).length, 0);
+    const note = await LeadActivity.findOne({ lead: leadId, 'data.takeOver': true }).lean();
+    assert.equal(String(note.actor), String(owner.user._id));
+
+    // The customer is then left waiting 15 minutes: the AI steps in, as after a reply.
+    claudeScript.push(claudeText('Hello! Someone from our team will be with you shortly.'));
+    assert.equal(await runAfter(leadId, 16 * MINUTE), 'ran');
+    assert.equal((await aiMessages(leadId)).length, 1);
+  });
+
   it('saves what it learns on the lead and hands a complaint over to the team', async () => {
     await turnOn([{ brand: 'springfit', mode: 'auto' }]);
     const leadId = await chat({ text: 'My mattress is sinking after 2 months, I am in Pune' });

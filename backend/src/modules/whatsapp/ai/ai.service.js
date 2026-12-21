@@ -23,6 +23,8 @@ import { LEAD_BRANDS, LEAD_BRAND_KEYS, statusInfo } from '#constants/leads.js';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { Lead } from '#modules/lead/lead.model.js';
+import { Role } from '#modules/role/role.model.js';
+import { LEAD_ACTIVITY_TYPES, LeadActivity } from '#modules/lead/lead-activity.model.js';
 import { NOTIFICATION_TYPES } from '#modules/notification/notification.model.js';
 import { notify } from '#modules/notification/notification.service.js';
 import { ApiError } from '#utils/api-error.js';
@@ -63,6 +65,7 @@ export async function orbiSettings() {
   return {
     enabled: settings.orbiEnabled ?? true,
     dailyLimit: settings.orbiDailyLimit ?? AI_LIMITS.defaultOrbiDailyLimit,
+    offRoles: (settings.orbiOffRoles ?? []).map(String),
   };
 }
 
@@ -114,6 +117,7 @@ export async function getSettingsView() {
       maxRepliesPerDay: settings.maxRepliesPerDay ?? AI_LIMITS.defaultMaxRepliesPerDay,
       orbiEnabled: settings.orbiEnabled ?? true,
       orbiDailyLimit: settings.orbiDailyLimit ?? AI_LIMITS.defaultOrbiDailyLimit,
+      orbiOffRoles: (settings.orbiOffRoles ?? []).map(String),
       brands: LEAD_BRAND_KEYS.map((brand) => {
         const effective = forBrand(settings, brand);
         const stored = settings.brands?.find((entry) => entry.brand === brand);
@@ -144,6 +148,11 @@ export async function getSettingsView() {
       ),
     })),
     modes: AI_MODE_INFO,
+    // For "Who can use Orbi".
+    roles: (await Role.find().select('name').sort({ name: 1 }).lean()).map((role) => ({
+      id: String(role._id),
+      name: role.name,
+    })),
     providers,
     usdToInr: USD_TO_INR,
   };
@@ -160,6 +169,7 @@ export async function updateSettings(actor, body) {
     'lowBalanceUsd',
     'orbiEnabled',
     'orbiDailyLimit',
+    'orbiOffRoles',
   ]) {
     if (body[field] !== undefined) set[field] = body[field];
   }
@@ -223,11 +233,56 @@ export async function chatAiState(brand, conversation) {
       suggestion = null;
     }
   }
+  const enquiryAt = new Date(conversation?.enquiryAt ?? conversation?.createdAt ?? 0).getTime();
+  const personAt = Math.max(
+    conversation?.ai?.humanAt ? new Date(conversation.ai.humanAt).getTime() : 0,
+    conversation?.ai?.handedOverAt ? new Date(conversation.ai.handedOverAt).getTime() : 0,
+  );
+  const takenOverAt = conversation?.ai?.takenOverAt ? new Date(conversation.ai.takenOverAt).getTime() : 0;
   return {
     mode: effective.mode,
     canSuggest: modelReady(effective.model),
     suggestion,
+    // Auto-reply: is a person in this enquiry yet (a reply, a hand-over or Take over)?
+    personInChat: Boolean(conversation) && personAt > 0 && personAt >= enquiryAt,
+    takenOverBy:
+      takenOverAt > 0 && takenOverAt >= enquiryAt ? (conversation.ai.takenOverByName ?? 'Someone') : null,
+    waitMinutes: settings.humanWaitMinutes ?? AI_LIMITS.defaultHumanWaitMinutes,
   };
+}
+
+/**
+ * "Take over" on a chat the AI is answering: works exactly like a person replying (the AI steps
+ * back, and still steps in if the customer waits "Step in after" minutes), and drops a reply the
+ * AI was about to send.
+ */
+export async function takeOverChat(actor, leadId) {
+  const { lead, conversation } = await chats.leadChatForAssistant(actor, leadId);
+  if (!conversation) throw ApiError.conflict('There is no WhatsApp chat yet.', { code: 'WHATSAPP_NO_CHAT' });
+  const now = new Date();
+  const key = String(conversation._id);
+  clearTimeout(timers.get(key));
+  timers.delete(key);
+  const updated = await WhatsAppConversation.findByIdAndUpdate(
+    conversation._id,
+    {
+      $set: {
+        'ai.humanAt': now,
+        'ai.takenOverAt': now,
+        'ai.takenOverBy': actor.id,
+        'ai.takenOverByName': actor.name,
+      },
+    },
+    { returnDocument: 'after' },
+  ).lean();
+  await LeadActivity.create({
+    lead: lead._id,
+    type: LEAD_ACTIVITY_TYPES.NOTE,
+    actor: actor.id,
+    data: { text: 'Took over the WhatsApp chat from the AI.', takeOver: true },
+  });
+  chats.publishChat(lead, 'status');
+  return chatAiState(lead.brand, updated);
 }
 
 // ---- Runs ----
@@ -323,6 +378,7 @@ async function autoReply(conversation, effective, settings, trigger) {
     trigger,
   };
 
+  const runStartedAt = new Date();
   let result;
   try {
     result = await runAssistant({
@@ -345,6 +401,15 @@ async function autoReply(conversation, effective, settings, trigger) {
       error: String(error.message).slice(0, 500),
     });
     return;
+  }
+
+  // Someone pressed Take over while the AI was writing: drop its reply.
+  if (result.reply) {
+    const now = await WhatsAppConversation.findById(conversation._id).select('ai.takenOverAt').lean();
+    if (now?.ai?.takenOverAt && new Date(now.ai.takenOverAt) >= runStartedAt) {
+      result.reply = null;
+      result.actions = [...(result.actions ?? []), { name: 'taken_over', ok: true, note: 'Reply not sent' }];
+    }
   }
 
   let sent = null;

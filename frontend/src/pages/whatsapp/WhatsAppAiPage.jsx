@@ -7,6 +7,7 @@ import { PageHeader } from '../../components/PageHeader'
 import { useToast } from '../../components/toast/useToast'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
+import { Checkbox } from '../../components/ui/Checkbox'
 import { FormField } from '../../components/ui/FormField'
 import { Input } from '../../components/ui/Input'
 import { Pill } from '../../components/ui/Pill'
@@ -109,6 +110,7 @@ function SettingsTab({ data }) {
         maxRepliesPerDay: Number(form.maxRepliesPerDay),
         orbiEnabled: form.orbiEnabled,
         orbiDailyLimit: Number(form.orbiDailyLimit),
+        orbiOffRoles: form.orbiOffRoles ?? [],
         brands: form.brands.map(({ brand, mode, model, knowledge }) => ({ brand, mode, model: model || null, knowledge })),
       })
       // The Orbi button follows the switch straight away.
@@ -311,6 +313,36 @@ function SettingsTab({ data }) {
           />
         </FormField>
         </div>
+        {data.roles?.length > 0 && (
+          <fieldset className="flex flex-col gap-2.5" disabled={!form.orbiEnabled}>
+            <legend className="text-[0.8125rem] font-semibold">Who can use Orbi</legend>
+            <p className="-mt-1 text-[0.75rem] text-muted">
+              Untick a role to hide Orbi from everyone in it. New roles get Orbi. The Help page’s help bot stays on for
+              everyone.
+            </p>
+            <div className="grid gap-x-5 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+              {data.roles.map((role) => {
+                const off = (form.orbiOffRoles ?? []).includes(role.id)
+                return (
+                  <label key={role.id} className="flex items-center gap-2.5 text-[0.84375rem]">
+                    <Checkbox
+                      checked={!off}
+                      onChange={() =>
+                        setForm({
+                          ...form,
+                          orbiOffRoles: off
+                            ? form.orbiOffRoles.filter((id) => id !== role.id)
+                            : [...(form.orbiOffRoles ?? []), role.id],
+                        })
+                      }
+                    />
+                    {role.name}
+                  </label>
+                )
+              })}
+            </div>
+          </fieldset>
+        )}
       </Card>
 
       <div className="sticky bottom-4 flex justify-end">

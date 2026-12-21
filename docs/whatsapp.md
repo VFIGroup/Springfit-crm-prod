@@ -106,6 +106,13 @@ to the first enabled one.
   - Once a person replies, it steps back. If the customer writes again and nobody answers within
     **"Step in after" minutes** (default 15), it answers so they aren't left waiting, and tells the
     lead's owner.
+  - **Take over:** while no person is in the enquiry yet, the chat shows "AI is chatting with this
+    customer" with a **Take over** button (anyone who can reply). Pressing it counts as a reply
+    (`ai.humanAt`, plus `ai.takenOverAt/By/ByName`): the AI steps back, a reply it was about to send
+    is dropped (the 6-second timer is cleared, and a run already under way doesn't send; its run
+    records `taken_over`), and the lead's timeline gets "Took over the WhatsApp chat from the AI."
+    The 15-minute step-in still works afterwards. The bar then reads "{name} took over from the AI.
+    The AI steps in only if the customer waits 15 minutes."
   - It answers each customer message once (counted by `inboundSeq` / `ai.answeredSeq`, because
     WhatsApp's times are only to the second). It never answers messages older than 6 hours or from
     before the brand was switched on, and sends at most **N replies per chat per day** (default 15).
@@ -251,6 +258,8 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - `POST /whatsapp/leads/:leadId/templates` `{ name, language, params: { header, body } }`.
 - `GET  /whatsapp/messages/:messageId/media`: a short-lived link to a message's file.
 - `POST /whatsapp/leads/:leadId/ai/suggest`: an AI suggestion for the chat (`lead.update`).
+- `POST /whatsapp/leads/:leadId/ai/take-over`: take the chat over from the AI (`lead.update`);
+  returns the chat's AI state (`personInChat`, `takenOverBy`, `waitMinutes`).
 - `POST /whatsapp/messages/:messageId/rating` `{ value: 1 | -1 | 0 }`: rate an AI message.
 - `GET | PATCH /whatsapp/ai/settings`, `POST /whatsapp/ai/test`, `GET /whatsapp/ai/stats?days=`:
   `ai.manage` only (the Developer role).
@@ -337,3 +346,6 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - **2026-12-19**: Orbi (the CRM helper, `docs/orbi.md`) records its cost as AI runs with `kind: 'orbi'` and no brand:
   they show on Usage & credit and count toward the credit estimate, but not in the model comparison. Its switch
   and daily limit are on the Settings tab. `aiProviders.run()` takes optional `maxTokens` and `effort`.
+- **2026-12-21**: **Take over** button on chats the AI is answering (works like a reply; the 15-minute
+  step-in stays). Settings → Orbi gets "Who can use Orbi" per role (`orbiOffRoles`; see
+  `docs/orbi.md`).

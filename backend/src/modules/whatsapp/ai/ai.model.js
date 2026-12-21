@@ -41,6 +41,8 @@ const aiSettingsSchema = new mongoose.Schema(
     // Orbi, the helper in the corner of every page: on for everyone, and questions per person per day.
     orbiEnabled: { type: Boolean, default: true },
     orbiDailyLimit: { type: Number, min: 1, max: 2000, default: AI_LIMITS.defaultOrbiDailyLimit },
+    // Roles that don't get Orbi (switched off by a Developer). New roles get it.
+    orbiOffRoles: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Role' }], default: [] },
     // The last low-credit warning sent for each provider, so each level is emailed once and then
     // once a day (ai.credit.js).
     creditAlerts: {

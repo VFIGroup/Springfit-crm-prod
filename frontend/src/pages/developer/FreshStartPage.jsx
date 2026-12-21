@@ -1,4 +1,8 @@
+import { useState } from 'react'
 import { useFreshStart, useSetFreshStart } from '../../api/leads'
+import { useAuth } from '../../auth/useAuth'
+import { P } from '../../constants/permissions'
+import { Checkbox } from '../../components/ui/Checkbox'
 import { PageHeader } from '../../components/PageHeader'
 import { useConfirm } from '../../components/confirm/useConfirm'
 import { useToast } from '../../components/toast/useToast'
@@ -30,6 +34,7 @@ function Count({ label, value, hint }) {
  * every lead. Nothing is deleted, so it can be undone.
  */
 export function FreshStartPage() {
+  const { can } = useAuth()
   const status = useFreshStart()
   const setFreshStart = useSetFreshStart()
   const confirm = useConfirm()
@@ -38,18 +43,29 @@ export function FreshStartPage() {
   const started = Boolean(data?.startedAt)
   const aside = data?.setAside
 
+  const [sendWelcome, setSendWelcome] = useState(can(P.WELCOME_SEND))
+
   async function start() {
     const done = await confirm({
       title: 'Start fresh now?',
       body:
         `From this moment, sales staff stop seeing ${number.format(aside.total)} older leads (${number.format(aside.open)} still open). ` +
         'They only see leads that arrive from now on, and old customers who enquire again. Admin, Super Admin and ' +
-        'Developer still see everything. Nothing is deleted, and you can undo it here.',
+        'Developer still see everything. Nothing is deleted, and you can undo it here.' +
+        (sendWelcome ? ' Everyone who hasn’t had it also gets the welcome email.' : ''),
       confirmLabel: 'Start fresh',
       tone: 'danger',
-      action: () => setFreshStart.mutateAsync(true),
+      action: () => setFreshStart.mutateAsync({ on: true, sendWelcome }),
     })
-    if (done) toast.success('Fresh start is on', 'Everyone’s open screens have reloaded their leads.')
+    if (done) {
+      const welcome = done.result?.welcome
+      toast.success(
+        'Fresh start is on',
+        welcome?.total
+          ? `Everyone’s screens have reloaded. The welcome email is going to ${welcome.total} people.`
+          : 'Everyone’s open screens have reloaded their leads.',
+      )
+    }
   }
 
   async function undo() {
@@ -57,7 +73,7 @@ export function FreshStartPage() {
       title: 'Show every lead to everyone again?',
       body: 'Sales staff will see their older leads again, as before the fresh start.',
       confirmLabel: 'Undo fresh start',
-      action: () => setFreshStart.mutateAsync(false),
+      action: () => setFreshStart.mutateAsync({ on: false }),
     })
     if (done) toast.success('Fresh start undone', 'Everyone sees every lead again.')
   }
@@ -116,9 +132,17 @@ export function FreshStartPage() {
               Undo fresh start
             </Button>
           ) : (
-            <Button onClick={start} disabled={!aside}>
-              Start fresh now
-            </Button>
+            <div className="flex flex-wrap items-center gap-4">
+              <Button onClick={start} disabled={!aside}>
+                Start fresh now
+              </Button>
+              {can(P.WELCOME_SEND) && (
+                <label className="flex items-center gap-2 text-[0.84375rem] text-ink-2">
+                  <Checkbox checked={sendWelcome} onChange={(event) => setSendWelcome(event.target.checked)} />
+                  Also send everyone the welcome email
+                </label>
+              )}
+            </div>
           )}
         </div>
       </Card>

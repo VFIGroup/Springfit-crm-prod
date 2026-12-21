@@ -11,6 +11,9 @@ export const NOTIFICATION_TYPES = Object.freeze({
   LEAD_RE_ENQUIRED: 'lead_re_enquired',
   // A new lead has the same email as an open one (another phone number): probably the same person.
   LEAD_POSSIBLE_DUPLICATE: 'lead_possible_duplicate',
+  // Help page feedback: a new item (to the Developer, with an email), and an answer (to the sender).
+  FEEDBACK_NEW: 'feedback_new',
+  FEEDBACK_UPDATED: 'feedback_updated',
   TRANSFER_REQUESTED: 'transfer_requested',
   TRANSFER_ACCEPTED: 'transfer_accepted',
   TRANSFER_DECLINED: 'transfer_declined',

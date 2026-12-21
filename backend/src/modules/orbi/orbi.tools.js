@@ -28,6 +28,9 @@ import { Lead } from '#modules/lead/lead.model.js';
 import { isOnline } from '#modules/notification/presence.js';
 import { Team } from '#modules/org/team.model.js';
 import { User } from '#modules/user/user.model.js';
+import { allowedFor, permissionList, searchFaq } from '#modules/help/help-content.js';
+import { findLeadInScope } from '#modules/lead/lead.access.js';
+import { LeadActivity } from '#modules/lead/lead-activity.model.js';
 import { hasPermission } from '#utils/access-control.js';
 import { escapeRegex } from '#utils/string.js';
 
@@ -73,7 +76,7 @@ const RANGE_LABELS = {
 
 // ---- Help guide --------------------------------------------------------------------------------
 
-/** orbi-help.md, split into sections: "## key | Title | words people use". */
+/** orbi-help.md, split into sections: "## key | Title | words people use | permissions". */
 function loadHelp() {
   const text = readFileSync(new URL('./orbi-help.md', import.meta.url), 'utf8').replace(
     /<!--[\s\S]*?-->/g,
@@ -84,11 +87,15 @@ function loadHelp() {
     .slice(1)
     .map((chunk) => {
       const [heading, ...body] = chunk.split('\n');
-      const [key, title, words = ''] = heading.split('|').map((part) => part.trim());
-      return { key, title, words, body: body.join('\n').trim() };
+      const [key, title, words = '', permissions = ''] = heading.split('|').map((part) => part.trim());
+      return { key, title, words, permissions: permissionList(permissions), body: body.join('\n').trim() };
     });
 }
 export const HELP_SECTIONS = loadHelp();
+
+/** The guide's sections this person may read (a section's permissions: ANY of them). */
+export const helpSectionsFor = (actor) =>
+  HELP_SECTIONS.filter((section) => allowedFor(actor, section.permissions));
 
 // ---- Shared filters ------------------------------------------------------------------------------
 
@@ -575,7 +582,16 @@ async function myDay(actor, _input, now) {
 
 // ---- find_people ------------------------------------------------------------------------------
 
-async function findPeople(_actor, input) {
+// Roles shown as "Management" to people who can't see users (Orbi doesn't point staff at admins).
+const MANAGEMENT_ROLES = new Set(['super-admin', 'admin', 'developer']);
+const roleNameFor = (actor, role) =>
+  !role
+    ? null
+    : MANAGEMENT_ROLES.has(role.slug) && !hasPermission(actor, PERMISSIONS.USER_VIEW)
+      ? 'Management'
+      : role.name;
+
+async function findPeople(actor, input) {
   const conditions = [{ isActive: true }];
   const said = [];
   if (input.name?.trim()) {
@@ -605,7 +621,7 @@ async function findPeople(_actor, input) {
     User.find(filter)
       .select('name team role title')
       .populate('team', 'name')
-      .populate('role', 'name')
+      .populate('role', 'name slug')
       .sort({ name: 1 })
       .limit(30)
       .lean(),
@@ -615,7 +631,7 @@ async function findPeople(_actor, input) {
     id: String(user._id),
     name: user.name,
     team: user.team?.name ?? null,
-    role: user.role?.name ?? null,
+    role: roleNameFor(actor, user.role),
     title: user.title || null,
     online: isOnline(user._id),
   }));
@@ -688,14 +704,88 @@ async function draftMessage(actor, input) {
 
 // ---- crm_help ---------------------------------------------------------------------------------
 
-function crmHelp(_actor, input) {
+function crmHelp(actor, input) {
   const keys = list(input.topics).slice(0, 2);
-  const sections = HELP_SECTIONS.filter((section) => keys.includes(section.key));
-  if (sections.length === 0) return { forModel: 'No help section for that.', blocks: [] };
+  const sections = helpSectionsFor(actor).filter((section) => keys.includes(section.key));
+  if (sections.length === 0) {
+    return {
+      forModel:
+        'Not part of this user\'s CRM (their role has no access to it). Say "That\'s for your admin."',
+      blocks: [],
+    };
+  }
   return {
     forModel: sections.map((section) => `${section.title}\n${section.body}`).join('\n\n'),
     blocks: [],
   };
+}
+
+// ---- help_faq ---------------------------------------------------------------------------------
+
+function helpFaq(actor, input) {
+  const found = searchFaq(actor, input.question);
+  if (found.length === 0) return { forModel: 'No FAQ matches.', blocks: [] };
+  return {
+    forModel: found.map((entry) => `Q: ${entry.question}\nA: ${entry.answer}`).join('\n\n'),
+    blocks: [],
+  };
+}
+
+// ---- this_lead --------------------------------------------------------------------------------
+
+// Phone numbers and emails typed into notes never reach the AI.
+const scrub = (text) =>
+  String(text ?? '')
+    .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[email]')
+    .replace(/\+?\d[\d\s-]{7,}\d/g, '[number]')
+    .slice(0, 300);
+
+const ACTIVITY_WORDS = {
+  received: 'received',
+  re_enquired: 'enquired again',
+  assigned: 'assigned',
+  call_logged: 'call',
+  status_changed: 'status changed',
+  note: 'note',
+  transferred: 'transferred',
+  handed_over: 'handed over from the IVR desk',
+  merged: 'merged with a duplicate',
+};
+
+/** The lead open on screen: details and the latest timeline, for summaries and call tips. */
+async function thisLead(actor, _input, now, context = {}) {
+  if (!context.leadId) return { forModel: 'No lead is open on screen.', blocks: [] };
+  let lead;
+  try {
+    lead = await findLeadInScope(actor, context.leadId, {
+      populate: [{ path: 'assignedTo', select: 'name' }],
+    });
+  } catch {
+    return { forModel: 'That lead is not one this user can see.', blocks: [] };
+  }
+  const activities = await LeadActivity.find({ lead: lead._id }).sort({ createdAt: -1 }).limit(8).lean();
+  const when = (date) => (date ? istMoment.format(new Date(date)) : 'never');
+  const lines = [
+    `Lead: ${lead.name}, ${brandLabel(lead.brand)}, status ${statusLabel(lead.status)}, from ${sourceLabel(lead.source)}.`,
+    `Owner: ${lead.assignedTo?.name ?? 'nobody yet'}. Received ${when(lead.receivedAt)}. Enquiries: ${lead.enquiryCount ?? 1}.`,
+    `Interested in: ${scrub(lead.interest) || 'not noted'}. City: ${lead.city || 'not noted'}.`,
+    `Last call: ${when(lead.lastCallAt)}${lead.lastCallOutcome ? ` (${lead.lastCallOutcome})` : ''}. Next call-back: ${lead.nextFollowUpAt ? when(lead.nextFollowUpAt) : 'none'}.`,
+    'Latest timeline (newest first):',
+    ...activities.map((activity) => {
+      const data = activity.data ?? {};
+      const extra = [
+        data.outcome,
+        data.to && typeof data.to === 'string' ? statusLabel(data.to) : null,
+        data.note,
+        data.text,
+      ]
+        .filter(Boolean)
+        .map(scrub)
+        .join(' · ');
+      return `- ${when(activity.createdAt)}: ${ACTIVITY_WORDS[activity.type] ?? activity.type}${extra ? ` (${extra})` : ''}`;
+    }),
+  ];
+  return { forModel: lines.join('\n'), blocks: [] };
 }
 
 // ---- The list the AI sees ---------------------------------------------------------------------
@@ -770,17 +860,23 @@ const TOOLS = [
     },
     run: draftMessage,
   },
-  {
+];
+
+/** crm_help lists only the guide's sections this person may read. */
+function crmHelpTool(actor) {
+  const sections = helpSectionsFor(actor);
+  return {
     name: 'crm_help',
-    description: `How to do things in the CRM (screens, buttons, who can do what). Topics: ${HELP_SECTIONS.map(
-      (section) => `${section.key} (${section.title})`,
-    ).join(', ')}.`,
+    help: true,
+    description: `How to do things in the CRM (screens, buttons, who can do what). Topics: ${sections
+      .map((section) => `${section.key} (${section.title})`)
+      .join(', ')}.`,
     schema: {
       type: 'object',
       properties: {
         topics: {
           type: 'array',
-          items: { type: 'string', enum: HELP_SECTIONS.map((section) => section.key) },
+          items: { type: 'string', enum: sections.map((section) => section.key) },
           minItems: 1,
           maxItems: 2,
         },
@@ -788,18 +884,49 @@ const TOOLS = [
       required: ['topics'],
     },
     run: crmHelp,
-  },
-];
+  };
+}
 
-/** The tools this person can use (lead tools only with lead access), in a fixed order. */
-export function toolsFor(actor) {
+const HELP_FAQ_TOOL = {
+  name: 'help_faq',
+  help: true,
+  description:
+    'Search the CRM\'s frequently asked questions (problems, "why can\'t I…", "where is…"). Give the question in English keywords.',
+  schema: {
+    type: 'object',
+    properties: { question: { type: 'string', description: 'The question, as keywords.' } },
+    required: ['question'],
+  },
+  run: helpFaq,
+};
+
+const THIS_LEAD_TOOL = {
+  name: 'this_lead',
+  leads: true,
+  description:
+    'The lead open on the user\'s screen: details and latest timeline. Use for "summarise this lead", "what should I say on the call", "when did we last call". No contact details.',
+  schema: { type: 'object', properties: {} },
+  run: thisLead,
+};
+
+/**
+ * The tools this person can use, in a fixed order: lead tools only with lead access, the open lead
+ * only when one is on screen, and in help mode (the Help page's bot) only the how-to tools.
+ */
+export function toolsFor(actor, { mode = 'orbi', leadId = null } = {}) {
+  const help = [crmHelpTool(actor), HELP_FAQ_TOOL];
+  if (mode === 'help') return help;
   const canLeads = hasPermission(actor, PERMISSIONS.LEAD_VIEW);
-  return TOOLS.filter((tool) => !tool.leads || canLeads);
+  return [
+    ...TOOLS.filter((tool) => !tool.leads || canLeads),
+    ...(canLeads && leadId ? [THIS_LEAD_TOOL] : []),
+    ...help,
+  ];
 }
 
 /** Runs one tool call. Never throws: a problem goes back to the AI as text. */
-export async function runTool(actor, name, input, now = new Date()) {
-  const tool = toolsFor(actor).find((item) => item.name === name);
+export async function runTool(actor, name, input, now = new Date(), context = {}) {
+  const tool = toolsFor(actor, context).find((item) => item.name === name);
   if (!tool) return { forModel: `Unknown tool ${name}.`, blocks: [] };
-  return tool.run(actor, input ?? {}, now);
+  return tool.run(actor, input ?? {}, now, context);
 }

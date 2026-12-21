@@ -8,6 +8,7 @@ import { useDistributionStatus } from './distribution'
 import { useIvrSummary } from './ivr'
 import { useUnreadCount } from './notifications'
 import { useServiceCounts } from './service'
+import { useNewFeedbackCount } from './help'
 import { useWhatsAppSummary } from './whatsapp'
 
 const DISTRIBUTION_BADGE = { off: 'Off', dry_run: 'Dry run', live: 'Live' }
@@ -245,7 +246,9 @@ export function useNavCounts() {
   const whatsapp = useWhatsAppSummary({ enabled: can(P.LEAD_VIEW) })
   const messages = useChatUnread()
   const service = useServiceCounts({ enabled: can(P.SERVICE_WORK) || can(P.SERVICE_MANAGE) || can(P.CUSTOMER_MANAGE) })
+  const feedback = useNewFeedbackCount({ enabled: can(P.FEEDBACK_MANAGE) })
   return {
+    feedbackNew: feedback.data || undefined,
     myTickets: service.data?.tickets.mine || undefined,
     ticketQueue: service.data?.tickets.queue || undefined,
     // Item codes from online orders waiting for a product (Products -> Shopify items).
@@ -274,7 +277,8 @@ export function useFreshStart() {
 export function useSetFreshStart() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (on) => (on ? api.post('/leads/fresh-start') : api.delete('/leads/fresh-start')).then((res) => res.data),
+    mutationFn: ({ on, sendWelcome = false }) =>
+      (on ? api.post('/leads/fresh-start', { sendWelcome }) : api.delete('/leads/fresh-start')).then((res) => res.data),
     onSuccess: (data) => {
       queryClient.setQueryData(queryKeys.freshStart, data)
       queryClient.invalidateQueries()

@@ -27,6 +27,13 @@ const askSchema = {
         .max(40),
       // The page the person is on ("/leads"), so "this page" makes sense.
       page: z.string().max(200).optional(),
+      // 'help': the Help page's bot (how-to only). 'orbi' (default): Orbi.
+      mode: z.enum(['orbi', 'help']).optional(),
+      // The lead open on screen, for "summarise this lead".
+      leadId: z
+        .string()
+        .regex(/^[a-f\d]{24}$/i)
+        .optional(),
     })
     .strict(),
 };

@@ -258,6 +258,15 @@ export function useSuggestReply(leadId) {
   })
 }
 
+/** "Take over": a person steps into a chat the AI is answering (works like a reply). */
+export function useTakeOverChat(leadId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post(`/whatsapp/leads/${leadId}/ai/take-over`).then((res) => res.data.ai),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.whatsappChat(leadId) }),
+  })
+}
+
 /** 👍 / 👎 on an assistant message (0 clears). */
 export function useRateAiMessage(leadId) {
   const queryClient = useQueryClient()

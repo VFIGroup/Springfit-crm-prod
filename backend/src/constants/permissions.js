@@ -60,6 +60,8 @@ export const PERMISSIONS = Object.freeze({
   AI_MANAGE: 'ai.manage',
   // The fresh start: from that moment, people without lead.old.view only see newer leads.
   LEAD_FRESH_START: 'lead.fresh_start',
+  FEEDBACK_MANAGE: 'feedback.manage',
+  WELCOME_SEND: 'welcome.send',
 
   // System
   INTEGRATION_MANAGE: 'integration.manage',
@@ -72,7 +74,12 @@ export const ALL_PERMISSIONS = Object.freeze(Object.values(PERMISSIONS));
  * Developer tools: only the built-in Developer role has these (not even Super Admin), so these
  * pages stay with the people who build the CRM.
  */
-export const DEVELOPER_PERMISSIONS = Object.freeze([PERMISSIONS.AI_MANAGE, PERMISSIONS.LEAD_FRESH_START]);
+export const DEVELOPER_PERMISSIONS = Object.freeze([
+  PERMISSIONS.AI_MANAGE,
+  PERMISSIONS.LEAD_FRESH_START,
+  PERMISSIONS.FEEDBACK_MANAGE,
+  PERMISSIONS.WELCOME_SEND,
+]);
 
 /**
  * Permissions that come from what a person is, not from their role, so they are never stored on
@@ -226,6 +233,12 @@ export const PERMISSION_GROUPS = Object.freeze([
         description:
           'Start the CRM fresh: hide older leads from everyone without "see leads from before the fresh start"',
       },
+      {
+        key: PERMISSIONS.FEEDBACK_MANAGE,
+        description:
+          'Read and answer staff feedback from the Help page (and get an email for each), choose the help contact',
+      },
+      { key: PERMISSIONS.WELCOME_SEND, description: 'Preview and send everyone the welcome email' },
     ],
   },
   {

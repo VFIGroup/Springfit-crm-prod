@@ -54,6 +54,8 @@ const userSchema = new mongoose.Schema(
     tokenVersion: { type: Number, default: 0 },
     passwordChangedAt: { type: Date },
     lastLoginAt: { type: Date },
+    // When the welcome guide email was sent (help/welcome.service.js), so it goes once.
+    welcomeGuideSentAt: { type: Date, default: null },
   },
   {
     timestamps: true,

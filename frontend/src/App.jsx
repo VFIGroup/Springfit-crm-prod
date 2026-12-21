@@ -24,6 +24,9 @@ import { DistributionStudioPage } from './pages/distribution/DistributionStudioP
 import { IvrDeskPage } from './pages/ivr/IvrDeskPage'
 import { WhatsAppAiPage } from './pages/whatsapp/WhatsAppAiPage'
 import { FreshStartPage } from './pages/developer/FreshStartPage'
+import { FeedbackInboxPage } from './pages/developer/FeedbackInboxPage'
+import { WelcomeEmailPage } from './pages/developer/WelcomeEmailPage'
+import { HelpPage } from './pages/help/HelpPage'
 import { WhatsAppInboxPage } from './pages/whatsapp/WhatsAppInboxPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotificationsPage } from './pages/notifications/NotificationsPage'
@@ -147,6 +150,9 @@ function App() {
         <Route path="/whatsapp" element={<RequirePermission anyOf={[P.LEAD_VIEW]}><WhatsAppInboxPage /></RequirePermission>} />
         <Route path="/whatsapp/ai" element={<RequirePermission anyOf={[P.AI_MANAGE]}><WhatsAppAiPage /></RequirePermission>} />
         <Route path="/developer/fresh-start" element={<RequirePermission anyOf={[P.LEAD_FRESH_START]}><FreshStartPage /></RequirePermission>} />
+        <Route path="/developer/welcome-email" element={<RequirePermission anyOf={[P.WELCOME_SEND]}><WelcomeEmailPage /></RequirePermission>} />
+        <Route path="/developer/feedback" element={<RequirePermission anyOf={[P.FEEDBACK_MANAGE]}><FeedbackInboxPage /></RequirePermission>} />
+        <Route path="/help" element={<HelpPage />} />
         <Route
           path="/distribution"
           element={<RequirePermission anyOf={[P.LEAD_DISTRIBUTION_MANAGE]}><DistributionStudioPage /></RequirePermission>}

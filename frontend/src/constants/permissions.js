@@ -12,6 +12,8 @@ export const P = Object.freeze({
   AI_MANAGE: 'ai.manage',
   LEAD_FRESH_START: 'lead.fresh_start',
   LEAD_OLD_VIEW: 'lead.old.view',
+  FEEDBACK_MANAGE: 'feedback.manage',
+  WELCOME_SEND: 'welcome.send',
   IVR_DESK_WORK: 'ivr.desk.work',
   LEAD_EXPORT: 'lead.export',
   LEAD_PHONE_VIEW: 'lead.phone.view',

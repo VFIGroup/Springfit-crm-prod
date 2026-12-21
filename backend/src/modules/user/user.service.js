@@ -193,7 +193,13 @@ async function sendWelcomeEmail(user, actor) {
   if (!emailService.status().enabled && config.isProduction) return 'off';
   const token = await issueToken(user._id, TOKEN_TYPES.PASSWORD_RESET, config.auth.accountSetupTtlMs);
   try {
-    const sent = await emailService.sendWelcome(user, token, { invitedBy: actor.name ?? 'Your admin' });
+    // The guide part: what this person can do in the CRM (help/welcome.service.js).
+    const { sectionsForNewUser } = await import('#modules/help/welcome.service.js');
+    const sections = await sectionsForNewUser(user);
+    const sent = await emailService.sendWelcome(user, token, {
+      invitedBy: actor.name ?? 'Your admin',
+      sections,
+    });
     return sent === false ? 'off' : 'sent';
   } catch (error) {
     logger.error({ err: error, userId: String(user._id) }, 'Failed to send welcome email');

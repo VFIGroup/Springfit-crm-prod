@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
 import { useOrbiAsk } from '../../api/orbi'
 import { useAuth } from '../../auth/useAuth'
@@ -6,6 +6,7 @@ import { cn } from '../../lib/cn'
 import { focusRing } from '../../lib/styles'
 import { CloseIcon, RefreshIcon, SendIcon } from '../icons'
 import { OrbiBlocks } from './OrbiBlocks'
+import { OrbiText } from './OrbiText'
 import { MicIcon, OrbiMark, SpeakerIcon } from './OrbiIcons'
 import { VOICE_LANGUAGES, useSpeechInput, useSpeechOutput } from './useSpeech'
 
@@ -18,6 +19,14 @@ import { VOICE_LANGUAGES, useSpeechInput, useSpeechOutput } from './useSpeech'
 const ORBI_STORAGE_PREFIX = 'vfi.orbi.'
 const PREFS_KEY = 'vfi.orbiPrefs'
 const KEEP_MESSAGES = 30
+
+
+/** The lead open on screen, from the address (?lead=<id>, or ?chat=<id> in the WhatsApp inbox). */
+function openLeadId(search) {
+  const params = new URLSearchParams(search)
+  const id = params.get('lead') ?? params.get('chat')
+  return id && /^[a-f\d]{24}$/i.test(id) ? id : null
+}
 
 function readJson(key, fallback) {
   try {
@@ -36,45 +45,6 @@ function writeJson(key, value) {
 
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
 
-/** Orbi's text: short paragraphs, "- " lists and **bold**. Nothing else is interpreted (no HTML). */
-function OrbiText({ text }) {
-  const bold = (line) =>
-    line.split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
-      part.startsWith('**') && part.endsWith('**') ? (
-        <strong key={index} className="font-semibold text-ink">
-          {part.slice(2, -2)}
-        </strong>
-      ) : (
-        <Fragment key={index}>{part}</Fragment>
-      ),
-    )
-  const groups = []
-  for (const line of text.split('\n')) {
-    const item = /^\s*[-•*]\s+(.*)$/.exec(line)
-    if (item) {
-      const last = groups.at(-1)
-      if (last?.list) last.items.push(item[1])
-      else groups.push({ list: true, items: [item[1]] })
-    } else if (line.trim()) {
-      groups.push({ list: false, text: line })
-    }
-  }
-  return (
-    <div className="flex flex-col gap-1.5">
-      {groups.map((group, index) =>
-        group.list ? (
-          <ul key={index} className="ml-4 list-disc space-y-0.5 marker:text-muted">
-            {group.items.map((item, itemIndex) => (
-              <li key={itemIndex}>{bold(item)}</li>
-            ))}
-          </ul>
-        ) : (
-          <p key={index}>{bold(group.text)}</p>
-        ),
-      )}
-    </div>
-  )
-}
 
 function Suggestions({ leads, onAsk, onPrefill }) {
   const items = [
@@ -170,6 +140,8 @@ export function OrbiPanel({ open, onClose, status }) {
         {
           messages: next.filter((message) => message.text).map(({ role, text: body }) => ({ role, text: body })),
           page: `${pathname}${search}`.slice(0, 200),
+          // The lead open on screen (?lead= or the WhatsApp ?chat=), for "summarise this lead".
+          ...(openLeadId(search) && { leadId: openLeadId(search) }),
         },
         {
           onSuccess: (data) => {

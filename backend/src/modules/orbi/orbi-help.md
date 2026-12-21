@@ -1,11 +1,13 @@
 <!--
 How to use the CRM, for staff. Orbi answers "how do I…" questions from this file (its crm_help tool
-reads one or two sections at a time). Each section starts with "## key | Title | words people use".
+reads one or two sections at a time). Each section starts with
+"## key | Title | words people use | permissions". The permissions are optional: a section with some
+is only offered to people with ANY of them (everyone else never sees it, not even through Orbi).
 Keep it short and plain, use the button names exactly as they appear on screen, and say who can do
 what. Update it when a screen changes (docs/orbi.md).
 -->
 
-## leads | Finding and opening leads | leads list, search, filter, tabs, mine, unassigned, open a lead
+## leads | Finding and opening leads | leads list, search, filter, tabs, mine, unassigned, open a lead | lead.view
 
 - **Leads** in the left menu lists the leads you can see: your own if you are a sales executive, your team's or region's if you lead one.
 - Tabs across the top: **All leads**, **Mine**, **Unassigned**, **Fresh**, **Follow-ups**, **Future**, **Re-enquired**, and **History** (old imported leads).
@@ -13,7 +15,7 @@ what. Update it when a screen changes (docs/orbi.md).
 - Search finds a lead by the start of a name, or by a full phone number. Press ⌘K / Ctrl+K anywhere to jump to the search box in the top bar.
 - Click a lead to open it on the right: enquiry details, progress, WhatsApp chat and timeline.
 
-## statuses | Lead statuses | status, fresh, follow up, interested, future, re-enquired, sale, junk, close a lead
+## statuses | Lead statuses | status, fresh, follow up, interested, future, re-enquired, sale, junk, close a lead | lead.view
 
 - **Fresh**: new enquiry, not worked yet.
 - **Follow up**: call back later (needs a call-back date).
@@ -24,44 +26,45 @@ what. Update it when a screen changes (docs/orbi.md).
 - **Junk**: closed, with a reason: did not enquire, budget issue, long-time mattress, not reachable (6 calls), or other (with a note).
 - To change it, open the lead and press **Change status** (needs permission to update leads).
 
-## calls | Logging a call | log call, call, called, not answered, busy, outcome
+## calls | Logging a call | log call, call, called, not answered, busy, outcome | lead.view
 
 - Open the lead and press **Log call**.
 - Pick what happened: Connected, Not answered, Busy, Switched off / not reachable, or Wrong number. You can change the status and set a call-back time in the same step, then **Save call**.
 - Calls you log count on the Dashboard and in your performance.
 
-## followups | Follow-ups and call-backs | follow up, call back, reminder, due, overdue
+## followups | Follow-ups and call-backs | follow up, call back, reminder, due, overdue | lead.view
 
 - When you set **Follow up** or **Future**, you choose the date and time to call back.
 - The **Follow-ups** tab in Leads shows call-backs due today and overdue, most overdue first. The Dashboard shows them too.
 - Ask Orbi "what's on my day?" to see what is due and overdue.
 
-## add-lead | Adding a lead by hand | add lead, new lead, create lead, manual lead
+## add-lead | Adding a lead by hand | add lead, new lead, create lead, manual lead | lead.create
 
 - Press **Add lead** on the Leads page or the Dashboard (needs permission to add leads).
 - Fill in the name, phone, brand and what they are interested in. If the phone already has an open lead for that brand, the CRM adds it to that lead instead of making a duplicate.
 
-## assign | Assigning leads | assign, reassign, give lead, owner, distribution, round robin, unassigned
+## assign | Assigning leads | assign, reassign, give lead, owner, distribution, round robin, unassigned | lead.view
 
 - People who can assign leads (team leads, managers, admins) open a lead and press **Assign**, or tick several leads in the list and use the bar at the bottom.
 - New leads are shared out automatically by **Distribution** (round robin within each brand team) when it is switched on. Leads waiting for an owner are in the **Unassigned** tab.
 
-## transfer | Transferring a lead to a teammate | transfer, hand over, give to colleague, accept transfer
+## transfer | Transferring a lead to a teammate | transfer, hand over, give to colleague, accept transfer | lead.view
 
 - Open the lead and press **Transfer**, pick a teammate and add a note if you like.
 - The teammate must **accept** it (they get a notification). Until then the lead stays yours, and you can cancel the request.
 
-## dashboard | The Dashboard | dashboard, numbers, charts, conversion, report
+## dashboard | The Dashboard | dashboard, numbers, charts, conversion, report | lead.view
 
 - **Dashboard** shows new leads, calls, sales and conversion for today, 7, 30 or 90 days, with charts by day, source and brand, your follow-ups and the latest leads.
 - Pick a brand at the top to see just that brand. Numbers are limited to what you can see.
 
-## whatsapp | WhatsApp chats | whatsapp, chat with customer, reply, template, 24 hours
+## whatsapp | WhatsApp chats | whatsapp, chat with customer, reply, template, 24 hours | lead.view
 
 - WhatsApp messages from customers become leads automatically, for the brand number they wrote to.
 - Open a lead and use its **WhatsApp** section, or **WhatsApp** in the menu for all your chats.
 - You can send free text and files only within 24 hours of the customer's last message. After that, only an approved template can be sent.
 - Reading the chat needs permission to view the lead; replying needs permission to update it.
+- When a brand's AI assistant answers chats by itself, the chat shows "AI is chatting with this customer". Press **Take over** to reply yourself: the AI steps back. If the customer is then left waiting (15 minutes by default), the AI answers so they aren't ignored, and you get a notification.
 
 ## messages | Messages (staff chat) | message colleague, chat, group, send message, staff chat
 
@@ -82,28 +85,28 @@ what. Update it when a screen changes (docs/orbi.md).
 - **My performance** shows your own numbers.
 - You can also sign in with a 6-digit code sent to your email instead of your password ("Sign in with an email code" on the login page).
 
-## ivr | IVR desk (phone calls) | ivr, phone call lead, missed call, call desk
+## ivr | IVR desk (phone calls) | ivr, phone call lead, missed call, call desk | ivr.desk.manage, ivr.desk.work, lead.view
 
 - Leads from phone calls (IVR) go to the **IVR desk** first. The desk team works them and hands them over to sales; then they show in Leads like any other lead.
 - The **Missed IVR** tab lists missed calls to call back.
 
-## visits | Field visits and My day | field visit, my day, check in, dealer visit, beat plan, travel plan, team map
+## visits | Field visits and My day | field visit, my day, check in, dealer visit, beat plan, travel plan, team map | visit.field, visit.view, visit.manage
 
 - Field executives start on **My day**: start the day, check in at a shop with a live photo (location is recorded), write feedback, then check out. One open visit at a time, today's visits only.
 - **Add a shop** in My day adds a new dealer where you stand.
 - Managers see **Visits**, **Team map**, **Dealers** and **Beat plans** for their scope, schedule visits and approve beat plans. Travel plans can be uploaded from Excel.
 
-## dealers | Dealers and stores | dealer, store, shop, retailer, partner
+## dealers | Dealers and stores | dealer, store, shop, retailer, partner | visit.field, visit.view, visit.manage
 
 - **Dealers** lists the shops and their assigned executives (within your scope). People who manage visits can add, edit and import dealers.
 
-## tickets | Service tickets | ticket, complaint, service, warranty claim, pick-up, close ticket
+## tickets | Service tickets | ticket, complaint, service, warranty claim, pick-up, close ticket | service.work, service.manage
 
 - **Tickets** is for complaints and service. Log one with **New ticket**: who it is from, the phone, the product and the nature of the complaint.
 - Stages: New, In Progress, Assigned, Visited, Follow Up, Reopened; waiting stages (Packed Images Pending, Pending from customer) pause the time limit; pick-up stages; and Closed (with an outcome).
 - People who work tickets take tickets from their team's queue; service managers assign them and see every ticket in their scope.
 
-## customers | Customers, warranties and products | customer, warranty, product, register warranty, order
+## customers | Customers, warranties and products | customer, warranty, product, register warranty, order | customer.view, customer.manage, service.work, service.manage, claim.approve, claim.approve.goodwill
 
 - **Customers**, **Warranties** and **Products** are under Account management. Contact details are hidden unless you are allowed to see them.
 - People who work service can add customers and register warranties. Online orders from the brand websites come in automatically.
@@ -113,3 +116,34 @@ what. Update it when a screen changes (docs/orbi.md).
 - Orbi answers questions about your leads (counts, lists and charts, with a link to the same list in Leads), finds colleagues, writes messages for you to check and send, and explains how to use the CRM.
 - Orbi only sees what you can see, never phone numbers or emails, and never sends anything by itself.
 - Tap the mic to speak (Chrome, Edge, Safari and Android), and the speaker button to hear answers read out.
+
+## help | Getting help, FAQs and feedback | help, faq, stuck, problem, bug, suggestion, feedback, idea, contact developer
+
+- **Help** in the left menu has answers to common questions (search them), a help bot for "how do I…" questions, and **Send feedback**.
+- **Send feedback** sends a suggestion, an improvement idea or a problem straight to the developer, with an optional screenshot. **My feedback** shows what you sent and the developer's reply.
+- Still stuck? Press **Message the developer** on the Help page: it opens a chat with the developer in Messages.
+
+## distribution | Distribution (sharing out new leads) | distribution, auto assign, round robin, open lead limit, office hours | lead.distribution.manage
+
+- **Distribution** in the left menu switches automatic sharing of new leads on or off and shows what it did.
+- New leads are given out in turn (round robin) to the active members of each brand's team, up to each person's open-lead limit, during office hours. Leads it can't give out wait in **Unassigned**.
+
+## users | Users, roles and teams | add user, new user, deactivate, role, permissions, team, region, reset password | user.view, user.manage, role.manage, org.manage
+
+- **Users and roles** (Admin) has tabs **Users**, **Roles**, **Teams** and, for some, **Activity logs** and **Integrations**.
+- **Add user** on the Users tab creates an account. The person gets an email to set their own password, and you can also share the temporary password shown.
+- Switching a user off signs them out, and their open leads go back to the queue to be shared out again.
+- **Roles** decide what people can do (permissions) and how much they see (their own, their team's, their region's or everything). Teams and regions are on the **Teams** tab.
+
+## activity | Activity logs | activity log, audit, who changed, who signed in, history of changes | audit.view
+
+- **Activity logs** (under Users and roles) lists who did what and when: sign-ins, changes to leads, users, roles and settings.
+
+## ai-settings | AI assistant settings and costs | ai settings, whatsapp ai, auto reply, ai cost, credit, orbi settings | ai.manage
+
+- **Developer → AI assistant** sets the WhatsApp AI per brand (Off, Suggest or Auto-reply), its instructions and limits, and Orbi (switch, daily questions, and which roles can use it).
+- **Usage & credit** shows what the AI costs and the estimated credit left.
+
+## fresh-start | Fresh start | fresh start, hide old leads, clean start | lead.fresh_start
+
+- **Developer → Fresh start** hides older leads from sales staff: from then on they see only new leads and old customers who come back. Admin, Super Admin and Developer still see everything. It can be undone on the same page, and it can send everyone the welcome email.
