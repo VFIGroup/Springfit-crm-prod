@@ -13,7 +13,7 @@ the corrected question as a new one). See docs/help.md.
 
 ## Why can't I see some leads? | lead.view
 
-You see the leads your role allows: your own if you are a sales executive, your team's or region's if you lead one. Since the fresh start, sales staff only see leads that came in after it, plus older customers who enquired again. Ask your manager if a lead you need is missing.
+You see the leads your role allows: your own if you are a sales executive, your team's or region's if you lead one. Since the fresh start, older leads are in History: you see leads that came in after it, plus older customers who enquired again or were given to you. Ask your manager if a lead you need is missing.
 
 ## How do I find a lead? | lead.view
 

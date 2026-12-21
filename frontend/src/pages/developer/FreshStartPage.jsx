@@ -41,7 +41,8 @@ export function FreshStartPage() {
   const toast = useToast()
   const data = status.data
   const started = Boolean(data?.startedAt)
-  const aside = data?.setAside
+  const preview = data?.preview
+  const moved = data?.moved
 
   const [sendWelcome, setSendWelcome] = useState(can(P.WELCOME_SEND))
 
@@ -49,9 +50,9 @@ export function FreshStartPage() {
     const done = await confirm({
       title: 'Start fresh now?',
       body:
-        `From this moment, sales staff stop seeing ${number.format(aside.total)} older leads (${number.format(aside.open)} still open). ` +
-        'They only see leads that arrive from now on, and old customers who enquire again. Admin, Super Admin and ' +
-        'Developer still see everything. Nothing is deleted, and you can undo it here.' +
+        `All ${number.format(preview.total)} leads in the CRM (${number.format(preview.open)} still open) move to History. ` +
+        'Every list, queue and the dashboard start empty; new leads, and old customers who enquire again, show as usual. ' +
+        'Nothing is deleted: Admin, Super Admin and Developer can still open them under History, and you can undo it here.' +
         (sendWelcome ? ' Everyone who hasn’t had it also gets the welcome email.' : ''),
       confirmLabel: 'Start fresh',
       tone: 'danger',
@@ -62,20 +63,20 @@ export function FreshStartPage() {
       toast.success(
         'Fresh start is on',
         welcome?.total
-          ? `Everyone’s screens have reloaded. The welcome email is going to ${welcome.total} people.`
-          : 'Everyone’s open screens have reloaded their leads.',
+          ? `All leads are in History and everyone’s screens have reloaded. The welcome email is going to ${welcome.total} people.`
+          : 'All leads are in History and everyone’s open screens have reloaded.',
       )
     }
   }
 
   async function undo() {
     const done = await confirm({
-      title: 'Show every lead to everyone again?',
-      body: 'Sales staff will see their older leads again, as before the fresh start.',
+      title: 'Bring every lead back from History?',
+      body: 'The leads the fresh start moved to History go back to the working lists, and sales staff see their older leads again. Leads that were History imports before stay in History.',
       confirmLabel: 'Undo fresh start',
       action: () => setFreshStart.mutateAsync({ on: false }),
     })
-    if (done) toast.success('Fresh start undone', 'Everyone sees every lead again.')
+    if (done) toast.success('Fresh start undone', 'The leads are back in the working lists.')
   }
 
   return (
@@ -90,30 +91,38 @@ export function FreshStartPage() {
 
       <Card className="gap-5">
         <CardHeader
-          title={started ? 'Leads set aside from sales staff' : 'What a fresh start sets aside'}
+          title={started ? 'Leads moved to History' : 'What a fresh start does'}
           subtitle={
             started
-              ? `Started ${formatDateTime(data.startedAt)}${data.startedBy ? ` by ${data.startedBy.name}` : ''}. ${number.format(data.setAsideAtStart)} leads were set aside then; the number drops as old customers come back.`
-              : 'If you press it now, these leads stop showing for sales staff. Counts update every 30 seconds.'
+              ? `Started ${formatDateTime(data.startedAt)}${data.startedBy ? ` by ${data.startedBy.name}` : ''}. ${number.format(data.movedAtStart)} leads moved to History then; old customers who come back leave History by themselves.`
+              : 'If you press it now, all these leads move to History. Counts update every 30 seconds.'
           }
         />
         {status.isPending ? (
           <Skeleton className="h-24 w-full rounded-control" />
+        ) : started ? (
+          moved && (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Count label="Moved to History" value={moved.total} />
+              <Count label="Still in History" value={moved.stillInHistory} />
+              <Count label="Came back" value={moved.back} hint="Enquired again, or given to someone" />
+            </div>
+          )
         ) : (
-          aside && (
+          preview && (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Count label="Leads set aside" value={aside.total} hint="All older leads (not History imports)" />
-              <Count label="Still open" value={aside.open} hint={`${number.format(aside.withOwner)} with ${number.format(aside.owners)} people`} />
-              <Count label="Waiting for an owner" value={aside.waiting} hint="Distribution leaves these alone" />
-              <Count label="History imports" value={aside.history} hint="Already out of the working lists" />
+              <Count label="Leads that move to History" value={preview.total} hint="Every lead in the working lists" />
+              <Count label="Still open" value={preview.open} hint={`${number.format(preview.withOwner)} with ${number.format(preview.owners)} people`} />
+              <Count label="Waiting for an owner" value={preview.waiting} />
+              <Count label="Already in History" value={preview.history} hint="Imports from before the CRM" />
             </div>
           )
         )}
         <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[0.84375rem] text-ink-2">
-          <li>Sales staff see only leads that arrive after it, and older leads that come back: the customer enquires or writes on WhatsApp again, or someone gives the lead to them.</li>
-          <li>Admin, Super Admin and Developer keep seeing every lead (the role permission “See leads from before the fresh start”).</li>
-          <li>Distribution and the IVR desk don’t give out older leads, and older leads don’t count towards anyone’s open-lead limit.</li>
-          <li>Nothing is changed or deleted. Undo shows every lead to everyone again.</li>
+          <li>Every lead moves to History: the Leads tabs, follow-ups, the IVR desk, Distribution and the dashboard start empty.</li>
+          <li>New leads come in as usual. An old lead leaves History by itself when the customer enquires or writes on WhatsApp again, or when someone gives it to a person.</li>
+          <li>Admin, Super Admin and Developer can still open every old lead under History; sales staff don’t see them (the role permission “See leads from before the fresh start”).</li>
+          <li>Nothing is deleted. Undo brings every moved lead back to the working lists.</li>
         </ul>
       </Card>
 
@@ -133,7 +142,7 @@ export function FreshStartPage() {
             </Button>
           ) : (
             <div className="flex flex-wrap items-center gap-4">
-              <Button onClick={start} disabled={!aside}>
+              <Button onClick={start} disabled={!preview}>
                 Start fresh now
               </Button>
               {can(P.WELCOME_SEND) && (

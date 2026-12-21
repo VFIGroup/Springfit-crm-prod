@@ -254,45 +254,64 @@ describe('Fresh start', () => {
     assert.equal((await ownerA.api.post('/leads/fresh-start')).status, 403);
   });
 
-  it('hides older leads from sales staff (not from Admin), brings an old customer back when they enquire, and can be undone', async () => {
+  it('moves every lead to History, brings an old customer back when they enquire, and can be undone', async () => {
     const oldPhone = nextPhone();
     const old = await ingest({ phone: oldPhone, name: 'Old Lead' });
     await giveTo(old.id, ownerA.user);
-    // Make it look older than the fresh start.
+    const other = await ingest({ name: 'Other Old Lead' });
+    // Make them look older than the fresh start.
     const longAgo = new Date(Date.now() - 86_400_000);
-    await Lead.updateOne(
-      { _id: old.id },
+    await Lead.updateMany(
+      { _id: { $in: [old.id, other.id] } },
       { $set: { lastEnquiryAt: longAgo, assignedAt: longAgo, receivedAt: longAgo } },
     );
+    const imported = await ingest({ name: 'Imported Long Ago' });
+    await Lead.updateOne({ _id: imported.id }, { $set: { isHistory: true } });
 
     const preview = await developer.api.get('/leads/fresh-start');
     assert.equal(preview.status, 200);
     assert.equal(preview.body.data.startedAt, null);
-    assert.ok(preview.body.data.setAside.total > 0);
+    const working = await Lead.countDocuments({ isHistory: { $ne: true } });
+    assert.equal(preview.body.data.preview.total, working);
+    assert.ok(preview.body.data.preview.history >= 1);
 
     const started = await developer.api.post('/leads/fresh-start');
     assert.equal(started.status, 200, JSON.stringify(started.body));
     assert.ok(started.body.data.startedAt);
+    assert.equal(started.body.data.movedAtStart, working);
+    // Every lead is in History now; the import was already there and isn't tagged.
+    assert.equal(await Lead.countDocuments({ isHistory: { $ne: true } }), 0);
+    assert.equal((await Lead.findById(imported.id).lean()).freshStartMovedAt, null);
 
-    const mine = async (who) => (await who.api.get('/leads?view=all')).body.data.leads.map((lead) => lead.id);
-    assert.ok(!(await mine(ownerA)).includes(old.id));
+    const list = async (who, view = 'all') =>
+      (await who.api.get(`/leads?view=${view}`)).body.data.leads.map((lead) => lead.id);
+    assert.ok(!(await list(ownerA)).includes(old.id));
     assert.equal((await ownerA.api.get(`/leads/${old.id}`)).status, 404);
-    assert.ok((await mine(admin)).includes(old.id));
+    // Admin finds them under History, not in the working lists.
+    assert.ok(!(await list(admin)).includes(old.id));
+    assert.ok((await list(admin, 'history')).includes(old.id));
 
     const fresh = await ingest({ name: 'After Start' });
     await giveTo(fresh.id, ownerA.user);
-    assert.ok((await mine(ownerA)).includes(fresh.id));
+    assert.ok((await list(ownerA)).includes(fresh.id));
 
-    // The old customer enquires again: the lead is theirs to work again.
+    // The old customer enquires again: out of History, theirs to work again.
     await ingest({ phone: oldPhone });
-    assert.ok((await mine(ownerA)).includes(old.id));
+    assert.equal((await Lead.findById(old.id).lean()).isHistory, false);
+    assert.ok((await list(ownerA)).includes(old.id));
 
-    const counts = await developer.api.get('/leads/fresh-start');
-    assert.ok(counts.body.data.setAside.total < counts.body.data.setAsideAtStart);
+    const counts = (await developer.api.get('/leads/fresh-start')).body.data;
+    assert.equal(counts.moved.total, working);
+    assert.equal(counts.moved.back, 1);
+    assert.equal(counts.moved.stillInHistory, working - 1);
 
+    // Undo brings back what it moved; the import stays in History.
     const undone = await developer.api.delete('/leads/fresh-start');
     assert.equal(undone.status, 200);
     assert.equal(undone.body.data.startedAt, null);
+    assert.equal((await Lead.findById(other.id).lean()).isHistory, false);
+    assert.equal((await Lead.findById(imported.id).lean()).isHistory, true);
+    assert.equal(await Lead.countDocuments({ freshStartMovedAt: { $ne: null } }), 0);
     await refreshFreshStart();
   });
 });

@@ -147,7 +147,7 @@ what. Update it when a screen changes (docs/orbi.md).
 
 ## fresh-start | Fresh start | fresh start, hide old leads, clean start | lead.fresh_start
 
-- **Developer → Fresh start** hides older leads from sales staff: from then on they see only new leads and old customers who come back. Admin, Super Admin and Developer still see everything. It can be undone on the same page, and it can send everyone the welcome email.
+- **Developer → Fresh start** gives the CRM a clean start: every lead moves to History, so the working lists, queues and the dashboard start empty. Old leads come back by themselves when the customer enquires again or someone gives the lead to a person. Admin, Super Admin and Developer can still open them under Leads → History. Nothing is deleted; Undo on the same page moves them back, and it can send everyone the welcome email.
 
 ## help-content | Feedback, FAQs and What's new | feedback inbox, edit faq, add question, whats new, post a note, help bot questions, help contact | feedback.manage
 

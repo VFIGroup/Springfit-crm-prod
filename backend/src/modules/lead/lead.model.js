@@ -151,6 +151,8 @@ const leadSchema = new mongoose.Schema(
     // out of the working views, queues and waiting alerts, and only shown in the History view.
     // A lead leaves History when the person enquires again or it is given to a person.
     isHistory: { type: Boolean, default: false },
+    // Moved to History by Developer → Fresh start (so Undo can bring exactly these back).
+    freshStartMovedAt: { type: Date, default: null },
 
     createdBy: { type: ObjectId, ref: 'User', default: null },
     lastActivityAt: { type: Date, default: null },

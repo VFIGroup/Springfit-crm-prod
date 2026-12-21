@@ -1,7 +1,7 @@
 # Leads: duplicates, returning customers and the fresh start
 
 How the CRM handles the same person enquiring more than once, staff who leave, and the
-**fresh start** that hides older leads from sales staff. The rest of the Leads tab (statuses,
+**fresh start** that moves every lead to History for a clean start. The rest of the Leads tab (statuses,
 follow-ups, transfers, distribution) is described in the code and in `docs/dashboard.md`.
 
 Every source (Meta, Google, website, IVR, WhatsApp, added by hand) goes through one function,
@@ -76,8 +76,17 @@ old owner's name, as a record.
 
 ## Fresh start
 
-**Developer → Fresh start** (`lead.fresh_start`, the Developer role only) sets a start time. From then
-on:
+**Developer → Fresh start** (`lead.fresh_start`, the Developer role only) gives the CRM a clean start.
+Pressing it:
+
+- **Moves every lead to History** (`isHistory: true`, tagged `freshStartMovedAt`). History leads are
+  out of every working list, queue, Distribution, the IVR desk and the dashboard, so they all start
+  empty. They stay in the Leads → History view for managers and admins. Nothing is deleted.
+- **A lead leaves History by itself** when the customer enquires or writes on WhatsApp again, or when
+  someone gives it to a person (the normal History rules).
+- Leads that were already History imports are left as they were (not tagged).
+
+It also sets a start time. From then on:
 
 - **Sales staff only see "fresh" leads**: a lead counts as fresh if, after the start time, it was
   received or enquired again (`lastEnquiryAt`), given to someone (`assignedAt`), handed over from the
@@ -87,9 +96,12 @@ on:
   `lead.old.view` ("See leads from before the fresh start"). It can be given to other roles in Roles.
 - **Distribution, the IVR desk, open-lead limits and follow-up reminders ignore older leads**, so
   people's old open leads don't count against their limit and aren't handed out again.
-- **Nothing is changed or deleted.** **Undo** on the same page shows every lead to everyone again.
-- The page shows, before you press it, how many leads it sets aside (all, open, waiting for an owner,
-  with how many people) and how many staff are in the CRM right now. Pressing it tells every open
+- **Undo** on the same page brings every lead it moved (and still in History) back to the working
+  lists, clears the tags and shows every lead to everyone again. History imports stay in History.
+- The page shows, before you press it, how many leads move to History (all, open, waiting for an
+  owner, with how many people, and how many are already History imports) and how many staff are in
+  the CRM right now. After, it shows how many moved, how many are still in History and how many came
+  back. Pressing it tells every open
   screen to reload its leads (`leads_reset` on the notification stream).
 - All of it goes through the central lead filters (`leadScopeFilter` and `leadAccessFilter` in
   `lead.access.js`), so the Leads tab, dashboard, teams, profile, Orbi, WhatsApp inbox, export and
@@ -100,7 +112,7 @@ on:
   starting also sends each active person their welcome email once (`docs/help.md`). The answer
   includes `welcome: { total }`.
 - `GET / POST / DELETE /leads/fresh-start` (`POST` takes `{ sendWelcome? }`). Starting and undoing are in Activity logs ("Changed the
-  leads fresh start").
+  leads fresh start"), with how many leads moved to History or came back.
 
 ## Changes
 
@@ -109,3 +121,5 @@ on:
   12 hours); same-email leads are flagged and sent to the owner; Same person list and Merge on the
   lead; open leads of a deactivated account go back to the queue; Developer → Fresh start.
 - **2026-12-21**: Fresh start can send everyone the welcome email (checkbox, `sendWelcome`).
+- **2026-12-21**: Fresh start moves every lead to History (Undo moves them back), so every list,
+  queue and the dashboard start empty.
