@@ -722,8 +722,8 @@ function crmHelp(actor, input) {
 
 // ---- help_faq ---------------------------------------------------------------------------------
 
-function helpFaq(actor, input) {
-  const found = searchFaq(actor, input.question);
+async function helpFaq(actor, input) {
+  const found = await searchFaq(actor, input.question);
   if (found.length === 0) return { forModel: 'No FAQ matches.', blocks: [] };
   return {
     forModel: found.map((entry) => `Q: ${entry.question}\nA: ${entry.answer}`).join('\n\n'),

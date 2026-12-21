@@ -60,7 +60,7 @@ const MEDIA_LABELS = {
 };
 
 /** A stored message as the model sees it. */
-function messageText(message) {
+export function messageText(message) {
   if (message.type === 'location' && message.location) {
     return `[Shared a location: ${[message.location.name, message.location.address].filter(Boolean).join(', ') || 'pin on map'}]`;
   }

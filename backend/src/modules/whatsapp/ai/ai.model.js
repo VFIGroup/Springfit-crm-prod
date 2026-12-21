@@ -67,7 +67,8 @@ export const WhatsAppAiSettings = mongoose.model('WhatsAppAiSettings', aiSetting
 const aiRunSchema = new mongoose.Schema(
   {
     // orbi: a question to Orbi, the CRM helper (modules/orbi). Only its cost is kept: no text.
-    kind: { type: String, enum: ['auto', 'suggest', 'test', 'orbi'], required: true },
+    // summary: the one-line summary shown when someone takes a chat over from the AI.
+    kind: { type: String, enum: ['auto', 'suggest', 'test', 'orbi', 'summary'], required: true },
     brand: {
       type: String,
       enum: [...LEAD_BRAND_KEYS, null],
@@ -107,6 +108,18 @@ const aiRunSchema = new mongoose.Schema(
     durationMs: { type: Number, default: 0 },
     error: { type: String, maxlength: 500, default: null },
     by: { type: ObjectId, ref: 'User', default: null },
+    // A question to the Help page's bot (Orbi in help mode): whether it sent them to a person, and
+    // their 👍 / 👎. Still no text: a question is only kept if they send it (HelpQuestion).
+    helpBot: {
+      type: new mongoose.Schema(
+        {
+          needPerson: { type: Boolean, default: false },
+          rating: { type: String, enum: ['up', 'down', null], default: null },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
   },
   { timestamps: true },
 );

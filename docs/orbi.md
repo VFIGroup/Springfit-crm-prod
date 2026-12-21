@@ -48,7 +48,7 @@ Everyone who is signed in, unless the Developer switched Orbi off for their role
 | `find_people` | Active colleagues by name, team name, or brand (that brand's teams), up to 30. |
 | `draft_message` | Finds one recipient (an exact name wins; if several match, a list to choose from and the AI asks). Returns a draft. Never sends. |
 | `crm_help` | One or two sections of `orbi-help.md` that the person may see. |
-| `help_faq` | Up to 4 matching questions and answers from `help/help-faq.md`, filtered by permission. |
+| `help_faq` | Up to 4 matching questions and answers from the Help page's FAQs (database, edited in Developer → Help content), filtered by permission. |
 | `this_lead` | Only when a lead is open on screen (`?lead=` or `?chat=`, sent as `leadId`) and the person can see it: status, owner, enquiry and the last 8 activities, with emails and phone numbers removed. For "summarise this lead" or "what should I say on the call". |
 
 **Lead filters** are shared by the lead tools: `range` (today, yesterday, 7d, 30d, 90d, this_month, last_month, all), or `from`/`to` days; `brand`, `source`, `status` (lists); `view` (mine, unassigned, fresh, followups, future, reenquired); `owner` (a name or "me"); `team` (a name). A name that matches several people or teams comes back as a question.
@@ -129,4 +129,5 @@ Morning briefing, logging a call or changing a status by voice (confirmed on scr
 
 - 2026-12-19: Orbi added: floating button and window, lead counts and charts, lists, my day, people, message drafts (sent only by the person), CRM help, voice in and out, Developer switch and daily limit, cost on Usage and credit.
 - 2026-12-19: New look: a sparkle logo in coral, pink and violet; a frosted-glass window, button and cards with soft drifting colour glows.
+- 2026-12-21: Help-mode runs record `helpBot` (`needPerson`, 👍 / 👎) and `/orbi/ask` returns `runId` in help mode (see `docs/help.md`). `help_faq` reads the FAQs from the database.
 - 2026-12-21: Orbi per role ("Who can use Orbi"); privacy rules; help topics, FAQs and pages filtered by permission; "Management" for admin role names; `this_lead` for the lead on screen; `help_faq`; help mode for the Help page's bot.

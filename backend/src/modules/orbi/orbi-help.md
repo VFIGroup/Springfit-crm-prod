@@ -64,7 +64,7 @@ what. Update it when a screen changes (docs/orbi.md).
 - Open a lead and use its **WhatsApp** section, or **WhatsApp** in the menu for all your chats.
 - You can send free text and files only within 24 hours of the customer's last message. After that, only an approved template can be sent.
 - Reading the chat needs permission to view the lead; replying needs permission to update it.
-- When a brand's AI assistant answers chats by itself, the chat shows "AI is chatting with this customer". Press **Take over** to reply yourself: the AI steps back. If the customer is then left waiting (15 minutes by default), the AI answers so they aren't ignored, and you get a notification.
+- When a brand's AI assistant answers chats by itself, the chat shows "AI is chatting with this customer". Press **Take over** to reply yourself: the AI steps back and writes a one-line summary of the chat above the message box (**Summarise chat** gets one later). If the customer is then left waiting (15 minutes by default), the AI answers so they aren't ignored, and you get a notification.
 
 ## messages | Messages (staff chat) | message colleague, chat, group, send message, staff chat
 
@@ -121,7 +121,8 @@ what. Update it when a screen changes (docs/orbi.md).
 
 - **Help** in the left menu has answers to common questions (search them), a help bot for "how do I…" questions, and **Send feedback**.
 - **Send feedback** sends a suggestion, an improvement idea or a problem straight to the developer, with an optional screenshot. **My feedback** shows what you sent and the developer's reply.
-- Still stuck? Press **Message the developer** on the Help page: it opens a chat with the developer in Messages.
+- Still stuck? Press **Message the developer** on the Help page: it opens a chat with the developer in Messages. When the help bot can't answer, **Send this question to the developer** sends the question so it can be added to the FAQs.
+- **What's new** on the Help page lists recent changes; Help in the left menu shows "new" when there is something. **Take the tour** shows the main parts of the CRM again.
 
 ## distribution | Distribution (sharing out new leads) | distribution, auto assign, round robin, open lead limit, office hours | lead.distribution.manage
 
@@ -147,3 +148,8 @@ what. Update it when a screen changes (docs/orbi.md).
 ## fresh-start | Fresh start | fresh start, hide old leads, clean start | lead.fresh_start
 
 - **Developer → Fresh start** hides older leads from sales staff: from then on they see only new leads and old customers who come back. Admin, Super Admin and Developer still see everything. It can be undone on the same page, and it can send everyone the welcome email.
+
+## help-content | Feedback, FAQs and What's new | feedback inbox, edit faq, add question, whats new, post a note, help bot questions, help contact | feedback.manage
+
+- **Developer → Feedback** lists what staff sent from the Help page: set a status (New, Seen, Planned, Done, Not now) and reply; they see it under My feedback. The top of the page chooses who "Message the developer" opens a chat with.
+- **Developer → Help content** has three tabs. **Questions and answers**: add, edit, hide or move FAQs, and choose who sees each one. **What's new**: **Post a note** after an update; everyone it's for sees "new" on Help. **Help bot**: how many questions it answered or couldn't, 👍 / 👎, and the questions people sent; **Add to FAQ** turns one into a question.

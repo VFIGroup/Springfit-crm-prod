@@ -46,6 +46,7 @@ export const CRM_PAGES = Object.freeze([
   { label: 'Fresh start', path: '/developer/fresh-start', permissions: ['lead.fresh_start'] },
   { label: 'Welcome email', path: '/developer/welcome-email', permissions: ['welcome.send'] },
   { label: 'Feedback', path: '/developer/feedback', permissions: ['feedback.manage'] },
+  { label: 'Help content', path: '/developer/help-content', permissions: ['feedback.manage'] },
   {
     label: 'Users and roles',
     path: '/admin',

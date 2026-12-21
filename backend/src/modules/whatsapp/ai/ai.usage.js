@@ -21,6 +21,7 @@ const PURPOSES = {
   suggest: 'Suggested replies (staff)',
   test: 'Tests (Test & compare)',
   orbi: 'Orbi (CRM helper)',
+  summary: 'Take-over summaries',
 };
 
 /** The sums every group reports. */

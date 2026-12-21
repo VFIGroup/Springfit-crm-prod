@@ -358,6 +358,50 @@ describe('WhatsApp AI assistant', () => {
     assert.equal((await aiMessages(leadId)).length, 1);
   });
 
+  it('writes a one-line summary after Take over, once per new message, as a summary run', async () => {
+    await turnOn([{ brand: 'springfit', mode: 'auto' }]);
+    const from = nextPhone();
+    const leadId = await chat({ from, text: 'Price of king size ortho mattress? I am in 560001' });
+    await owner.api.post(`/whatsapp/leads/${leadId}/ai/take-over`).expect(200);
+
+    // Someone who can't see the lead can't ask for its summary.
+    await exec.api.post(`/whatsapp/leads/${leadId}/ai/summary`).expect(404);
+
+    calls = [];
+    claudeScript.push(claudeText('Wants a king size ortho mattress, pincode 560001, asked the price.'));
+    let res = await owner.api.post(`/whatsapp/leads/${leadId}/ai/summary`).expect(200);
+    assert.equal(
+      res.body.data.summary.text,
+      'Wants a king size ortho mattress, pincode 560001, asked the price.',
+    );
+    const request = calls.find((entry) => entry.host === 'api.anthropic.com').body;
+    assert.match(JSON.stringify(request.system), /one-line brief/);
+    assert.match(request.messages[0].content, /Customer: Price of king size ortho mattress/);
+    assert.equal(request.tools, undefined, 'no tools: it can only write the summary');
+
+    // Kept (encrypted) on the chat and shown with it; the run is recorded with its cost.
+    const conversation = await conversationOf(leadId);
+    assert.ok(conversation.ai.summaryEnc && !/560001/.test(conversation.ai.summaryEnc));
+    res = await owner.api.get(`/whatsapp/leads/${leadId}`).expect(200);
+    assert.match(res.body.data.chat.ai.summary.text, /king size/);
+    const run = await WhatsAppAiRun.findOne({ kind: 'summary' }).lean();
+    assert.equal(run.brand, 'springfit');
+    assert.equal(String(run.by), String(owner.user._id));
+    assert.ok(run.costUsd > 0);
+
+    // Asking again with no new message reuses it (no second AI call).
+    calls = [];
+    await owner.api.post(`/whatsapp/leads/${leadId}/ai/summary`).expect(200);
+    assert.equal(calls.filter((entry) => entry.host === 'api.anthropic.com').length, 0);
+
+    // After a new message it's written again; "nothing useful yet" leaves no summary.
+    await chat({ from, text: 'hello?' });
+    claudeScript.push(claudeText('NOTHING'));
+    res = await owner.api.post(`/whatsapp/leads/${leadId}/ai/summary`).expect(200);
+    assert.equal(res.body.data.summary, null);
+    assert.equal(await WhatsAppAiRun.countDocuments({ kind: 'summary' }), 2);
+  });
+
   it('saves what it learns on the lead and hands a complaint over to the team', async () => {
     await turnOn([{ brand: 'springfit', mode: 'auto' }]);
     const leadId = await chat({ text: 'My mattress is sinking after 2 months, I am in Pune' });

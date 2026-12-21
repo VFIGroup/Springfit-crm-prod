@@ -1,7 +1,17 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useOpenDirectChat } from '../../api/chat'
-import { feedbackScreenshotLink, useHelpContact, useHelpFaq, useMyFeedback, useSendFeedback } from '../../api/help'
+import {
+  feedbackScreenshotLink,
+  useHelpContact,
+  useHelpFaq,
+  useMarkWhatsNewSeen,
+  useMyFeedback,
+  useRateBotAnswer,
+  useSendFeedback,
+  useShareBotQuestion,
+  useWhatsNew,
+} from '../../api/help'
 import { useOrbiAsk, useOrbiStatus } from '../../api/orbi'
 import { useAuth } from '../../auth/useAuth'
 import { PageHeader } from '../../components/PageHeader'
@@ -10,12 +20,15 @@ import {
   CloseIcon,
   HelpIcon,
   LightbulbIcon,
+  MapIcon,
   SearchIcon,
+  SparkleIcon,
   SendIcon,
   ThumbDownIcon,
   ThumbUpIcon,
 } from '../../components/icons'
 import { OrbiText } from '../../components/orbi/OrbiText'
+import { openTour } from '../../components/tour/tourEvents'
 import { useToast } from '../../components/toast/useToast'
 import { Button } from '../../components/ui/Button'
 import { Card, CardHeader } from '../../components/ui/Card'
@@ -26,7 +39,7 @@ import { Select } from '../../components/ui/Select'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { Textarea } from '../../components/ui/Textarea'
 import { cn } from '../../lib/cn'
-import { formatRelativeTime } from '../../lib/format'
+import { formatDate, formatRelativeTime } from '../../lib/format'
 import { focusRing } from '../../lib/styles'
 import { FEEDBACK_STATUS, FEEDBACK_TYPES } from './helpFormat'
 
@@ -143,6 +156,9 @@ const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${
 function HelpBot({ developer }) {
   const status = useOrbiStatus()
   const ask = useOrbiAsk()
+  const rateAnswer = useRateBotAnswer()
+  const shareQuestion = useShareBotQuestion()
+  const toast = useToast()
   const [messages, setMessages] = useState([])
   const [draft, setDraft] = useState('')
   const listRef = useRef(null)
@@ -165,16 +181,39 @@ function HelpBot({ developer }) {
         onSuccess: (data) =>
           setMessages((current) => [
             ...current,
-            { id: newId(), role: 'assistant', text: data.text, needPerson: Boolean(data.needPerson) },
+            {
+              id: newId(),
+              role: 'assistant',
+              text: data.text,
+              needPerson: Boolean(data.needPerson),
+              runId: data.runId ?? null,
+              question: text,
+            },
           ]),
         onError: (error) =>
-          setMessages((current) => [...current, { id: newId(), role: 'assistant', text: error.message, error: true, needPerson: true }]),
+          setMessages((current) => [
+            ...current,
+            { id: newId(), role: 'assistant', text: error.message, error: true, needPerson: true, question: text },
+          ]),
       },
     )
   }
 
-  const rate = (id, value) =>
-    setMessages((current) => current.map((message) => (message.id === id ? { ...message, rating: value } : message)))
+  const update = (id, changes) =>
+    setMessages((current) => current.map((message) => (message.id === id ? { ...message, ...changes } : message)))
+  const rate = (message, value) => {
+    update(message.id, { rating: value })
+    // Counted for the developer (no text is kept); a failure here isn't worth bothering anyone.
+    if (message.runId) rateAnswer.mutate({ runId: message.runId, value })
+  }
+  const share = (message) =>
+    shareQuestion.mutate(
+      { runId: message.runId, question: message.question, answer: message.error ? undefined : message.text },
+      {
+        onSuccess: () => update(message.id, { shared: true }),
+        onError: (error) => toast.error("Couldn't send it", error.message),
+      },
+    )
 
   if (status.data && !status.data.helpBot) {
     return (
@@ -224,10 +263,10 @@ function HelpBot({ developer }) {
                   ) : (
                     <>
                       <span className="mr-1">Did this help?</span>
-                      <button type="button" aria-label="Yes, it helped" className={cn('rounded-md p-1 hover:bg-page', focusRing)} onClick={() => rate(message.id, 'up')}>
+                      <button type="button" aria-label="Yes, it helped" className={cn('rounded-md p-1 hover:bg-page', focusRing)} onClick={() => rate(message, 'up')}>
                         <ThumbUpIcon size={15} />
                       </button>
-                      <button type="button" aria-label="No, it didn't help" className={cn('rounded-md p-1 hover:bg-page', focusRing)} onClick={() => rate(message.id, 'down')}>
+                      <button type="button" aria-label="No, it didn't help" className={cn('rounded-md p-1 hover:bg-page', focusRing)} onClick={() => rate(message, 'down')}>
                         <ThumbDownIcon size={15} />
                       </button>
                     </>
@@ -235,7 +274,23 @@ function HelpBot({ developer }) {
                 </div>
               )}
               {(message.needPerson || message.rating === 'down') && (
-                <MessageDeveloperButton developer={developer} variant="soft" size="sm" className="w-fit" />
+                <div className="flex flex-wrap items-center gap-2">
+                  <MessageDeveloperButton developer={developer} variant="soft" size="sm" className="w-fit" />
+                  {message.question &&
+                    (message.shared ? (
+                      <span className="text-[0.75rem] text-muted">Sent to the developer. Thank you!</span>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="w-fit"
+                        loading={shareQuestion.isPending && shareQuestion.variables?.question === message.question}
+                        onClick={() => share(message)}
+                      >
+                        Send this question to the developer
+                      </Button>
+                    ))}
+                </div>
               )}
             </div>
           ),
@@ -406,6 +461,58 @@ function MyFeedback() {
   )
 }
 
+// ---- What's new ------------------------------------------------------------------------------------
+
+const SHOWN_NOTES = 3
+
+function WhatsNewCard() {
+  const notes = useWhatsNew()
+  const [showAll, setShowAll] = useState(false)
+  // The notes that were new when the page opened keep their "New" tag for this visit.
+  const [newIds, setNewIds] = useState(null)
+  const items = notes.data?.items ?? []
+  if (notes.data && !newIds) setNewIds(new Set(items.filter((item) => item.isNew).map((item) => item.id)))
+  const unseen = notes.data?.unseen ?? 0
+  const { mutate: markSeen } = useMarkWhatsNewSeen()
+
+  // Opening Help clears the "new" count in the sidebar.
+  useEffect(() => {
+    if (unseen > 0) markSeen()
+  }, [unseen, markSeen])
+
+  if (notes.isPending || items.length === 0) return null
+  const shown = showAll ? items : items.slice(0, SHOWN_NOTES)
+  return (
+    <Card className="gap-3 px-5 py-5">
+      <CardHeader title="What’s new" subtitle="Recent changes to the CRM." />
+      <ul className="flex flex-col gap-3">
+        {shown.map((note) => (
+          <li key={note.id} className="flex flex-col gap-1 border-t border-line pt-3 first:border-t-0 first:pt-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <SparkleIcon size={14} className="flex-none text-accent-ink" />
+              <h3 className="text-[0.875rem] font-semibold text-ink">{note.title}</h3>
+              {newIds?.has(note.id) && (
+                <Pill tone="mint" size="sm">
+                  New
+                </Pill>
+              )}
+            </div>
+            <p className="text-[0.75rem] text-muted">{formatDate(note.publishedAt)}</p>
+            <div className="text-[0.8125rem] text-ink-2">
+              <OrbiText text={note.body} />
+            </div>
+          </li>
+        ))}
+      </ul>
+      {items.length > SHOWN_NOTES && (
+        <Button variant="ghost" size="sm" className="w-fit" onClick={() => setShowAll((value) => !value)}>
+          {showAll ? 'Show less' : `Show all ${items.length}`}
+        </Button>
+      )}
+    </Card>
+  )
+}
+
 // ---- Page -------------------------------------------------------------------------------------------
 
 export function HelpPage() {
@@ -427,6 +534,10 @@ export function HelpPage() {
         eyebrow="Answers, a help bot, and a direct line to the developer"
         actions={
           <>
+            <Button variant="ghost" className="gap-2" onClick={openTour}>
+              <MapIcon size={16} />
+              Take the tour
+            </Button>
             <Button variant="secondary" className="gap-2" onClick={() => feedbackRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
               <LightbulbIcon size={16} />
               Send feedback
@@ -441,6 +552,7 @@ export function HelpPage() {
           <Faqs />
         </div>
         <div className="flex flex-col gap-6 lg:col-span-2">
+          <WhatsNewCard />
           <HelpBot developer={developer} />
           {developer.person && !developer.isSelf && (
             <Card className="gap-3 px-5 py-5">

@@ -8,7 +8,7 @@ import { useDistributionStatus } from './distribution'
 import { useIvrSummary } from './ivr'
 import { useUnreadCount } from './notifications'
 import { useServiceCounts } from './service'
-import { useNewFeedbackCount } from './help'
+import { useHelpQuestionCount, useNewFeedbackCount, useWhatsNew } from './help'
 import { useWhatsAppSummary } from './whatsapp'
 
 const DISTRIBUTION_BADGE = { off: 'Off', dry_run: 'Dry run', live: 'Live' }
@@ -247,8 +247,12 @@ export function useNavCounts() {
   const messages = useChatUnread()
   const service = useServiceCounts({ enabled: can(P.SERVICE_WORK) || can(P.SERVICE_MANAGE) || can(P.CUSTOMER_MANAGE) })
   const feedback = useNewFeedbackCount({ enabled: can(P.FEEDBACK_MANAGE) })
+  const helpQuestions = useHelpQuestionCount({ enabled: can(P.FEEDBACK_MANAGE) })
+  const whatsNew = useWhatsNew()
   return {
     feedbackNew: feedback.data || undefined,
+    helpQuestionsNew: helpQuestions.data || undefined,
+    whatsNew: whatsNew.data?.unseen || undefined,
     myTickets: service.data?.tickets.mine || undefined,
     ticketQueue: service.data?.tickets.queue || undefined,
     // Item codes from online orders waiting for a product (Products -> Shopify items).

@@ -186,6 +186,13 @@ export const NAV_SECTIONS = [
         permissions: ['feedback.manage'],
         count: { key: 'feedbackNew', style: 'pill', suffix: 'new', tone: 'sky' },
       },
+      {
+        label: 'Help content',
+        path: '/developer/help-content',
+        icon: HelpIcon,
+        permissions: ['feedback.manage'],
+        count: { key: 'helpQuestionsNew', style: 'pill', suffix: 'new', tone: 'sky' },
+      },
     ],
   },
   {
@@ -208,7 +215,15 @@ export const NAV_SECTIONS = [
     // For everyone: FAQs, the help bot, feedback and a line to the developer.
     id: 'help',
     title: 'Support',
-    items: [{ label: 'Help', path: '/help', icon: HelpIcon }],
+    items: [
+      {
+        label: 'Help',
+        path: '/help',
+        icon: HelpIcon,
+        // New What's new notes since they last opened Help.
+        count: { key: 'whatsNew', style: 'pill', suffix: 'new', tone: 'mint' },
+      },
+    ],
   },
 ]
 

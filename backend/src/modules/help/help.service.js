@@ -12,7 +12,9 @@ import { User } from '#modules/user/user.model.js';
 import { fileLink, saveFile } from '#services/file-storage.js';
 import { hasPermission } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
-import { faqFor } from './help-content.js';
+import { WhatsAppAiRun } from '#modules/whatsapp/ai/ai.model.js';
+import { faqFor, whatsNewFor } from './help-content.js';
+import { HelpQuestion } from './help-content.model.js';
 import { FEEDBACK_LIMITS, FEEDBACK_STATUSES, FEEDBACK_TYPES, Feedback, HelpSettings } from './help.model.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -37,7 +39,81 @@ export const SCREENSHOT_TYPES = IMAGE_KINDS.map((kind) => kind.mime);
 
 // ---- FAQs and the help contact -----------------------------------------------------------------
 
-export const getFaq = (actor) => ({ groups: faqFor(actor) });
+export const getFaq = async (actor) => ({ groups: await faqFor(actor) });
+
+// ---- What's new and the first-login tour ----------------------------------------------------------
+
+async function seenFields(actor) {
+  const user = await User.findById(actor.id).select('whatsNewSeenAt createdAt').lean();
+  return { seenAt: user?.whatsNewSeenAt ?? null, createdAt: user?.createdAt ?? null };
+}
+
+/** The notes this person may see, and how many are new to them (the dot on Help). */
+export async function getWhatsNew(actor) {
+  return whatsNewFor(actor, await seenFields(actor));
+}
+
+export async function markWhatsNewSeen(actor, now = new Date()) {
+  await User.updateOne({ _id: actor.id }, { $set: { whatsNewSeenAt: now } });
+  return { seenAt: now };
+}
+
+/** Finished or skipped the tour: it doesn't open by itself again (Help can open it). */
+export async function finishTour(actor, now = new Date()) {
+  await User.updateOne({ _id: actor.id }, { $set: { tourDoneAt: now } });
+  return { tourDoneAt: now };
+}
+
+// ---- The help bot: 👍 / 👎 and questions sent to the developer -------------------------------------
+
+const BOT_QUESTIONS_PER_DAY = 20;
+
+/** The person's own help-bot run from the last day (their 👍 / 👎 and shared questions point at it). */
+async function ownBotRun(actor, runId, now) {
+  if (!runId) return null;
+  return WhatsAppAiRun.findOne({
+    _id: runId,
+    by: actor.id,
+    kind: 'orbi',
+    helpBot: { $exists: true, $ne: null },
+    createdAt: { $gte: new Date(now.getTime() - DAY_MS) },
+  });
+}
+
+export async function rateBotAnswer(actor, { runId, value }, now = new Date()) {
+  const run = await ownBotRun(actor, runId, now);
+  if (!run) throw ApiError.notFound('Answer not found');
+  run.helpBot.rating = value;
+  await run.save();
+  return { rating: value };
+}
+
+/** "Send this question to the developer": kept only because the person chose to send it. */
+export async function shareBotQuestion(actor, { runId, question, answer }, now = new Date()) {
+  const recent = await HelpQuestion.countDocuments({
+    user: actor.id,
+    createdAt: { $gte: new Date(now.getTime() - DAY_MS) },
+  });
+  if (recent >= BOT_QUESTIONS_PER_DAY) {
+    throw ApiError.tooManyRequests(`You can send ${BOT_QUESTIONS_PER_DAY} a day.`, {
+      code: 'HELP_QUESTION_LIMIT',
+    });
+  }
+  const run = await ownBotRun(actor, runId, now);
+  const reason = run?.helpBot?.needPerson
+    ? 'cant_help'
+    : run?.helpBot?.rating === 'down'
+      ? 'not_helpful'
+      : 'other';
+  const item = await HelpQuestion.create({
+    user: actor.id,
+    question,
+    answer: answer ?? '',
+    reason,
+    run: run?._id ?? null,
+  });
+  return { id: String(item._id) };
+}
 
 /** Active people whose role can manage feedback (the Developer). */
 async function feedbackManagers() {

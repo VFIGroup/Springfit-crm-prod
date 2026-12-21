@@ -267,6 +267,15 @@ export function useTakeOverChat(leadId) {
   })
 }
 
+/** The one-line summary after Take over (one cheap AI call; reused until a new message comes in). */
+export function useSummariseChat(leadId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post(`/whatsapp/leads/${leadId}/ai/summary`).then((res) => res.data.summary),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.whatsappChat(leadId) }),
+  })
+}
+
 /** 👍 / 👎 on an assistant message (0 clears). */
 export function useRateAiMessage(leadId) {
   const queryClient = useQueryClient()

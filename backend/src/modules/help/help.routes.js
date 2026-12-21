@@ -1,6 +1,8 @@
 /**
- * /help: the Help page for everyone (FAQs, the help contact, sending feedback) and the Developer's
- * feedback inbox (feedback.manage). The help bot itself is Orbi in help mode (POST /orbi/ask).
+ * /help: the Help page for everyone (FAQs, What's new, the help contact, sending feedback, the
+ * first-login tour, the help bot's 👍 / 👎) and the Developer's side (feedback.manage): the
+ * feedback inbox and Help content (FAQs, What's new, what the help bot couldn't answer).
+ * The help bot itself is Orbi in help mode (POST /orbi/ask).
  */
 import express, { Router } from 'express';
 import { z } from 'zod';
@@ -10,12 +12,29 @@ import { requirePermission } from '#middlewares/authorize.js';
 import { validate } from '#middlewares/validate.js';
 import { sendSuccess } from '#utils/api-response.js';
 import { idParams, objectId, paginationQuery } from '#utils/validation.js';
+import { BOT_QUESTION_STATUSES, HELP_CONTENT_LIMITS } from './help-content.model.js';
+import * as editor from './help-editor.service.js';
 import { FEEDBACK_LIMITS, FEEDBACK_STATUSES, FEEDBACK_TYPES } from './help.model.js';
 import * as help from './help.service.js';
 import * as welcome from './welcome.service.js';
 
 const TYPES = FEEDBACK_TYPES.map((item) => item.key);
 const STATUSES = FEEDBACK_STATUSES.map((item) => item.key);
+const QUESTION_STATUSES = BOT_QUESTION_STATUSES.map((item) => item.key);
+const L = HELP_CONTENT_LIMITS;
+const permissionsField = z.array(z.string().trim().min(1).max(60)).max(L.permissions);
+const faqFields = {
+  group: z.string().trim().min(1).max(40),
+  question: z.string().trim().min(3, 'Write the question').max(L.question),
+  answer: z.string().trim().min(3, 'Write the answer').max(L.answer),
+  permissions: permissionsField,
+};
+const noteFields = {
+  title: z.string().trim().min(3, 'Write a title').max(L.title),
+  body: z.string().trim().min(3, 'Write the note').max(L.body),
+  permissions: permissionsField,
+};
+const atLeastOne = (body) => Object.keys(body).length > 0;
 
 const schemas = {
   create: {
@@ -49,6 +68,57 @@ const schemas = {
   contact: { body: z.object({ userId: objectId('Person') }).strict() },
   preview: { query: z.object({ roleId: objectId('Role').optional() }) },
   welcomeSend: { body: z.object({ again: z.boolean().optional() }).strict() },
+  rating: {
+    body: z.object({ runId: objectId('Answer'), value: z.enum(['up', 'down']).nullable() }).strict(),
+  },
+  share: {
+    body: z
+      .object({
+        runId: objectId('Answer').optional(),
+        question: z.string().trim().min(2, 'Write the question').max(L.botQuestion),
+        answer: z.string().trim().max(L.botAnswer).optional(),
+      })
+      .strict(),
+  },
+  faqCreate: { body: z.object({ ...faqFields, permissions: permissionsField.default([]) }).strict() },
+  faqUpdate: {
+    params: idParams('Question id'),
+    body: z
+      .object({
+        group: faqFields.group.optional(),
+        question: faqFields.question.optional(),
+        answer: faqFields.answer.optional(),
+        permissions: permissionsField.optional(),
+        hidden: z.boolean().optional(),
+      })
+      .strict()
+      .refine(atLeastOne, 'Nothing to change'),
+  },
+  faqMove: {
+    params: idParams('Question id'),
+    body: z.object({ direction: z.enum(['up', 'down']) }).strict(),
+  },
+  noteCreate: { body: z.object({ ...noteFields, permissions: permissionsField.default([]) }).strict() },
+  noteUpdate: {
+    params: idParams('Note id'),
+    body: z
+      .object({
+        title: noteFields.title.optional(),
+        body: noteFields.body.optional(),
+        permissions: permissionsField.optional(),
+        hidden: z.boolean().optional(),
+      })
+      .strict()
+      .refine(atLeastOne, 'Nothing to change'),
+  },
+  botStats: { query: z.object({ days: z.coerce.number().int().min(1).max(365).default(30) }) },
+  questions: {
+    query: z.object({ ...paginationQuery, status: z.enum(QUESTION_STATUSES).optional() }),
+  },
+  questionUpdate: {
+    params: idParams('Question id'),
+    body: z.object({ status: z.enum(QUESTION_STATUSES) }).strict(),
+  },
 };
 
 const manage = requirePermission(PERMISSIONS.FEEDBACK_MANAGE);
@@ -60,7 +130,22 @@ router.use((_req, res, next) => {
   next();
 });
 
-router.get('/faq', (req, res) => sendSuccess(res, { data: help.getFaq(req.user) }));
+router.get('/faq', async (req, res) => sendSuccess(res, { data: await help.getFaq(req.user) }));
+router.get('/whats-new', async (req, res) => sendSuccess(res, { data: await help.getWhatsNew(req.user) }));
+router.post('/whats-new/seen', async (req, res) =>
+  sendSuccess(res, { data: await help.markWhatsNewSeen(req.user) }),
+);
+router.post('/tour/done', async (req, res) => sendSuccess(res, { data: await help.finishTour(req.user) }));
+router.post('/bot/rating', validate(schemas.rating), async (req, res) => {
+  sendSuccess(res, { data: await help.rateBotAnswer(req.user, req.body) });
+});
+router.post('/bot/questions', validate(schemas.share), async (req, res) => {
+  sendSuccess(res, {
+    statusCode: 201,
+    message: 'Sent. Thank you, it helps make the answers better.',
+    data: await help.shareBotQuestion(req.user, req.body),
+  });
+});
 router.get('/contact', async (_req, res) =>
   sendSuccess(res, { data: { contact: await help.helpContact() } }),
 );
@@ -100,6 +185,58 @@ router.patch('/feedback/:id', manage, validate(schemas.update), async (req, res)
   sendSuccess(res, {
     message: 'Saved',
     data: { feedback: await help.updateFeedback(req.user, req.params.id, req.body) },
+  });
+});
+
+// Developer → Help content: FAQs, What's new, the help bot's numbers and shared questions.
+router.get('/manage/faq', manage, async (_req, res) =>
+  sendSuccess(res, { data: await editor.listFaqAdmin() }),
+);
+router.post('/manage/faq', manage, validate(schemas.faqCreate), async (req, res) => {
+  sendSuccess(res, {
+    statusCode: 201,
+    message: 'Question added',
+    data: { item: await editor.createFaq(req.user, req.body) },
+  });
+});
+router.patch('/manage/faq/:id', manage, validate(schemas.faqUpdate), async (req, res) => {
+  sendSuccess(res, {
+    message: 'Saved',
+    data: { item: await editor.updateFaq(req.user, req.params.id, req.body) },
+  });
+});
+router.post('/manage/faq/:id/move', manage, validate(schemas.faqMove), async (req, res) => {
+  sendSuccess(res, { data: await editor.moveFaq(req.user, req.params.id, req.body.direction) });
+});
+router.get('/manage/whats-new', manage, async (_req, res) =>
+  sendSuccess(res, { data: await editor.listWhatsNewAdmin() }),
+);
+router.post('/manage/whats-new', manage, validate(schemas.noteCreate), async (req, res) => {
+  sendSuccess(res, {
+    statusCode: 201,
+    message: 'Posted',
+    data: { item: await editor.createWhatsNew(req.user, req.body) },
+  });
+});
+router.patch('/manage/whats-new/:id', manage, validate(schemas.noteUpdate), async (req, res) => {
+  sendSuccess(res, {
+    message: 'Saved',
+    data: { item: await editor.updateWhatsNew(req.user, req.params.id, req.body) },
+  });
+});
+router.get('/manage/bot', manage, validate(schemas.botStats), async (req, res) => {
+  sendSuccess(res, { data: await editor.botStats({ days: req.query.days }) });
+});
+router.get('/manage/questions', manage, validate(schemas.questions), async (req, res) => {
+  sendSuccess(res, { data: await editor.listBotQuestions(req.query) });
+});
+router.get('/manage/questions/count', manage, async (_req, res) => {
+  sendSuccess(res, { data: { new: await editor.newBotQuestionCount() } });
+});
+router.patch('/manage/questions/:id', manage, validate(schemas.questionUpdate), async (req, res) => {
+  sendSuccess(res, {
+    message: 'Saved',
+    data: { item: await editor.updateBotQuestion(req.params.id, req.body) },
   });
 });
 

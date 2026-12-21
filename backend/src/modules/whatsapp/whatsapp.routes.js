@@ -299,6 +299,9 @@ router.post('/leads/:leadId/ai/take-over', canWrite, validate(schemas.lead), asy
     data: { ai: await assistant.takeOverChat(req.user, req.params.leadId) },
   });
 });
+router.post('/leads/:leadId/ai/summary', canWrite, validate(schemas.lead), async (req, res) => {
+  sendSuccess(res, { data: await assistant.summariseChat(req.user, req.params.leadId) });
+});
 router.post('/messages/:messageId/rating', canWrite, validate(schemas.rate), async (req, res) => {
   sendSuccess(res, { data: await assistant.rateMessage(req.user, req.params.messageId, req.body.value) });
 });

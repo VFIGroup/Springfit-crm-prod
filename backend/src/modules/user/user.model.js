@@ -56,6 +56,9 @@ const userSchema = new mongoose.Schema(
     lastLoginAt: { type: Date },
     // When the welcome guide email was sent (help/welcome.service.js), so it goes once.
     welcomeGuideSentAt: { type: Date, default: null },
+    // The first-login tour (finished or skipped), and when they last opened What's new on Help.
+    tourDoneAt: { type: Date, default: null },
+    whatsNewSeenAt: { type: Date, default: null },
   },
   {
     timestamps: true,

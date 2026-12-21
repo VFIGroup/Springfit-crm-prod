@@ -113,6 +113,13 @@ to the first enabled one.
     records `taken_over`), and the lead's timeline gets "Took over the WhatsApp chat from the AI."
     The 15-minute step-in still works afterwards. The bar then reads "{name} took over from the AI.
     The AI steps in only if the customer waits 15 minutes."
+  - **Summary:** right after Take over, the AI writes one line above the message box: what the
+    customer wants, where they are, what they asked, anything promised (only facts from this
+    enquiry's messages, no phone numbers). It uses the brand's model at low effort with no tools,
+    recorded as a `summary` run (Usage and credit: "Take-over summaries"). It's kept encrypted on the
+    chat (`ai.summaryEnc`, `summaryAt`, `summaryForMessage`) and reused until a new message arrives;
+    "nothing useful yet" leaves none. **Summarise chat** asks for one later (e.g. someone else took
+    over).
   - It answers each customer message once (counted by `inboundSeq` / `ai.answeredSeq`, because
     WhatsApp's times are only to the second). It never answers messages older than 6 hours or from
     before the brand was switched on, and sends at most **N replies per chat per day** (default 15).
@@ -259,7 +266,9 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - `GET  /whatsapp/messages/:messageId/media`: a short-lived link to a message's file.
 - `POST /whatsapp/leads/:leadId/ai/suggest`: an AI suggestion for the chat (`lead.update`).
 - `POST /whatsapp/leads/:leadId/ai/take-over`: take the chat over from the AI (`lead.update`);
-  returns the chat's AI state (`personInChat`, `takenOverBy`, `waitMinutes`).
+  returns the chat's AI state (`personInChat`, `takenOverBy`, `waitMinutes`, `summary`).
+- `POST /whatsapp/leads/:leadId/ai/summary`: the one-line summary (`lead.update`) → `{ summary: { text,
+  at } | null }`. 409 `AI_NO_KEY` when the brand's model has no key.
 - `POST /whatsapp/messages/:messageId/rating` `{ value: 1 | -1 | 0 }`: rate an AI message.
 - `GET | PATCH /whatsapp/ai/settings`, `POST /whatsapp/ai/test`, `GET /whatsapp/ai/stats?days=`:
   `ai.manage` only (the Developer role).
@@ -349,3 +358,5 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - **2026-12-21**: **Take over** button on chats the AI is answering (works like a reply; the 15-minute
   step-in stays). Settings → Orbi gets "Who can use Orbi" per role (`orbiOffRoles`; see
   `docs/orbi.md`).
+- **2026-12-21**: A one-line AI summary after Take over (and **Summarise chat**), recorded as
+  `summary` runs.

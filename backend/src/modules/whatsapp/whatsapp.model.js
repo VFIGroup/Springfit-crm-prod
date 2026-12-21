@@ -44,6 +44,11 @@ const conversationSchema = new mongoose.Schema(
           takenOverAt: { type: Date, default: null },
           takenOverBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
           takenOverByName: { type: String, default: null },
+          // The short summary shown after Take over (encrypted: it can mention what they want and
+          // where they are), and the newest message it covers, so it's only rewritten after new ones.
+          summaryEnc: { type: String, default: null },
+          summaryAt: { type: Date, default: null },
+          summaryForMessage: { type: String, default: null },
           handedOverAt: { type: Date, default: null },
           lockedUntil: { type: Date, default: null },
           suggestionEnc: { type: String, default: null },

@@ -157,15 +157,15 @@ describe('Orbi privacy', () => {
     assert.doesNotMatch(toolOutputs[0], /Other Customer/);
   });
 
-  it('filters the FAQs by permission', () => {
-    const execAnswers = searchFaq(
+  it('filters the FAQs by permission', async () => {
+    const execAnswers = await searchFaq(
       { permissions: new Set(['lead.view', 'lead.update']) },
       'change lead status',
     );
     assert.ok(execAnswers.some((entry) => /status/i.test(entry.question)));
-    const fieldAnswers = searchFaq({ permissions: new Set(['visit.field']) }, 'change lead status');
+    const fieldAnswers = await searchFaq({ permissions: new Set(['visit.field']) }, 'change lead status');
     assert.ok(fieldAnswers.every((entry) => !/lead's status/i.test(entry.question)));
-    assert.ok(searchFaq({ permissions: new Set(['visit.field']) }, 'check in shop').length > 0);
+    assert.ok((await searchFaq({ permissions: new Set(['visit.field']) }, 'check in shop')).length > 0);
   });
 
   it('lets a Developer switch Orbi off for a role; the Help bot keeps working', async () => {

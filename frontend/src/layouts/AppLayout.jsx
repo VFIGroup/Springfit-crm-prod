@@ -6,6 +6,7 @@ import { IntegrationAlerts } from '../components/IntegrationAlerts'
 import { AppHeader } from '../components/AppHeader'
 import { MobileMenu } from '../components/MobileNav'
 import { OrbiLauncher } from '../components/orbi/OrbiLauncher'
+import { FirstLoginTour } from '../components/tour/FirstLoginTour'
 import { Sidebar } from '../components/Sidebar'
 import { useAppUpdate } from '../hooks/useAppUpdate'
 import { cn } from '../lib/cn'
@@ -112,6 +113,7 @@ export function AppLayout() {
 
       {/* Orbi, the helper: a floating button and its window, above every page (fixed, outside <main>). */}
       <OrbiLauncher />
+      <FirstLoginTour />
     </div>
   )
 }

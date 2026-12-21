@@ -6,6 +6,7 @@ import {
   useMarkChatRead,
   useRateAiMessage,
   useSuggestReply,
+  useSummariseChat,
   useTakeOverChat,
   useSendWhatsAppFile,
   useSendWhatsAppReaction,
@@ -683,6 +684,7 @@ function FileDialog({ leadId, file, onClose }) {
 function AiChatStrip({ leadId, ai, onTakenOver }) {
   const toast = useToast()
   const takeOver = useTakeOverChat(leadId)
+  const summarise = useSummariseChat(leadId)
   if (ai?.mode !== 'auto') return null
 
   async function press() {
@@ -691,16 +693,55 @@ function AiChatStrip({ leadId, ai, onTakenOver }) {
       onTakenOver()
     } catch (error) {
       toast.error("Couldn't take over", error.message)
+      return
     }
+    // A one-line summary so they can carry on without reading the whole chat (quietly skipped
+    // if the AI can't be reached).
+    if (ai.canSuggest) summarise.mutate()
   }
 
   if (ai.personInChat) {
     return (
-      <p className="flex items-center gap-1.5 px-1 text-[0.75rem] text-muted">
-        <SparkleIcon size={13} className="flex-none text-accent-ink" />
-        {ai.takenOverBy ? `${ai.takenOverBy} took over from the AI. ` : 'A person is in this chat. '}
-        The AI steps in only if the customer waits {ai.waitMinutes} minutes.
-      </p>
+      <div className="flex flex-col gap-1.5">
+        {ai.summary ? (
+          <p className="flex items-start gap-2 rounded-xl border border-line bg-page px-3 py-2 text-[0.8125rem] text-ink-2">
+            <SparkleIcon size={14} className="mt-0.5 flex-none text-accent-ink" />
+            <span>
+              <span className="font-semibold text-ink">Summary: </span>
+              {ai.summary.text}
+            </span>
+          </p>
+        ) : (
+          summarise.isPending && (
+            <p className="flex items-center gap-2 px-1 text-[0.75rem] text-muted" role="status">
+              <SparkleIcon size={13} className="flex-none animate-pulse text-accent-ink" />
+              Writing a short summary of the chat…
+            </p>
+          )
+        )}
+        <p className="flex flex-wrap items-center gap-x-1.5 px-1 text-[0.75rem] text-muted">
+          <SparkleIcon size={13} className="flex-none text-accent-ink" />
+          <span>
+            {ai.takenOverBy ? `${ai.takenOverBy} took over from the AI. ` : 'A person is in this chat. '}
+            The AI steps in only if the customer waits {ai.waitMinutes} minutes.
+          </span>
+          {!ai.summary && !summarise.isPending && ai.canSuggest && (
+            <button
+              type="button"
+              className={cn('rounded font-semibold text-accent-ink hover:underline', focusRing)}
+              onClick={() =>
+                summarise.mutate(undefined, {
+                  onSuccess: (summary) =>
+                    !summary && toast.info('Nothing to sum up yet', 'The chat has no details so far.'),
+                  onError: (error) => toast.error("Couldn't write a summary", error.message),
+                })
+              }
+            >
+              Summarise chat
+            </button>
+          )}
+        </p>
+      </div>
     )
   }
   return (

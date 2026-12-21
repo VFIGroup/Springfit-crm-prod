@@ -2,7 +2,11 @@
 Frequently asked questions, shown on the Help page and read by the help bot.
 "# group | Title" starts a group. "## Question | permissions" starts a question; the permissions are
 optional (a question with some shows only to people with ANY of them). The answer follows, in plain
-words, with button names exactly as on screen. Update it when a screen changes (docs/help.md).
+words, with button names exactly as on screen.
+This file is the starting set: a question here that the database doesn't have yet is added when the
+server reads the FAQs (after a deploy). Once added, the Developer edits it in Developer → Help content
+and the app keeps their version, so a later change here doesn't reach it: edit it in the app (or add
+the corrected question as a new one). See docs/help.md.
 -->
 
 # leads | Leads
@@ -52,6 +56,10 @@ WhatsApp only allows free messages within 24 hours of the customer's last messag
 ## What is "AI is chatting with this customer"? | lead.view
 
 Some brands have an AI assistant that answers new WhatsApp chats. Press **Take over** to reply yourself: the AI steps back. If the customer is then left waiting (15 minutes by default), the AI answers so they aren't ignored, and you get a notification.
+
+## What is the summary I see after Take over? | lead.view
+
+After you press **Take over**, the AI writes one line about the chat: what the customer wants, where they are, what they asked. It saves you reading the whole chat. If someone else took over, press **Summarise chat** to get it. It only uses what is in the chat, so check the details before you quote a price.
 
 ## What does the ✨ button in a WhatsApp chat do? | lead.update
 
@@ -127,4 +135,12 @@ On this page, press **Send feedback**. Choose Suggestion, Improvement, Problem o
 
 ## The help bot can't answer my question. Who do I ask? |
 
-Press **Message the developer** on this page. It opens a chat with the developer in Messages.
+Press **Message the developer** on this page. It opens a chat with the developer in Messages. Under the bot's answer you can also press **Send this question to the developer**, so the answer can be added here for everyone.
+
+## How do I see the tour again? |
+
+On this page, press **Take the tour**. It shows the main parts of the CRM for your role, one tip at a time.
+
+## Where do I see what changed in the CRM? |
+
+**What's new** on this page lists recent changes. When there is something new, Help in the left menu shows "new".

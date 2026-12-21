@@ -236,18 +236,22 @@ export async function ask(actor, { messages, page, mode = 'orbi', leadId }, now 
 
   const usage = result.usage ?? {};
   const costUsd = costOf(ORBI.model, usage);
-  await WhatsAppAiRun.create({
+  let text = result.text;
+  // The help bot couldn't answer: the screen offers "Message the developer".
+  const needPerson = help && (Boolean(text?.includes(NEED_PERSON)) || Boolean(result.refused) || !text);
+  const record = await WhatsAppAiRun.create({
     ...run,
     actions: used,
     usage,
     costUsd,
     replied: Boolean(result.text),
     durationMs: Date.now() - started,
-  }).catch((error) => logger.warn({ err: error }, 'orbi usage not recorded'));
+    ...(help && { helpBot: { needPerson } }),
+  }).catch((error) => {
+    logger.warn({ err: error }, 'orbi usage not recorded');
+    return null;
+  });
 
-  let text = result.text;
-  // The help bot couldn't answer: the screen offers "Message the developer".
-  const needPerson = help && (Boolean(text?.includes(NEED_PERSON)) || Boolean(result.refused) || !text);
   if (text) text = text.replaceAll(NEED_PERSON, '').trim();
   if (result.refused)
     text = help
@@ -260,7 +264,8 @@ export async function ask(actor, { messages, page, mode = 'orbi', leadId }, now 
   return {
     text,
     blocks,
-    ...(help && { needPerson }),
+    // runId: for the help bot's 👍 / 👎 and "Send this question to the developer".
+    ...(help && { needPerson, runId: record ? String(record._id) : null }),
     usage: {
       tokensIn: (usage.input ?? 0) + (usage.cachedInput ?? 0) + (usage.cacheWrite ?? 0),
       tokensOut: usage.output ?? 0,

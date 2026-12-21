@@ -120,6 +120,11 @@ export function AuthProvider({ children }) {
     return data.user
   }, [])
 
+  /** Updates fields of the signed-in user on this screen only (the server already saved them). */
+  const patchUser = useCallback((fields) => {
+    setSession((current) => (current.user ? { ...current, user: { ...current.user, ...fields } } : current))
+  }, [])
+
   /** Ends every session of this account (other phones and browsers too), then this one. */
   const logoutEverywhere = useCallback(async () => {
     await api.post('/auth/logout-all')
@@ -145,8 +150,9 @@ export function AuthProvider({ children }) {
       logoutEverywhere,
       changePassword,
       updateProfile,
+      patchUser,
     }),
-    [session, login, loginWithCode, logout, logoutEverywhere, changePassword, updateProfile],
+    [session, login, loginWithCode, logout, logoutEverywhere, changePassword, updateProfile, patchUser],
   )
 
   return <AuthContext value={value}>{children}</AuthContext>
