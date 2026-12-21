@@ -17,13 +17,14 @@ import { PhotoImage } from './PhotoImage'
 import { ScheduleVisitDialog } from './ScheduleVisitDialog'
 import { VisitStatusPill } from './VisitBits'
 import { VisitDrawer } from './VisitDrawer'
-import { dayLabel, directionsUrl, hasLocation, telUrl, useVisitLookups } from './visitFormat'
+import { dayLabel, hasExactLocation, hasLocation, mapsUrl, telUrl, useVisitLookups } from './visitFormat'
 
 const LOCATION_SOURCE = {
   manual: 'Set in the office',
   field: 'Saved by the executive at the shop',
   check_in: 'Saved at the first check-in',
   import: 'From the import',
+  address: 'Rough spot from its PIN code area, often 1 to 3 km off. The first check-in saves the exact spot',
 }
 
 /** One dealer: contact, location, who visits it, and its visit history with feedback. */
@@ -89,8 +90,8 @@ function DealerDetails({ dealer }) {
           </a>
         )}
         {hasLocation(dealer) && (
-          <a href={directionsUrl(dealer)} target="_blank" rel="noreferrer" className={linkButton}>
-            <NavigationIcon size={14} /> Directions
+          <a href={mapsUrl(dealer)} target="_blank" rel="noreferrer" className={linkButton}>
+            <NavigationIcon size={14} /> {hasExactLocation(dealer) ? 'Directions' : 'Find on Google Maps'}
           </a>
         )}
       </div>

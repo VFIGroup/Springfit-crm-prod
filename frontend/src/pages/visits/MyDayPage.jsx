@@ -33,15 +33,14 @@ import { getPosition, useDayTracking, useWatchPosition } from './useLocation'
 import { CheckInDistance, NewStoreTag, ProgressRing, StopBubble, VisitStatusPill } from './VisitBits'
 import {
   clockTime,
-  directionsUrl,
   distanceM,
   elapsed,
-  formatDistance,
   formatMinutes,
   hasLocation,
   longDay,
   placeLine,
-  searchUrl,
+  mapsUrl,
+  shopDistance,
   showPurpose,
   telUrl,
   useVisitLookups,
@@ -384,7 +383,7 @@ function NextStop({ visit, number, position }) {
         </div>
         {away !== null && (
           <span className="flex flex-none flex-col items-end">
-            <span className="text-lg font-bold tabular-nums">{formatDistance(away)}</span>
+            <span className="text-lg font-bold tabular-nums">{shopDistance(away, visit.dealer)}</span>
             <span className="text-[0.6875rem] text-muted">away</span>
           </span>
         )}
@@ -394,7 +393,7 @@ function NextStop({ visit, number, position }) {
           <MapPinIcon size={18} /> Go to check-in
         </ButtonLink>
         <a
-          href={located ? directionsUrl(visit.dealer) : searchUrl(visit.dealer)}
+          href={mapsUrl(visit.dealer)}
           target="_blank"
           rel="noreferrer"
           aria-label="Directions in Google Maps"
@@ -460,7 +459,7 @@ function VisitRow({ visit, number, position }) {
         </div>
         <div className="flex flex-none flex-col items-end gap-1">
           {visit.status === 'planned' && away !== null ? (
-            <span className="text-[0.8125rem] font-semibold text-ink-2 tabular-nums">{formatDistance(away)}</span>
+            <span className="text-[0.8125rem] font-semibold text-ink-2 tabular-nums">{shopDistance(away, visit.dealer)}</span>
           ) : (
             <VisitStatusPill status={visit.status} />
           )}

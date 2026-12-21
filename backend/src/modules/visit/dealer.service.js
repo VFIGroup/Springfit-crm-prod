@@ -58,6 +58,7 @@ export function toDealerDTO(dealer) {
     lat: point?.lat ?? null,
     lng: point?.lng ?? null,
     locationSource: dealer.locationSource ?? null,
+    locationApprox: dealer.locationSource === LOCATION_SOURCES.ADDRESS,
     locationSetAt: dealer.locationSetAt ?? null,
     assignedTo: (dealer.assignedTo ?? []).map(personRef),
     team: personRef(dealer.team),

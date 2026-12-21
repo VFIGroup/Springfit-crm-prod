@@ -16,7 +16,7 @@
  * `syncSheet` always plans first. Nothing is written unless `apply` is true, and then only what the
  * plan shows.
  */
-import { DEALER_STATUSES, DEALER_TYPES } from '#constants/visits.js';
+import { DEALER_STATUSES, DEALER_TYPES, LOCATION_SOURCES } from '#constants/visits.js';
 import { LEAD_BRAND_KEYS } from '#constants/leads.js';
 import { normalizePhone } from '#utils/phone.js';
 import { Dealer, dealerCode, nextSequence } from './dealer.model.js';
@@ -375,7 +375,14 @@ export async function syncSheet({
       if (item.action === 'update') {
         const $set = { sheetSyncedAt: now };
         for (const change of item.changes) $set[change.field] = change.to;
-        operations.push({ updateOne: { filter: { _id: item.dealer._id }, update: { $set } } });
+        const update = { $set };
+        // A rough spot from the old address is now wrong: drop it, so `npm run dealer-locations`
+        // places the shop again. A real location (check-in, office, field) always stays.
+        const moved = item.changes.some((change) => ['pincode', 'address', 'city'].includes(change.field));
+        if (moved && item.dealer.locationSource === LOCATION_SOURCES.ADDRESS) {
+          update.$unset = { location: 1, locationSource: 1, locationSetAt: 1, locationSetBy: 1 };
+        }
+        operations.push({ updateOne: { filter: { _id: item.dealer._id }, update } });
       } else if (item.action === 'create') {
         const { record } = item;
         operations.push({

@@ -36,6 +36,9 @@ export const LOCATION_SOURCES = Object.freeze({
   FIELD: 'field', // the executive stood at the shop and added it
   CHECK_IN: 'check_in', // taken from the first check-in at a shop that had no location
   IMPORT: 'import',
+  // A rough spot worked out from the address (its PIN code area or locality), usually 1-3 km off.
+  // It puts the shop on the map; the first check-in replaces it with the exact spot.
+  ADDRESS: 'address',
 });
 
 export const VISIT_FREQUENCIES = Object.freeze(['weekly', 'fortnightly', 'monthly']);

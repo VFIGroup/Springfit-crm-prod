@@ -32,6 +32,7 @@
     "google": "node scripts/google.js",
     "shopify": "node scripts/shopify.js",
     "dealer-sheets": "node scripts/dealer-sheets.js",
+    "dealer-locations": "node scripts/dealer-locations.js",
     "hotel-leads": "node scripts/hotel-leads.js"
   },
   "dependencies": {

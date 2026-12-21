@@ -85,6 +85,8 @@ receive mail (`.local`, `.test`…) are skipped (`canReceiveEmail`).
   managers, not blocked).
 - A shop with no saved location gets the check-in position (`setShopLocation`), unless the GPS
   reading is worse than `MAX_USABLE_ACCURACY_M` (150 m). This is how new shops get their pin.
+- A shop with only a rough spot from its address (`locationSource: 'address'`, see below) counts as
+  having no location here: no distance, never `far`, and the check-in position replaces the spot.
 - Only today's visits can be checked into; one open visit at a time.
 - A visit to a new store (not a dealer) has nothing to measure against: no distance, no `far`,
   and no pin is saved anywhere. The photo is still required.
@@ -245,11 +247,37 @@ Sleep Store, Foam Dealer), `sheetCodes` (the store code each brand's list gives 
   (`sheetSyncedAt` empty) become Inactive with a note. Nothing is deleted; executives, visits and
   locations stay, and setting a shop Active again brings it back.
 - **Order:** Springfit first, then Serta and Simmons, so a shop on two lists is found, not added twice.
-- New shops have no map location (the lists have only addresses), so there is no distance check or
-  "nearest store" for them until a location is set.
+- New shops have no map location (the lists have only addresses). `npm run dealer-locations` gives
+  them a rough spot (next section). When the sheet changes a shop's PIN code, address or city, a
+  rough spot is dropped so the next run places it again. A real location always stays.
 - **The AI** (`find_stores`) searches these dealers: by pincode (now filled), then city; Exclusive
   partners first; it shows the shop kind.
 - Keep the sheet exports out of the repository: they hold dealer phone numbers.
+
+## Shops placed from their address (`dealer-locations.js`)
+
+Shops with no map location are put on the map from their PIN code, using OpenStreetMap's free place
+search (Nominatim). It runs as a command, never by itself:
+
+    npm run dealer-locations                  # how many shops would be placed (no look-ups)
+    npm run dealer-locations -- --apply       # place them, about one shop a second
+    npm run dealer-locations -- --apply --limit 20
+
+- **Where the spot is:** the centre of the shop's PIN code area, or its locality (the shop's area)
+  when OpenStreetMap knows it within 5 km of the PIN code. Usually 1 to 3 km from the real shop.
+  OpenStreetMap does not know most Indian street addresses, so street addresses are not tried.
+  Shops without a 6-digit PIN code, or whose PIN code it doesn't know, stay "Not on map".
+- **Saved as** `locationSource: 'address'`; the API adds `locationApprox: true` to the dealer.
+- **What a rough spot is used for:** the dealer map, the Team map, beat plan ordering and
+  "away" distances (shown as "≈ 2.1 km"). **Not** for the check-in distance (see Check-in rules) or
+  turn-by-turn directions: "Find on Google Maps" searches the shop's name and address instead.
+- **What is sent:** only the area, city, state and PIN code. Never the name, phone or street.
+  Requests go one a second, with a generic User-Agent, as Nominatim asks. A refused request stops
+  the run; what was placed stays, and running again carries on.
+- A real location (check-in, set in the office, added in the field, import) is never touched.
+- **Screens:** a shop with no location at all shows **"Not on map"** in the Dealers list (this is not
+  about the PIN code), and the filter is **"Not on map yet"**. The dealer drawer says when the spot is
+  only rough.
 
 ## Ticket visits (inspections at a customer's home)
 
@@ -421,3 +449,7 @@ public: never commit real dealer contacts, staff lists or uploaded plans.
   report moves it to **Visited**. The field app shows the ticket's stage, product size, quantity,
   purchase date and serial. The "Send for a visit" person picker is searchable, the day is limited
   to 90 days ahead, and errors show under each field.
+- **2026-12-21**: The "No pin" tag is now **"Not on map"** (it was mistaken for the PIN code), and
+  the filter "Not on map yet". Shops with no location can be placed on the map from their PIN code
+  (`npm run dealer-locations`) as a rough spot. The first check-in replaces it and is never flagged
+  far because of it. Directions to a rough spot become a Google Maps search for the shop.

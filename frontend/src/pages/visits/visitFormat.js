@@ -112,12 +112,24 @@ export function distanceM(a, b) {
 
 export const hasLocation = (item) => item && item.lat !== null && item.lat !== undefined && item.lng !== null && item.lng !== undefined
 
+/**
+ * The shop's real spot (check-in, office or field), not a rough one worked out from its PIN code
+ * (`locationApprox`). Only a real spot is good for the check-in distance and turn-by-turn directions.
+ */
+export const hasExactLocation = (item) => hasLocation(item) && !item.locationApprox
+
+/** Distance to a shop for display: "≈ 2.1 km" when the shop's spot is only rough. */
+export const shopDistance = (metres, dealer) => (dealer?.locationApprox ? `≈ ${formatDistance(metres)}` : formatDistance(metres))
+
 /** Google Maps turn-by-turn directions to a point (opens the Maps app on phones). */
 export const directionsUrl = ({ lat, lng }) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`
 
 /** Google Maps search for an address, when the shop has no saved location. */
 export const searchUrl = (dealer) =>
   `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([dealer.name, dealer.address, dealer.area, dealer.city].filter(Boolean).join(', '))}`
+
+/** Directions to the shop's real spot; with only a rough spot (or none), a Google Maps search for the shop by name and address. */
+export const mapsUrl = (dealer) => (hasExactLocation(dealer) ? directionsUrl(dealer) : searchUrl(dealer))
 
 export const telUrl = (phone) => `tel:${String(phone).replace(/[^\d+]/g, '')}`
 

@@ -32,14 +32,15 @@ import {
   FEEDBACK_FIELDS,
   clockTime,
   dayLabel,
-  directionsUrl,
   distanceM,
   elapsed,
   formatDistance,
   formatMinutes,
+  hasExactLocation,
   hasLocation,
+  mapsUrl,
   placeLine,
-  searchUrl,
+  shopDistance,
   showPurpose,
   telUrl,
   useVisitLookups,
@@ -97,7 +98,6 @@ function ShopHeader({ visit, position }) {
   const { purpose, today } = useVisitLookups()
   const { dealer } = visit
   const away = distanceM(position, dealer)
-  const located = hasLocation(dealer)
   return (
     <section className={cn(panel, 'flex flex-col gap-4 p-4.5 sm:p-5')}>
       <div className="flex items-start gap-3.5">
@@ -118,7 +118,7 @@ function ShopHeader({ visit, position }) {
         </div>
         {away !== null && (
           <span className="flex flex-none flex-col items-end">
-            <span className="text-lg font-bold tabular-nums">{formatDistance(away)}</span>
+            <span className="text-lg font-bold tabular-nums">{shopDistance(away, dealer)}</span>
             <span className="text-[0.6875rem] text-muted">away</span>
           </span>
         )}
@@ -130,7 +130,7 @@ function ShopHeader({ visit, position }) {
       )}
       <div className="grid grid-cols-2 gap-2">
         <a
-          href={located ? directionsUrl(dealer) : searchUrl(dealer)}
+          href={mapsUrl(dealer)}
           target="_blank"
           rel="noreferrer"
           className={cn(
@@ -171,7 +171,7 @@ function VisitMap({ visit, position }) {
     return list
   }, [dealer, checkIn, position, visit.status])
   const circles = useMemo(
-    () => (hasLocation(dealer) ? [{ id: 'radius', lat: dealer.lat, lng: dealer.lng, radius: settings.checkInRadiusM, tone: 'accent' }] : []),
+    () => (hasExactLocation(dealer) ? [{ id: 'radius', lat: dealer.lat, lng: dealer.lng, radius: settings.checkInRadiusM, tone: 'accent' }] : []),
     [dealer, settings.checkInRadiusM],
   )
   if (markers.length === 0) return null
@@ -193,7 +193,9 @@ function CheckInPanel({ visit, position }) {
   const [camera, setCamera] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const away = distanceM(position, visit.dealer)
-  const inside = away !== null && away <= settings.checkInRadiusM
+  // A rough spot from the PIN code is not the shop: check in as if it had no location (it saves it).
+  const exact = hasExactLocation(visit.dealer)
+  const inside = exact && away !== null && away <= settings.checkInRadiusM
   const isToday = visit.plannedDate === today
 
   const onPhoto = async (photo) => {
@@ -228,7 +230,7 @@ function CheckInPanel({ visit, position }) {
         <span
           className={cn(
             'flex size-10 flex-none items-center justify-center rounded-xl',
-            !hasLocation(visit.dealer) ? 'bg-sky text-sky-ink' : inside ? 'bg-mint text-mint-ink' : 'bg-sun text-sun-ink',
+            !exact ? 'bg-sky text-sky-ink' : inside ? 'bg-mint text-mint-ink' : 'bg-sun text-sun-ink',
           )}
         >
           <MapPinIcon size={20} />
@@ -237,8 +239,8 @@ function CheckInPanel({ visit, position }) {
           <span className="font-semibold">
             {visit.dealer.newStore
               ? 'New store: not one of our dealers yet'
-              : !hasLocation(visit.dealer)
-                ? 'This shop has no saved location yet'
+              : !exact
+                ? 'This shop has no exact location yet'
                 : away === null
                   ? 'Finding your location…'
                   : inside
@@ -248,7 +250,7 @@ function CheckInPanel({ visit, position }) {
           <span className="text-[0.8125rem] text-muted">
             {visit.dealer.newStore
               ? 'Find it by its name on the map. Take a photo of the store to check in.'
-              : !hasLocation(visit.dealer)
+              : !exact
                 ? 'Check in from inside the shop: your location becomes the shop’s.'
                 : inside
                   ? 'Take a photo of the shop to check in.'

@@ -20,7 +20,8 @@ import {
   addDays,
   clockTime,
   dayLabel,
-  directionsUrl,
+  hasExactLocation,
+  mapsUrl,
   formatMinutes,
   hasLocation,
   placeLine,
@@ -132,8 +133,8 @@ function VisitDetails({ visit }) {
             </a>
           )}
           {hasLocation(dealer) && (
-            <a href={directionsUrl(dealer)} target="_blank" rel="noreferrer" className={cn('flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[0.8125rem] font-semibold hover:bg-page', focusRing)}>
-              <NavigationIcon size={14} /> Directions
+            <a href={mapsUrl(dealer)} target="_blank" rel="noreferrer" className={cn('flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[0.8125rem] font-semibold hover:bg-page', focusRing)}>
+              <NavigationIcon size={14} /> {hasExactLocation(dealer) ? 'Directions' : 'Find on Google Maps'}
             </a>
           )}
         </div>

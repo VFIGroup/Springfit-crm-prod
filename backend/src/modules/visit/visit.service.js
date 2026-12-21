@@ -85,6 +85,7 @@ function dealerSummary(dealer) {
     city: dealer.city ?? '',
     lat: point?.lat ?? null,
     lng: point?.lng ?? null,
+    locationApprox: dealer.locationSource === LOCATION_SOURCES.ADDRESS,
   };
 }
 
@@ -481,7 +482,8 @@ async function myVisit(actor, id) {
 
 /**
  * Check in at the shop: a live photo, the GPS position and the time. Flags it when the phone is
- * further than the allowed radius from the shop. A shop without a saved location gets this one.
+ * further than the allowed radius from the shop. A shop without a saved location (or with only a
+ * rough one from its address) gets this one.
  */
 export async function checkIn(actor, id, body) {
   const visit = await myVisit(actor, id);
@@ -510,7 +512,9 @@ export async function checkIn(actor, id, body) {
 
   const workDay = await ensureWorkDay(actor, position, body.deviceAt);
   const [dealer, settings] = await Promise.all([Dealer.findById(visit.dealer).lean(), getVisitSettings()]);
-  const shop = fromPoint(dealer?.location);
+  // A rough spot from the address is not the shop: no distance check, and this check-in replaces it.
+  const approx = dealer?.locationSource === LOCATION_SOURCES.ADDRESS;
+  const shop = approx ? null : fromPoint(dealer?.location);
   let distance = null;
   let far = false;
   let setShopLocation = false;
@@ -550,7 +554,10 @@ export async function checkIn(actor, id, body) {
   if (visit.kind === VISIT_KINDS.TICKET) await afterTicketCheckIn(visit, actor);
   if (setShopLocation) {
     await Dealer.updateOne(
-      { _id: dealer._id, location: { $exists: false } },
+      {
+        _id: dealer._id,
+        $or: [{ location: { $exists: false } }, { locationSource: LOCATION_SOURCES.ADDRESS }],
+      },
       {
         $set: {
           location: toPoint(position.lat, position.lng),

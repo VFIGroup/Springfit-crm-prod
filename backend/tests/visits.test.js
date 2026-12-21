@@ -391,6 +391,30 @@ describe('My day', () => {
     await exec.api.post(`/visits/${pinVisit.id}/check-out`, {});
   });
 
+  it('replaces a rough spot from the address at the first check-in, without flagging it as far', async () => {
+    const rough = await addDealer({ name: 'Rough Spot Shop', assignedTo: [String(exec.user._id)] });
+    await models.Dealer.updateOne(
+      { _id: rough.id },
+      { $set: { location: { type: 'Point', coordinates: [FAR.lng, FAR.lat] }, locationSource: 'address' } },
+    );
+    const shown = await manager.api.get(`/dealers/${rough.id}`);
+    assert.equal(shown.body.data.dealer.locationApprox, true);
+
+    const visit = (await exec.api.post('/visits', { dealerId: rough.id })).body.data.visit;
+    assert.equal(visit.dealer.locationApprox, true);
+    const checkedIn = await exec.api.post(`/visits/${visit.id}/check-in`, {
+      ...NEAR,
+      photoId: (await uploadPhoto(exec)).body.data.photo.id,
+    });
+    assert.equal(checkedIn.body.data.visit.checkIn.far, false);
+    assert.equal(checkedIn.body.data.visit.checkIn.distanceM, null);
+    assert.equal(checkedIn.body.data.visit.checkIn.setShopLocation, true);
+    const exact = await models.Dealer.findById(rough.id).lean();
+    assert.equal(exact.locationSource, 'check_in');
+    assert.deepEqual(exact.location.coordinates, [NEAR.lng, NEAR.lat]);
+    await exec.api.post(`/visits/${visit.id}/check-out`, {});
+  });
+
   it('checks in at a store that isn’t a dealer yet: no distance, nothing added to dealers', async () => {
     const dealersBefore = await models.Dealer.countDocuments();
     const visit = await models.Visit.create({

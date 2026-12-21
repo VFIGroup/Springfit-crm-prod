@@ -116,7 +116,7 @@ export function DealersPage() {
 
   const markers = (view === 'map' ? (data?.dealers ?? []) : [])
     .filter(hasLocation)
-    .map((dealer) => ({ id: dealer.id, kind: 'shop', lat: dealer.lat, lng: dealer.lng, tone: dealer.status, title: dealer.name, onClick: () => setOpenId(dealer.id) }))
+    .map((dealer) => ({ id: dealer.id, kind: 'shop', lat: dealer.lat, lng: dealer.lng, tone: dealer.status, title: dealer.locationApprox ? `${dealer.name} (rough spot from its PIN code)` : dealer.name, onClick: () => setOpenId(dealer.id) }))
   const withoutLocation = view === 'map' ? (data?.dealers ?? []).filter((dealer) => !hasLocation(dealer)).length : 0
   const empty = data && data.dealers.length === 0
 
@@ -214,7 +214,7 @@ export function DealersPage() {
                 focusRing,
               )}
             >
-              <MapPinIcon size={15} /> No pin yet
+              <MapPinIcon size={15} /> Not on map yet
             </button>
             {hasFilters && (
               <button type="button" onClick={clearFilters} className={cn('h-10 cursor-pointer rounded-control px-2.5 text-[0.8125rem] font-semibold text-accent-ink hover:underline', focusRing)}>
@@ -418,7 +418,7 @@ function DealerRow({ dealer, lookups, active, onOpen }) {
       <td className={cn(cell, 'text-ink-2')}>
         <span className="flex items-center gap-1.5">
           <span className="truncate">{dealer.city || '—'}</span>
-          {!hasLocation(dealer) && <NoPin />}
+          {!hasLocation(dealer) && <NotOnMap />}
         </span>
         {dealer.state && <span className="block text-[0.78125rem] text-muted">{dealer.state}</span>}
       </td>
@@ -458,11 +458,11 @@ function DealerRow({ dealer, lookups, active, onOpen }) {
   )
 }
 
-/** Shop with no map pin yet; the first check-in there saves it. */
-function NoPin() {
+/** Shop with no map location yet (this is not about the PIN code); the first check-in there saves it. */
+function NotOnMap() {
   return (
-    <span title="No map pin yet. It is saved at the first check-in." className="flex-none">
-      <Pill tone="sun" size="sm" className="px-2 py-0.5 text-[0.6875rem]">No pin</Pill>
+    <span title="Not on the map yet. Its location is saved at the first check-in, or set it with Edit." className="flex-none">
+      <Pill tone="sun" size="sm" className="px-2 py-0.5 text-[0.6875rem]">Not on map</Pill>
     </span>
   )
 }
@@ -481,7 +481,7 @@ function DealerCard({ dealer, lookups, onOpen }) {
         <span className="flex flex-wrap items-center gap-1.5 text-[0.8125rem] text-muted">
           {dealer.type === 'exclusive' && <Pill tone={type.tone} size="sm" className="py-0.5">Exclusive</Pill>}
           <span>{[dealer.code, dealer.area, dealer.city].filter(Boolean).join(' · ')}</span>
-          {!hasLocation(dealer) && <NoPin />}
+          {!hasLocation(dealer) && <NotOnMap />}
         </span>
         <span className="text-[0.8125rem] text-ink-2">
           {[dealer.contactName, dealer.phone].filter(Boolean).join(' · ') || 'No contact'}

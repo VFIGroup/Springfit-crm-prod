@@ -6,7 +6,13 @@
  * coming days) or sends it back with a comment. Changing an active plan creates a new version;
  * the active one keeps running until the new one is approved. Nobody approves their own plan.
  */
-import { BEAT_PLAN_STATUSES, DEALER_STATUSES, MAX_STOPS_PER_DAY, WEEKDAYS } from '#constants/visits.js';
+import {
+  BEAT_PLAN_STATUSES,
+  DEALER_STATUSES,
+  LOCATION_SOURCES,
+  MAX_STOPS_PER_DAY,
+  WEEKDAYS,
+} from '#constants/visits.js';
 import { NOTIFICATION_TYPES } from '#modules/notification/notification.model.js';
 import { notify } from '#modules/notification/notification.service.js';
 import { User } from '#modules/user/user.model.js';
@@ -104,6 +110,7 @@ function dealerStop(dealer) {
     city: dealer.city ?? '',
     lat: point?.lat ?? null,
     lng: point?.lng ?? null,
+    locationApprox: dealer.locationSource === LOCATION_SOURCES.ADDRESS,
   };
 }
 

@@ -388,6 +388,38 @@ describe('Saving', () => {
     assert.equal(again.summary.unchanged, 2);
     assert.equal(await Dealer.countDocuments({ name: 'Fresh Sleep Gallery' }), 1);
   });
+
+  it('drops a rough spot from the address when the sheet gives a new PIN code, but keeps a real one', async () => {
+    const rough = await Dealer.create({
+      code: 'D-0601',
+      name: 'Demo Rough Spot Store',
+      city: 'Pune',
+      pincode: '411001',
+      brands: ['springfit'],
+      location: { type: 'Point', coordinates: [73.85, 18.52] },
+      locationSource: 'address',
+    });
+    const real = await Dealer.create({
+      code: 'D-0602',
+      name: 'Demo Checked In Store',
+      city: 'Pune',
+      pincode: '411001',
+      brands: ['springfit'],
+      location: { type: 'Point', coordinates: [73.86, 18.53] },
+      locationSource: 'check_in',
+    });
+    const rows = [
+      row({ name: 'Demo Rough Spot Store', city: 'Pune', pincode: '411045' }),
+      row({ name: 'Demo Checked In Store', city: 'Pune', pincode: '411045' }),
+    ];
+    await sync.syncSheet({ brand: 'springfit', rows, apply: true });
+    const moved = await Dealer.findById(rough._id).lean();
+    assert.equal(moved.pincode, '411045');
+    assert.equal(moved.location, undefined);
+    assert.equal(moved.locationSource, undefined);
+    const kept = await Dealer.findById(real._id).lean();
+    assert.deepEqual(kept.location.coordinates, [73.86, 18.53]);
+  });
 });
 
 describe('Retiring shops that are on no list', () => {
