@@ -8,6 +8,7 @@ import { LEAD_BRAND_KEYS } from '#constants/leads.js';
 import { PERMISSIONS } from '#constants/permissions.js';
 import { authenticate } from '#middlewares/authenticate.js';
 import { requirePermission } from '#middlewares/authorize.js';
+import { checkAllNumbers, sendStatusList } from './send-check.js';
 import { validate } from '#middlewares/validate.js';
 import { LEAD_SCOPE_FIELDS } from '#modules/lead/lead.access.js';
 import { canUseIvrDesk } from '#modules/ivr/ivr-desk.js';
@@ -178,6 +179,13 @@ const ai = [
     next();
   },
 ];
+// Developers: which numbers the CRM can send from (send-check.js), and "Check now".
+router.get('/ai/send-status', ...ai, (_req, res) => {
+  sendSuccess(res, { data: { numbers: sendStatusList() } });
+});
+router.post('/ai/send-status/check', ...ai, async (_req, res) => {
+  sendSuccess(res, { data: { numbers: await checkAllNumbers() } });
+});
 // Developers: settings, the test screen and the model comparison.
 router.get('/ai/settings', ...ai, async (_req, res) => {
   sendSuccess(res, { data: await assistant.getSettingsView() });

@@ -32,6 +32,7 @@ import { escapeRegex } from '#utils/string.js';
 import * as assistant from './ai/ai.service.js';
 import { aiModel } from '#constants/ai.js';
 import * as graph from './whatsapp.graph.js';
+import { BILLED_BY_PARTNER_SUBCODE, canSendFrom, recordSendResult } from './send-check.js';
 import { MESSAGE_STATUSES, STATUS_RANK, WhatsAppConversation, WhatsAppMessage } from './whatsapp.model.js';
 
 const HOUR = 60 * 60 * 1000;
@@ -567,6 +568,8 @@ export async function getLeadChat(actor, leadId, { before } = {}) {
   return {
     chat: {
       connected: Boolean(config.whatsapp.enabled && phoneNumberId && brandForNumber(phoneNumberId)),
+      // False while Meta refuses the CRM's sends from this number (see send-check.js).
+      canSend: !phoneNumberId || canSendFrom(phoneNumberId),
       brand: lead.brand,
       started: Boolean(conversation),
       profileName: conversation?.profileName ?? null,
@@ -712,6 +715,9 @@ export async function mediaLink(actor, messageId) {
 
 // ---- Sending ----
 
+const PARTNER_BILLING_MESSAGE =
+  "WhatsApp doesn't let the CRM send from this number yet: its messages are paid for by ConvertWay's partner. Reply from ConvertWay for now.";
+
 function sendError(error) {
   if (!(error instanceof MetaGraphError)) return error;
   logger.warn({ code: error.code, subcode: error.subcode, err: error }, 'WhatsApp send failed');
@@ -720,6 +726,10 @@ function sendError(error) {
       "It's been more than 24 hours since their last message, so WhatsApp only allows a template now.",
       { code: 'WHATSAPP_WINDOW_CLOSED' },
     );
+  }
+  // The account is billed on a partner's credit line (ConvertWay's Kaleyra): Meta lets only them send.
+  if (error.code === 10 && error.subcode === BILLED_BY_PARTNER_SUBCODE) {
+    return ApiError.conflict(PARTNER_BILLING_MESSAGE, { code: 'WHATSAPP_PARTNER_BILLING' });
   }
   if (error.isTokenError || error.isPermissionError) {
     return new ApiError(
@@ -777,8 +787,10 @@ async function deliver(
   try {
     waMessageId = await graph.sendMessage(phoneNumberId, decryptField(lead.phoneEnc), payload);
   } catch (error) {
+    recordSendResult(phoneNumberId, error);
     throw sendError(error);
   }
+  recordSendResult(phoneNumberId);
   // To the second, like WhatsApp's timestamps on incoming messages, so a quick reply from the
   // customer never sorts before the message it answers (same second: stored order decides).
   const now = new Date(Math.floor(Date.now() / 1000) * 1000);

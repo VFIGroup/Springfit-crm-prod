@@ -78,6 +78,100 @@ leads (`inbound-lead.*`), so nothing is lost if the database or Meta is slow.
 - **Order:** WhatsApp gives incoming times to the second, so the CRM stores its own messages to the
   second too; a quick reply never shows above the message it answers.
 
+## Sending and billing (why the CRM can't reply on some numbers yet)
+
+Found on 2026-12-22, when Auto-reply was switched on for every brand and every reply was refused.
+
+**What we found**
+
+- **Receiving works on all five brands.** Sending only works where Meta allows the CRM's app to send.
+- **On Springfit, Durfi, Serta and Simmons, every send is refused.** Meta returns code `10`, subcode
+  `2593181`: *"You do not have the necessary permissions to send messages on behalf of this WhatsApp
+  Business account"*.
+  - The tokens are valid and have `whatsapp_business_messaging`.
+  - The numbers are Connected, with quality Green.
+- **The cause is billing.** Those four WhatsApp accounts are paid for by a **line of credit from
+  Kaleyra**, the Meta partner that ConvertWay works through. While a partner's credit line pays,
+  Meta lets only that partner's side send.
+  - Proof: **Amore** has no payment method. After its system-user access was fixed, its send check
+    passed straight away. The other four still failed, even where the CRM's system user already had
+    full access.
+- **Until 2026-12-22, the CRM had never sent from a real brand number.** Its only sends (16–17 Dec)
+  were from the Meta test number. Customers were being answered from ConvertWay.
+- **Access was also incomplete.**
+  - Meta now gives access in two places: the WhatsApp account (WABA) and the phone number (the
+    "WhatsApp account" asset).
+  - None of the CRM's system users (`vfi-crm-server`, `vfi-crm-durfi`, `vfi-crm-simmons`) had both.
+  - On 2026-12-22, all three got **Full control** on both, in each portfolio. Their apps already
+    had the messaging permission.
+- **Partners on all five accounts:**
+  - Kaleyra: full access.
+  - Shipway: partial, templates only. Shipway is ConvertWay's company.
+- **Billing hub:** on Durfi, the payment method is "Credit line · Kaleyra SPA · Default". There is
+  an **Add payment method** button but no **Remove**.
+
+**Why we can't simply remove it**
+
+- **The credit line is Kaleyra's money.** Only Kaleyra, or Meta support, can withdraw it.
+- **Don't remove Kaleyra from the Partners tab.** Removing a partner while its credit line is
+  attached makes Meta block all messaging on that account, ConvertWay's included.
+- **A number can't be moved to another WhatsApp account** under Meta's 2026 account model. A
+  separate CRM-only account would therefore need new numbers.
+
+**Options (as of 2026-12-22)**
+
+| Option | CRM can reply | ConvertWay keeps working | Note |
+|---|---|---|---|
+| Kaleyra withdraws its line and our card goes on, one brand at a time | yes | ask them | the plan |
+| The CRM sends through ConvertWay's API | yes | yes | they haven't published one; waiting for their docs and key |
+| New numbers in a new WhatsApp account with our card | yes, on the new number only | yes | customers have to use the new number |
+| Our app joins Kaleyra as a Multi-Partner Solution | yes | yes | needs Meta and Kaleyra; not pursued |
+
+**The card swap, safely (one brand at a time, Durfi first)**
+
+1. ConvertWay or Kaleyra confirm in writing that their inbox keeps working, the date, and any dues.
+2. We add our company card in Billing hub → Messaging accounts → the account → Add payment method.
+   Choose India, INR and card. The country and currency can't be changed later.
+   - Use a company card with online and international payments switched on.
+   - Meta charges ₹3 to check the card. Some Indian cards fail it because of RBI e-mandate rules.
+3. Kaleyra withdraws its credit line from that account.
+4. In WhatsApp Manager → Payment settings, our card becomes the **default**.
+5. The developer runs the send check (below). When the number says "can send", the CRM replies on it
+   straight away, and so does Auto-reply.
+
+From 31 Dec 2026, accounts billed in India must be billed in INR. Kaleyra's line and our card are
+both INR.
+
+**What Meta charges (India, from 1 Oct 2026, before 18% GST)**
+
+- Marketing: about ₹0.86 a message.
+- Utility and authentication: about ₹0.115 each.
+- Replies within 24 hours of the customer's last message: free up to 1,000 a month per number, then
+  about ₹0.115.
+
+Check Meta's rate card before budgeting: these figures come from third-party sources.
+
+**The send check** (`backend/src/modules/whatsapp/send-check.js`)
+
+- **How it asks.** It sends Meta a message with **no recipient**, so nothing can ever be delivered.
+  - "`to` is required" means the number **can send**.
+  - Code 10 with subcode 2593181 means **paid by a partner**.
+  - Any other permission refusal means **no access**.
+- **When it runs:**
+  - at start;
+  - every 30 minutes;
+  - when the developer presses **WhatsApp → AI assistant → Settings → Sending from the CRM → Check
+    now**;
+  - after every real send.
+- **While a number can't send:**
+  - Auto-reply skips it, before calling the AI, so it costs nothing.
+  - The chat shows *"…messages are paid for through ConvertWay's partner… Please reply from
+    ConvertWay for now"* instead of the reply box.
+  - A send that is tried anyway gets 409 `WHATSAPP_PARTNER_BILLING`.
+- **Once it can send,** everything switches back on by itself. No setting needs changing.
+- **On the server:** `node --env-file=.env scripts/whatsapp-send-check.js` prints each number's
+  status.
+
 ## AI assistant (WhatsApp → AI assistant)
 
 An AI (Claude or OpenAI, chosen in the settings) that chats with customers on WhatsApp. It is set up
@@ -275,6 +369,9 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - `GET /whatsapp/ai/usage?days=1..90`, `GET /whatsapp/ai/credit`, `POST /whatsapp/ai/credit`
   `{ provider, type: 'topup' | 'sync', amountUsd, at?, note? }`, `DELETE /whatsapp/ai/credit/:id`:
   `ai.manage` only. The warning amount is saved with `PATCH /whatsapp/ai/settings` (`lowBalanceUsd`).
+- `GET /whatsapp/ai/send-status`, `POST /whatsapp/ai/send-status/check`: `ai.manage` only. Each number
+  with `status` = `ok` | `partner_billing` | `no_access` | `unknown` (see "Sending and billing").
+- `GET  /whatsapp/leads/:leadId` includes `chat.canSend` (false while Meta refuses the number).
 - `GET  /leads/config` now includes `whatsapp.brands`: the brands with a connected number.
 
 ## Code
@@ -292,6 +389,8 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - `backend/src/modules/whatsapp/ai/`: `ai.usage.js` (usage report), `ai.credit.js` (estimate, levels,
   emails).
 - `frontend/src/pages/whatsapp/AiUsageTab.jsx`: the Usage & credit tab.
+- `backend/src/modules/whatsapp/send-check.js` and `backend/scripts/whatsapp-send-check.js`: which
+  numbers the CRM can send from.
 - `frontend/src/api/whatsapp.js`: queries and mutations. The notification stream's `whatsapp`
   events refresh them.
 
@@ -305,9 +404,20 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - Who can see a chat; unread counts for the owner only.
 - Replies and ticks in order, failures, and the 24 h rule.
 - Templates.
+- A number paid by a partner: the reply is refused with a clear message, the chat says so, and
+  "Check now" (without a recipient) switches it back on. In `whatsapp-ai.test.js`, Auto-reply skips
+  such a number without calling the AI.
 
 ## Changes
 
+- **2026-12-22**: **Sending and billing.** We found why the CRM can't send on Springfit, Durfi,
+  Serta and Simmons (Kaleyra's credit line), fixed the system users' access, and added the send
+  check.
+  - While a number can't send: Auto-reply skips it, and the chat tells staff to reply from
+    ConvertWay.
+  - The Developer page shows each number's status, with **Check now**.
+  - Everything switches on by itself after the card swap.
+  - Amore can send from the CRM now.
 - **2026-12-21**: A chat from someone with a closed lead goes back to that lead's owner, and owners get an
   email when a person enquires again (details in `docs/leads.md`).
 - **2026-12-18**: Fixed the whole page scrolling (sidebar and all) on WhatsApp → AI assistant. Cause:

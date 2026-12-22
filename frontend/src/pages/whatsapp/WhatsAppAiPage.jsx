@@ -1,7 +1,15 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../../api/keys'
-import { useAiCredit, useAiSettings, useAiStats, useAiTest, useSaveAiSettings } from '../../api/whatsapp'
+import {
+  useAiCredit,
+  useAiSettings,
+  useAiStats,
+  useAiTest,
+  useCheckSendStatus,
+  useSaveAiSettings,
+  useSendStatus,
+} from '../../api/whatsapp'
 import { AlertIcon, CheckCircleIcon, SendIcon, SparkleIcon } from '../../components/icons'
 import { PageHeader } from '../../components/PageHeader'
 import { useToast } from '../../components/toast/useToast'
@@ -85,6 +93,69 @@ function ModelOptions({ models, withDefault }) {
 // Settings
 // ---------------------------------------------------------------------------------------------
 
+const SEND_STATUS_INFO = {
+  ok: { label: 'Can send', tone: 'bg-mint text-mint-ink', icon: CheckCircleIcon },
+  partner_billing: { label: "Paid by ConvertWay's partner: replies go from ConvertWay", tone: 'bg-sun text-sun-ink', icon: AlertIcon },
+  no_access: { label: 'WhatsApp refused access', tone: 'bg-rose text-rose-ink', icon: AlertIcon },
+  unknown: { label: 'Not checked yet', tone: 'bg-page text-ink-2', icon: AlertIcon },
+}
+
+/** Which numbers the CRM can send from. Auto-reply and staff replies wait on the others. */
+function SendStatusCard({ brandLabels }) {
+  const status = useSendStatus()
+  const check = useCheckSendStatus()
+  const toast = useToast()
+  return (
+    <Card className="gap-3 py-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-[1.0625rem] font-bold">Sending from the CRM</h2>
+          <p className="text-[0.8125rem] text-muted">
+            Messages arrive on every number. The CRM can only reply where WhatsApp allows it: numbers paid for through a
+            partner's credit line can't be used yet, so Auto-reply skips them. Checked every 30 minutes, without messaging anyone.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={check.isPending}
+          onClick={() =>
+            check.mutate(undefined, { onError: (error) => toast.error("Couldn't check", error.message) })
+          }
+        >
+          {check.isPending ? <Spinner size={14} /> : null}
+          Check now
+        </Button>
+      </div>
+      {status.isPending ? (
+        <Skeleton className="h-16 w-full" />
+      ) : status.isError ? (
+        <p className="text-[0.8125rem] text-rose-ink">Couldn't load the numbers.</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {status.data.map((number) => {
+            const info = SEND_STATUS_INFO[number.status] ?? SEND_STATUS_INFO.unknown
+            const Icon = info.icon
+            return (
+              <li key={number.phoneNumberId} className="flex flex-wrap items-center justify-between gap-2 text-[0.8125rem]">
+                <span className="font-semibold">
+                  {brandLabels[number.brand] ?? number.brand}{' '}
+                  <span className="font-normal text-muted">· {number.phoneNumberId}</span>
+                </span>
+                <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-semibold', info.tone)}>
+                  <Icon size={14} />
+                  {info.label}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </Card>
+  )
+}
+
 function SettingsTab({ data }) {
   const queryClient = useQueryClient()
   const save = useSaveAiSettings()
@@ -145,6 +216,10 @@ function SettingsTab({ data }) {
           number.
         </p>
       </Card>
+
+      <SendStatusCard
+        brandLabels={Object.fromEntries((data.settings.brands ?? []).map((entry) => [entry.brand, entry.label ?? entry.brand]))}
+      />
 
       {/* Brands */}
       <Card className="gap-4 py-5">

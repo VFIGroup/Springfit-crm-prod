@@ -681,6 +681,42 @@ describe('WhatsApp chats in the CRM', () => {
     assert.equal(springfitSend.url.searchParams.get('access_token'), 'whatsapp-system-user-token');
   });
 
+  it('says to reply from ConvertWay while the number is paid by a partner, and switches back on by itself', async () => {
+    const { resetSendStatuses } = await import('#modules/whatsapp/send-check.js');
+    resetSendStatuses();
+    const developer = await server.signedIn({ role: 'developer', name: 'Dev' });
+    const leadId = await chatWithOwner();
+    sendFailure = {
+      message: 'Application does not have permission for this action',
+      code: 10,
+      error_subcode: 2593181,
+    };
+    const refused = await owner.api.post(`/whatsapp/leads/${leadId}/messages`, { text: 'Hello' });
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body.code ?? refused.body.error?.code, 'WHATSAPP_PARTNER_BILLING');
+    assert.match(refused.body.message ?? refused.body.error?.message, /ConvertWay/);
+    // The chat now says so, and the developer page lists the number as blocked.
+    assert.equal((await owner.api.get(`/whatsapp/leads/${leadId}`)).body.data.chat.canSend, false);
+    await owner.api.get('/whatsapp/ai/send-status').expect(403);
+    const listed = (await developer.api.get('/whatsapp/ai/send-status')).body.data.numbers;
+    assert.equal(
+      listed.find((number) => number.phoneNumberId === SPRINGFIT_NUMBER).status,
+      'partner_billing',
+    );
+
+    // After the card swap: "Check now" asks Meta with no recipient (nothing can be delivered).
+    sendFailure = null;
+    graphCalls = [];
+    const checked = (await developer.api.post('/whatsapp/ai/send-status/check')).body.data.numbers;
+    assert.equal(checked.find((number) => number.phoneNumberId === SPRINGFIT_NUMBER).status, 'ok');
+    const probes = graphCalls.filter((call) => call.url.pathname.endsWith('/messages'));
+    assert.ok(probes.length >= 1);
+    assert.ok(probes.every((call) => call.body.to === undefined));
+    assert.equal((await owner.api.get(`/whatsapp/leads/${leadId}`)).body.data.chat.canSend, true);
+    await owner.api.post(`/whatsapp/leads/${leadId}/messages`, { text: 'Hello again' }).expect(201);
+    resetSendStatuses();
+  });
+
   it('tells the screens which brands have WhatsApp', async () => {
     const res = await owner.api.get('/leads/config').expect(200);
     assert.deepEqual(res.body.data.whatsapp.brands.sort(), ['durfi', 'springfit']);

@@ -10,6 +10,7 @@
  *     complaint or "talk to a person" it hands the chat over.
  * Every run is recorded (WhatsAppAiRun) with model, tokens and cost, so models can be compared.
  */
+import { canSendFrom } from '../send-check.js';
 import {
   AI_LIMITS,
   AI_MODE_INFO,
@@ -610,6 +611,8 @@ export async function processConversation(conversationId, now = Date.now()) {
   const effective = forBrand(settings, conversation.brand);
   if (effective.mode === AI_MODES.OFF) return 'off';
   if (!modelReady(effective.model)) return 'no_key';
+  // Meta won't take the CRM's messages from this number yet: don't spend on a reply that can't go.
+  if (effective.mode === AI_MODES.AUTO && !canSendFrom(conversation.phoneNumberId)) return 'cannot_send';
 
   const lastInbound = new Date(conversation.lastInboundAt).getTime();
   // Each customer message is answered once (counted, as times are only to the second).

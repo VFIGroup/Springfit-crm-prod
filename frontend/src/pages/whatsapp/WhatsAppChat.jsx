@@ -992,7 +992,10 @@ export function WhatsAppChat({ leadId, leadName, brandLabel, className, live = t
   const firstId = messages[0]?.id ?? null
   const customerName = chat?.profileName || leadName || 'Customer'
   const canReply =
-    can(P.LEAD_UPDATE) && Boolean(chat?.connected) && Boolean(chat?.windowOpenUntil && hoursLeft(chat.windowOpenUntil))
+    can(P.LEAD_UPDATE) &&
+    Boolean(chat?.connected) &&
+    chat?.canSend !== false &&
+    Boolean(chat?.windowOpenUntil && hoursLeft(chat.windowOpenUntil))
 
   const unread = chat?.unread ?? 0
   const { mutate: markAsRead } = markRead
@@ -1171,7 +1174,12 @@ export function WhatsAppChat({ leadId, leadName, brandLabel, className, live = t
 
       {showMessages &&
         can(P.LEAD_UPDATE) &&
-        (chat.connected ? (
+        (chat.connected && chat.canSend === false ? (
+          <p className="border-t border-line bg-sun px-4 py-3 text-[0.8125rem] text-sun-ink">
+            {brandLabel}'s WhatsApp messages are paid for through ConvertWay's partner, so WhatsApp doesn't let the CRM
+            reply from this number yet. Please reply from ConvertWay for now.
+          </p>
+        ) : chat.connected ? (
           <Composer
             leadId={leadId}
             leadName={leadName}

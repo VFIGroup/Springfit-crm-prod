@@ -492,6 +492,19 @@ describe('WhatsApp AI assistant', () => {
     assert.equal(calls.filter((call) => call.host === 'api.anthropic.com').length, 0);
   });
 
+  it('skips auto-reply (and its cost) on a number WhatsApp won’t let the CRM send from', async () => {
+    const sendCheck = await import('#modules/whatsapp/send-check.js');
+    sendCheck.recordSendStatus(SPRINGFIT_NUMBER, sendCheck.SEND_STATUS.PARTNER_BILLING);
+    try {
+      await turnOn([{ brand: 'springfit', mode: 'auto' }]);
+      const leadId = await chat();
+      assert.equal(await runAfter(leadId, 11 * MINUTE), 'cannot_send');
+      assert.equal(calls.filter((call) => call.host === 'api.anthropic.com').length, 0);
+    } finally {
+      sendCheck.resetSendStatuses();
+    }
+  });
+
   it('in Suggest mode writes a reply for staff without sending it', async () => {
     await turnOn([{ brand: 'serta', mode: 'suggest', model: 'claude-haiku-5-5' }]);
     const leadId = await chat({ number: SERTA_NUMBER });

@@ -180,6 +180,7 @@ const aiKeys = {
   stats: (days) => ['whatsapp', 'ai', 'stats', days],
   usage: (days) => ['whatsapp', 'ai', 'usage', days],
   credit: ['whatsapp', 'ai', 'credit'],
+  sendStatus: ['whatsapp', 'ai', 'send-status'],
 }
 
 /** The assistant's settings, models and which providers have a key (people who run WhatsApp). */
@@ -199,6 +200,23 @@ export function useSaveAiSettings() {
       // The warning amount lives in the credit overview too.
       queryClient.invalidateQueries({ queryKey: aiKeys.credit })
     },
+  })
+}
+
+/** Which WhatsApp numbers the CRM can send from (Meta refuses numbers billed on a partner's credit line). */
+export function useSendStatus() {
+  return useQuery({
+    queryKey: aiKeys.sendStatus,
+    queryFn: ({ signal }) => api.get('/whatsapp/ai/send-status', { signal }).then((res) => res.data.numbers),
+  })
+}
+
+/** Asks Meta again for every number now (after the card swap, for example). */
+export function useCheckSendStatus() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post('/whatsapp/ai/send-status/check').then((res) => res.data.numbers),
+    onSuccess: (numbers) => queryClient.setQueryData(aiKeys.sendStatus, numbers),
   })
 }
 
