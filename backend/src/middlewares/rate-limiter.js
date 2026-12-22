@@ -49,19 +49,42 @@ export const apiLimiter = createLimiter({
   message: 'Too many requests. Please slow down and try again shortly.',
 });
 
-/** Only failed logins count, so a shared office IP isn't locked out by normal use. */
+/** The email typed in the form, so limits count per person (the whole office shares one IP). */
+const emailKey = (prefix) => (req) =>
+  `${prefix}:${String(req.body?.email ?? '')
+    .trim()
+    .toLowerCase()}`;
+
+/**
+ * Wrong passwords or codes: counted per email address, so one person's mistakes never lock out
+ * the rest of the office (everyone there shares one public IP). Only failed tries count.
+ */
 export const loginLimiter = createLimiter({
-  windowMs: 15 * MINUTE,
+  windowMs: 5 * MINUTE,
   limit: 10,
   skipSuccessfulRequests: true,
-  message: 'Too many failed login attempts. Please try again in 15 minutes.',
+  keyGenerator: emailKey('login'),
+  message:
+    'Too many wrong tries for this account. Please wait 5 minutes, or use "Sign in with an email code".',
 });
 
-/** Signup, reset password, verify email, change password. */
+/** A roomy cap per network, so one machine can't guess passwords for every account. */
+export const loginIpLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: 500,
+  skipSuccessfulRequests: true,
+  message: 'Too many failed sign-ins from this network. Please try again shortly.',
+});
+
+/**
+ * Reset and change password: per email (reset forms) or per signed-in person (change password),
+ * never per office IP, so the whole team can set their passwords at once.
+ */
 export const authLimiter = createLimiter({
   windowMs: 15 * MINUTE,
   limit: 20,
-  message: 'Too many attempts. Please try again in 15 minutes.',
+  keyGenerator: (req) => (req.body?.email ? emailKey('auth')(req) : userOrIpKey(req)),
+  message: 'Too many attempts. Please try again in a few minutes.',
 });
 
 /** Emailed sign-in codes: per person (the office shares one IP), a handful per 15 minutes. */

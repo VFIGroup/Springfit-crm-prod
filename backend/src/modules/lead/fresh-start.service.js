@@ -8,6 +8,7 @@ import { PERMISSIONS } from '#constants/permissions.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { recordAudit } from '#modules/audit/audit.service.js';
 import { publishAll } from '#modules/notification/notification.bus.js';
+import { Notification } from '#modules/notification/notification.model.js';
 import { isOnline } from '#modules/notification/presence.js';
 import { User } from '#modules/user/user.model.js';
 import { hasPermission } from '#utils/access-control.js';
@@ -72,8 +73,10 @@ export async function startFreshStart(actor, requestInfo, { sendWelcome = false 
   // Every lead there is now goes to History (not ones arriving this very moment).
   const moved = await Lead.updateMany(
     { ...WORKING, createdAt: { $lte: now } },
-    { $set: { isHistory: true, freshStartMovedAt: now } },
+    { $set: { isHistory: true, freshStartMovedAt: now, whatsappUnread: 0 } },
   );
+  // A clean start for the bell and the WhatsApp badge too: older notifications count as read.
+  await Notification.updateMany({ readAt: null, createdAt: { $lte: now } }, { $set: { readAt: now } });
   await LeadSettings.updateOne(
     { key: SETTINGS_KEY },
     { $set: { freshStartAt: now, freshStartBy: actor.id, freshStartHidden: moved.modifiedCount } },

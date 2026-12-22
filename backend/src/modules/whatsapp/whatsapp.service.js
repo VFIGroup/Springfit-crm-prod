@@ -664,10 +664,14 @@ export async function listInbox(actor, { page, limit, unread, brand, mine, q }) 
   };
 }
 
-/** For the menu badge: the viewer's own chats with unread messages. */
+/** For the menu badge: the viewer's own chats with unread messages (not ones in History). */
 export async function inboxSummary(actor) {
   if (!config.whatsapp.enabled) return { enabled: false, mine: 0 };
-  const mine = await Lead.countDocuments({ assignedTo: actor.id, whatsappUnread: { $gt: 0 } });
+  const mine = await Lead.countDocuments({
+    assignedTo: actor.id,
+    whatsappUnread: { $gt: 0 },
+    isHistory: { $ne: true },
+  });
   return { enabled: true, mine };
 }
 

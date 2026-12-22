@@ -43,7 +43,8 @@ payload returns it as `signedInWith`, and Activity logs show it.
 **Rate limits.**
 - Asking for a code: 5 per 15 minutes per email address, because the office shares one IP, and 60
   an hour per IP.
-- Checking a code: shares the failed-login limit (10 failures per 15 minutes per IP).
+- Checking a code: shares the failed-login limit (10 failures per 5 minutes per email address, and
+  500 per 15 minutes per IP).
 
 The old "Sign in with mobile OTP (Coming soon)" button is gone.
 
@@ -71,7 +72,7 @@ while email works (`GET /auth/options` → `passwordResetByEmail`; outside produ
 to the server log). When email is off, the page tells people to ask an admin, as before.
 
 **Rate limits.** Asking for a code: 5 per 15 minutes per email address and 60 an hour per IP.
-Using a code: 20 attempts per 15 minutes per IP (the same limit as the reset link).
+Using a code: 20 attempts per 15 minutes per email address.
 
 **Reset links still work.** `POST /auth/forgot-password` and `POST /auth/reset-password` (the emailed
 link) remain: the welcome email's "Set your password" link uses them. The login screen no longer
@@ -224,6 +225,10 @@ several collections. Each collection is read up to the cursor, merged by time, t
 
 ## Changes
 
+- **2026-12-22**: Failed sign-ins are counted per email address (10 per 5 minutes), not per IP:
+  the whole office shares one public IP, so 10 wrong passwords from anyone locked everyone out for
+  15 minutes on the launch day. A roomy cap of 500 failed sign-ins per 15 minutes per IP stays.
+  Reset and change password count per email or per signed-in person too.
 - **2026-12-18**: "Forgot password" now emails a 6-digit code (then the code and a new password on
   the same page), instead of a link. Tests: `backend/tests/auth.test.js` → "Forgot password with an
   emailed code". Any successful email reset also cancels other reset links and codes still waiting.

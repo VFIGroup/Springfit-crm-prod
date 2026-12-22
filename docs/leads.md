@@ -161,6 +161,9 @@ An Admin can give the role (it holds nothing Admin lacks).
 
 ## Changes
 
+- **2026-12-22**: The fresh start also marks every older notification as read and clears the
+  WhatsApp unread count on the leads it moves to History; the WhatsApp menu badge leaves out
+  History leads. (Staff saw 144 unread notifications and 176 unread chats they couldn't open.)
 - **2026-12-21**: First version of this doc. Returning customers (after Sale or Junk) go back to
   their old owner with an email; owners get an email for repeat enquiries (at most one per lead per
   12 hours); same-email leads are flagged and sent to the owner; Same person list and Merge on the

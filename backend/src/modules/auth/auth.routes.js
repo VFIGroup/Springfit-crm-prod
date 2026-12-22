@@ -6,6 +6,7 @@ import {
   emailLimiter,
   loginCodeEmailLimiter,
   loginCodeIpLimiter,
+  loginIpLimiter,
   loginLimiter,
   resetCodeEmailLimiter,
   resetCodeIpLimiter,
@@ -32,7 +33,7 @@ router.use((_req, res, next) => {
 });
 
 // Public. There is no signup: admins create accounts (POST /users).
-router.post('/login', loginLimiter, validate(loginSchema), authController.login);
+router.post('/login', loginIpLimiter, loginLimiter, validate(loginSchema), authController.login);
 // Sign in with a 6-digit code sent by email instead of the password.
 router.post(
   '/login/code',
@@ -41,7 +42,13 @@ router.post(
   loginCodeEmailLimiter,
   authController.requestLoginCode,
 );
-router.post('/login/code/verify', loginLimiter, validate(loginCodeSchema), authController.loginWithCode);
+router.post(
+  '/login/code/verify',
+  loginIpLimiter,
+  loginLimiter,
+  validate(loginCodeSchema),
+  authController.loginWithCode,
+);
 router.post('/refresh', authController.refresh);
 router.post('/logout', authController.logout);
 // Whether the "forgot password" email works, so the page can offer it or say to ask an admin.

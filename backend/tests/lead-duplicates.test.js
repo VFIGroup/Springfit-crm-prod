@@ -267,6 +267,9 @@ describe('Fresh start', () => {
     );
     const imported = await ingest({ name: 'Imported Long Ago' });
     await Lead.updateOne({ _id: imported.id }, { $set: { isHistory: true } });
+    // Unread things from before: they shouldn't keep counting after the start.
+    await Lead.updateOne({ _id: old.id }, { $set: { whatsappUnread: 3 } });
+    await Notification.create({ user: ownerA.user._id, type: 'lead_assigned', title: 'Old notice' });
 
     const preview = await developer.api.get('/leads/fresh-start');
     assert.equal(preview.status, 200);
@@ -282,6 +285,9 @@ describe('Fresh start', () => {
     // Every lead is in History now; the import was already there and isn't tagged.
     assert.equal(await Lead.countDocuments({ isHistory: { $ne: true } }), 0);
     assert.equal((await Lead.findById(imported.id).lean()).freshStartMovedAt, null);
+    // The bell and the WhatsApp badge start from zero too.
+    assert.equal((await ownerA.api.get('/notifications/unread-count')).body.data.unreadCount, 0);
+    assert.equal((await Lead.findById(old.id).lean()).whatsappUnread, 0);
 
     const list = async (who, view = 'all') =>
       (await who.api.get(`/leads?view=${view}`)).body.data.leads.map((lead) => lead.id);
