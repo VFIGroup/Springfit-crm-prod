@@ -93,7 +93,7 @@ before(async () => {
   // Today: Ravi 2 Springfit (meta, google), Sana 1 Springfit, Seema 1 Amore. Ten days ago: Ravi 1.
   await leadFor(ravi, 'springfit');
   await leadFor(ravi, 'springfit', { source: 'google' });
-  await leadFor(sana, 'springfit', { status: 'interested' });
+  await leadFor(sana, 'springfit', { status: 'contacted' });
   await leadFor(seema, 'amore');
   await leadFor(ravi, 'springfit', { receivedAt: new Date(Date.now() - 10 * DAY_MS) });
 });
@@ -169,10 +169,10 @@ describe('Orbi', () => {
   });
 
   it('filters by owner name and status, and asks when a name matches several people', async () => {
-    const owned = await withTool(lata, 'lead_report', { owner: 'Sana', status: ['interested'] });
+    const owned = await withTool(lata, 'lead_report', { owner: 'Sana', status: ['contacted'] });
     assert.equal(owned.blocks[0].value, 1);
     assert.match(owned.blocks.at(-1).to, new RegExp(`owner=${sana.user._id}`));
-    assert.match(owned.blocks.at(-1).to, /status=interested/);
+    assert.match(owned.blocks.at(-1).to, /status=contacted/);
 
     // "Rav" starts a word in Ravi Kumar and in Sana Ravindran, and is nobody's whole name.
     await withTool(admin, 'lead_report', { owner: 'Rav' });

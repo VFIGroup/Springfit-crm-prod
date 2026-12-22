@@ -119,7 +119,8 @@ const leadFilterProperties = {
   status: {
     type: 'array',
     items: { type: 'string', enum: Object.values(LEAD_STATUSES) },
-    description: 'new = Fresh, follow_up, interested, future, re_enquired, sale, junk.',
+    description:
+      'new = Fresh, follow_up, contacted, future, re_enquired, sale, junk (interested is retired).',
   },
   view: {
     type: 'string',

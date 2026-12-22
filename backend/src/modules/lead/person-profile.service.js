@@ -281,7 +281,7 @@ export async function personProfile(actor, userId, { period = 'week' } = {}, now
   const visibleById = new Map(visible.map((lead) => [idOf(lead), lead]));
 
   const pipelineCounts = new Map(pipelineRows.map((row) => [row._id, row.count]));
-  const pipeline = LEAD_STATUS_INFO.filter((info) => info.isOpen).map((info) => ({
+  const pipeline = LEAD_STATUS_INFO.filter((info) => info.isOpen && !info.retired).map((info) => ({
     status: info.key,
     label: info.label,
     count: pipelineCounts.get(info.key) ?? 0,

@@ -161,6 +161,10 @@ An Admin can give the role (it holds nothing Admin lacks).
 
 ## Changes
 
+- **2026-12-22**: New lead status **Contacted** ("Spoke to the customer"), in place of
+  **Interested**. Interested is retired, not deleted: it's no longer offered in Change status,
+  the status filters or the pipeline charts, and the API refuses it as a new status. Its label
+  stays so any old record still reads. No live lead or history entry used it.
 - **2026-12-22**: The "Mine" tab is now called **My leads**. Managers who also work leads in a team
   (the Sales Team Lead) get a **My leads** row at the top of the Leads menu, above All teams.
 - **2026-12-22**: The fresh start also marks every older notification as read and clears the

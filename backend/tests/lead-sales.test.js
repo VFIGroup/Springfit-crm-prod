@@ -172,7 +172,7 @@ describe('Marking a lead Sale', () => {
   it('moving a sold lead back to open clears the sale', async () => {
     const id = await leadFor(exec, exec.team);
     await markSale(exec, id, { items: [{ name: 'Bed', unitPrice: 30000 }] });
-    const reopened = await admin.api.post(`/leads/${id}/status`, { note: 'Returned', status: 'interested' });
+    const reopened = await admin.api.post(`/leads/${id}/status`, { note: 'Returned', status: 'contacted' });
     assert.equal(reopened.status, 200);
     assert.equal(reopened.body.data.lead.sale, null);
   });

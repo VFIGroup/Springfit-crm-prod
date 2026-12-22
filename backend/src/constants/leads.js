@@ -97,7 +97,7 @@ export function leadTypeFor({ campaign } = {}) {
  * The lead flow (agreed with the business, 2026-12-09):
  *
  *   Fresh lead -> call attempts (1 to 6, status updated after each call)
- *     -> Follow up (call back later) / Interested / Future (buying later) / Re-enquired
+ *     -> Follow up (call back later) / Contacted / Future (buying later) / Re-enquired
  *     -> Sale (closed, won) or Junk (closed, reason required)
  *
  * `isOpen` decides which leads count for duplicate detection (a repeat enquiry merges into an
@@ -108,6 +108,8 @@ export function leadTypeFor({ campaign } = {}) {
 export const LEAD_STATUSES = Object.freeze({
   NEW: 'new',
   FOLLOW_UP: 'follow_up',
+  CONTACTED: 'contacted',
+  // Retired on 2026-12-22 (replaced by Contacted): no longer offered, kept so old records still read.
   INTERESTED: 'interested',
   FUTURE: 'future',
   RE_ENQUIRED: 're_enquired',
@@ -132,9 +134,9 @@ export const LEAD_STATUS_INFO = Object.freeze([
     needsDate: true,
   },
   {
-    key: LEAD_STATUSES.INTERESTED,
-    label: 'Interested',
-    description: 'Wants to buy',
+    key: LEAD_STATUSES.CONTACTED,
+    label: 'Contacted',
+    description: 'Spoke to the customer',
     tone: 'peach',
     isOpen: true,
   },
@@ -169,7 +171,21 @@ export const LEAD_STATUS_INFO = Object.freeze([
     isOpen: false,
     needsReason: true,
   },
+  // Retired: not offered in Change status, filters or charts; its label still shows on old records.
+  {
+    key: LEAD_STATUSES.INTERESTED,
+    label: 'Interested',
+    description: 'Wants to buy (no longer used)',
+    tone: 'peach',
+    isOpen: true,
+    retired: true,
+  },
 ]);
+
+/** The statuses people can choose now (not retired ones). */
+export const ACTIVE_LEAD_STATUSES = Object.freeze(
+  LEAD_STATUS_INFO.filter((info) => !info.retired).map((info) => info.key),
+);
 
 export const isOpenStatus = (status) => LEAD_STATUS_INFO.find((info) => info.key === status)?.isOpen ?? true;
 export const statusInfo = (status) => LEAD_STATUS_INFO.find((info) => info.key === status);

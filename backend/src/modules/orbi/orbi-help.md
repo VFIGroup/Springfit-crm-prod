@@ -15,11 +15,11 @@ what. Update it when a screen changes (docs/orbi.md).
 - Search finds a lead by the start of a name, or by a full phone number. Press ⌘K / Ctrl+K anywhere to jump to the search box in the top bar.
 - Click a lead to open it on the right: enquiry details, progress, WhatsApp chat and timeline.
 
-## statuses | Lead statuses | status, fresh, follow up, interested, future, re-enquired, sale, junk, close a lead | lead.view
+## statuses | Lead statuses | status, fresh, follow up, contacted, interested, future, re-enquired, sale, junk, close a lead | lead.view
 
 - **Fresh**: new enquiry, not worked yet.
 - **Follow up**: call back later (needs a call-back date).
-- **Interested**: wants to buy.
+- **Contacted**: you've spoken to the customer. (Interested was replaced by Contacted on 22 Dec 2026.)
 - **Future**: buying later (needs a date).
 - **Re-enquired**: the person enquired again.
 - **Sale**: order won, the lead is closed. Choosing Sale asks what they bought: the product (from the brand's list, or typed when it isn't there), size, quantity and price each; the total is worked out.

@@ -120,7 +120,7 @@ function UpdateLeadDialog({ lead, mode, lookups, onClose }) {
 
   // "Fresh" is only where leads start; a closed lead being reopened can't go back to it either.
   const statusOptions = (config?.statuses ?? [])
-    .filter((item) => item.key !== 'new')
+    .filter((item) => item.key !== 'new' && !item.retired)
     .map((item) => ({ key: item.key, label: item.label, hint: item.description }))
   const options =
     mode === 'call'

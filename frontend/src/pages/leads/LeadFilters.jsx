@@ -193,7 +193,9 @@ export function LeadFilters({
         {multi(
           "status",
           "Filter by status",
-          (config?.statuses ?? []).map((status) => ({ value: status.key, label: status.label })),
+          (config?.statuses ?? [])
+            .filter((status) => !status.retired)
+            .map((status) => ({ value: status.key, label: status.label })),
           "All statuses",
         )}
         {owners && (

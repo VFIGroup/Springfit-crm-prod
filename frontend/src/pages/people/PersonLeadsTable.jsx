@@ -64,7 +64,9 @@ export function PersonLeadsTable({ personId, profile, lookups }) {
 
   const config = lookups.config
   const options = {
-    status: (config?.statuses ?? []).map((item) => ({ value: item.key, label: item.label })),
+    status: (config?.statuses ?? [])
+      .filter((item) => !item.retired)
+      .map((item) => ({ value: item.key, label: item.label })),
     source: (config?.sources ?? []).map((item) => ({ value: item.key, label: item.label })),
     brand: (config?.brands ?? []).map((item) => ({ value: item.key, label: item.label })),
   }

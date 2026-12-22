@@ -137,15 +137,27 @@ describe('Logging calls', () => {
     assert.equal(changed.data.from, 'new');
     assert.equal(changed.data.to, 'follow_up');
 
-    // Moving on to Interested clears the callback date.
-    const bare = await exec.api.post(`/leads/${id}/status`, { status: 'interested' });
+    // Moving on to Contacted clears the callback date.
+    const bare = await exec.api.post(`/leads/${id}/status`, { status: 'contacted' });
     assert.equal(bare.body.code, 'REMARKS_REQUIRED');
-    const interested = await exec.api.post(`/leads/${id}/status`, {
+    const contacted = await exec.api.post(`/leads/${id}/status`, {
+      note: 'Spoke to them',
+      status: 'contacted',
+    });
+    assert.equal(contacted.body.data.lead.status, 'contacted');
+    assert.equal(contacted.body.data.lead.nextFollowUpAt, null);
+
+    // Interested is retired: it can't be chosen any more, but its label still reads for old records.
+    const retired = await exec.api.post(`/leads/${id}/status`, {
       note: 'Spoke to them',
       status: 'interested',
     });
-    assert.equal(interested.body.data.lead.status, 'interested');
-    assert.equal(interested.body.data.lead.nextFollowUpAt, null);
+    assert.equal(retired.status, 400);
+    const config = (await exec.api.get('/leads/config')).body.data;
+    const info = config.statuses.find((status) => status.key === 'interested');
+    assert.equal(info.label, 'Interested');
+    assert.equal(info.retired, true);
+    assert.equal(config.statuses.find((status) => status.key === 'contacted').label, 'Contacted');
   });
 
   it('works on leads saved before calls were tracked (no callAttempts field)', async () => {
@@ -157,10 +169,10 @@ describe('Logging calls', () => {
 
     const status = await exec.api.post(`/leads/${id}/status`, {
       note: 'Spoke to them',
-      status: 'interested',
+      status: 'contacted',
     });
     assert.equal(status.status, 200);
-    assert.equal(status.body.data.lead.status, 'interested');
+    assert.equal(status.body.data.lead.status, 'contacted');
 
     const call = await exec.api.post(`/leads/${id}/calls`, { outcome: 'connected' });
     assert.equal(call.status, 200);
@@ -169,7 +181,7 @@ describe('Logging calls', () => {
 
   it("won't move a lead back to Fresh", async () => {
     const { id } = await leadFor(exec);
-    await exec.api.post(`/leads/${id}/status`, { note: 'Spoke to them', status: 'interested' });
+    await exec.api.post(`/leads/${id}/status`, { note: 'Spoke to them', status: 'contacted' });
     const res = await exec.api.post(`/leads/${id}/status`, { note: 'Spoke to them', status: 'new' });
     assert.equal(res.status, 400);
     assert.equal(res.body.code, 'INVALID_STATUS');
@@ -214,7 +226,7 @@ describe('Closing leads', () => {
 
     const reopen = await exec.api.post(`/leads/${id}/status`, {
       note: 'Spoke to them',
-      status: 'interested',
+      status: 'contacted',
     });
     assert.equal(reopen.status, 403);
     assert.equal(reopen.body.code, 'LEAD_CLOSED');
@@ -225,7 +237,7 @@ describe('Closing leads', () => {
 
     const byAdmin = await admin.api.post(`/leads/${id}/status`, {
       note: 'Spoke to them',
-      status: 'interested',
+      status: 'contacted',
     });
     assert.equal(byAdmin.status, 200);
     assert.equal(byAdmin.body.data.lead.isOpen, true);
@@ -241,7 +253,7 @@ describe('Closing leads', () => {
     });
     await leadFor(null, { phone });
 
-    const res = await admin.api.post(`/leads/${id}/status`, { note: 'Spoke to them', status: 'interested' });
+    const res = await admin.api.post(`/leads/${id}/status`, { note: 'Spoke to them', status: 'contacted' });
     assert.equal(res.status, 409);
     assert.equal(res.body.code, 'OPEN_LEAD_EXISTS');
   });
@@ -287,9 +299,9 @@ describe('Follow-ups and re-enquiries', () => {
 
   it('an Interested lead keeps its status when the person enquires again', async () => {
     const { id, phone } = await leadFor(exec);
-    await exec.api.post(`/leads/${id}/status`, { note: 'Spoke to them', status: 'interested' });
+    await exec.api.post(`/leads/${id}/status`, { note: 'Spoke to them', status: 'contacted' });
     await leadFor(null, { phone });
-    assert.equal((await Lead.findById(id).lean()).status, 'interested');
+    assert.equal((await Lead.findById(id).lean()).status, 'contacted');
   });
 });
 

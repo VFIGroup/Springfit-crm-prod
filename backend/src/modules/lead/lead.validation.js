@@ -8,6 +8,7 @@ import {
   LEAD_TYPE_KEYS,
   LEAD_LIMITS,
   LEAD_SOURCES,
+  ACTIVE_LEAD_STATUSES,
   LEAD_STATUSES,
   LEAD_VIEWS,
   SALE_LIMITS,
@@ -183,7 +184,7 @@ const MAX_FOLLOW_UP_DAYS = 400;
 
 /** The status a lead moves to, with what that status needs (callback date / junk reason). */
 const statusFields = {
-  status: z.enum(Object.values(LEAD_STATUSES), { error: 'Choose a status' }),
+  status: z.enum(ACTIVE_LEAD_STATUSES, { error: 'Choose a status' }),
   followUpAt: z.coerce
     .date({ error: 'Choose a valid callback date' })
     .refine(
