@@ -155,12 +155,14 @@ A role for someone who leads every sales team and also sells (`sales-team-lead`,
 `grant-2026-12-sales-team-lead`): scope `all`, `lead.view`, `lead.update`, `lead.assign`,
 `lead.transfer`, `lead.phone.reveal`, `report.view`, `user.view`. With scope `all` they get the
 **All teams** tab and the teams / people list under Leads (`useShowLeadTeams`); because they stay in
-their own brand team they also get **Mine** and stay in that team's lead rotation (a lead worker has
+their own brand team they also get **My leads** (a tab on the Leads page and the first row under Leads in the menu) and stay in that team's lead rotation (a lead worker has
 `lead.view` + `lead.update`). No Add lead, export, delete, distribution settings or user management.
 An Admin can give the role (it holds nothing Admin lacks).
 
 ## Changes
 
+- **2026-12-22**: The "Mine" tab is now called **My leads**. Managers who also work leads in a team
+  (the Sales Team Lead) get a **My leads** row at the top of the Leads menu, above All teams.
 - **2026-12-22**: The fresh start also marks every older notification as read and clears the
   WhatsApp unread count on the leads it moves to History; the WhatsApp menu badge leaves out
   History leads. (Staff saw 144 unread notifications and 176 unread chats they couldn't open.)

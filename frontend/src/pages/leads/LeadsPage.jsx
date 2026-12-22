@@ -67,7 +67,7 @@ const VIEW_INFO = {
       "Leads from Meta, Google and the website appear here as they arrive, and IVR calls once the IVR desk hands them over.",
   },
   mine: {
-    label: "Mine",
+    label: "My leads",
     hint: "Leads assigned to you",
     empty: "Leads assigned to you will appear here.",
   },

@@ -201,7 +201,7 @@ export const ROLE_GRANTS = Object.freeze([
   },
   {
     // A team lead over every sales team who also sells: sees all teams' leads (team-wise and
-    // person-wise under Leads), assigns and transfers them, and keeps her own leads (Mine tab, and
+    // person-wise under Leads), assigns and transfers them, and keeps her own leads (My leads tab, and
     // the lead rotation of her own team, like a Sales Exec).
     key: 'grant-2026-12-sales-team-lead',
     create: [SALES_TEAM_LEAD_ROLE],

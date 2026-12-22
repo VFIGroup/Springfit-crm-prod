@@ -10,7 +10,7 @@ what. Update it when a screen changes (docs/orbi.md).
 ## leads | Finding and opening leads | leads list, search, filter, tabs, mine, unassigned, open a lead | lead.view
 
 - **Leads** in the left menu lists the leads you can see: your own if you are a sales executive, your team's or region's if you lead one.
-- Tabs across the top: **All leads**, **Mine**, **Unassigned**, **Fresh**, **Follow-ups**, **Future**, **Re-enquired**, and **History** (old imported leads).
+- Tabs across the top: **All leads**, **My leads** (managers who also work leads find it under Leads in the menu too), **Unassigned**, **Fresh**, **Follow-ups**, **Future**, **Re-enquired**, and **History** (old imported leads).
 - Filters: source, brand, lead type, status, owner, team and the date received ("Any time", "Today", "Last 7 days", or your own dates).
 - Search finds a lead by the start of a name, or by a full phone number. Press ⌘K / Ctrl+K anywhere to jump to the search box in the top bar.
 - Click a lead to open it on the right: enquiry details, progress, WhatsApp chat and timeline.

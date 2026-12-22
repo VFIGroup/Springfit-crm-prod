@@ -24,7 +24,12 @@ function useLeadsSelection() {
   const navigate = useNavigate()
   const onLeads = location.pathname === '/leads'
   const params = new URLSearchParams(onLeads ? location.search : '')
-  const selection = { onLeads, team: params.get('team') ?? '', owner: params.get('owner') ?? '' }
+  const selection = {
+    onLeads,
+    team: params.get('team') ?? '',
+    owner: params.get('owner') ?? '',
+    view: params.get('view') ?? '',
+  }
 
   function pick({ team = '', owner = '' }) {
     const next = new URLSearchParams(onLeads ? location.search : '')
@@ -33,13 +38,20 @@ function useLeadsSelection() {
       else next.delete(key)
     }
     next.delete('page')
+    // "My leads" is only your own leads: picking a team or person leaves it.
+    if (next.get('view') === 'mine') next.delete('view')
     // Unassigned and History have no owner, so picking a person goes back to All.
     if (owner && ['unassigned', 'history'].includes(next.get('view'))) next.delete('view')
     const search = next.toString()
     navigate({ pathname: '/leads', search: search ? `?${search}` : '' }, { replace: onLeads })
   }
 
-  return { selection, pick }
+  /** The person's own leads (the Leads page's "My leads" tab). */
+  function pickMine() {
+    navigate({ pathname: '/leads', search: '?view=mine' }, { replace: onLeads })
+  }
+
+  return { selection, pick, pickMine }
 }
 
 const rowBase = cn(
@@ -289,14 +301,18 @@ function TeamRow({ team, selection, canAssign, onPick, onMove, onMenu }) {
  * Picking one filters the Leads page. Managers can move a person's leads to teammates (⋯).
  */
 export function TeamsTree({ onNavigate, onBusyChange, className }) {
-  const { can } = useAuth()
+  const { can, user } = useAuth()
   const teams = useLeadTeams()
-  const { selection, pick } = useLeadsSelection()
+  const { selection, pick, pickMine } = useLeadsSelection()
   const [moving, setMoving] = useState(null) // { person, team }
   const [menuOpen, setMenuOpen] = useState(false)
   const canAssign = can(P.LEAD_ASSIGN)
   const list = teams.data ?? []
-  const allSelected = selection.onLeads && !selection.team && !selection.owner
+  const mineSelected = selection.onLeads && selection.view === 'mine' && !selection.team && !selection.owner
+  const allSelected = selection.onLeads && !selection.team && !selection.owner && !mineSelected
+  // Managers who also work leads themselves (in a team, e.g. a Sales Team Lead) get "My leads".
+  const showMine = can(P.LEAD_UPDATE) && Boolean(user?.team)
+  const myOpen = list.flatMap((team) => team.people).find((person) => person.id === user?.id)?.open
 
   // Lets the collapsed sidebar's pop-out stay open while a menu or dialog is up.
   const busy = Boolean(moving) || menuOpen
@@ -324,6 +340,33 @@ export function TeamsTree({ onNavigate, onBusyChange, className }) {
         <p className="px-2 py-1.5 text-[0.6875rem] text-rose-ink">Couldn’t load teams.</p>
       ) : (
         <ul className="flex flex-col gap-px">
+          {showMine && (
+            <li>
+              <button
+                type="button"
+                onClick={() => {
+                  pickMine()
+                  onNavigate?.()
+                }}
+                aria-current={mineSelected || undefined}
+                className={cn(rowBase, 'relative px-2 py-1.5', mineSelected ? 'bg-accent-tint' : 'hover:bg-page')}
+              >
+                {mineSelected && (
+                  <span aria-hidden="true" className="absolute top-1.5 bottom-1.5 -left-0.5 w-[3px] rounded-full bg-accent" />
+                )}
+                <span className="size-2 flex-none rounded-full bg-accent" aria-hidden="true" />
+                <span className={cn('flex-1 text-[0.78125rem]', mineSelected ? 'font-bold text-accent-ink' : 'font-semibold text-ink-2')}>
+                  My leads
+                </span>
+                {myOpen != null && (
+                  <span className={cn('text-[0.75rem] font-bold tabular-nums', mineSelected ? 'text-accent-ink' : 'text-ink-3')}>
+                    {myOpen}
+                  </span>
+                )}
+                <span className="w-[13px] flex-none" aria-hidden="true" />
+              </button>
+            </li>
+          )}
           <li>
             <button
               type="button"
