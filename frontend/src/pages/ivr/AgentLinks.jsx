@@ -201,8 +201,8 @@ export function AgentLinks() {
         title="IVR agents"
         subtitle={
           unlinked > 0
-            ? `${plural(unlinked, 'agent')} not linked yet. Until then, the calls they answer wait in the sales teams’ Missed IVR lists.`
-            : 'Each agent’s answered calls go straight to the CRM person they are linked to.'
+            ? `${plural(unlinked, 'agent')} not linked yet. Until then, the calls they answer wait in the sales teams’ Missed IVR lists, and they can’t call customers from the CRM.`
+            : 'Each agent’s answered calls go straight to the CRM person they are linked to, who can also call customers from the CRM.'
         }
       />
       {agents.isPending ? (

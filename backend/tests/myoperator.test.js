@@ -182,7 +182,7 @@ describe('MyOperator calls', () => {
     assert.equal(await InboundLead.countDocuments({}), 2);
   });
 
-  it('ignores outgoing calls, campaigns and other events', async () => {
+  it('makes no lead from outgoing calls, campaigns or other events', async () => {
     for (const body of [
       summary({ direction: 'outgoing', category: 'oneway' }),
       summary({ category: 'obd' }),

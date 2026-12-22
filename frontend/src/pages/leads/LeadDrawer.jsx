@@ -472,7 +472,9 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
   // Calls on the IVR desk are given out on the desk, not with the Leads tab's Assign.
   const onDesk = lead?.desk === 'ivr'
   const canAssign = can(P.LEAD_ASSIGN) && !onDesk && Boolean(onAssign)
-  const ivrCalls = lead?.ivrCallCount ?? 0
+  // Calls in (IVR) and out (from the CRM or the MyOperator app)
+  const ivrCalls = (lead?.ivrCallCount ?? 0) + (lead?.outgoingCallCount ?? 0)
+  const callsIn = lead?.ivrCallCount ?? 0
   const ownsLead = Boolean(lead?.assignedTo && lead.assignedTo.id === user?.id)
   const pendingTransfer = lead?.pendingTransfer ?? null
   const canTransfer = can(P.LEAD_TRANSFER) && ownsLead && lead?.isOpen && !pendingTransfer
@@ -700,7 +702,7 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
               {lead.createdBy && <Fact label="Added by">{lead.createdBy.name}</Fact>}
             </dl>
             {/* An IVR lead's answers are its first call, already in Calls above. */}
-            {lead.formAnswers?.length > 0 && !(lead.source === 'ivr' && ivrCalls > 0) && (
+            {lead.formAnswers?.length > 0 && !(lead.source === 'ivr' && callsIn > 0) && (
               <div className="flex flex-col gap-2 rounded-control border border-line p-3">
                 <span className="px-0.5 text-[0.71875rem] font-bold text-ink-3">Their answers</span>
                 <dl className="grid gap-2 sm:grid-cols-2">

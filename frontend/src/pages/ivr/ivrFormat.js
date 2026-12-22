@@ -7,6 +7,17 @@ export const CALL_INFO = {
 }
 export const callInfo = (status) => CALL_INFO[status] ?? { label: status ?? 'Call', tone: 'neutral', dot: 'bg-muted' }
 
+/** Calls to the customer (from the CRM or the MyOperator app). docs/calls.md */
+export const OUTGOING_CALL_INFO = {
+  dialing: { label: 'Calling…', tone: 'lavender', dot: 'bg-accent' },
+  answered: { label: 'Answered', tone: 'mint', dot: 'bg-mint-ink' },
+  not_answered: { label: 'Not answered', tone: 'rose', dot: 'bg-rose-ink' },
+  busy: { label: 'Busy', tone: 'sun', dot: 'bg-sun-ink' },
+  agent_missed: { label: 'Our side didn’t pick up', tone: 'sun', dot: 'bg-sun-ink' },
+  failed: { label: 'Didn’t connect', tone: 'neutral', dot: 'bg-muted' },
+}
+export const outgoingCallInfo = (status) => OUTGOING_CALL_INFO[status] ?? callInfo(status)
+
 /** What the IVR did with each agent it rang. */
 const AGENT_RESULTS = {
   answered: 'answered',
