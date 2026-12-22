@@ -410,6 +410,8 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 
 ## Changes
 
+- **2026-12-22**: The WhatsApp inbox opens on **Mine** for managers who also work leads in a team
+  (the Sales Team Lead). All and Unread are one click away. Others still open on All.
 - **2026-12-22**: **Sending and billing.** We found why the CRM can't send on Springfit, Durfi,
   Serta and Simmons (Kaleyra's credit line), fixed the system users' access, and added the send
   check.

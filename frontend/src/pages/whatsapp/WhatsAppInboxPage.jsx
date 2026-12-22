@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useLead } from '../../api/leads'
 import { useWhatsAppInbox, useWhatsAppLive } from '../../api/whatsapp'
 import { useAuth } from '../../auth/useAuth'
+import { P } from '../../constants/permissions'
 import { ChatIcon, ChevronLeftIcon, ExternalLinkIcon, SearchIcon } from '../../components/icons'
 import { PageHeader } from '../../components/PageHeader'
 import { Avatar } from '../../components/ui/Avatar'
@@ -22,7 +23,7 @@ import { WhatsAppChat } from './WhatsAppChat'
 
 const PAGE_SIZE = 30
 const VIEWS = [
-  { key: '', label: 'All' },
+  { key: 'all', label: 'All' },
   { key: 'unread', label: 'Unread' },
   { key: 'mine', label: 'Mine' },
 ]
@@ -111,15 +112,17 @@ function ListSkeleton() {
  * lead's drawer. Everything updates live.
  */
 export function WhatsAppInboxPage() {
-  const { user } = useAuth()
+  const { user, can } = useAuth()
   const lookups = useLeadLookups()
   // People who only see their own leads (Sales Execs): every chat is theirs, so "Mine" and the
   // brand filter would change nothing. They get All / Unread only.
   const onlyOwn = (user?.role?.scope ?? 'own') === 'own'
   const views = onlyOwn ? VIEWS.filter((item) => item.key !== 'mine') : VIEWS
+  // Managers who also work leads in a team (the Sales Team Lead) start on their own chats.
+  const defaultView = !onlyOwn && can(P.LEAD_UPDATE) && user?.team ? 'mine' : 'all'
   const [params, update] = useUrlParams({ keepPage: ['chat', 'lead'] })
-  const requestedView = params.get('view') ?? ''
-  const view = views.some((item) => item.key === requestedView) ? requestedView : ''
+  const requestedView = params.get('view') || defaultView
+  const view = views.some((item) => item.key === requestedView) ? requestedView : defaultView
   const brand = params.get('brand') ?? ''
   const page = Number(params.get('page')) || 1
   const chatId = params.get('chat')
@@ -213,11 +216,11 @@ export function WhatsAppInboxPage() {
             <div role="tablist" aria-label="Which chats" className="flex gap-1.5">
               {views.map((item) => (
                 <button
-                  key={item.key || 'all'}
+                  key={item.key}
                   type="button"
                   role="tab"
                   aria-selected={view === item.key}
-                  onClick={() => update({ view: item.key })}
+                  onClick={() => update({ view: item.key === defaultView ? '' : item.key })}
                   className={cn(
                     'h-8 cursor-pointer rounded-full px-3.5 text-[0.8125rem] font-medium transition-colors',
                     focusRing,
