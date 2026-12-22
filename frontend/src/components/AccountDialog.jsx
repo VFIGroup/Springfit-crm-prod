@@ -8,6 +8,7 @@ import { formatRelativeTime } from '../lib/format'
 import { focusRing } from '../lib/styles'
 import { useConfirm } from './confirm/useConfirm'
 import { OrbiWakeSetting } from './orbi/OrbiWakeSetting'
+import { canUseHeyOrbi } from './orbi/wakeStore'
 import { ProfilePhotoAvatar } from './ProfilePhoto'
 import { useProfilePhoto } from './useProfilePhoto'
 import { SYSTEM_THEME, THEMES } from '../theme/themes'
@@ -101,10 +102,11 @@ function ActionRow({ icon: Icon, title, hint, onClick, tone = 'accent' }) {
   )
 }
 
-/** "Hey Orbi" for this browser (hidden when Orbi isn't switched on for them). */
+/** "Hey Orbi" for this browser: Developers only for now, and hidden when Orbi isn't on for them. */
 function OrbiSection() {
   const status = useOrbiStatus()
-  if (!status.data?.available) return null
+  const { user } = useAuth()
+  if (!status.data?.available || !canUseHeyOrbi(user)) return null
   return (
     <section className="flex flex-col gap-3">
       <Eyebrow>Orbi</Eyebrow>

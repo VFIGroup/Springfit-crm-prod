@@ -125,7 +125,7 @@ what. Update it when a screen changes (docs/orbi.md).
 - Orbi answers questions about your leads (counts, lists and charts, with a link to the same list in Leads), finds colleagues, writes messages for you to check and send, and explains how to use the CRM.
 - Orbi only sees what you can see, never phone numbers or emails, and never sends anything by itself.
 - Tap the mic to speak (Chrome, Edge, Safari and Android), and the speaker button to hear answers read out.
-- **Hey Orbi:** click your name at the top right (Account) and switch on **Hey Orbi** under Orbi, then allow the microphone. Say “Hey Orbi, what’s on my day?” while the CRM tab is on screen. It stays on in that browser until you switch it off there or sign out. Your browser may send surrounding audio to its speech service. It works in Chrome, Edge and Safari, not Firefox.
+- **Hey Orbi** (Developers only for now; for everyone else it's switched off): click your name at the top right (Account) and switch on **Hey Orbi** under Orbi, then allow the microphone. Say “Hey Orbi, what’s on my day?” while the CRM tab is on screen. It stays on in that browser until you switch it off there or sign out. Your browser may send surrounding audio to its speech service. It works in Chrome, Edge and Safari, not Firefox.
 
 ## help | Getting help, FAQs and feedback | help, faq, stuck, problem, bug, suggestion, feedback, idea, contact developer
 

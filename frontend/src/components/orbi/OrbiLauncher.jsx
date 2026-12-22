@@ -8,7 +8,7 @@ import { CloseIcon } from '../icons'
 import { useToast } from '../toast/useToast'
 import { OrbiMark } from './OrbiIcons'
 import { OrbiPanel } from './OrbiPanel'
-import { setWakeOn, useWakeOn } from './wakeStore'
+import { canUseHeyOrbi, setWakeOn, useWakeOn } from './wakeStore'
 
 const SEEN_KEY = 'vfi.orbiSeen'
 
@@ -44,7 +44,9 @@ export function OrbiLauncher() {
   const { user } = useAuth()
   const toast = useToast()
   // "Hey Orbi" is switched on or off in the Account window (wakeStore).
-  const wake = useWakeOn(user?.id) && Boolean(status.data?.available)
+  // Developers only for now: for anyone else it never listens, even if it was switched on before.
+  const wakeSwitchedOn = useWakeOn(user?.id)
+  const wake = canUseHeyOrbi(user) && wakeSwitchedOn && Boolean(status.data?.available)
   const onWakeFailure = useCallback(() => {
     setWakeOn(user?.id, false)
     toast.error('Hey Orbi stopped', 'The microphone isn’t available. Allow it for this site, then switch Hey Orbi on again in your Account.')

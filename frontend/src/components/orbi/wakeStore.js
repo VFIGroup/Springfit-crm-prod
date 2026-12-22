@@ -5,6 +5,9 @@ import { useSyncExternalStore } from 'react'
  * the Orbi launcher. Kept in localStorage so it survives a reload; the key starts with "vfi.orbi.",
  * so signing out turns it off (AuthProvider clears those keys).
  */
+/** "Hey Orbi" is for Developers only for now (2026-12-22): nobody else can switch it on or use it. */
+export const canUseHeyOrbi = (user) => user?.role?.slug === 'developer'
+
 const keyFor = (userId) => `vfi.orbi.wake.${userId}`
 const listeners = new Set()
 
