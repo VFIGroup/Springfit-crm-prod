@@ -235,6 +235,15 @@ export function useSetBrandSending() {
   )
 }
 
+/** Let a brand that has been independent send in legacy mode again (may bill the partner). */
+export function useReleaseIndependent() {
+  return useSendingMutation(({ brand }) =>
+    api
+      .post(`/whatsapp/ai/sending/brands/${brand}/release-independent`, { confirmPartnerBilling: true })
+      .then((res) => res.data),
+  )
+}
+
 /** Allow (or stop) AI auto-replies from one verified number. */
 export function useSetNumberAi() {
   return useSendingMutation(({ phoneNumberId, allow }) =>

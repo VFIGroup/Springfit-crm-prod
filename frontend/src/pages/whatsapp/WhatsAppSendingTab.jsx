@@ -1,5 +1,12 @@
 import { useState } from 'react'
-import { useCheckSending, useResetNumber, useSending, useSetBrandSending, useSetNumberAi } from '../../api/whatsapp'
+import {
+  useCheckSending,
+  useReleaseIndependent,
+  useResetNumber,
+  useSending,
+  useSetBrandSending,
+  useSetNumberAi,
+} from '../../api/whatsapp'
 import { useToast } from '../../components/toast/useToast'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
@@ -197,6 +204,71 @@ function NumberRow({ brand, number, aiMode }) {
   )
 }
 
+/** A brand that has been independent: legacy sending stays blocked until released on purpose. */
+function IndependentLock({ brand }) {
+  const toast = useToast()
+  const release = useReleaseIndependent()
+  const [confirming, setConfirming] = useState(false)
+  const [intended, setIntended] = useState(false)
+  const lock = brand.independentLock
+  if (!lock) return null
+  if (!lock.blocksSending) {
+    return (
+      <p className="-mt-2 text-[0.78125rem] text-muted">
+        Independent since {formatDateTime(lock.lockedAt)}: if its settings stop saying independent, {brand.label} stops sending
+        rather than going back to legacy.
+      </p>
+    )
+  }
+  return (
+    <Alert tone="warning">
+      <div className="flex flex-col gap-2">
+        <p>
+          {brand.label} has sent on its own Messaging account ({lock.messagingAccountId}) since {formatDateTime(lock.lockedAt)}, but its
+          settings no longer say independent, so it does not send: legacy messages name no account, and WhatsApp could bill the
+          partner&apos;s. To stop sending use <b>disabled</b>. Allow legacy again only once that is intended.
+        </p>
+        {confirming ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2 text-[0.8125rem]">
+              <Checkbox checked={intended} onChange={(event) => setIntended(event.target.checked)} />
+              Legacy sending for {brand.label} is intended, even if the partner&apos;s account is billed
+            </label>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!intended || release.isPending}
+              onClick={() =>
+                release.mutate(
+                  { brand: brand.brand },
+                  {
+                    onSuccess: () => {
+                      setConfirming(false)
+                      toast.success(`${brand.label}: legacy sending allowed`, 'The lock is released.')
+                    },
+                    onError: (error) => toast.error("Couldn't release the lock", error.message),
+                  },
+                )
+              }
+            >
+              Allow legacy sending
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setConfirming(false)}>
+              Cancel
+            </Button>
+          </div>
+        ) : (
+          <div>
+            <Button type="button" size="sm" variant="secondary" onClick={() => setConfirming(true)}>
+              Allow legacy sending…
+            </Button>
+          </div>
+        )}
+      </div>
+    </Alert>
+  )
+}
+
 function BrandCard({ brand }) {
   const toast = useToast()
   const setSending = useSetBrandSending()
@@ -238,6 +310,7 @@ function BrandCard({ brand }) {
           {brand.switchNote ? `: ${brand.switchNote}` : ''}
         </p>
       )}
+      <IndependentLock brand={brand} />
       <dl className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
         <Detail label="Outbound number">
           {brand.outboundNumber}

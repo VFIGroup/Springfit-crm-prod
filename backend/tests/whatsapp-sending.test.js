@@ -973,6 +973,86 @@ describe('WhatsApp sending profiles', () => {
     assert.equal(stored.ai, null);
   });
 
+  // ---- The independent lock: no accidental way back to legacy (partner billing) ----
+
+  it('never lets a brand that has been independent fall back to legacy: settings changed or removed, restart, release', async () => {
+    const { config } = await import('#config/env.js');
+    const { resetSendingProfiles } = await import('#modules/whatsapp/sending-profile.js');
+    const settings = config.whatsapp.sending;
+    const saved = { ...settings };
+    const reconfigure = async (changes) => {
+      Object.assign(settings, changes);
+      resetSendingProfiles();
+      await sendStatus.syncNumberStatuses(); // what a restart does
+    };
+    const leadId = await chatOn(DURFI);
+    await reply(leadId).expect(201); // the first independent send locks Durfi
+    const stored = await WhatsAppBrandSending.findOne({ brand: 'durfi' }).lean();
+    assert.equal(stored.independentLock.messagingAccountId, DURFI_NEW_ACCOUNT);
+    assert.equal(stored.enabled, true, 'the lock never switches sending off by itself');
+    const sertaLead = await chatOn(SERTA);
+    try {
+      // 1. Mode taken away, Messaging account left: legacy with an account is a setup problem.
+      await reconfigure({ modes: 'simmons=disabled,amore=independent' });
+      const durfi = await brandView('durfi');
+      assert.equal(durfi.mode, 'legacy');
+      assert.ok(durfi.problems.some((problem) => problem.code === 'legacy_with_messaging_account'));
+      const sentBefore = sends().length;
+      assert.equal(errorOf(await reply(leadId)).details?.reason, 'config_invalid');
+
+      // 2. Every Durfi setting removed, then a restart: the stored lock still blocks legacy.
+      await reconfigure({ messagingAccounts: '', outboundNumbers: `amore=${AMORE}`, appIds: '' });
+      assert.equal((await brandView('durfi')).valid, true, 'a plain legacy profile again');
+      const refused = await reply(leadId);
+      assert.equal(refused.status, 409);
+      assert.equal(errorOf(refused).details?.reason, 'independent_lock');
+      const view = (await owner.api.get(`/whatsapp/leads/${leadId}`).expect(200)).body.data;
+      assert.equal(view.chat.sendBlock.reason, 'independent_lock');
+      assert.equal((await sendStatus.aiSendGate(DURFI)).allowed, false);
+      assert.equal((await brandView('durfi')).independentLock.blocksSending, true);
+      assert.equal(sends().length, sentBefore, 'nothing reached Meta');
+
+      // Incoming messages, leads and other brands carry on.
+      const incomingItem = await receive(incoming({ from: nextPhone(), number: DURFI }));
+      assert.equal(incomingItem.status, 'done');
+      assert.equal((await Lead.findById(incomingItem.lead).lean()).brand, 'durfi');
+      await reply(sertaLead).expect(201);
+
+      // 3. Emergency rollback: disabled always stops it.
+      await reconfigure({ modes: 'durfi=disabled,simmons=disabled,amore=independent' });
+      assert.equal(errorOf(await reply(leadId)).details?.reason, 'mode_disabled');
+
+      // 4. Releasing needs a Developer, a legacy (not independent) brand and a confirmation.
+      await reconfigure({ modes: 'simmons=disabled,amore=independent' });
+      await owner.api.post('/whatsapp/ai/sending/brands/durfi/release-independent', {}).expect(403);
+      const unconfirmed = await developer.api.post(
+        '/whatsapp/ai/sending/brands/durfi/release-independent',
+        {},
+      );
+      assert.equal(errorOf(unconfirmed).code, 'CONFIRMATION_REQUIRED');
+      await developer.api
+        .post('/whatsapp/ai/sending/brands/durfi/release-independent', { confirmPartnerBilling: true })
+        .expect(200);
+      const audit = await AuditLog.findOne({ 'changes.independentLock.to': 'released' }).lean();
+      assert.equal(audit.changes.independentLock.from, DURFI_NEW_ACCOUNT);
+      await reply(leadId).expect(201);
+      assert.equal(sends().at(-1).body.messaging_account_id, undefined, 'legacy, as released on purpose');
+    } finally {
+      Object.assign(settings, saved);
+      resetSendingProfiles();
+    }
+    // Independent again: locked again, and there is nothing to release.
+    await reply(leadId).expect(201);
+    assert.ok((await WhatsAppBrandSending.findOne({ brand: 'durfi' }).lean()).independentLock);
+    const stillIndependent = await developer.api.post(
+      '/whatsapp/ai/sending/brands/durfi/release-independent',
+      {
+        confirmPartnerBilling: true,
+      },
+    );
+    assert.equal(errorOf(stillIndependent).code, 'WHATSAPP_STILL_INDEPENDENT');
+  });
+
   it('reports outgoing messages per brand: attempted, accepted, delivered, read, failed, delivery unknown', async () => {
     const leadId = await chatOn(DURFI);
     const delivered = (await reply(leadId).expect(201)).body.data.message;

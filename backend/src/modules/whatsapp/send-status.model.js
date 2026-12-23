@@ -140,6 +140,23 @@ const brandSendingSchema = new mongoose.Schema(
     changedBy: { type: ObjectId, ref: 'User', default: null },
     changedByName: { type: String, maxlength: 120, default: null },
     note: { type: String, maxlength: 300, default: null },
+    // Set the first time the brand sends (or starts) as a valid independent profile, and kept
+    // whatever the configuration later says: while it is set, the brand never sends in legacy
+    // mode (that could bill the partner's account). Only a Developer releases it.
+    independentLock: {
+      type: new mongoose.Schema(
+        {
+          messagingAccountId: { type: String, maxlength: 32, default: null },
+          lockedAt: { type: Date, default: null },
+          seenAt: { type: Date, default: null },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    lockReleasedAt: { type: Date, default: null },
+    lockReleasedBy: { type: ObjectId, ref: 'User', default: null },
+    lockReleasedByName: { type: String, maxlength: 120, default: null },
   },
   { timestamps: true },
 );

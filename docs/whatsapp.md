@@ -261,17 +261,30 @@ separate file and add it last (later files win; `.env` is not changed):
 `node --env-file=.env --env-file=/path/to/candidate.env scripts/whatsapp-sending-profiles.js`.
 The candidate file may hold a token: keep it readable by the server user only, and delete it after.
 
-**Stopping or undoing independent sending:**
+**Stopping or undoing independent sending (emergency rollback = `disabled` only):**
 
 - **Stop at once:** the brand's switch on the Sending tab (no restart), or
   `WHATSAPP_SENDING_MODES=<brand>=disabled` (restart). Neither sends anything, on any account.
-- **Don't use `legacy` to stop an independent brand.** Legacy sends carry no
-  `messaging_account_id`. If the number is still linked to the partner's Messaging account too,
-  Meta picks the account, which may bill the partner (Kaleyra). Go back to legacy only once the
-  number is meant to send on that account again.
-- **Don't roll the code back below this release** once a brand is independent. The older code
-  sends without `messaging_account_id`, falls back to the main token, and its send check posts to
-  Meta every 30 minutes and switches sending back on by itself.
+- **Legacy can't happen by accident.** Legacy sends carry no `messaging_account_id`; if the number
+  is still linked to the partner's Messaging account too, Meta picks the account, which may bill the
+  partner (Kaleyra). So:
+  - **A Messaging account with legacy mode** (the mode entry removed, the account left) is a setup
+    problem: the brand doesn't send.
+  - **The independent lock.** The first time a brand starts or sends as a valid independent
+    profile, the database records it (`WhatsAppBrandSending.independentLock`: account and date).
+    While the lock is there, a legacy profile for that brand doesn't send (409
+    `WHATSAPP_SENDING_CONFIG`, reason `independent_lock`), whatever the settings say, after any
+    restart. Disabled mode and the switch still work. Incoming messages, leads and other brands
+    are not affected.
+  - **Going back to legacy on purpose:** remove the brand's settings, restart, then a Developer
+    presses "Allow legacy sending" on the Sending tab and confirms that partner billing is
+    intended (`POST /whatsapp/ai/sending/brands/:brand/release-independent`
+    `{ confirmPartnerBilling: true }`; refused while the brand is independent; audited).
+- **Older releases can't enforce any of this.** Code from before this change (for example
+  `726167b`) ignores the lock and the rule above. It sends without `messaging_account_id`, falls
+  back to the main token, and its send check posts to Meta every 30 minutes and switches sending
+  back on by itself. Once a brand is independent, don't roll the code back below this release: stop
+  the brand with `disabled` instead.
 
 ## Sending status
 
@@ -511,7 +524,7 @@ to the first enabled one.
 | Each message: direction, type, text, caption, file name and location (all encrypted), file, template, ad, ticks, who sent it | `whatsappmessages` |
 | Last message time and unread count, so the inbox can list chats by lead scope | `Lead.whatsappAt`, `Lead.whatsappUnread` |
 | Photos, voice notes and documents (up to 25 MB; bigger ones stay at WhatsApp and show "too big") | file storage, `whatsapp/<year>/<month>/…` |
-| Each number's sending status, the AI's permission and routing signs; each brand's switch | `whatsappnumberstatuses`, `whatsappbrandsendings` |
+| Each number's sending status, the AI's permission and routing signs; each brand's switch and independent lock | `whatsappnumberstatuses`, `whatsappbrandsendings` |
 | Counts of events not added (per day, number id, reason; no customer data; 90 days) | `whatsappunhandledevents` |
 | A username's message waiting for support (encrypted) | `inboundleads` (failed, `USERNAME_ONLY`) |
 
@@ -615,6 +628,9 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
   - `POST /whatsapp/ai/sending/numbers/:phoneNumberId/ai` `{ confirmNoOtherBot: true }` allows the
     AI; `DELETE` on the same path stops it.
   - `POST /whatsapp/ai/sending/numbers/:phoneNumberId/reset`: refused or blocked → unverified.
+  - `POST /whatsapp/ai/sending/brands/:brand/release-independent` `{ confirmPartnerBilling: true }`:
+    releases the independent lock (see "Stopping or undoing independent sending"). Each brand in
+    `GET` has `independentLock` `{ messagingAccountId, lockedAt, blocksSending }` or `null`.
 - `GET  /whatsapp/leads/:leadId` includes `chat.canSend` and `chat.sendBlock`
   `{ reason, code, message }` when the CRM won't send from the chat's number, plus
   `chat.readOnly` `{ since, source }` when another app owns the chat. Each message has `origin`:
@@ -678,6 +694,10 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
   - re-enquiries, and copies without a phone number (held in the queue);
   - a brand without standby leads: nothing kept, an existing chat read-only, the counts hold no
     customer data;
+  - the independent lock: legacy with a Messaging account stops the brand; with every setting
+    removed and a restart the lock still stops it; disabled still works; incoming messages, leads
+    and other brands carry on; release needs a Developer, a non-independent brand and a
+    confirmation;
   - a new Messaging account recognised from `WHATSAPP_MESSAGING_ACCOUNTS` alone, and an unknown
     account's message filed under its number's brand only;
   - a normal message from a username held in the queue; handovers for a username, unknown fields,
@@ -717,6 +737,10 @@ a reply it couldn't send counts as failed, and one dropped by the switch as bloc
     `WHATSAPP_STANDBY_LEADS` (none by default). A username's message is held in the queue instead
     of being dropped. Events the CRM doesn't add are counted, privacy-safe, on the Sending tab.
     "Stopping or undoing independent sending" and checking candidate settings are written up.
+  - **Billing safeguard:** a legacy brand with a Messaging account doesn't send, and a brand that
+    has been independent is locked against legacy (stored, survives settings removal and restarts)
+    until a Developer releases it. Emergency rollback is `disabled` only; older releases can't
+    enforce this.
   - New Sending tab. The AI assistant's tab bar scrolls sideways on a phone, instead of widening
     the page (`PageHeader` actions can shrink).
   - The billing section is corrected: the credit line is a hypothesis.

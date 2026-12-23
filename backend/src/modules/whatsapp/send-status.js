@@ -425,10 +425,53 @@ export async function brandSendingEnabled(brand) {
   return doc?.enabled !== false;
 }
 
+// ---- The independent lock: no way back to legacy by accident ----
+
+/**
+ * Records that a brand sends as a valid independent profile (see WhatsAppBrandSending
+ * .independentLock). Kept when the configuration later changes or is removed, so a brand that
+ * has had its own Messaging account never sends in legacy mode (no messaging_account_id, which
+ * Meta could bill to the partner's account) until a Developer releases it on purpose.
+ */
+export async function recordIndependentLock(profile) {
+  if (profile?.mode !== SENDING_MODES.INDEPENDENT || !profile.valid || !profile.messagingAccountId) return;
+  const now = new Date();
+  const before = await WhatsAppBrandSending.findOneAndUpdate(
+    { brand: profile.brand },
+    [
+      {
+        $set: {
+          brand: profile.brand,
+          enabled: { $ifNull: ['$enabled', true] },
+          independentLock: {
+            messagingAccountId: profile.messagingAccountId,
+            lockedAt: { $ifNull: ['$independentLock.lockedAt', now] },
+            seenAt: now,
+          },
+        },
+      },
+    ],
+    { upsert: true, updatePipeline: true, projection: { independentLock: 1 } },
+  ).lean();
+  if (!before?.independentLock) {
+    logger.warn(
+      { brand: profile.brand, messagingAccountId: profile.messagingAccountId },
+      'WhatsApp: brand is now locked to independent sending; legacy sending stays blocked until a Developer releases it',
+    );
+  }
+}
+
+/** At start: every valid independent profile is (still) locked. */
+export async function recordIndependentLocks() {
+  for (const profile of sendingProfiles()) await recordIndependentLock(profile);
+}
+
 // ---- May this be sent? ----
 
 const SEND_OFF = (brand) =>
   `Sending from the CRM is switched off for ${brandLabel(brand)}'s WhatsApp. Reply from ConvertWay for now.`;
+const SEND_LOCKED = (brand) =>
+  `${brandLabel(brand)}'s WhatsApp moved to its own Messaging account, but its settings now say legacy, so the CRM won't send (it could be billed to the wrong account). Reply from ConvertWay for now. A Developer can see why under WhatsApp → AI assistant → Sending.`;
 const SEND_CONFIG = (brand) =>
   `${brandLabel(brand)}'s WhatsApp sending isn't set up correctly, so the CRM won't send. A Developer can see why under WhatsApp → AI assistant → Sending.`;
 
@@ -440,8 +483,9 @@ const errorLabel = (failure) =>
 
 /**
  * Why the CRM may not send `operation` from this number right now, or null when it may.
- * Checked in this order: number, profile mode, profile problems, the number being in the profile,
- * the brand switch, and (except for read receipts) the number's stored status.
+ * Checked in this order: number, profile mode, profile problems, the independent lock (a legacy
+ * profile for a brand that has been independent), the number being in the profile, the brand
+ * switch, and (except for read receipts) the number's stored status.
  */
 export async function sendingBlock(phoneNumberId, operation = 'text') {
   const id = String(phoneNumberId ?? '');
@@ -460,6 +504,15 @@ export async function sendingBlock(phoneNumberId, operation = 'text') {
   }
   if (!profile.valid)
     return { brand, reason: 'config_invalid', code: 'WHATSAPP_SENDING_CONFIG', message: SEND_CONFIG(brand) };
+  const brandDoc = await WhatsAppBrandSending.findOne({ brand }).select('enabled independentLock').lean();
+  if (profile.mode !== SENDING_MODES.INDEPENDENT && brandDoc?.independentLock) {
+    return {
+      brand,
+      reason: 'independent_lock',
+      code: 'WHATSAPP_SENDING_CONFIG',
+      message: SEND_LOCKED(brand),
+    };
+  }
   if (!profile.sendingNumbers.includes(id)) {
     return {
       brand,
@@ -468,7 +521,7 @@ export async function sendingBlock(phoneNumberId, operation = 'text') {
       message: `This chat is on a ${brandLabel(brand)} number the CRM doesn't send from. Reply from ConvertWay for now.`,
     };
   }
-  if (!(await brandSendingEnabled(brand))) {
+  if (brandDoc?.enabled === false) {
     return { brand, reason: 'switched_off', code: 'WHATSAPP_SENDING_DISABLED', message: SEND_OFF(brand) };
   }
   if (operation === 'read') return null;
@@ -510,6 +563,8 @@ export async function sendingContext(phoneNumberId, operation = 'text') {
       details: { reason: 'no_credentials' },
     });
   }
+  // Sending as independent locks the brand to it (before anything reaches Meta).
+  await recordIndependentLock(profile);
   const messagingAccountId =
     profile.mode === SENDING_MODES.INDEPENDENT && profile.accountIdOperations.includes(operation)
       ? profile.messagingAccountId
@@ -589,6 +644,54 @@ export async function setBrandSending(actor, brand, { enabled, note }, requestIn
     requestInfo,
   });
   logger.warn({ brand, enabled, by: String(actor.id) }, 'WhatsApp sending switch changed');
+  return sendingOverview();
+}
+
+/**
+ * Releases a brand's independent lock, so a legacy profile may send again (named no account:
+ * Meta may bill the partner's). Only when the brand isn't independent now, and only with the
+ * Developer's confirmation that this is intended. Audited.
+ */
+export async function releaseIndependentLock(actor, brand, { confirmPartnerBilling }, requestInfo) {
+  if (!LEAD_BRAND_KEYS.includes(brand)) throw ApiError.notFound('Unknown brand');
+  if (profileFor(brand)?.mode === SENDING_MODES.INDEPENDENT) {
+    throw ApiError.conflict(`${brandLabel(brand)} is independent now: there is nothing to release.`, {
+      code: 'WHATSAPP_STILL_INDEPENDENT',
+    });
+  }
+  if (confirmPartnerBilling !== true) {
+    throw ApiError.badRequest(
+      'Confirm that legacy sending (which may be billed to the partner’s Messaging account) is intended',
+      { code: 'CONFIRMATION_REQUIRED' },
+    );
+  }
+  const doc = await WhatsAppBrandSending.findOneAndUpdate(
+    { brand, independentLock: { $ne: null } },
+    {
+      $set: {
+        independentLock: null,
+        lockReleasedAt: new Date(),
+        lockReleasedBy: actor.id,
+        lockReleasedByName: actor.name ?? null,
+      },
+    },
+    { projection: { independentLock: 1 } },
+  ).lean();
+  if (!doc) throw ApiError.notFound('This brand has no independent lock', { code: 'WHATSAPP_NO_LOCK' });
+  await recordAudit({
+    actor,
+    action: AUDIT_ACTIONS.WHATSAPP_SENDING_UPDATE,
+    target: { type: 'whatsapp_brand' },
+    changes: {
+      brand: { from: null, to: brand },
+      independentLock: { from: doc.independentLock.messagingAccountId ?? 'on', to: 'released' },
+    },
+    requestInfo,
+  });
+  logger.warn(
+    { brand, by: String(actor.id) },
+    'WhatsApp independent lock released: legacy sending allowed again',
+  );
   return sendingOverview();
 }
 
@@ -807,6 +910,15 @@ export async function syncNumberStatuses() {
   }
   const { problems } = globalIssues();
   if (problems.length) logger.warn({ problems }, 'WhatsApp sending configuration has problems');
+  await recordIndependentLocks();
+  for (const doc of await WhatsAppBrandSending.find({ independentLock: { $ne: null } }).lean()) {
+    if (profileFor(doc.brand)?.mode !== SENDING_MODES.INDEPENDENT) {
+      logger.warn(
+        { brand: doc.brand },
+        'WhatsApp: brand has been independent but its settings no longer say so: it does not send (use disabled, or a Developer releases the lock)',
+      );
+    }
+  }
   for (const phoneNumberId of allSendingNumbers()) await syncedStatus(phoneNumberId);
 }
 
@@ -911,6 +1023,15 @@ export async function sendingOverview({ aiModes = {} } = {}) {
       switchChangedAt: switchDoc?.changedAt ?? null,
       switchChangedByName: switchDoc?.changedByName ?? null,
       switchNote: switchDoc?.note ?? null,
+      independentLock: switchDoc?.independentLock
+        ? {
+            messagingAccountId: switchDoc.independentLock.messagingAccountId ?? null,
+            lockedAt: switchDoc.independentLock.lockedAt ?? null,
+            blocksSending: profile.mode !== SENDING_MODES.INDEPENDENT,
+          }
+        : null,
+      lockReleasedAt: switchDoc?.lockReleasedAt ?? null,
+      lockReleasedByName: switchDoc?.lockReleasedByName ?? null,
       aiMode: aiModes[profile.brand] ?? 'off',
       standbyLeads: standbyLeadsAllowed(profile.brand),
       numbers,

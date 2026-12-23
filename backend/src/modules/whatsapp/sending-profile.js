@@ -287,6 +287,14 @@ export function buildSendingProfiles(
           `Messaging account ${messagingAccountId} is given to another brand too`,
         );
       }
+    } else if (messagingAccountId && mode === SENDING_MODES.LEGACY) {
+      // Most likely an independent brand whose mode was taken away: legacy sends carry no
+      // messaging_account_id, so Meta could bill the partner's account. Fail closed.
+      problem(
+        brand,
+        'legacy_with_messaging_account',
+        'Legacy mode with a Messaging account set: legacy sends name no account, so Meta could bill another one (the partner’s). To stop sending use disabled; to go back to legacy on purpose remove the brand from WHATSAPP_MESSAGING_ACCOUNTS',
+      );
     } else if (messagingAccountId) {
       warning(
         brand,

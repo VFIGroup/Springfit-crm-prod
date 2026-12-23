@@ -89,6 +89,10 @@ const schemas = {
       .strict(),
   },
   number: { params: numberParams },
+  releaseIndependent: {
+    params: z.object({ brand: z.enum(LEAD_BRAND_KEYS) }),
+    body: z.object({ confirmPartnerBilling: z.boolean().optional() }).strict(),
+  },
   activateAi: {
     params: numberParams,
     body: z.object({ confirmNoOtherBot: z.boolean().optional() }).strict(),
@@ -212,6 +216,15 @@ router.patch('/ai/sending/brands/:brand', ...ai, validate(schemas.brandSending),
     data: await overview(),
   });
 });
+router.post(
+  '/ai/sending/brands/:brand/release-independent',
+  ...ai,
+  validate(schemas.releaseIndependent),
+  async (req, res) => {
+    await sending.releaseIndependentLock(req.user, req.params.brand, req.body, requestInfo(req));
+    sendSuccess(res, { message: 'Legacy sending allowed again', data: await overview() });
+  },
+);
 router.post(
   '/ai/sending/numbers/:phoneNumberId/ai',
   ...ai,

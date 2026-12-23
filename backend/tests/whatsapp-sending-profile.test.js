@@ -117,6 +117,19 @@ describe('WhatsApp sending profiles', () => {
     assert.equal(explicit.credentialSource, 'main');
   });
 
+  it('stops a legacy brand that still has a Messaging account, but not a disabled one', () => {
+    const legacy = build({ messagingAccounts: `durfi=${NEW_ACCOUNT}` }).profiles.get('durfi');
+    assert.equal(legacy.mode, 'legacy');
+    assert.equal(legacy.valid, false, 'legacy would name no account: Meta could bill the partner');
+    assert.ok(codes(legacy).includes('legacy_with_messaging_account'));
+    const disabled = build({
+      modes: 'durfi=disabled',
+      messagingAccounts: `durfi=${NEW_ACCOUNT}`,
+    }).profiles.get('durfi');
+    assert.equal(codes(disabled).length, 0);
+    assert.ok(disabled.warnings.some((warning) => warning.code === 'messaging_account_unused'));
+  });
+
   it('never accepts an existing (legacy) account as the independent Messaging or template account', () => {
     const asLegacy = build({ ...independentDurfi, messagingAccounts: `durfi=${LEGACY}` }).profiles.get(
       'durfi',
