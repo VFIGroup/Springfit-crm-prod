@@ -38,8 +38,15 @@ import {
   SENDING_MODES,
   sendingCredentials,
   sendingProfiles,
+  standbyLeadsAllowed,
 } from './sending-profile.js';
-import { NUMBER_SEND_STATUSES, WhatsAppBrandSending, WhatsAppNumberStatus } from './send-status.model.js';
+import {
+  NUMBER_SEND_STATUSES,
+  UNHANDLED_REASONS,
+  WhatsAppBrandSending,
+  WhatsAppNumberStatus,
+  WhatsAppUnhandledEvent,
+} from './send-status.model.js';
 import { WhatsAppMessage } from './whatsapp.model.js';
 
 export { NUMBER_SEND_STATUSES };
@@ -280,6 +287,71 @@ export async function recordRoutingSignal(phoneNumberId, source) {
     );
   }
   return true;
+}
+
+const UNHANDLED_KEEP_MS = 90 * DAY;
+const UNHANDLED_REASON_KEYS = new Set(Object.values(UNHANDLED_REASONS));
+
+/**
+ * Counts a webhook event the CRM did not add (see WhatsAppUnhandledEvent): only the number id,
+ * the reason and Meta's name for it. Never throws: a counter must not make Meta resend a webhook.
+ */
+export async function recordUnhandled(phoneNumberId, reason, detail = '', count = 1) {
+  if (!UNHANDLED_REASON_KEYS.has(reason) || !(count > 0)) return;
+  const id = /^\d{1,32}$/.test(String(phoneNumberId ?? '')) ? String(phoneNumberId) : '';
+  const word = String(detail ?? '').toLowerCase();
+  const now = new Date();
+  try {
+    await WhatsAppUnhandledEvent.updateOne(
+      {
+        day: now.toISOString().slice(0, 10),
+        phoneNumberId: id,
+        reason,
+        detail: /^[a-z_]{1,40}$/.test(word) ? word : 'other',
+      },
+      {
+        $inc: { count },
+        $min: { firstAt: now },
+        $max: { lastAt: now },
+        $set: { expiresAt: new Date(now.getTime() + UNHANDLED_KEEP_MS) },
+      },
+      { upsert: true },
+    );
+  } catch (error) {
+    logger.warn({ reason, err: error }, 'WhatsApp: could not count an event the CRM did not add');
+  }
+}
+
+/** Events the CRM did not add over the last `days`, per brand, reason and detail (counts only). */
+export async function unhandledReport({ days = 30 } = {}) {
+  const since = new Date(Date.now() - days * DAY).toISOString().slice(0, 10);
+  const rows = await WhatsAppUnhandledEvent.aggregate([
+    { $match: { day: { $gte: since } } },
+    {
+      $group: {
+        _id: { phoneNumberId: '$phoneNumberId', reason: '$reason', detail: '$detail' },
+        count: { $sum: '$count' },
+        lastAt: { $max: '$lastAt' },
+      },
+    },
+  ]);
+  const merged = new Map();
+  for (const row of rows) {
+    const brand = brandOfNumber(row._id.phoneNumberId) ?? null;
+    const key = `${brand}|${row._id.reason}|${row._id.detail}`;
+    const entry = merged.get(key) ?? {
+      brand,
+      label: brand ? brandLabel(brand) : 'Unknown number',
+      reason: row._id.reason,
+      detail: row._id.detail,
+      count: 0,
+      lastAt: null,
+    };
+    entry.count += row.count;
+    if (!entry.lastAt || row.lastAt > entry.lastAt) entry.lastAt = row.lastAt;
+    merged.set(key, entry);
+  }
+  return [...merged.values()].sort((a, b) => b.lastAt - a.lastAt);
 }
 
 /**
@@ -840,10 +912,16 @@ export async function sendingOverview({ aiModes = {} } = {}) {
       switchChangedByName: switchDoc?.changedByName ?? null,
       switchNote: switchDoc?.note ?? null,
       aiMode: aiModes[profile.brand] ?? 'off',
+      standbyLeads: standbyLeadsAllowed(profile.brand),
       numbers,
     });
   }
-  return { brands, issues: globalIssues(), report: await outboundReport() };
+  return {
+    brands,
+    issues: globalIssues(),
+    report: await outboundReport(),
+    unhandled: await unhandledReport(),
+  };
 }
 
 /**

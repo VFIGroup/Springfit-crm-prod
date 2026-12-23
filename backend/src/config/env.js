@@ -378,6 +378,9 @@ const envSchema = z
     // Extra operations that also get messaging_account_id: reaction, read. Off by default: Meta's
     // documentation names only message sends.
     WHATSAPP_ACCOUNT_ID_OPERATIONS: optional(z.string().max(200)),
+    // Brands whose standby copies (chats another app owns) are kept and become leads, comma-
+    // separated (e.g. "durfi"). Empty: none; such copies only make the chat read-only.
+    WHATSAPP_STANDBY_LEADS: optional(z.string().max(200)),
 
     // ---- AI assistant for WhatsApp (WhatsApp → AI assistant). Each provider is optional; the
     // models of a provider without a key can't be chosen. Keys never go in the database.
@@ -739,6 +742,7 @@ export const config = Object.freeze({
       appIds: env.WHATSAPP_APP_IDS ?? '',
       deniedNumberIds: env.WHATSAPP_DENIED_NUMBER_IDS ?? '',
       accountIdOperations: env.WHATSAPP_ACCOUNT_ID_OPERATIONS ?? '',
+      standbyLeads: env.WHATSAPP_STANDBY_LEADS ?? '',
     },
   },
 

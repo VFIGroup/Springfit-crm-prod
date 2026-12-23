@@ -69,7 +69,7 @@ const list = (text) =>
  * Builds every brand's profile from the WhatsApp configuration (config.whatsapp, or a test's).
  * @returns {{ profiles: Map<string, object>, secrets: Map<string, object>, accountBrands: Map,
  *   conflictingAccounts: Set<string>, legacyAccounts: Set<string>, deniedNumbers: Set<string>,
- *   problems: object[], warnings: object[] }}
+ *   standbyLeads: Set<string>, problems: object[], warnings: object[] }}
  */
 export function buildSendingProfiles(
   whatsapp = config.whatsapp,
@@ -150,6 +150,19 @@ export function buildSendingProfiles(
         null,
         'unknown_operation',
         `WHATSAPP_ACCOUNT_ID_OPERATIONS: "${operation.slice(0, 20)}" is not one of ${OPTIONAL_ACCOUNT_ID_OPERATIONS.join(', ')}`,
+      );
+  }
+
+  // Brands whose standby copies (chats another app owns) may be kept and become leads. Not part
+  // of any profile's fingerprint: it changes what the CRM keeps, never how or whether it sends.
+  const standbyLeads = new Set();
+  for (const brand of list(raw.standbyLeads)) {
+    if (LEAD_BRAND_KEYS.includes(brand)) standbyLeads.add(brand);
+    else
+      warning(
+        null,
+        'unknown_brand',
+        `WHATSAPP_STANDBY_LEADS: "${brand.slice(0, 20)}" is not a brand, so it was left out`,
       );
   }
 
@@ -413,6 +426,7 @@ export function buildSendingProfiles(
     conflictingAccounts,
     legacyAccounts,
     deniedNumbers,
+    standbyLeads,
     problems,
     warnings,
   };
@@ -439,6 +453,13 @@ export const globalIssues = () => ({ problems: current().problems, warnings: cur
 
 /** Is this number denied (never to be used to send)? */
 export const isDeniedNumber = (phoneNumberId) => current().deniedNumbers.has(String(phoneNumberId));
+
+/**
+ * May the CRM keep a brand's standby copies (another app's chats) and make leads of them?
+ * Off unless WHATSAPP_STANDBY_LEADS names the brand: Meta's terms allow keeping a chat's
+ * messages, but say nothing explicit about turning them into CRM leads.
+ */
+export const standbyLeadsAllowed = (brand) => Boolean(brand) && current().standbyLeads.has(brand);
 
 /** The fingerprint a number's sending status is kept against (its brand's profile + the number). */
 export function numberFingerprint(profile, phoneNumberId) {

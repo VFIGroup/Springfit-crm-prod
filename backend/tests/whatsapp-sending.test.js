@@ -45,6 +45,7 @@ let AuditLog;
 let WhatsAppNumberStatus;
 let WhatsAppBrandSending;
 let WhatsAppPendingStatus;
+let WhatsAppUnhandledEvent;
 let processInboundLeadsSoon;
 let resetTemplateCache;
 let sendStatus;
@@ -332,6 +333,8 @@ before(async () => {
       WHATSAPP_ACCOUNT_BRANDS: `${DURFI_LEGACY_ACCOUNT}=durfi,${DURFI_WHATSAPP_ACCOUNT}=durfi,${SERTA_WABA}=serta`,
       WHATSAPP_APP_IDS: `durfi=${DURFI_APP_ID}`,
       WHATSAPP_DENIED_NUMBER_IDS: DURFI_DUPLICATE,
+      // Durfi keeps standby copies; Serta has the default (not kept). "nobrand" is a typo: a warning.
+      WHATSAPP_STANDBY_LEADS: 'durfi,nobrand',
     },
   });
   ({ Lead } = await import('#modules/lead/lead.model.js'));
@@ -339,7 +342,7 @@ before(async () => {
   ({ WhatsAppConversation, WhatsAppMessage } = await import('#modules/whatsapp/whatsapp.model.js'));
   ({ Notification } = await import('#modules/notification/notification.model.js'));
   ({ AuditLog } = await import('#modules/audit/audit-log.model.js'));
-  ({ WhatsAppNumberStatus, WhatsAppBrandSending, WhatsAppPendingStatus } =
+  ({ WhatsAppNumberStatus, WhatsAppBrandSending, WhatsAppPendingStatus, WhatsAppUnhandledEvent } =
     await import('#modules/whatsapp/send-status.model.js'));
   ({ processInboundLeadsSoon } = await import('#modules/integration/inbound-lead.worker.js'));
   ({ resetTemplateCache, applyStatuses } = await import('#modules/whatsapp/whatsapp.service.js'));
@@ -354,6 +357,7 @@ before(async () => {
       WhatsAppNumberStatus,
       WhatsAppBrandSending,
       WhatsAppPendingStatus,
+      WhatsAppUnhandledEvent,
     ].map((model) => model.init()),
   );
   mock.method(globalThis, 'fetch', fakeGraph);
@@ -375,6 +379,7 @@ beforeEach(async () => {
       WhatsAppNumberStatus,
       WhatsAppBrandSending,
       WhatsAppPendingStatus,
+      WhatsAppUnhandledEvent,
     ].map((model) => model.deleteMany({})),
   );
 });
@@ -872,6 +877,25 @@ describe('WhatsApp sending profiles', () => {
     assert.equal((await WhatsAppMessage.findById(sent.id).lean()).status, 'delivered');
   });
 
+  it('recognises Durfi’s new Messaging account, and files an unknown account’s message under its number’s brand only', async () => {
+    // The new account is Durfi's through WHATSAPP_MESSAGING_ACCOUNTS alone (not in WHATSAPP_ACCOUNT_BRANDS).
+    const fromNew = await receive(incoming({ from: nextPhone(), number: DURFI, account: DURFI_NEW_ACCOUNT }));
+    assert.equal(fromNew.status, 'done');
+    // The same account sending for another brand's number is held.
+    const crossed = await receive(incoming({ from: nextPhone(), number: SERTA, account: DURFI_NEW_ACCOUNT }));
+    assert.equal(crossed.error.code, 'ACCOUNT_BRAND_MISMATCH');
+
+    // An account in no setting: processed as before, but only ever for the number's own brand.
+    const UNKNOWN_ACCOUNT = '3330003330003';
+    const serta = await receive(incoming({ from: nextPhone(), number: SERTA, account: UNKNOWN_ACCOUNT }));
+    const durfi = await receive(incoming({ from: nextPhone(), number: DURFI, account: UNKNOWN_ACCOUNT }));
+    assert.equal((await Lead.findById(serta.lead).lean()).brand, 'serta');
+    assert.equal((await Lead.findById(durfi.lead).lean()).brand, 'durfi');
+    assert.equal((await Lead.findById(fromNew.lead).lean()).brand, 'durfi');
+    assert.deepEqual((await Lead.distinct('brand')).sort(), ['durfi', 'serta']);
+    assert.equal(await Lead.countDocuments(), 3);
+  });
+
   // ---- Switch and AI permission ----
 
   it('stops every send for a brand with the emergency switch, records who did it, and takes back the AI’s permission', async () => {
@@ -1117,7 +1141,7 @@ describe('WhatsApp sending profiles', () => {
     assert.equal(await InboundLead.countDocuments(), 2);
   });
 
-  it('treats a later standby message from the same person as the same enquiry, and skips copies without a phone number', async () => {
+  it('treats a later standby message from the same person as the same enquiry, and holds copies without a phone number', async () => {
     const from = nextPhone();
     await settle(standby('messages', { from, id: 'wamid.re.1' }));
     await settle(standby('messages', { from, id: 'wamid.re.2' }));
@@ -1128,8 +1152,117 @@ describe('WhatsApp sending profiles', () => {
     delete username.entry[0].changes[0].value.standby.messages[0].from;
     delete username.entry[0].changes[0].value.standby.contacts[0].wa_id;
     await settle(username);
-    assert.equal(await InboundLead.countDocuments({ externalId: 'wamid.re.3' }), 0);
+    const held = await InboundLead.findOne({ externalId: 'wamid.re.3' }).lean();
+    assert.equal(held.status, 'failed', 'held in the queue, not dropped');
+    assert.equal(held.error.code, 'USERNAME_ONLY');
+    assert.ok(held.dataEnc, 'kept (encrypted) so it can be added later');
+    assert.equal(held.payload.standby, true);
     assert.equal(await Lead.countDocuments(), 1);
+    const counted = await WhatsAppUnhandledEvent.findOne({ reason: 'username_only' }).lean();
+    assert.equal(counted.detail, 'standby');
+    assert.equal(counted.count, 1);
+  });
+
+  // ---- Standby copies of a brand not in WHATSAPP_STANDBY_LEADS (the default) ----
+
+  it('keeps nothing of a standby copy for a brand without standby leads, but makes its existing chat read-only', async () => {
+    const sentBefore = sends().length;
+    const view = await brandView('serta');
+    assert.equal(view.standbyLeads, false);
+    assert.equal((await brandView('durfi')).standbyLeads, true);
+
+    // A new customer seen only through standby: no lead, no chat, nothing queued.
+    const stranger = nextPhone();
+    await settle(
+      standby('messages', { number: SERTA, account: SERTA_WABA, from: stranger, id: 'wamid.off.1' }),
+    );
+    await settle(
+      standby('message_echoes', { number: SERTA, account: SERTA_WABA, from: stranger, id: 'wamid.off.2' }),
+    );
+    assert.equal(await Lead.countDocuments(), 0);
+    assert.equal(await WhatsAppConversation.countDocuments(), 0);
+    assert.equal(await InboundLead.countDocuments(), 0);
+
+    // A customer the CRM already has a chat with: the copy isn't stored, but the chat is read-only.
+    const from = nextPhone();
+    const item = await receive(incoming({ from, number: SERTA, account: SERTA_WABA }));
+    await Lead.updateOne({ _id: item.lead }, { $set: { assignedTo: owner.user._id } });
+    const leadId = String(item.lead);
+    await reply(leadId).expect(201);
+    const later = new Date(Date.now() + 5000); // after the message the CRM got as the owner
+    await settle(
+      standby('messages', { number: SERTA, account: SERTA_WABA, from, id: 'wamid.off.3', at: later }),
+    );
+    await settle(standby('message_echoes', { number: SERTA, account: SERTA_WABA, from, id: 'wamid.off.4' }));
+    assert.equal(
+      await WhatsAppMessage.countDocuments({ waMessageId: { $in: ['wamid.off.3', 'wamid.off.4'] } }),
+      0,
+    );
+    assert.equal(await InboundLead.countDocuments({ externalId: /off/ }), 0);
+    assert.equal(errorOf(await reply(leadId)).code, 'WHATSAPP_READ_ONLY');
+    assert.equal(sends().length, sentBefore + 1, 'only the reply sent before the copy reached Meta');
+    assert.equal((await sendStatus.numberStatus(SERTA)).routing.source, 'standby');
+
+    // Counted, without who or what.
+    const rows = (await overview()).unhandled.filter((row) => row.brand === 'serta');
+    const counts = Object.fromEntries(rows.map((row) => [`${row.reason}.${row.detail}`, row.count]));
+    assert.deepEqual(counts, { 'standby_not_kept.message': 2, 'standby_not_kept.echo': 2 });
+    const stored = JSON.stringify(await WhatsAppUnhandledEvent.find().lean());
+    for (const secret of [
+      from,
+      stranger,
+      from.slice(-6),
+      'Is the sale still on',
+      'Yes it is',
+      'Asha',
+      'bsuid',
+    ]) {
+      assert.equal(stored.includes(secret), false, `the counter keeps no ${secret}`);
+    }
+  });
+
+  it('holds a normal message from a username (no phone number) in the queue instead of dropping it', async () => {
+    const payload = incoming({ from: undefined, number: DURFI, id: 'wamid.user.1' });
+    const message = payload.entry[0].changes[0].value.messages[0];
+    delete message.from;
+    message.from_user_id = 'IN.bsuid.2';
+    payload.entry[0].changes[0].value.contacts = [{ profile: { name: 'Ravi' }, user_id: 'IN.bsuid.2' }];
+    const item = await receive(payload);
+    assert.equal(item.status, 'failed');
+    assert.equal(item.error.code, 'USERNAME_ONLY');
+    assert.ok(item.dataEnc, 'kept (encrypted)');
+    assert.equal(item.payload.usernameOnly, true);
+    assert.equal(await Lead.countDocuments(), 0);
+    const row = (await overview()).unhandled.find((entry) => entry.reason === 'username_only');
+    assert.equal(row.brand, 'durfi');
+    assert.equal(row.detail, 'messages');
+    assert.equal(row.count, 1);
+  });
+
+  it('counts handovers for a username, unknown fields and events without ids, and shows a typo in the brand list', async () => {
+    await post(handover('control_taken', { from: undefined })).expect(200);
+    await post({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          id: DURFI_NEW_ACCOUNT,
+          changes: [
+            { field: 'message_template_status_update', value: { metadata: { phone_number_id: DURFI } } },
+            { field: 'messages', value: { metadata: {} } },
+          ],
+        },
+      ],
+    }).expect(200);
+    const rows = (await overview()).unhandled;
+    const find = (reason) => rows.find((row) => row.reason === reason);
+    assert.equal(find('handover_no_phone').detail, 'control_taken');
+    assert.equal(find('handover_no_phone').brand, 'durfi');
+    assert.equal(find('unknown_field').detail, 'message_template_status_update');
+    assert.equal(find('malformed').detail, 'messages');
+    assert.equal(find('malformed').brand, null);
+    const { issues } = await overview();
+    assert.ok(issues.warnings.some((warning) => warning.message.includes('WHATSAPP_STANDBY_LEADS')));
+    assert.equal(issues.problems.length, 0, 'a typo there never stops sending');
   });
 
   it('keeps the other app’s replies on the chat, read-only, with their ticks, and never starts a chat from one', async () => {

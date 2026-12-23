@@ -13,16 +13,26 @@
  * message delivered twice (twice by Meta, or once per account or app) is stored once: the queue
  * and the messages are both unique on WhatsApp's message id.
  *
+ * A customer who writes with a WhatsApp username has no phone number in the event. The CRM can't
+ * make a lead of that yet, so the message is queued (encrypted) and held there as failed
+ * (USERNAME_ONLY) rather than dropped, and counted.
+ *
  * Conversation Routing (several apps on one number; Meta gives each chat one owner):
- *   - "standby" carries copies of chats another app owns. Customer messages are queued like
- *     normal ones (same queue, same id, so a message seen both ways is stored once) and become
- *     leads, but their chat is read-only and the AI never answers them. Echoes (messages the
- *     other app sent) are queued too and kept on an existing chat only. Their ticks apply to those
- *     echoes only. A copy without the customer's number (a username) is skipped.
+ *   - "standby" carries copies of chats another app owns. They are kept only for brands in
+ *     WHATSAPP_STANDBY_LEADS (off by default: Meta doesn't say explicitly that turning them into
+ *     leads is allowed). Otherwise nothing of a copy is stored: it only makes a chat the CRM
+ *     already has with that customer read-only, and is counted.
+ *     Kept: customer messages are queued like normal ones (same queue, same id, so a message seen
+ *     both ways is stored once) and become leads, but their chat is read-only and the AI never
+ *     answers them. Echoes (messages the other app sent) are queued too and kept on an existing
+ *     chat only. Their ticks apply to those echoes only.
  *   - "messaging_handovers" says who owns a chat now: taken from us, or passed to us.
  *   - Either one is also kept as a routing sign on the number, which stops AI replies until a
  *     Developer allows them again.
  * The app isn't subscribed to either field today (2026-12-23); this is in case it is.
+ *
+ * Anything not added (a username, a standby copy not kept, an unknown field, an event without
+ * ids) is counted per day, number and reason (WhatsAppUnhandledEvent): never who or what.
  */
 import { timingSafeEqual } from 'node:crypto';
 import { config } from '#config/env.js';
@@ -35,9 +45,11 @@ import {
   receiveEcho,
   receiveHandover,
   receiveMessage,
+  receiveStandbySign,
 } from '#modules/whatsapp/whatsapp.service.js';
-import { checkWebhookAccount } from '#modules/whatsapp/sending-profile.js';
-import { recordRoutingSignal } from '#modules/whatsapp/send-status.js';
+import { checkWebhookAccount, standbyLeadsAllowed } from '#modules/whatsapp/sending-profile.js';
+import { recordRoutingSignal, recordUnhandled } from '#modules/whatsapp/send-status.js';
+import { UNHANDLED_REASONS } from '#modules/whatsapp/send-status.model.js';
 import { decryptField, encryptField } from '#utils/field-encryption.js';
 import { normalizePhone } from '#utils/phone.js';
 import { enqueueInboundLead, InboundLeadError } from '../inbound-lead.service.js';
@@ -58,6 +70,12 @@ const HANDOVER_TYPES = new Set(['control_passed', 'control_taken']);
 const ECHO_PREFIX = 'echo.';
 const customerPhone = (value) =>
   typeof value === 'string' && /\d/.test(value) ? normalizePhone(`+${value.replace(/\D/g, '')}`) : null;
+/** A message with no phone number at all: the customer writes with a WhatsApp username. */
+const usernameOnly = (message) => typeof message.from !== 'string' || !/\d/.test(message.from);
+const timeOf = (timestamp) => {
+  const seconds = Number(timestamp);
+  return Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000) : new Date();
+};
 
 /** Only what the CRM keeps of an echo (the send request another app made). */
 function echoRecord(echo) {
@@ -118,7 +136,10 @@ export async function recordWhatsAppWebhook(payload, log = logger) {
     for (const change of list(entry.changes)) {
       if (ROUTING_FIELDS.has(change.field) && isObject(change.value)) {
         const sign = routingSign(change);
-        if (!/^\d{1,32}$/.test(sign.phoneNumberId)) continue;
+        if (!/^\d{1,32}$/.test(sign.phoneNumberId)) {
+          await recordUnhandled('', UNHANDLED_REASONS.MALFORMED, change.field);
+          continue;
+        }
         const account = checkWebhookAccount(accountId, brandForNumber(sign.phoneNumberId));
         if (account === 'mismatch' || account === 'conflict') {
           held += 1;
@@ -138,10 +159,23 @@ export async function recordWhatsAppWebhook(payload, log = logger) {
         );
         continue;
       }
-      if (change.field !== 'messages' || !isObject(change.value)) continue;
+      if (change.field !== 'messages' || !isObject(change.value)) {
+        const field = typeof change.field === 'string' ? change.field : '';
+        await recordUnhandled(
+          change.value?.metadata?.phone_number_id,
+          ROUTING_FIELDS.has(field) || field === 'messages'
+            ? UNHANDLED_REASONS.MALFORMED
+            : UNHANDLED_REASONS.UNKNOWN_FIELD,
+          field,
+        );
+        continue;
+      }
       const value = change.value;
       const phoneNumberId = String(value.metadata?.phone_number_id ?? '');
-      if (!/^\d{1,32}$/.test(phoneNumberId)) continue;
+      if (!/^\d{1,32}$/.test(phoneNumberId)) {
+        await recordUnhandled('', UNHANDLED_REASONS.MALFORMED, 'messages');
+        continue;
+      }
       const account = checkWebhookAccount(accountId, brandForNumber(phoneNumberId));
       if (account === 'mismatch' || account === 'conflict') {
         // Ticks from another brand's account are never applied; messages are queued but held.
@@ -156,9 +190,15 @@ export async function recordWhatsAppWebhook(payload, log = logger) {
       const names = new Map(
         list(value.contacts).map((contact) => [String(contact.wa_id), contact.profile?.name]),
       );
+      let usernames = 0;
       for (const message of list(value.messages)) {
-        if (typeof message.id !== 'string' || !message.id || typeof message.from !== 'string') continue;
+        if (typeof message.id !== 'string' || !message.id) {
+          await recordUnhandled(phoneNumberId, UNHANDLED_REASONS.MALFORMED, 'messages');
+          continue;
+        }
         received += 1;
+        const username = usernameOnly(message);
+        if (username) usernames += 1;
         const isNew = await enqueueInboundLead({
           source: LEAD_SOURCES.WHATSAPP,
           externalId: message.id.slice(0, 512),
@@ -166,11 +206,15 @@ export async function recordWhatsAppWebhook(payload, log = logger) {
             phoneNumberId,
             type: String(message.type ?? '').slice(0, 30),
             ...(accountId && { accountId }),
+            ...(username && { usernameOnly: true }),
           },
-          dataEnc: encryptField(JSON.stringify({ message, profileName: names.get(message.from) ?? null })),
+          dataEnc: encryptField(
+            JSON.stringify({ message, profileName: username ? null : (names.get(message.from) ?? null) }),
+          ),
         });
         if (isNew) queued += 1;
       }
+      await recordUnhandled(phoneNumberId, UNHANDLED_REASONS.USERNAME_ONLY, 'messages', usernames);
     }
   }
 
@@ -186,22 +230,36 @@ export async function recordWhatsAppWebhook(payload, log = logger) {
 }
 
 /**
- * A standby copy: customer messages and echoes are queued (encrypted, like every message), ticks
- * go to the other app's messages only. Returns counts for the log (no numbers, no text).
+ * A standby copy. For a brand in WHATSAPP_STANDBY_LEADS, customer messages and echoes are queued
+ * (encrypted, like every message); otherwise none of it is stored, and a customer message only
+ * makes an existing chat read-only. Ticks go to the other app's messages only. Returns counts for
+ * the log (no numbers, no text).
  */
 async function recordStandby(value, phoneNumberId, accountId) {
   const standby = isObject(value.standby) ? value.standby : {};
-  const counts = { received: 0, queued: 0, echoes: 0, ticks: 0, skipped: 0 };
+  const keep = standbyLeadsAllowed(brandForNumber(phoneNumberId));
+  const counts = { kept: keep, received: 0, queued: 0, echoes: 0, ticks: 0, notKept: 0, readOnly: 0 };
+  const unhandled = { usernames: 0, echoesNoPhone: 0, messagesNotKept: 0, echoesNotKept: 0, malformed: 0 };
   const names = new Map(
     list(standby.contacts).map((contact) => [String(contact.wa_id), contact.profile?.name]),
   );
   for (const message of list(standby.messages)) {
-    if (typeof message.id !== 'string' || !message.id) continue;
-    if (!customerPhone(message.from)) {
-      counts.skipped += 1; // a username without a phone number: the CRM can't make a lead of it
+    if (typeof message.id !== 'string' || !message.id) {
+      unhandled.malformed += 1;
+      continue;
+    }
+    const phone = customerPhone(message.from);
+    if (!keep) {
+      // Not stored. Another app owns this chat: one the CRM has becomes read-only.
+      unhandled.messagesNotKept += 1;
+      if (phone && (await receiveStandbySign({ phoneNumberId, phone, at: timeOf(message.timestamp) }))) {
+        counts.readOnly += 1;
+      }
       continue;
     }
     counts.received += 1;
+    const username = usernameOnly(message);
+    if (username) unhandled.usernames += 1;
     const isNew = await enqueueInboundLead({
       source: LEAD_SOURCES.WHATSAPP,
       externalId: message.id.slice(0, 512),
@@ -210,16 +268,26 @@ async function recordStandby(value, phoneNumberId, accountId) {
         type: String(message.type ?? '').slice(0, 30),
         standby: true,
         ...(accountId && { accountId }),
+        ...(username && { usernameOnly: true }),
       },
-      dataEnc: encryptField(JSON.stringify({ message, profileName: names.get(message.from) ?? null })),
+      dataEnc: encryptField(
+        JSON.stringify({ message, profileName: username ? null : (names.get(message.from) ?? null) }),
+      ),
     });
     if (isNew) counts.queued += 1;
   }
   for (const echo of list(standby.message_echoes)) {
-    if (typeof echo.id !== 'string' || !echo.id) continue;
+    if (typeof echo.id !== 'string' || !echo.id) {
+      unhandled.malformed += 1;
+      continue;
+    }
+    if (!keep) {
+      unhandled.echoesNotKept += 1;
+      continue;
+    }
     const record = echoRecord(echo);
     if (!customerPhone(record.to)) {
-      counts.skipped += 1;
+      unhandled.echoesNoPhone += 1; // sent to a username: no chat to put it on
       continue;
     }
     counts.echoes += 1;
@@ -232,15 +300,27 @@ async function recordStandby(value, phoneNumberId, accountId) {
   }
   const ticks = list(standby.statuses);
   if (ticks.length > 0) counts.ticks = await applyStandbyStatuses(ticks);
+
+  const { USERNAME_ONLY, STANDBY_NOT_KEPT, ECHO_NO_PHONE, MALFORMED } = UNHANDLED_REASONS;
+  await recordUnhandled(phoneNumberId, USERNAME_ONLY, 'standby', unhandled.usernames);
+  await recordUnhandled(phoneNumberId, STANDBY_NOT_KEPT, 'message', unhandled.messagesNotKept);
+  await recordUnhandled(phoneNumberId, STANDBY_NOT_KEPT, 'echo', unhandled.echoesNotKept);
+  await recordUnhandled(phoneNumberId, ECHO_NO_PHONE, 'echo', unhandled.echoesNoPhone);
+  await recordUnhandled(phoneNumberId, MALFORMED, 'standby', unhandled.malformed);
+  counts.notKept = unhandled.messagesNotKept + unhandled.echoesNotKept;
   return counts;
 }
 
 /** A messaging_handovers event: who owns the customer's chat now. */
 async function recordHandover(value, phoneNumberId) {
   const phone = customerPhone(value.sender?.phone_number);
-  if (!phone) return { owner: 'unknown' };
-  const seconds = Number(value.timestamp);
-  const at = Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000) : new Date();
+  if (!phone) {
+    // A username: the chat can't be found. If it was taken from the CRM, Meta refuses our replies
+    // with 131070, which also stops the AI on the number.
+    await recordUnhandled(phoneNumberId, UNHANDLED_REASONS.HANDOVER_NO_PHONE, String(value.type ?? ''));
+    return { owner: 'unknown' };
+  }
+  const at = timeOf(value.timestamp);
   const changed = await receiveHandover({ phoneNumberId, phone, type: String(value.type ?? ''), at });
   return { owner: changed ? String(value.type) : 'no_chat' };
 }
@@ -273,6 +353,14 @@ export async function processWhatsAppMessage(item) {
   }
   if (!item.dataEnc) {
     throw new InboundLeadError('NO_DATA', "The message's details are missing.", { retryable: false });
+  }
+  if (item.payload?.usernameOnly === true) {
+    // Kept here (encrypted, until a Developer deals with it) instead of being lost.
+    throw new InboundLeadError(
+      'USERNAME_ONLY',
+      'This customer writes with a WhatsApp username and no phone number; the CRM cannot make a lead of that yet.',
+      { retryable: false },
+    );
   }
   if (item.payload?.kind === 'standby_echo') {
     const echo = JSON.parse(decryptField(item.dataEnc));

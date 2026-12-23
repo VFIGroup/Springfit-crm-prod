@@ -251,6 +251,7 @@ function BrandCard({ brand }) {
         <Detail label="Credentials">{CREDENTIALS[brand.credentialSource]}</Detail>
         <Detail label="App ID">{brand.appId}</Detail>
         <Detail label="AI mode">{AI_MODES[brand.aiMode] ?? brand.aiMode}</Detail>
+        <Detail label="Standby copies">{brand.standbyLeads ? 'Kept, become leads' : 'Not kept'}</Detail>
       </dl>
       {brand.problems.length > 0 && (
         <Alert tone="error">
@@ -337,6 +338,53 @@ function Report({ report, labels }) {
   )
 }
 
+const UNHANDLED = {
+  username_only: 'Customer writes with a username (no phone number): held in the queue, no lead yet',
+  standby_not_kept: 'Standby copy not kept (brand not in WHATSAPP_STANDBY_LEADS)',
+  echo_no_phone: "Another app's reply to a username: not kept",
+  handover_no_phone: 'Handover for a username: chat not found',
+  unknown_field: 'Webhook field the CRM does not handle',
+  malformed: 'Event without the ids the CRM needs',
+}
+
+/** Webhook events the CRM did not add, counted only (never who or what). */
+function Unhandled({ rows }) {
+  if (!rows?.length) return null
+  return (
+    <Card className="gap-3 py-5">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-[1.0625rem] font-bold">Not added to the CRM, last 30 days</h2>
+        <p className="text-[0.8125rem] text-muted">Counts only: who sent them and what they said are never kept here.</p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[34rem] text-left text-[0.84375rem]">
+          <thead className="text-[0.71875rem] font-semibold tracking-wide text-muted uppercase">
+            <tr className="border-b border-line">
+              <th className="py-2 pr-3">Brand</th>
+              <th className="px-3 py-2">What</th>
+              <th className="px-3 py-2 text-right">Count</th>
+              <th className="px-3 py-2 text-right">Last</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={`${row.brand}-${row.reason}-${row.detail}`} className="border-b border-line-soft">
+                <td className="py-2.5 pr-3 font-semibold">{row.label}</td>
+                <td className="px-3 py-2.5">
+                  {UNHANDLED[row.reason] ?? row.reason}
+                  {row.detail ? <span className="text-muted"> · {row.detail}</span> : null}
+                </td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{row.count}</td>
+                <td className="px-3 py-2.5 text-right whitespace-nowrap">{formatRelativeTime(row.lastAt)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  )
+}
+
 /** WhatsApp → AI assistant → Sending (Developers): how each brand sends, and the controls. */
 export function WhatsAppSendingTab() {
   const sending = useSending()
@@ -345,6 +393,7 @@ export function WhatsAppSendingTab() {
   const brands = sending.data?.brands ?? []
   const labels = Object.fromEntries(brands.map((brand) => [brand.brand, brand.label]))
   const globalProblems = sending.data?.issues?.problems ?? []
+  const globalWarnings = sending.data?.issues?.warnings ?? []
 
   return (
     <div className="flex flex-col gap-5">
@@ -379,6 +428,15 @@ export function WhatsAppSendingTab() {
             </ul>
           </Alert>
         )}
+        {globalWarnings.length > 0 && (
+          <Alert tone="warning">
+            <ul className="flex list-disc flex-col gap-1 pl-4">
+              {globalWarnings.map((warning) => (
+                <li key={warning.code + warning.message}>{warning.message}</li>
+              ))}
+            </ul>
+          </Alert>
+        )}
       </Card>
       {sending.isPending ? (
         <Skeleton className="h-64 w-full rounded-section" />
@@ -392,6 +450,7 @@ export function WhatsAppSendingTab() {
             <BrandCard key={brand.brand} brand={brand} />
           ))}
           <Report report={sending.data.report} labels={labels} />
+          <Unhandled rows={sending.data.unhandled} />
         </>
       )}
     </div>

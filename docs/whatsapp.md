@@ -42,6 +42,10 @@ leads (`inbound-lead.*`), so nothing is lost if the database or Meta is slow.
   - A message that comes **from an ad** (Click-to-WhatsApp).
   - A message after their lead was **closed** (Sale or Junk). This starts a new lead, linked to the
     old one, and the chat moves to the new lead.
+- **A customer with a WhatsApp username** (no phone number in the webhook) can't become a lead
+  yet: every lead needs a phone number. The message is not dropped. It waits in the queue,
+  encrypted, as failed with `USERNAME_ONLY`, and the Sending tab counts it. A Developer can retry it
+  (`retryInbound` in `scripts/inbound-tools.js`) once the CRM supports usernames.
 - **Click-to-WhatsApp ads:** the first message carries the ad. The lead gets campaign "Click to
   WhatsApp", the ad id, the ad headline, and the ad link as an answer.
 - **The lead's owner** gets one notification per unread spell, not one per message.
@@ -238,6 +242,11 @@ history are never affected.
 - Independent brands send it on **text, media, template and interactive** messages.
 - **Not on reactions or read receipts** by default: Meta's docs don't mention them. A server can
   add them with `WHATSAPP_ACCOUNT_ID_OPERATIONS=reaction,read`.
+
+**Standby copies:** `WHATSAPP_STANDBY_LEADS=durfi` lists the brands whose standby copies are kept
+and become leads (see "Conversation Routing in the code"). It is not part of the fingerprint: it
+changes what the CRM keeps, never how it sends. A name that isn't a brand is a warning, not a
+problem: it never stops sending.
 - **Never on media uploads** (`POST /<PHONE_NUMBER_ID>/media` takes only file, type and
   messaging_product).
 
@@ -247,7 +256,22 @@ is unverified again.
 
 Check the profiles before a restart: `node --env-file=.env scripts/whatsapp-sending-profiles.js`.
 It reads the configuration only (no database, no Meta call, no secrets printed) and exits with 1 if
-a brand that should send has a problem.
+a brand that should send has a problem. To check new values before they go live, put them in a
+separate file and add it last (later files win; `.env` is not changed):
+`node --env-file=.env --env-file=/path/to/candidate.env scripts/whatsapp-sending-profiles.js`.
+The candidate file may hold a token: keep it readable by the server user only, and delete it after.
+
+**Stopping or undoing independent sending:**
+
+- **Stop at once:** the brand's switch on the Sending tab (no restart), or
+  `WHATSAPP_SENDING_MODES=<brand>=disabled` (restart). Neither sends anything, on any account.
+- **Don't use `legacy` to stop an independent brand.** Legacy sends carry no
+  `messaging_account_id`. If the number is still linked to the partner's Messaging account too,
+  Meta picks the account, which may bill the partner (Kaleyra). Go back to legacy only once the
+  number is meant to send on that account again.
+- **Don't roll the code back below this release** once a brand is independent. The older code
+  sends without `messaging_account_id`, falls back to the main token, and its send check posts to
+  Meta every 30 minutes and switches sending back on by itself.
 
 ## Sending status
 
@@ -326,10 +350,17 @@ Activity logs ("Changed WhatsApp sending").
   - Each one is kept on the number: first and last seen, the source and a count.
   - Each one **takes back the AI's permission**.
   - The Sending tab shows them.
-- **Standby copies keep enquiries, read-only.** If another app (ConvertWay) owns a chat, the CRM
-  gets copies on the `standby` webhook. This needs the business to grant standby visibility to the
-  CRM's app in Conversation routing, after accepting Meta's Business Agents and Platform Terms, and
-  the app to subscribe to `standby`.
+- **Standby copies.** If another app (ConvertWay) owns a chat, the CRM gets copies on the `standby`
+  webhook. This needs the business to grant standby visibility to the CRM's app in Conversation
+  routing, after accepting Meta's Business Agents and Platform Terms, and the app to subscribe to
+  `standby`.
+- **Kept only for brands in `WHATSAPP_STANDBY_LEADS`** (none by default). Meta's terms allow
+  keeping a chat's messages, but say nothing explicit about making CRM leads of them, so a brand is
+  added only once the business has confirmed that use.
+  - **Brand not listed (the default):** nothing of the copy is stored (no message, no lead, no
+    queue item). A customer message only makes a chat the CRM **already has** with that customer
+    read-only, and the copy is counted ("Standby copy not kept"). The routing sign is still kept.
+- **For a listed brand:**
   - **Customer messages** go through the same queue as normal ones and become leads, re-enquiries
     and notifications as usual. A message seen both as a copy and normally is stored once, whichever
     comes first.
@@ -342,7 +373,8 @@ Activity logs ("Changed WhatsApp sending").
     another app" (the inbox says "Other app:"), with their ticks. They never count as CRM sends in
     the reports, and a normal (non-standby) tick never touches them. An echo never starts a chat or a lead (the other app's
     broadcasts are ignored).
-  - **Skipped:** a copy without the customer's phone number (someone using a WhatsApp username).
+  - **A copy without the customer's phone number** (a WhatsApp username) is held in the queue like
+    a normal one (see "How a chat becomes a lead"). An echo to a username is only counted.
 - **Who owns a chat** comes only from what arrives:
   - **back to the CRM:** a customer message delivered normally, or a `control_passed` handover;
   - **read-only again:** a `control_taken` handover.
@@ -353,6 +385,19 @@ Activity logs ("Changed WhatsApp sending").
   WhatsApp Business Messaging Policy limits other data about a person to what supports messaging
   with them, but exempts the content of message threads. The business remains responsible for its
   privacy notice and consents (Policy §3). Meta doesn't speak to lead management in particular.
+
+**Nothing is dropped unseen.** Anything the webhook doesn't add is counted per day, number and
+reason in `WhatsAppUnhandledEvent` (kept 90 days), and shown on the Sending tab as "Not added to the
+CRM". The reasons are:
+
+- a username (held in the queue);
+- a standby copy not kept;
+- an echo or a handover for a username;
+- a webhook field the CRM doesn't handle;
+- an event without ids.
+
+Only counts, the business's number id and Meta's field or event name are kept: never a customer's
+number, name, id or text.
 
 **Ticks in any order:**
 
@@ -466,6 +511,9 @@ to the first enabled one.
 | Each message: direction, type, text, caption, file name and location (all encrypted), file, template, ad, ticks, who sent it | `whatsappmessages` |
 | Last message time and unread count, so the inbox can list chats by lead scope | `Lead.whatsappAt`, `Lead.whatsappUnread` |
 | Photos, voice notes and documents (up to 25 MB; bigger ones stay at WhatsApp and show "too big") | file storage, `whatsapp/<year>/<month>/…` |
+| Each number's sending status, the AI's permission and routing signs; each brand's switch | `whatsappnumberstatuses`, `whatsappbrandsendings` |
+| Counts of events not added (per day, number id, reason; no customer data; 90 days) | `whatsappunhandledevents` |
+| A username's message waiting for support (encrypted) | `inboundleads` (failed, `USERNAME_ONLY`) |
 
 Customers type anything into a chat, including phone numbers and addresses, so message text is
 never stored or logged in plain text. Notifications only carry the lead's name and brand.
@@ -560,7 +608,8 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
   `ai.manage` only. The warning amount is saved with `PATCH /whatsapp/ai/settings` (`lowBalanceUsd`).
 - Sending (`ai.manage` only; never a token or secret):
   - `GET /whatsapp/ai/sending`: each brand's profile, numbers (masked) with status, last failure,
-    health and the AI's permission, plus the outgoing report.
+    health and the AI's permission, plus the outgoing report. Each brand has `standbyLeads`; `unhandled`
+    lists the events not added over 30 days (`brand`, `reason`, `detail`, `count`, `lastAt`).
   - `POST /whatsapp/ai/sending/check`: health checks (GET only).
   - `PATCH /whatsapp/ai/sending/brands/:brand` `{ enabled, note? }`: the emergency switch.
   - `POST /whatsapp/ai/sending/numbers/:phoneNumberId/ai` `{ confirmNoOtherBot: true }` allows the
@@ -626,7 +675,13 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
   - 131070 on a reply and on a delivery;
   - standby enquiries as read-only leads (no reply, template, reaction, blue tick or AI);
   - standby and normal copies stored once, either order;
-  - re-enquiries, and copies without a phone number;
+  - re-enquiries, and copies without a phone number (held in the queue);
+  - a brand without standby leads: nothing kept, an existing chat read-only, the counts hold no
+    customer data;
+  - a new Messaging account recognised from `WHATSAPP_MESSAGING_ACCOUNTS` alone, and an unknown
+    account's message filed under its number's brand only;
+  - a normal message from a username held in the queue; handovers for a username, unknown fields,
+    events without ids and a typo in `WHATSAPP_STANDBY_LEADS` counted or shown;
   - echoes and their ticks, and echoes to strangers;
   - handovers both ways, and out-of-order copies;
   - routing events from another brand's account.
@@ -658,6 +713,10 @@ a reply it couldn't send counts as failed, and one dropped by the switch as bloc
     - handovers move ownership;
     - any routing sign stops the AI;
     - the Path C risk is written up under "Sending and billing".
+  - **Standby safeguards:** standby copies are kept and become leads only for brands in
+    `WHATSAPP_STANDBY_LEADS` (none by default). A username's message is held in the queue instead
+    of being dropped. Events the CRM doesn't add are counted, privacy-safe, on the Sending tab.
+    "Stopping or undoing independent sending" and checking candidate settings are written up.
   - New Sending tab. The AI assistant's tab bar scrolls sideways on a phone, instead of widening
     the page (`PageHeader` actions can shrink).
   - The billing section is corrected: the credit line is a hypothesis.

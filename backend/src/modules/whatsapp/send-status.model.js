@@ -176,3 +176,45 @@ pendingStatusSchema.index({ waMessageId: 1, status: 1 }, { unique: true });
 pendingStatusSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export const WhatsAppPendingStatus = mongoose.model('WhatsAppPendingStatus', pendingStatusSchema);
+
+/** Why a webhook event (or part of one) was not added to the CRM. See UNHANDLED_REASONS below. */
+export const UNHANDLED_REASONS = Object.freeze({
+  /** A customer message with no phone number (a WhatsApp username): held in the queue. */
+  USERNAME_ONLY: 'username_only',
+  /** A standby copy for a brand not in WHATSAPP_STANDBY_LEADS: not kept. */
+  STANDBY_NOT_KEPT: 'standby_not_kept',
+  /** Another app's reply to a username (no phone number): not kept. */
+  ECHO_NO_PHONE: 'echo_no_phone',
+  /** A handover for a username (no phone number): the chat can't be found. */
+  HANDOVER_NO_PHONE: 'handover_no_phone',
+  /** A webhook field the CRM doesn't handle. */
+  UNKNOWN_FIELD: 'unknown_field',
+  /** An event without the ids the CRM needs (no message id, no number). */
+  MALFORMED: 'malformed',
+});
+
+/**
+ * Counts of webhook events the CRM could not (or may not) add, per day, number and reason: so
+ * nothing is dropped unseen. Privacy-safe by design: only counts, the business's own number id
+ * and Meta's field or event name. Never a customer's number, name, id or what they wrote.
+ * Kept 90 days.
+ */
+const unhandledEventSchema = new mongoose.Schema(
+  {
+    day: { type: String, required: true, maxlength: 10 }, // YYYY-MM-DD (UTC)
+    phoneNumberId: { type: String, default: '', maxlength: 32 },
+    reason: { type: String, enum: Object.values(UNHANDLED_REASONS), required: true },
+    // Meta's word for what it was: "messages", "standby", "echo", a field name.
+    detail: { type: String, default: '', maxlength: 40 },
+    count: { type: Number, default: 0 },
+    firstAt: { type: Date, default: null },
+    lastAt: { type: Date, default: null },
+    expiresAt: { type: Date, required: true },
+  },
+  { timestamps: false },
+);
+
+unhandledEventSchema.index({ day: 1, phoneNumberId: 1, reason: 1, detail: 1 }, { unique: true });
+unhandledEventSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+export const WhatsAppUnhandledEvent = mongoose.model('WhatsAppUnhandledEvent', unhandledEventSchema);

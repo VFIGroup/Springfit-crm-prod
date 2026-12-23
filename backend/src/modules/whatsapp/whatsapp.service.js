@@ -519,11 +519,24 @@ async function updateOwnership(conversationId, { owned, at, source }) {
  */
 export async function receiveHandover({ phoneNumberId, phone, type, at = new Date() }) {
   if (!['control_passed', 'control_taken'].includes(type)) return false;
+  return changeOwner({ phoneNumberId, phone, owned: type === 'control_passed', at, source: 'control_taken' });
+}
+
+/**
+ * A standby copy of a customer's message the CRM may not keep (the brand isn't in
+ * WHATSAPP_STANDBY_LEADS): nothing of it is stored, but a chat the CRM already has with that
+ * customer becomes read-only, since another app owns it now. Returns whether there was a chat.
+ */
+export function receiveStandbySign({ phoneNumberId, phone, at = new Date() }) {
+  return changeOwner({ phoneNumberId, phone, owned: false, at, source: 'standby' });
+}
+
+async function changeOwner({ phoneNumberId, phone, owned, at, source }) {
   const conversation = await WhatsAppConversation.findOne({ phoneNumberId, phoneHash: phoneHashFor(phone) })
     .select('_id lead')
     .lean();
   if (!conversation) return false;
-  await updateOwnership(conversation._id, { owned: type === 'control_passed', at, source: 'control_taken' });
+  await updateOwnership(conversation._id, { owned, at, source });
   if (conversation.lead) {
     publishChat(await Lead.findById(conversation.lead).select('assignedTo team region').lean(), 'status');
   }
