@@ -29,10 +29,14 @@ let WhatsAppAiSettings;
 let processInboundLeadsSoon;
 let ai;
 let providers;
+let sendStatus;
+let WhatsAppNumberStatus;
+let WhatsAppBrandSending;
 
 // ---- Fakes: Meta (sends), Anthropic and OpenAI (scripted answers) ----
 
 let calls;
+let failNextSend = null;
 let claudeScript;
 let openaiScript;
 let sent = 0;
@@ -68,7 +72,8 @@ async function fake(input, init = {}) {
   const headers = new Headers(init.headers ?? {});
   calls.push({ host: url.hostname, path: url.pathname, body, headers });
   if (url.hostname === 'api.anthropic.com') {
-    const next = claudeScript.shift();
+    let next = claudeScript.shift();
+    if (typeof next === 'function') next = await next();
     if (!next)
       return json(500, { type: 'error', error: { type: 'api_error', message: 'no scripted answer' } });
     return json(200, next);
@@ -79,6 +84,11 @@ async function fake(input, init = {}) {
   }
   if (url.pathname.endsWith('/messages')) {
     if (body?.status === 'read') return json(200, { success: true });
+    if (failNextSend) {
+      const error = failNextSend;
+      failNextSend = null;
+      return json(400, { error });
+    }
     return json(200, { messages: [{ id: `wamid.out.${++sent}` }] });
   }
   return json(400, { error: { message: 'Unsupported request', code: 100 } });
@@ -180,6 +190,8 @@ before(async () => {
   ({ WhatsAppAiRun, WhatsAppAiSettings } = await import('#modules/whatsapp/ai/ai.model.js'));
   ({ processInboundLeadsSoon } = await import('#modules/integration/inbound-lead.worker.js'));
   ai = await import('#modules/whatsapp/ai/ai.service.js');
+  sendStatus = await import('#modules/whatsapp/send-status.js');
+  ({ WhatsAppNumberStatus, WhatsAppBrandSending } = await import('#modules/whatsapp/send-status.model.js'));
   providers = await import('#modules/whatsapp/ai/ai.providers.js');
   // Timers never fire during a test: each test runs the assistant itself, at a chosen time.
   ai.aiTiming.debounceMs = 10 * MINUTE;
@@ -194,6 +206,7 @@ before(async () => {
 
 beforeEach(async () => {
   calls = [];
+  failNextSend = null;
   claudeScript = [];
   openaiScript = [];
   providers.resetAiClients();
@@ -206,7 +219,16 @@ beforeEach(async () => {
     WhatsAppAiRun.deleteMany({}),
     WhatsAppAiSettings.deleteMany({}),
     Notification.deleteMany({}),
+    WhatsAppNumberStatus.deleteMany({}),
+    WhatsAppBrandSending.deleteMany({}),
   ]);
+  // Auto-reply needs a verified number that a Developer allowed the AI on (send-status.js): the
+  // test numbers are set up like that; the tests below that are about sending undo it.
+  const developer = { id: new (await import('mongoose')).default.Types.ObjectId(), name: 'Test Developer' };
+  for (const phoneNumberId of [SPRINGFIT_NUMBER, DURFI_NUMBER, SERTA_NUMBER]) {
+    await sendStatus.recordSendAccepted({ phoneNumberId }, 'text');
+    await sendStatus.activateAi(developer, phoneNumberId, { confirmNoOtherBot: true });
+  }
 });
 
 after(async () => {
@@ -492,17 +514,87 @@ describe('WhatsApp AI assistant', () => {
     assert.equal(calls.filter((call) => call.host === 'api.anthropic.com').length, 0);
   });
 
-  it('skips auto-reply (and its cost) on a number WhatsApp won’t let the CRM send from', async () => {
-    const sendCheck = await import('#modules/whatsapp/send-check.js');
-    sendCheck.recordSendStatus(SPRINGFIT_NUMBER, sendCheck.SEND_STATUS.PARTNER_BILLING);
-    try {
-      await turnOn([{ brand: 'springfit', mode: 'auto' }]);
-      const leadId = await chat();
-      assert.equal(await runAfter(leadId, 11 * MINUTE), 'cannot_send');
-      assert.equal(calls.filter((call) => call.host === 'api.anthropic.com').length, 0);
-    } finally {
-      sendCheck.resetSendStatuses();
-    }
+  it('skips auto-reply (and its cost) on a number WhatsApp refused, and stays off until a Developer allows it again', async () => {
+    const { MetaGraphError } = await import('#modules/integration/meta/meta.graph.js');
+    const refusal = new MetaGraphError('Application does not have permission for this action', {
+      status: 400,
+      code: 10,
+      subcode: 2593181,
+    });
+    await sendStatus.recordSendFailure({ phoneNumberId: SPRINGFIT_NUMBER }, 'text', refusal);
+    await turnOn([{ brand: 'springfit', mode: 'auto' }]);
+    const leadId = await chat();
+    assert.equal(await runAfter(leadId, 11 * MINUTE), 'cannot_send');
+    assert.equal(calls.filter((call) => call.host === 'api.anthropic.com').length, 0);
+
+    // A staff reply that Meta accepts verifies the number again, but doesn't let the AI back in.
+    await sendStatus.recordSendAccepted({ phoneNumberId: SPRINGFIT_NUMBER }, 'text');
+    assert.equal((await sendStatus.numberStatus(SPRINGFIT_NUMBER)).status, 'verified');
+    assert.deepEqual(await sendStatus.aiSendGate(SPRINGFIT_NUMBER), {
+      allowed: false,
+      reason: 'ai_not_activated',
+    });
+    assert.equal(await runAfter(leadId, 11 * MINUTE), 'cannot_send');
+  });
+
+  it('records a reply it wrote but could not send as failed, not as a reply that went out', async () => {
+    await turnOn([{ brand: 'springfit', mode: 'auto' }]);
+    const leadId = await chat();
+    claudeScript.push(claudeText('Hi Priya! The King size is ₹32,999.'));
+    failNextSend = {
+      message: 'Application does not have permission for this action',
+      type: 'OAuthException',
+      code: 10,
+      error_subcode: 2593181,
+      fbtrace_id: 'AbCdEfTrace01',
+    };
+    assert.equal(await runAfter(leadId, 11 * MINUTE), 'ran');
+    const run = await WhatsAppAiRun.findOne({ kind: 'auto' }).lean();
+    assert.equal(run.replied, true, 'it did write a reply');
+    assert.equal(run.send.outcome, 'failed');
+    assert.equal(run.send.code, 10);
+    assert.equal(run.send.subcode, 2593181);
+    assert.equal(run.send.fbtraceId, 'AbCdEfTrace01');
+    // The failed attempt is on the chat (no WhatsApp id) and linked to the run.
+    const attempt = await WhatsAppMessage.findById(run.message).lean();
+    assert.equal(attempt.status, 'failed');
+    assert.equal(attempt.waMessageId, null);
+    assert.equal(String(attempt.ai.run), String(run._id));
+    // The number is refused now, and the AI's permission is gone.
+    assert.equal((await sendStatus.numberStatus(SPRINGFIT_NUMBER)).status, 'refused');
+    assert.equal((await sendStatus.numberStatus(SPRINGFIT_NUMBER)).ai, null);
+
+    const stats = await admin.api.get('/whatsapp/ai/stats?days=30').expect(200);
+    const opus = stats.body.data.models.find((row) => row.model === 'claude-opus-5-5');
+    assert.deepEqual(opus.sending, {
+      generated: 1,
+      attempted: 1,
+      accepted: 0,
+      delivered: 0,
+      read: 0,
+      failed: 1,
+      blocked: 0,
+      deliveryUnknown: 0,
+    });
+  });
+
+  it('drops a reply when sending is switched off while it is being written, and counts it as blocked', async () => {
+    await turnOn([{ brand: 'springfit', mode: 'auto' }]);
+    const leadId = await chat();
+    // The switch goes off during the model call.
+    claudeScript.push(async () => {
+      await WhatsAppBrandSending.updateOne(
+        { brand: 'springfit' },
+        { $set: { enabled: false } },
+        { upsert: true },
+      );
+      return claudeText('Hello!');
+    });
+    assert.equal(await runAfter(leadId, 11 * MINUTE), 'ran');
+    assert.equal(calls.filter((call) => call.body?.type === 'text').length, 0, 'nothing sent on WhatsApp');
+    const run = await WhatsAppAiRun.findOne({ kind: 'auto' }).lean();
+    assert.equal(run.send.outcome, 'blocked');
+    assert.equal(run.send.reason, 'switched_off');
   });
 
   it('in Suggest mode writes a reply for staff without sending it', async () => {

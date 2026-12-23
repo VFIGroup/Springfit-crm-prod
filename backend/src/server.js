@@ -1,7 +1,7 @@
 /**
  * Entry point: connects to MongoDB, starts the HTTP server, and shuts down cleanly.
  */
-import { startSendChecks, stopSendChecks } from '#modules/whatsapp/send-check.js';
+import { startSendStatus, stopSendStatus } from '#modules/whatsapp/send-status.js';
 import { connectDatabase, disconnectDatabase } from '#config/database.js';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
@@ -73,7 +73,7 @@ async function start() {
   // Turns queued lead notifications (Meta webhooks, Google Ads) into leads, in the background.
   startInboundLeadWorker();
   startWhatsAppAi();
-  startSendChecks();
+  startSendStatus();
   // Reads Google Ads lead form submissions every few minutes (once connected).
   if (startGoogleAdsReader()) {
     const { customerIds, pollIntervalMs } = config.google.ads;
@@ -158,7 +158,7 @@ async function start() {
         await stopGoogleAdsReader();
         await stopInboundLeadWorker();
         stopWhatsAppAi();
-        stopSendChecks();
+        stopSendStatus();
         stopShopifySync();
         await stopShopifyWorker();
         await stopped;

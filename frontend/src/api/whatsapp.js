@@ -180,7 +180,7 @@ const aiKeys = {
   stats: (days) => ['whatsapp', 'ai', 'stats', days],
   usage: (days) => ['whatsapp', 'ai', 'usage', days],
   credit: ['whatsapp', 'ai', 'credit'],
-  sendStatus: ['whatsapp', 'ai', 'send-status'],
+  sending: ['whatsapp', 'ai', 'sending'],
 }
 
 /** The assistant's settings, models and which providers have a key (people who run WhatsApp). */
@@ -204,20 +204,52 @@ export function useSaveAiSettings() {
 }
 
 /** Which WhatsApp numbers the CRM can send from (Meta refuses numbers billed on a partner's credit line). */
-export function useSendStatus() {
+/**
+ * Developers: each brand's WhatsApp sending profile, its numbers' status, the emergency switch
+ * and the AI's permission (WhatsApp → AI assistant → Sending). Never carries a token or secret.
+ */
+export function useSending() {
   return useQuery({
-    queryKey: aiKeys.sendStatus,
-    queryFn: ({ signal }) => api.get('/whatsapp/ai/send-status', { signal }).then((res) => res.data.numbers),
+    queryKey: aiKeys.sending,
+    queryFn: ({ signal }) => api.get('/whatsapp/ai/sending', { signal }).then((res) => res.data),
   })
 }
 
-/** Asks Meta again for every number now (after the card swap, for example). */
-export function useCheckSendStatus() {
+function useSendingMutation(send) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: () => api.post('/whatsapp/ai/send-status/check').then((res) => res.data.numbers),
-    onSuccess: (numbers) => queryClient.setQueryData(aiKeys.sendStatus, numbers),
+    mutationFn: send,
+    onSuccess: (data) => queryClient.setQueryData(aiKeys.sending, data),
   })
+}
+
+/** "Check health now": Meta's health status for every number (read-only; it never verifies a number). */
+export function useCheckSending() {
+  return useSendingMutation(() => api.post('/whatsapp/ai/sending/check').then((res) => res.data))
+}
+
+/** The emergency switch: every send from the CRM for a brand, on or off. */
+export function useSetBrandSending() {
+  return useSendingMutation(({ brand, enabled, note }) =>
+    api.patch(`/whatsapp/ai/sending/brands/${brand}`, { enabled, ...(note && { note }) }).then((res) => res.data),
+  )
+}
+
+/** Allow (or stop) AI auto-replies from one verified number. */
+export function useSetNumberAi() {
+  return useSendingMutation(({ phoneNumberId, allow }) =>
+    (allow
+      ? api.post(`/whatsapp/ai/sending/numbers/${phoneNumberId}/ai`, { confirmNoOtherBot: true })
+      : api.delete(`/whatsapp/ai/sending/numbers/${phoneNumberId}/ai`)
+    ).then((res) => res.data),
+  )
+}
+
+/** A refused or blocked number back to unverified, so staff may try sending again. */
+export function useResetNumber() {
+  return useSendingMutation(({ phoneNumberId }) =>
+    api.post(`/whatsapp/ai/sending/numbers/${phoneNumberId}/reset`).then((res) => res.data),
+  )
 }
 
 /** Tokens and estimated cost of the AI: per day, purpose, brand, model and person, and recent runs. */

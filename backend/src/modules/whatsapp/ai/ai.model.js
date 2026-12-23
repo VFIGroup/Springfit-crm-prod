@@ -83,8 +83,29 @@ const aiRunSchema = new mongoose.Schema(
     lead: { type: ObjectId, ref: 'Lead', default: null },
     // Why it answered: right away (no person yet) or because nobody replied in time.
     trigger: { type: String, enum: ['first_reply', 'nobody_replied', 'staff', 'test', null], default: null },
+    // It wrote a reply (Auto-reply: generated; whether it went out is in `send`).
     replied: { type: Boolean, default: false },
+    // The message it sent, or the failed attempt kept on the chat.
     message: { type: ObjectId, ref: 'WhatsAppMessage', default: null },
+    // Auto-reply: what happened to the reply it wrote. accepted (Meta took it; delivered and read
+    // come from the message's ticks), failed (Meta refused it), unknown (no answer from Meta),
+    // blocked (never sent: sending off, number not verified, AI not activated, taken over…).
+    // Runs from before this field have none: they are counted only from what they recorded.
+    send: {
+      type: new mongoose.Schema(
+        {
+          outcome: { type: String, enum: ['accepted', 'failed', 'unknown', 'blocked'] },
+          reason: { type: String, maxlength: 40, default: null },
+          kind: { type: String, maxlength: 20, default: null },
+          code: { type: Number, default: null },
+          subcode: { type: Number, default: null },
+          fbtraceId: { type: String, maxlength: 64, default: null },
+          at: { type: Date, default: null },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
     // Tools it used and alerts it raised: [{ name, ok, note }].
     actions: {
       type: [{ _id: false, name: String, ok: Boolean, note: { type: String, maxlength: 300 } }],

@@ -6,9 +6,7 @@ import {
   useAiSettings,
   useAiStats,
   useAiTest,
-  useCheckSendStatus,
   useSaveAiSettings,
-  useSendStatus,
 } from '../../api/whatsapp'
 import { AlertIcon, CheckCircleIcon, SendIcon, SparkleIcon } from '../../components/icons'
 import { PageHeader } from '../../components/PageHeader'
@@ -30,10 +28,12 @@ import { focusRing } from '../../lib/styles'
 import { Alert } from '../../components/ui/Alert'
 import { AiUsageTab } from './AiUsageTab'
 import { CREDIT_ALERT_LEVELS } from './creditLevels'
+import { WhatsAppSendingTab } from './WhatsAppSendingTab'
 
 const TABS = [
   { key: 'usage', label: 'Usage & credit' },
   { key: 'settings', label: 'Settings' },
+  { key: 'sending', label: 'Sending' },
   { key: 'test', label: 'Test & compare' },
   { key: 'results', label: 'Results' },
 ]
@@ -48,7 +48,8 @@ const rupees = (value) =>
 
 function Tabs({ value, onChange }) {
   return (
-    <div role="tablist" className="flex gap-1 rounded-control border border-line bg-surface p-1 shadow-xs">
+    // Scrolls sideways on a phone instead of widening the page (five tabs don't fit in 390px).
+    <div role="tablist" className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-control border border-line bg-surface p-1 shadow-xs scrollbar-thin">
       {TABS.map((tab) => (
         <button
           key={tab.key}
@@ -92,69 +93,6 @@ function ModelOptions({ models, withDefault }) {
 // ---------------------------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------------------------
-
-const SEND_STATUS_INFO = {
-  ok: { label: 'Can send', tone: 'bg-mint text-mint-ink', icon: CheckCircleIcon },
-  partner_billing: { label: "Paid by ConvertWay's partner: replies go from ConvertWay", tone: 'bg-sun text-sun-ink', icon: AlertIcon },
-  no_access: { label: 'WhatsApp refused access', tone: 'bg-rose text-rose-ink', icon: AlertIcon },
-  unknown: { label: 'Not checked yet', tone: 'bg-page text-ink-2', icon: AlertIcon },
-}
-
-/** Which numbers the CRM can send from. Auto-reply and staff replies wait on the others. */
-function SendStatusCard({ brandLabels }) {
-  const status = useSendStatus()
-  const check = useCheckSendStatus()
-  const toast = useToast()
-  return (
-    <Card className="gap-3 py-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-[1.0625rem] font-bold">Sending from the CRM</h2>
-          <p className="text-[0.8125rem] text-muted">
-            Messages arrive on every number. The CRM can only reply where WhatsApp allows it: numbers paid for through a
-            partner's credit line can't be used yet, so Auto-reply skips them. Checked every 30 minutes, without messaging anyone.
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          disabled={check.isPending}
-          onClick={() =>
-            check.mutate(undefined, { onError: (error) => toast.error("Couldn't check", error.message) })
-          }
-        >
-          {check.isPending ? <Spinner size={14} /> : null}
-          Check now
-        </Button>
-      </div>
-      {status.isPending ? (
-        <Skeleton className="h-16 w-full" />
-      ) : status.isError ? (
-        <p className="text-[0.8125rem] text-rose-ink">Couldn't load the numbers.</p>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {status.data.map((number) => {
-            const info = SEND_STATUS_INFO[number.status] ?? SEND_STATUS_INFO.unknown
-            const Icon = info.icon
-            return (
-              <li key={number.phoneNumberId} className="flex flex-wrap items-center justify-between gap-2 text-[0.8125rem]">
-                <span className="font-semibold">
-                  {brandLabels[number.brand] ?? number.brand}{' '}
-                  <span className="font-normal text-muted">· {number.phoneNumberId}</span>
-                </span>
-                <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-semibold', info.tone)}>
-                  <Icon size={14} />
-                  {info.label}
-                </span>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-    </Card>
-  )
-}
 
 function SettingsTab({ data }) {
   const queryClient = useQueryClient()
@@ -217,9 +155,10 @@ function SettingsTab({ data }) {
         </p>
       </Card>
 
-      <SendStatusCard
-        brandLabels={Object.fromEntries((data.settings.brands ?? []).map((entry) => [entry.brand, entry.label ?? entry.brand]))}
-      />
+      <Alert tone="info">
+        Auto-reply only answers from numbers that WhatsApp has accepted a message from and that a Developer allowed it on. See
+        the <b>Sending</b> tab.
+      </Alert>
 
       {/* Brands */}
       <Card className="gap-4 py-5">
@@ -668,7 +607,8 @@ function ResultsTab() {
         <div className="flex flex-col gap-1">
           <h2 className="text-[1.0625rem] font-bold">How each model is doing</h2>
           <p className="text-[0.8125rem] text-muted">
-            Real chats only (Auto-reply). Staff rate AI messages with 👍 / 👎 in the chat. Test runs are counted apart.
+            Real chats only (Auto-reply). A reply counts as sent only when WhatsApp accepted it; refused and blocked replies are
+            counted apart. Staff rate AI messages with 👍 / 👎 in the chat. Test runs are counted apart.
           </p>
         </div>
         <Select variant="filter" value={days} onChange={(event) => setDays(Number(event.target.value))} aria-label="Period" className="h-9">
@@ -683,12 +623,17 @@ function ResultsTab() {
         <p className="py-8 text-center text-[0.875rem] text-muted">No AI activity yet in this period.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[56rem] text-left text-[0.84375rem]">
+          <table className="w-full min-w-[72rem] text-left text-[0.84375rem]">
             <thead className="text-[0.71875rem] font-semibold tracking-wide text-muted uppercase">
               <tr className="border-b border-line">
                 <th className="py-2 pr-3">Model</th>
                 <th className="px-3 py-2 text-right">Leads</th>
-                <th className="px-3 py-2 text-right">AI replies</th>
+                <th className="px-3 py-2 text-right" title="Replies the AI wrote">Written</th>
+                <th className="px-3 py-2 text-right" title="WhatsApp accepted them (delivered and read from the ticks)">Accepted</th>
+                <th className="px-3 py-2 text-right" title="Delivered (read included) / read">Delivered · read</th>
+                <th className="px-3 py-2 text-right" title="Refused, or failed after they were accepted">Failed</th>
+                <th className="px-3 py-2 text-right" title="Never sent: sending off, number not verified, AI not allowed, taken over">Blocked</th>
+                <th className="px-3 py-2 text-right" title="Accepted with no tick yet, or no answer from WhatsApp">Unknown</th>
                 <th className="px-3 py-2 text-right">Staff rating</th>
                 <th className="px-3 py-2 text-right">Handed over</th>
                 <th className="px-3 py-2 text-right">Errors</th>
@@ -705,7 +650,16 @@ function ResultsTab() {
                   <tr key={row.model} className="border-b border-line-soft">
                     <td className="py-2.5 pr-3 font-semibold">{row.label}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{row.auto.leads}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">{row.auto.replies}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{row.sending?.generated ?? row.auto.replies}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{row.sending?.accepted ?? '—'}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">
+                      {row.sending ? `${row.sending.delivered} · ${row.sending.read}` : '—'}
+                    </td>
+                    <td className={cn('px-3 py-2.5 text-right tabular-nums', row.sending?.failed > 0 && 'font-semibold text-rose-ink')}>
+                      {row.sending?.failed ?? '—'}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{row.sending?.blocked ?? '—'}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{row.sending?.deliveryUnknown ?? '—'}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">
                       {rated ? `${Math.round((row.ratings.up / rated) * 100)}% 👍 (${row.ratings.up}/${rated})` : '—'}
                     </td>
@@ -789,6 +743,7 @@ export function WhatsAppAiPage() {
       {settings.data && tab === 'settings' && <SettingsTab key={JSON.stringify(settings.data.settings)} data={settings.data} />}
       {settings.data && tab === 'test' && <TestTab data={settings.data} />}
       {tab === 'results' && <ResultsTab />}
+      {tab === 'sending' && <WhatsAppSendingTab />}
     </div>
   )
 }

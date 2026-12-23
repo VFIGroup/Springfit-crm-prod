@@ -10,7 +10,7 @@
  *     complaint or "talk to a person" it hands the chat over.
  * Every run is recorded (WhatsAppAiRun) with model, tokens and cost, so models can be compared.
  */
-import { canSendFrom } from '../send-check.js';
+import { aiSendGate } from '../send-status.js';
 import {
   AI_LIMITS,
   AI_MODE_INFO,
@@ -503,30 +503,51 @@ async function autoReply(conversation, effective, settings, trigger) {
   }
 
   // Someone pressed Take over while the AI was writing: drop its reply.
+  let send = null;
   if (result.reply) {
     const now = await WhatsAppConversation.findById(conversation._id).select('ai.takenOverAt').lean();
     if (now?.ai?.takenOverAt && new Date(now.ai.takenOverAt) >= runStartedAt) {
-      result.reply = null;
+      send = { outcome: 'blocked', reason: 'taken_over', at: new Date() };
       result.actions = [...(result.actions ?? []), { name: 'taken_over', ok: true, note: 'Reply not sent' }];
     }
   }
+  // Sending may have been switched off (or the number refused) while it was writing.
+  if (result.reply && !send) {
+    const gate = await aiSendGate(conversation.phoneNumberId);
+    if (!gate.allowed) send = { outcome: 'blocked', reason: gate.reason, at: new Date() };
+  }
 
   let sent = null;
-  if (result.reply) {
+  let failedMessage = null;
+  if (result.reply && !send) {
     try {
       sent = await chats.sendAsAssistant({ lead, conversation, text: result.reply, model: effective.model });
+      send = { outcome: 'accepted', at: new Date() };
     } catch (error) {
-      logger.warn({ err: error }, 'WhatsApp AI reply could not be sent');
+      logger.warn({ code: error.code, send: error.send ?? null }, 'WhatsApp AI reply could not be sent');
       result.error = String(error.message).slice(0, 500);
+      send = {
+        outcome: error.send?.outcome ?? 'failed',
+        reason: error.send?.reason ?? null,
+        kind: error.send?.kind ?? null,
+        code: error.send?.code ?? null,
+        subcode: error.send?.subcode ?? null,
+        fbtraceId: error.send?.fbtraceId ?? null,
+        at: new Date(),
+      };
+      failedMessage = error.send?.failedMessageId ?? null;
     }
   }
   const run = await recordRun({
     ...base,
     ...runFields(result),
-    message: sent?.id ?? null,
+    message: sent?.id ?? failedMessage ?? null,
+    send,
     error: result.error ?? null,
   });
-  if (sent && run) await WhatsAppMessage.updateOne({ _id: sent.id }, { $set: { 'ai.run': run._id } });
+  if ((sent || failedMessage) && run) {
+    await WhatsAppMessage.updateOne({ _id: sent?.id ?? failedMessage }, { $set: { 'ai.run': run._id } });
+  }
 
   // The model declined to answer: a person takes over.
   if (result.refused) {
@@ -608,11 +629,16 @@ export async function processConversation(conversationId, now = Date.now()) {
   const settings = await loadSettings();
   const conversation = await WhatsAppConversation.findById(conversationId).lean();
   if (!conversation?.lastInboundAt || conversation.lastDirection !== 'in') return 'not_waiting';
+  // Another app owns this chat (Conversation Routing): the CRM only has a read-only copy.
+  if (conversation.standby) return 'read_only';
   const effective = forBrand(settings, conversation.brand);
   if (effective.mode === AI_MODES.OFF) return 'off';
   if (!modelReady(effective.model)) return 'no_key';
-  // Meta won't take the CRM's messages from this number yet: don't spend on a reply that can't go.
-  if (effective.mode === AI_MODES.AUTO && !canSendFrom(conversation.phoneNumberId)) return 'cannot_send';
+  // Auto-reply only from a number that is verified, switched on, configured, and where a Developer
+  // allowed the AI (send-status.js). Otherwise don't spend on a reply that can't go.
+  if (effective.mode === AI_MODES.AUTO && !(await aiSendGate(conversation.phoneNumberId)).allowed) {
+    return 'cannot_send';
+  }
 
   const lastInbound = new Date(conversation.lastInboundAt).getTime();
   // Each customer message is answered once (counted, as times are only to the second).
@@ -842,10 +868,128 @@ export async function testAssistant(actor, { brand, model, messages, customerNam
   };
 }
 
+const emptyOutcomes = () => ({
+  generated: 0,
+  attempted: 0,
+  accepted: 0,
+  delivered: 0,
+  read: 0,
+  failed: 0,
+  blocked: 0,
+  deliveryUnknown: 0,
+});
+
+/**
+ * Auto-reply runs per model: replies generated, then what happened to them.
+ *   attempted   sent to Meta (accepted + failed + no answer)
+ *   accepted    Meta took it; delivered / read from its ticks (read counts as delivered too)
+ *   failed      refused at once, or reported failed after it was accepted
+ *   blocked     never sent (sending off, not verified, AI not activated, taken over…)
+ *   deliveryUnknown  accepted, no tick yet, or no answer from Meta at all
+ * Runs from before `send` existed count only for what they recorded: a stored message means
+ * accepted, a reply with an error and no message means failed; nothing else is assumed.
+ */
+function sendOutcomes(since) {
+  return WhatsAppAiRun.aggregate([
+    { $match: { createdAt: { $gte: since }, kind: 'auto', replied: true } },
+    {
+      $lookup: {
+        from: 'whatsappmessages',
+        localField: 'message',
+        foreignField: '_id',
+        as: 'sent',
+        pipeline: [{ $project: { status: 1, waMessageId: 1 } }],
+      },
+    },
+    {
+      $project: {
+        model: 1,
+        messageStatus: { $first: '$sent.status' },
+        outcome: {
+          $ifNull: [
+            '$send.outcome',
+            {
+              $cond: [
+                { $gt: [{ $size: '$sent' }, 0] },
+                'accepted',
+                { $cond: [{ $ifNull: ['$error', false] }, 'failed', 'unrecorded'] },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    {
+      $group: {
+        _id: '$model',
+        generated: { $sum: 1 },
+        attempted: { $sum: { $cond: [{ $in: ['$outcome', ['accepted', 'failed', 'unknown']] }, 1, 0] } },
+        accepted: { $sum: { $cond: [{ $eq: ['$outcome', 'accepted'] }, 1, 0] } },
+        delivered: {
+          $sum: {
+            $cond: [
+              {
+                $and: [{ $eq: ['$outcome', 'accepted'] }, { $in: ['$messageStatus', ['delivered', 'read']] }],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+        read: {
+          $sum: {
+            $cond: [{ $and: [{ $eq: ['$outcome', 'accepted'] }, { $eq: ['$messageStatus', 'read'] }] }, 1, 0],
+          },
+        },
+        failed: {
+          $sum: {
+            $cond: [
+              {
+                $or: [
+                  { $eq: ['$outcome', 'failed'] },
+                  { $and: [{ $eq: ['$outcome', 'accepted'] }, { $eq: ['$messageStatus', 'failed'] }] },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+        blocked: { $sum: { $cond: [{ $eq: ['$outcome', 'blocked'] }, 1, 0] } },
+        deliveryUnknown: {
+          $sum: {
+            $cond: [
+              {
+                $or: [
+                  { $eq: ['$outcome', 'unknown'] },
+                  {
+                    $and: [
+                      { $eq: ['$outcome', 'accepted'] },
+                      { $not: [{ $in: ['$messageStatus', ['delivered', 'read', 'failed']] }] },
+                    ],
+                  },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+      },
+    },
+  ]);
+}
+
+/** AI mode per brand, for the Sending page. */
+export async function brandModes() {
+  const settings = await loadSettings();
+  return Object.fromEntries(LEAD_BRAND_KEYS.map((brand) => [brand, forBrand(settings, brand).mode]));
+}
+
 /** Model comparison: replies, hand-overs, errors, speed, cost and staff ratings per model. */
 export async function aiStats({ days = 30 } = {}) {
   const since = new Date(Date.now() - days * DAY);
-  const [runs, ratings] = await Promise.all([
+  const [runs, outcomes, ratings] = await Promise.all([
     WhatsAppAiRun.aggregate([
       // WhatsApp runs only: Orbi questions are on the Usage and credit page, not in this comparison.
       { $match: { createdAt: { $gte: since }, kind: { $in: ['auto', 'suggest', 'test'] } } },
@@ -862,6 +1006,7 @@ export async function aiStats({ days = 30 } = {}) {
         },
       },
     ]),
+    sendOutcomes(since),
     WhatsAppMessage.aggregate([
       { $match: { 'ai.model': { $type: 'string' }, at: { $gte: since }, 'rating.value': { $in: [1, -1] } } },
       {
@@ -882,6 +1027,8 @@ export async function aiStats({ days = 30 } = {}) {
         label: aiModel(model)?.label ?? model,
         provider: aiModel(model)?.provider ?? null,
         auto: { runs: 0, replies: 0, leads: 0, handovers: 0, errors: 0, costInr: 0, avgSeconds: null },
+        // What happened to the replies it wrote (see sendOutcomes).
+        sending: emptyOutcomes(),
         suggest: { runs: 0, costInr: 0 },
         test: { runs: 0, costInr: 0, avgSeconds: null },
         ratings: { up: 0, down: 0 },
@@ -907,6 +1054,10 @@ export async function aiStats({ days = 30 } = {}) {
     }
     if (entry._id.kind === 'test')
       bucket.avgSeconds = entry.avgMs ? Math.round(entry.avgMs / 100) / 10 : null;
+  }
+  for (const entry of outcomes) {
+    const target = row(entry._id).sending;
+    for (const key of Object.keys(target)) target[key] = entry[key] ?? 0;
   }
   for (const entry of ratings) Object.assign(row(entry._id).ratings, { up: entry.up, down: entry.down });
   return {

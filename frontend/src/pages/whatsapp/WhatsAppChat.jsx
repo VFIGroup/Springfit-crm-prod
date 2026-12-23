@@ -368,6 +368,8 @@ function Bubble({ message, firstInGroup, senderLabel, customerName, canAct, onRe
               AI · {message.ai.label}
               {message.rating && <span className="ml-1">{message.rating === 1 ? '👍' : '👎'}</span>}
             </span>
+          ) : message.origin === 'other_app' ? (
+            <span className="mb-0.5 block text-[0.75rem] font-semibold text-bubble-meta">Sent from another app</span>
           ) : (
             senderLabel && <span className="mb-0.5 block text-[0.75rem] font-semibold text-bubble-meta">{senderLabel}</span>
           )}
@@ -1176,8 +1178,8 @@ export function WhatsAppChat({ leadId, leadName, brandLabel, className, live = t
         can(P.LEAD_UPDATE) &&
         (chat.connected && chat.canSend === false ? (
           <p className="border-t border-line bg-sun px-4 py-3 text-[0.8125rem] text-sun-ink">
-            {brandLabel}'s WhatsApp messages are paid for through ConvertWay's partner, so WhatsApp doesn't let the CRM
-            reply from this number yet. Please reply from ConvertWay for now.
+            {chat.readOnly && <span className="font-semibold">Read-only chat. </span>}
+            {chat.sendBlock?.message ?? `The CRM can't send from ${brandLabel}'s WhatsApp number right now. Please reply from ConvertWay for now.`}
           </p>
         ) : chat.connected ? (
           <Composer

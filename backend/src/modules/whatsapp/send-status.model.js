@@ -1,0 +1,178 @@
+import mongoose from 'mongoose';
+import { LEAD_BRAND_KEYS } from '#constants/leads.js';
+
+const { ObjectId } = mongoose.Schema.Types;
+
+export const NUMBER_SEND_STATUSES = Object.freeze({
+  // Nothing proves yet that Meta takes the CRM's messages from this number with this profile.
+  UNVERIFIED: 'unverified',
+  // A real message was accepted by Meta with the current profile.
+  VERIFIED: 'verified',
+  // Meta refused a message for authorization (e.g. code 10 / 2593181). The cause isn't claimed.
+  REFUSED: 'refused',
+  // Meta says the number or its account can't send (health BLOCKED, payment or account errors).
+  BLOCKED: 'blocked',
+});
+
+/** What one failed Meta call said, without anything secret or personal (see diagnostics()). */
+const failureSchema = new mongoose.Schema(
+  {
+    at: Date,
+    operation: { type: String, maxlength: 20 },
+    // authorization, account, recipient, template, rate_limit, request, network, meta_error, unknown
+    kind: { type: String, maxlength: 20 },
+    http: Number,
+    code: Number,
+    subcode: Number,
+    type: { type: String, maxlength: 60 },
+    title: { type: String, maxlength: 300 },
+    message: { type: String, maxlength: 300 },
+    fbtraceId: { type: String, maxlength: 64 },
+    requestId: { type: String, maxlength: 64 },
+    isTransient: { type: Boolean, default: null },
+    messagingAccountId: { type: String, maxlength: 32, default: null },
+  },
+  { _id: false },
+);
+
+/**
+ * Can the CRM send from one of our numbers? Kept in the database (a restart changes nothing) and
+ * tied to the sending profile's fingerprint: a different profile means "unverified" again.
+ */
+const numberStatusSchema = new mongoose.Schema(
+  {
+    phoneNumberId: { type: String, required: true, maxlength: 32 },
+    brand: { type: String, enum: LEAD_BRAND_KEYS, required: true },
+    fingerprint: { type: String, required: true, maxlength: 64 },
+    status: {
+      type: String,
+      enum: Object.values(NUMBER_SEND_STATUSES),
+      default: NUMBER_SEND_STATUSES.UNVERIFIED,
+    },
+    statusAt: { type: Date, default: null },
+    // Why: profile_changed, send_accepted, send_refused, account_blocked, health_blocked, reset…
+    statusReason: { type: String, maxlength: 40, default: null },
+    lastAcceptedAt: { type: Date, default: null },
+    lastAcceptedOperation: { type: String, maxlength: 20, default: null },
+    lastFailure: { type: failureSchema, default: null },
+    // Meta's health_status (read-only GET). AVAILABLE never verifies a number; BLOCKED blocks it.
+    health: {
+      type: new mongoose.Schema(
+        {
+          checkedAt: Date,
+          overall: { type: String, maxlength: 20, default: null },
+          entities: {
+            type: [
+              {
+                _id: false,
+                type: { type: String, maxlength: 30 },
+                id: { type: String, maxlength: 32 },
+                canSend: { type: String, maxlength: 20 },
+                errorCodes: { type: [Number], default: [] },
+              },
+            ],
+            default: [],
+          },
+          // The check itself failed (no answer, refused): what Meta said.
+          problem: { type: String, maxlength: 300, default: null },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    // AI auto-replies are allowed only after a Developer switched them on for this number, with
+    // this fingerprint, while it was verified. A refusal, a block or a profile change clears it.
+    ai: {
+      type: new mongoose.Schema(
+        {
+          activatedAt: Date,
+          activatedBy: { type: ObjectId, ref: 'User' },
+          activatedByName: { type: String, maxlength: 120 },
+          fingerprint: { type: String, maxlength: 64 },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    // Signs that Meta's Conversation Routing gives this number's chats to another app: a standby
+    // or messaging_handovers webhook, or a send refused with 131070 ("another app is controlling
+    // this thread"). Each one clears the AI activation. Information only: it never blocks staff.
+    routing: {
+      type: new mongoose.Schema(
+        {
+          seenAt: Date,
+          firstSeenAt: Date,
+          source: {
+            type: String,
+            enum: [
+              'standby',
+              'control_passed',
+              'control_taken',
+              'handover',
+              'send_131070',
+              'delivery_131070',
+            ],
+          },
+          count: { type: Number, default: 0 },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+  },
+  { timestamps: true },
+);
+
+numberStatusSchema.index({ phoneNumberId: 1 }, { unique: true });
+
+export const WhatsAppNumberStatus = mongoose.model('WhatsAppNumberStatus', numberStatusSchema);
+
+/**
+ * A brand's emergency sending switch (WhatsApp → AI assistant → Sending). No document means on:
+ * sending works as configured. Off stops every send from the CRM for the brand at once, without a
+ * restart; incoming messages are untouched.
+ */
+const brandSendingSchema = new mongoose.Schema(
+  {
+    brand: { type: String, enum: LEAD_BRAND_KEYS, required: true },
+    enabled: { type: Boolean, default: true },
+    changedAt: { type: Date, default: null },
+    changedBy: { type: ObjectId, ref: 'User', default: null },
+    changedByName: { type: String, maxlength: 120, default: null },
+    note: { type: String, maxlength: 300, default: null },
+  },
+  { timestamps: true },
+);
+
+brandSendingSchema.index({ brand: 1 }, { unique: true });
+
+export const WhatsAppBrandSending = mongoose.model('WhatsAppBrandSending', brandSendingSchema);
+
+/**
+ * Delivery ticks that arrived before the message they're about was stored (the webhook can be
+ * faster than our own save after Meta accepted it). Applied as soon as the message is saved;
+ * kept 15 minutes only.
+ */
+const pendingStatusSchema = new mongoose.Schema(
+  {
+    waMessageId: { type: String, required: true, maxlength: 256 },
+    status: { type: String, required: true, maxlength: 20 },
+    error: {
+      type: new mongoose.Schema(
+        {
+          code: Number,
+          title: { type: String, maxlength: 300 },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    expiresAt: { type: Date, required: true },
+  },
+  { timestamps: true },
+);
+
+pendingStatusSchema.index({ waMessageId: 1, status: 1 }, { unique: true });
+pendingStatusSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+export const WhatsAppPendingStatus = mongoose.model('WhatsAppPendingStatus', pendingStatusSchema);

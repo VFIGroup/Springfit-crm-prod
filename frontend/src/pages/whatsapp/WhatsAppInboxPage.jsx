@@ -69,7 +69,7 @@ function ChatRow({ chat, open, onSelect, lookups }) {
           </span>
           <span className="flex items-center justify-between gap-2">
             <span className={cn('truncate text-[0.84375rem]', unread > 0 ? 'font-medium text-ink-2' : 'text-muted')}>
-              {chat.lastDirection === 'out' && <span className="text-muted">You: </span>}
+              {chat.lastDirection === 'out' && <span className="text-muted">{chat.lastFromOtherApp ? 'Other app: ' : 'You: '}</span>}
               {chat.preview ?? ''}
             </span>
             {unread > 0 && (

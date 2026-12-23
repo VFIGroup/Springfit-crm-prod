@@ -66,6 +66,7 @@ const AUDIT_ENTRIES = {
   [AUDIT_ACTIONS.WARRANTY_VOID]: ['Voided a warranty', 'service', 'rose'],
   [AUDIT_ACTIONS.WARRANTY_CANCEL]: ['Cancelled a warranty', 'service', 'sun'],
   [AUDIT_ACTIONS.SERVICE_SETTINGS_UPDATE]: ['Changed service settings', 'settings'],
+  [AUDIT_ACTIONS.WHATSAPP_SENDING_UPDATE]: ['Changed WhatsApp sending', 'settings', 'sun'],
 
   [AUDIT_ACTIONS.SECURITY_SETTINGS_UPDATE]: ['Changed sign-in security', 'settings', 'sun'],
   [AUDIT_ACTIONS.META_PAGE_CONNECT]: ['Connected a Facebook page', 'settings'],

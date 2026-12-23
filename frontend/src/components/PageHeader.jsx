@@ -21,7 +21,7 @@ export function PageHeader({ title, eyebrow, badge, actions, compact = false }) 
         </div>
       </div>
       {actions && (
-        <div className="flex grow basis-90 flex-wrap items-center justify-end gap-2.5">{actions}</div>
+        <div className="flex min-w-0 grow basis-90 flex-wrap items-center justify-end gap-2.5">{actions}</div>
       )}
     </header>
   )

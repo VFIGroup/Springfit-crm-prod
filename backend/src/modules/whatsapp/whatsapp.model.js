@@ -28,11 +28,32 @@ const conversationSchema = new mongoose.Schema(
     // Encrypted short text of the last message, for the inbox list.
     previewEnc: { type: String, default: null },
     lastDirection: { type: String, enum: ['in', 'out', null], default: null },
+    // The last message was sent by another app (a standby echo), not by the CRM: the inbox says
+    // "Other app:" instead of "You:".
+    lastFromOtherApp: { type: Boolean, default: false },
     // Counts customer messages, so each one is answered once (times are only to the second).
     inboundSeq: { type: Number, default: 0 },
     // When the current enquiry started (a new chat, an ad, or a message after a quiet spell).
     // The AI assistant stops once a person has replied in the current enquiry.
     enquiryAt: { type: Date, default: null },
+    // Meta's Conversation Routing: another app (e.g. ConvertWay) owns this chat, and the CRM only
+    // gets copies ("standby"). Set by a standby message or a "control taken" handover; cleared when
+    // a customer message reaches the CRM as the owner, or a "control passed" hands it to us. While
+    // set, the chat is read-only: no replies, files, templates, reactions, blue ticks or AI.
+    standby: {
+      type: new mongoose.Schema(
+        {
+          since: { type: Date, default: null },
+          at: { type: Date, default: null },
+          source: { type: String, enum: ['standby', 'control_taken'], default: 'standby' },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    // When a customer message last reached the CRM as the chat's owner (or a "control passed"
+    // handed it over): a standby copy older than this never makes the chat read-only again.
+    ownedAt: { type: Date, default: null },
     // AI assistant state (modules/whatsapp/ai): the customer message it last answered, when a
     // person last replied, its suggestion for staff, and a lock while it works.
     ai: {
@@ -136,14 +157,28 @@ const messageSchema = new mongoose.Schema(
       default: null,
     },
     status: { type: String, enum: Object.values(MESSAGE_STATUSES), required: true },
-    // Why WhatsApp didn't deliver it (outgoing): Meta's error code and title.
+    // Why WhatsApp didn't take or deliver it (outgoing): Meta's error code and title, and for a
+    // send Meta refused at once (no waMessageId) the subcode, what kind of failure it was
+    // (send-status.js classifyFailure) and Meta's trace id for support.
     error: {
       type: new mongoose.Schema(
-        { code: { type: Number }, title: { type: String, maxlength: 300 } },
+        {
+          code: { type: Number },
+          subcode: { type: Number, default: null },
+          title: { type: String, maxlength: 300 },
+          kind: { type: String, maxlength: 20, default: null },
+          fbtraceId: { type: String, maxlength: 64, default: null },
+        },
         { _id: false },
       ),
       default: null,
     },
+    // How the CRM got it: null (as the chat's owner, or sent by the CRM), 'standby' (a customer
+    // message copied to the CRM while another app owned the chat), or 'other_app' (a message another
+    // app sent to the customer, copied to the CRM as a standby "echo").
+    origin: { type: String, enum: ['standby', 'other_app', null], default: null },
+    // Outgoing, independent sending profile: the Messaging account it was sent (billed) on.
+    messagingAccountId: { type: String, maxlength: 32, default: null },
     // Emoji reactions, as in WhatsApp: one from the customer, one from us (null when removed).
     reactions: {
       type: new mongoose.Schema(

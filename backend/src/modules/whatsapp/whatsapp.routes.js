@@ -8,7 +8,8 @@ import { LEAD_BRAND_KEYS } from '#constants/leads.js';
 import { PERMISSIONS } from '#constants/permissions.js';
 import { authenticate } from '#middlewares/authenticate.js';
 import { requirePermission } from '#middlewares/authorize.js';
-import { checkAllNumbers, sendStatusList } from './send-check.js';
+import * as sending from './send-status.js';
+import { getRequestInfo as requestInfo } from '#utils/request.js';
 import { validate } from '#middlewares/validate.js';
 import { LEAD_SCOPE_FIELDS } from '#modules/lead/lead.access.js';
 import { canUseIvrDesk } from '#modules/ivr/ivr-desk.js';
@@ -25,6 +26,7 @@ import { usageReport } from './ai/ai.usage.js';
 import * as service from './whatsapp.service.js';
 
 const leadParams = z.object({ leadId: objectId('Lead') });
+const numberParams = z.object({ phoneNumberId: z.string().regex(/^\d{1,32}$/, 'Not a phone number id') });
 const flag = z
   .enum(['true', 'false', '1', '0'])
   .optional()
@@ -77,6 +79,20 @@ const schemas = {
       .strict(),
   },
   templates: { query: z.object({ leadId: objectId('Lead'), fresh: flag }) },
+  brandSending: {
+    params: z.object({ brand: z.enum(LEAD_BRAND_KEYS) }),
+    body: z
+      .object({
+        enabled: z.boolean({ error: 'Say whether sending is on' }),
+        note: z.string().trim().max(300).optional(),
+      })
+      .strict(),
+  },
+  number: { params: numberParams },
+  activateAi: {
+    params: numberParams,
+    body: z.object({ confirmNoOtherBot: z.boolean().optional() }).strict(),
+  },
   media: { params: z.object({ messageId: objectId('Message') }) },
   // AI assistant
   aiSettings: {
@@ -179,12 +195,39 @@ const ai = [
     next();
   },
 ];
-// Developers: which numbers the CRM can send from (send-check.js), and "Check now".
-router.get('/ai/send-status', ...ai, (_req, res) => {
-  sendSuccess(res, { data: { numbers: sendStatusList() } });
+// Developers: each brand's sending profile and numbers (send-status.js; never a token or secret),
+// "Check health now" (Meta's health status, read-only), the emergency switch, AI activation and reset.
+const overview = async () => sending.sendingOverview({ aiModes: await assistant.brandModes() });
+router.get('/ai/sending', ...ai, async (_req, res) => {
+  sendSuccess(res, { data: await overview() });
 });
-router.post('/ai/send-status/check', ...ai, async (_req, res) => {
-  sendSuccess(res, { data: { numbers: await checkAllNumbers() } });
+router.post('/ai/sending/check', ...ai, async (_req, res) => {
+  await sending.checkAllHealth();
+  sendSuccess(res, { data: await overview() });
+});
+router.patch('/ai/sending/brands/:brand', ...ai, validate(schemas.brandSending), async (req, res) => {
+  await sending.setBrandSending(req.user, req.params.brand, req.body, requestInfo(req));
+  sendSuccess(res, {
+    message: req.body.enabled ? 'Sending is on' : 'Sending is off',
+    data: await overview(),
+  });
+});
+router.post(
+  '/ai/sending/numbers/:phoneNumberId/ai',
+  ...ai,
+  validate(schemas.activateAi),
+  async (req, res) => {
+    await sending.activateAi(req.user, req.params.phoneNumberId, req.body, requestInfo(req));
+    sendSuccess(res, { message: 'AI replies allowed', data: await overview() });
+  },
+);
+router.delete('/ai/sending/numbers/:phoneNumberId/ai', ...ai, validate(schemas.number), async (req, res) => {
+  await sending.deactivateAi(req.user, req.params.phoneNumberId, requestInfo(req));
+  sendSuccess(res, { message: 'AI replies stopped', data: await overview() });
+});
+router.post('/ai/sending/numbers/:phoneNumberId/reset', ...ai, validate(schemas.number), async (req, res) => {
+  await sending.resetNumberStatus(req.user, req.params.phoneNumberId, requestInfo(req));
+  sendSuccess(res, { message: 'Set back to unverified', data: await overview() });
 });
 // Developers: settings, the test screen and the model comparison.
 router.get('/ai/settings', ...ai, async (_req, res) => {

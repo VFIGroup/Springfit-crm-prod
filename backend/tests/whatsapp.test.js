@@ -681,40 +681,70 @@ describe('WhatsApp chats in the CRM', () => {
     assert.equal(springfitSend.url.searchParams.get('access_token'), 'whatsapp-system-user-token');
   });
 
-  it('says to reply from ConvertWay while the number is paid by a partner, and switches back on by itself', async () => {
-    const { resetSendStatuses } = await import('#modules/whatsapp/send-check.js');
-    resetSendStatuses();
+  it('reports a 10 / 2593181 refusal as a permission refusal without naming a cause, and holds the number until reset', async () => {
+    const { WhatsAppNumberStatus } = await import('#modules/whatsapp/send-status.model.js');
+    await WhatsAppNumberStatus.deleteMany({});
     const developer = await server.signedIn({ role: 'developer', name: 'Dev' });
     const leadId = await chatWithOwner();
     sendFailure = {
       message: 'Application does not have permission for this action',
+      type: 'OAuthException',
       code: 10,
       error_subcode: 2593181,
+      error_user_title: 'Permission denied',
+      fbtrace_id: 'AbCdEfTrace01',
     };
     const refused = await owner.api.post(`/whatsapp/leads/${leadId}/messages`, { text: 'Hello' });
     assert.equal(refused.status, 409);
-    assert.equal(refused.body.code ?? refused.body.error?.code, 'WHATSAPP_PARTNER_BILLING');
-    assert.match(refused.body.message ?? refused.body.error?.message, /ConvertWay/);
-    // The chat now says so, and the developer page lists the number as blocked.
-    assert.equal((await owner.api.get(`/whatsapp/leads/${leadId}`)).body.data.chat.canSend, false);
-    await owner.api.get('/whatsapp/ai/send-status').expect(403);
-    const listed = (await developer.api.get('/whatsapp/ai/send-status')).body.data.numbers;
-    assert.equal(
-      listed.find((number) => number.phoneNumberId === SPRINGFIT_NUMBER).status,
-      'partner_billing',
+    const body = refused.body.error ?? refused.body;
+    assert.equal(body.code, 'WHATSAPP_SEND_REFUSED');
+    assert.match(body.message, /10\/2593181/);
+    assert.match(body.message, /cause isn't confirmed/);
+    assert.doesNotMatch(body.message, /partner|credit line|billing|Kaleyra/i);
+    // The attempt is kept on the chat as failed, with Meta's trace id, but never moves the chat.
+    const chat = (await owner.api.get(`/whatsapp/leads/${leadId}`)).body.data;
+    const attempt = chat.messages.find((message) => message.direction === 'out');
+    assert.equal(attempt.status, 'failed');
+    assert.equal(attempt.text, 'Hello');
+    const stored = await WhatsAppMessage.findById(attempt.id).lean();
+    assert.equal(stored.waMessageId, null);
+    assert.deepEqual(
+      {
+        code: stored.error.code,
+        subcode: stored.error.subcode,
+        kind: stored.error.kind,
+        trace: stored.error.fbtraceId,
+      },
+      { code: 10, subcode: 2593181, kind: 'authorization', trace: 'AbCdEfTrace01' },
     );
+    // The chat says so, the composer is replaced, and the developer page shows the refusal.
+    assert.equal(chat.chat.canSend, false);
+    assert.equal(chat.chat.sendBlock.code, 'WHATSAPP_SEND_REFUSED');
+    await owner.api.get('/whatsapp/ai/sending').expect(403);
+    const overview = (await developer.api.get('/whatsapp/ai/sending')).body.data;
+    const number = overview.brands
+      .find((brand) => brand.brand === 'springfit')
+      .numbers.find((entry) => entry.phoneNumberId === SPRINGFIT_NUMBER);
+    assert.equal(number.status, 'refused');
+    assert.equal(number.lastFailure.code, 10);
+    assert.equal(number.lastFailure.subcode, 2593181);
+    assert.equal(number.lastFailure.fbtraceId, 'AbCdEfTrace01');
+    assert.equal(number.lastFailure.kind, 'authorization');
 
-    // After the card swap: "Check now" asks Meta with no recipient (nothing can be delivered).
+    // Nothing more goes to Meta from a refused number until a Developer sets it back.
     sendFailure = null;
     graphCalls = [];
-    const checked = (await developer.api.post('/whatsapp/ai/send-status/check')).body.data.numbers;
-    assert.equal(checked.find((number) => number.phoneNumberId === SPRINGFIT_NUMBER).status, 'ok');
-    const probes = graphCalls.filter((call) => call.url.pathname.endsWith('/messages'));
-    assert.ok(probes.length >= 1);
-    assert.ok(probes.every((call) => call.body.to === undefined));
-    assert.equal((await owner.api.get(`/whatsapp/leads/${leadId}`)).body.data.chat.canSend, true);
+    await owner.api.post(`/whatsapp/leads/${leadId}/messages`, { text: 'Again' }).expect(409);
+    assert.equal(graphCalls.filter((call) => call.url.pathname.endsWith('/messages')).length, 0);
+    await developer.api.post(`/whatsapp/ai/sending/numbers/${SPRINGFIT_NUMBER}/reset`).expect(200);
     await owner.api.post(`/whatsapp/leads/${leadId}/messages`, { text: 'Hello again' }).expect(201);
-    resetSendStatuses();
+    assert.equal((await owner.api.get(`/whatsapp/leads/${leadId}`)).body.data.chat.canSend, true);
+    // Verified by the accepted message; never by the old "no recipient" probe.
+    const after_ = (await developer.api.get('/whatsapp/ai/sending')).body.data.brands
+      .find((brand) => brand.brand === 'springfit')
+      .numbers.find((entry) => entry.phoneNumberId === SPRINGFIT_NUMBER);
+    assert.equal(after_.status, 'verified');
+    assert.ok(graphCalls.every((call) => !call.url.pathname.endsWith('/messages') || call.body.to));
   });
 
   it('tells the screens which brands have WhatsApp', async () => {

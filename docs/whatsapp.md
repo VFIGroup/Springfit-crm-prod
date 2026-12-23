@@ -80,6 +80,9 @@ leads (`inbound-lead.*`), so nothing is lost if the database or Meta is slow.
 
 ## Sending and billing (why the CRM can't reply on some numbers yet)
 
+> **Corrected 2026-12-23.** Earlier versions of this section called the credit line *the cause*.
+> It is the **leading hypothesis, not proven**: see "What the tests showed" below.
+
 Found on 2026-12-22, when Auto-reply was switched on for every brand and every reply was refused.
 
 **What we found**
@@ -90,12 +93,20 @@ Found on 2026-12-22, when Auto-reply was switched on for every brand and every r
   Business account"*.
   - The tokens are valid and have `whatsapp_business_messaging`.
   - The numbers are Connected, with quality Green.
-- **The cause is billing.** Those four WhatsApp accounts are paid for by a **line of credit from
-  Kaleyra**, the Meta partner that ConvertWay works through. While a partner's credit line pays,
-  Meta lets only that partner's side send.
-  - Proof: **Amore** has no payment method. After its system-user access was fixed, its send check
-    passed straight away. The other four still failed, even where the CRM's system user already had
-    full access.
+- **Leading hypothesis (not proven): billing.** Those four WhatsApp accounts are paid for by a
+  **line of credit from Kaleyra**, the Meta partner that ConvertWay works through. Meta doesn't
+  document what subcode 2593181 means, and only Meta can confirm the cause.
+  - Amore (no payment method) passed the old send check, but that check only proved an incomplete
+    request was understood (code 100), not that a real message would be taken. Amore's account
+    health is BLOCKED (141006, no payment method), so it is no proof either way.
+- **What the tests showed (22 Dec, one approved test number, Durfi):**
+  - A real reply inside an open 24-hour window was refused with 10 / 2593181, exactly like one
+    sent with the window closed. So the window, the recipient and the text are ruled out.
+  - The same reply naming the existing Messaging account (`messaging_account_id`) was refused the
+    same way. So it isn't Meta picking the wrong account.
+  - The token is a never-expiring system-user token with both WhatsApp permissions on all targets;
+    the system user has MANAGE on the accounts; health is AVAILABLE on number, account, business
+    and app. Health AVAILABLE therefore says nothing about whether sending works.
 - **Until 2026-12-22, the CRM had never sent from a real brand number.** Its only sends (16–17 Dec)
   were from the Meta test number. Customers were being answered from ConvertWay.
 - **Access was also incomplete.**
@@ -136,8 +147,8 @@ Found on 2026-12-22, when Auto-reply was switched on for every brand and every r
    - Meta charges ₹3 to check the card. Some Indian cards fail it because of RBI e-mandate rules.
 3. Kaleyra withdraws its credit line from that account.
 4. In WhatsApp Manager → Payment settings, our card becomes the **default**.
-5. The developer runs the send check (below). When the number says "can send", the CRM replies on it
-   straight away, and so does Auto-reply.
+5. Staff send one reply. If WhatsApp accepts it, the number is **verified** (see "Sending status").
+   Auto-reply starts only when a Developer allows it on that number.
 
 From 31 Dec 2026, accounts billed in India must be billed in INR. Kaleyra's line and our card are
 both INR.
@@ -151,26 +162,204 @@ both INR.
 
 Check Meta's rate card before budgeting: these figures come from third-party sources.
 
-**The send check** (`backend/src/modules/whatsapp/send-check.js`)
+**The plan now (2026-12-23): an independent Messaging account.** Under Meta's new account model a
+number can have more than one Messaging account, each with its own payment method. VFI is setting
+up its own, independently billed, on the existing numbers (Durfi first). The CRM sends on it by
+naming it in every message (`messaging_account_id`). Nothing changes for ConvertWay's account.
 
-- **How it asks.** It sends Meta a message with **no recipient**, so nothing can ever be delivered.
-  - "`to` is required" means the number **can send**.
-  - Code 10 with subcode 2593181 means **paid by a partner**.
-  - Any other permission refusal means **no access**.
-- **When it runs:**
-  - at start;
-  - every 30 minutes;
-  - when the developer presses **WhatsApp → AI assistant → Settings → Sending from the CRM → Check
-    now**;
-  - after every real send.
-- **While a number can't send:**
-  - Auto-reply skips it, before calling the AI, so it costs nothing.
-  - The chat shows *"…messages are paid for through ConvertWay's partner… Please reply from
-    ConvertWay for now"* instead of the reply box.
-  - A send that is tried anyway gets 409 `WHATSAPP_PARTNER_BILLING`.
-- **Once it can send,** everything switches back on by itself. No setting needs changing.
-- **On the server:** `node --env-file=.env scripts/whatsapp-send-check.js` prints each number's
-  status.
+**Before linking a new Messaging account, check Conversation Routing (seen 2026-12-23).**
+
+- **Durfi today:**
+  - The live number's WhatsApp account has exactly one Messaging account linked (Kaleyra's credit
+    line).
+  - No Conversation Routing is set up, in the portfolio or on the number.
+  - Partners: Kaleyra (full) and Shipway (partial) on the Messaging account; Springfit Mattress,
+    Kaleyra (full) and Shipway (partial) on the WhatsApp account.
+  - The CRM's Durfi app subscribes to `messages` only (not `standby` or `messaging_handovers`).
+- **Meta's "Path C":** linking a WhatsApp account to a Messaging account automatically creates a
+  routing set-up when none exists and exactly one routing-relevant partner is available. That
+  partner becomes the **primary responder for every entry point and the escalation partner**.
+- **What that would mean:** with routing on, each chat has one owner. Only the owner (or the
+  escalation partner) may reply; anyone else's reply is refused with 131070. New messages go to the
+  primary, and other apps get only standby copies (if the business allows them). So if Kaleyra were
+  seeded as primary, the CRM could **stop receiving new chats** and every CRM reply would be
+  refused.
+- **Before linking, someone must confirm:**
+  - who would count as the routing-relevant partner (Meta doesn't show it);
+  - that the routing created afterwards is reviewed at once in Meta Business Suite → Conversation
+    routing;
+  - who gets each entry point (Service, Click to WhatsApp, Utility, Marketing, Call).
+
+  Routing is set in the UI only. Removing a partner when fewer than two responders remain deletes
+  the routing and returns to "everyone receives everything".
+- **An enabled Finish button is not evidence that linking is safe.**
+
+## Sending profiles
+
+Code: `backend/src/modules/whatsapp/sending-profile.js`. Each brand's profile says how the CRM sends
+for it. It is built once from the configuration and never stops the CRM: a mistake in one brand's
+entries is a **problem** on that brand, which then doesn't send. Incoming messages, leads and
+history are never affected.
+
+**Modes** (`WHATSAPP_SENDING_MODES`, brand=mode):
+
+- **legacy** (the default when nothing is set): sends exactly as before. No `messaging_account_id`;
+  replies go from the chat's own number; templates come from the old lookup over
+  `WHATSAPP_WABA_ID`, unless `WHATSAPP_TEMPLATE_ACCOUNTS` names one account.
+- **independent**: sends on an explicitly named Messaging account. Needs, for that brand:
+  - `WHATSAPP_OUTBOUND_NUMBERS` (its number; only that number sends);
+  - `WHATSAPP_MESSAGING_ACCOUNTS` (the account; never one of the accounts in `WHATSAPP_WABA_ID`);
+  - its own credentials (`WHATSAPP_BRAND_TOKENS` and `WHATSAPP_BRAND_APP_SECRETS`), or
+    `WHATSAPP_CREDENTIAL_SOURCES=<brand>=main` said out loud.
+
+  Templates come only from its template account (`WHATSAPP_TEMPLATE_ACCOUNTS`, default its
+  Messaging account). It never falls back to legacy.
+- **disabled**: never sends, not even blue ticks. Messages still arrive and become leads.
+
+**Rules that hold in every mode:**
+
+- **Never another brand's credentials.** A brand's sends use its own profile's token and app secret.
+  Half a brand's credentials (a token without a secret, or the reverse) stops that brand; it never
+  borrows the main app's.
+- **Never "the first number".** A brand with several numbers and no `WHATSAPP_OUTBOUND_NUMBERS`
+  entry replies from each chat's own number but can't start new chats.
+- **A typo is safe.** `durfi:independent` or `durfi=independant` makes Durfi **disabled** with a
+  problem, never legacy.
+- **`WHATSAPP_DENIED_NUMBER_IDS`**: numbers the CRM never sends from (e.g. a duplicate
+  registration). Their messages, if they come, still arrive.
+- **`WHATSAPP_ACCOUNT_BRANDS`** (`<account id>=brand`) lists the accounts allowed to deliver a
+  brand's webhooks. A brand's own Messaging and template accounts count automatically.
+
+**Where `messaging_account_id` goes** (checked against Meta's docs on 2026-12-23):
+
+- It goes in the JSON body of `POST /<PHONE_NUMBER_ID>/messages`. Meta: include it when the token
+  can reach more than one Messaging account on the number; optional for now on every version
+  ("Meta attempts to resolve" it). Its deprecated alias `paid_messaging_account_id` is not used.
+- Independent brands send it on **text, media, template and interactive** messages.
+- **Not on reactions or read receipts** by default: Meta's docs don't mention them. A server can
+  add them with `WHATSAPP_ACCOUNT_ID_OPERATIONS=reaction,read`.
+- **Never on media uploads** (`POST /<PHONE_NUMBER_ID>/media` takes only file, type and
+  messaging_product).
+
+The profile has a **fingerprint** of everything that decides a send: mode, number, accounts,
+credential source, app id, and hashes of the token and secret. Change any of them and the number
+is unverified again.
+
+Check the profiles before a restart: `node --env-file=.env scripts/whatsapp-sending-profiles.js`.
+It reads the configuration only (no database, no Meta call, no secrets printed) and exits with 1 if
+a brand that should send has a problem.
+
+## Sending status
+
+Code: `backend/src/modules/whatsapp/send-status.js`. This replaces the old send check, which posted a
+message with no recipient every 30 minutes. That check counted Meta's code 100 ("`to` is required")
+as "can send" and kept its answer in memory only.
+
+Each number has a stored status (`WhatsAppNumberStatus`), kept against its profile's fingerprint:
+
+| Status | Set by | Staff can send | AI can auto-reply |
+|---|---|---|---|
+| `unverified` | a new number, a profile change, or a Developer's reset | yes (Meta decides) | no |
+| `verified` | a real message accepted by Meta with the current profile | yes | only once a Developer allows it |
+| `refused` | a send refused for authorization (code 10 including 2593181, 190, 200–299, 131005) | no, until reset | no |
+| `blocked` | an account-level refusal (131042, 131031, 368, 133010), health BLOCKED, or the same reasons in a failure webhook | no, until reset or health clears its own block | no |
+
+- **Only real sends verify a number.** The health check (`GET <id>?fields=health_status`, on the
+  number and, for independent brands, its Messaging account) can only block one: AVAILABLE or
+  LIMITED never verifies. A block that came from health is lifted (back to unverified, not
+  verified) when health stops saying BLOCKED. It runs at start, every 30 minutes and on **Check
+  health now**.
+- **A customer's or template's problem never changes the number.** Recipient errors (131026, 131047
+  and similar), template errors (132xxx), rate limits, bad requests, timeouts and Meta's own
+  errors leave the status as it is.
+- **A restart changes nothing.** The status and the AI's permission are in the database.
+- **Error 10 / 2593181** is reported as *"WhatsApp refused to let the CRM send from this number
+  (Meta error 10/2593181: a permission refusal whose cause isn't confirmed)"*: 409
+  `WHATSAPP_SEND_REFUSED`. Nothing in the CRM names billing as the cause.
+- **Every refused or unanswered send is kept on the chat** as a failed message, with Meta's code,
+  subcode, kind and `fbtrace_id`. It has no WhatsApp id, never moves the chat up, and is never shown
+  to the AI as said. A timeout says *"it may or may not have been sent"*.
+- **One log line per failure** (`WhatsApp send failed`, field `whatsappSend`):
+  - brand, operation, mode, phone number id, Messaging account id;
+  - kind, time, HTTP status, code, subcode, type, Meta's title and message, `fbtrace_id`,
+    `x-fb-request-id`, `is_transient`.
+
+  It never contains the token, `appsecret_proof`, the URL, the customer's number (digit runs in
+  Meta's texts are masked) or the message text.
+
+**AI auto-replies** need all of these:
+
+- the brand on Auto-reply;
+- sending on;
+- a valid, not disabled profile;
+- the number verified;
+- a Developer's **Allow AI replies** for that number with its current fingerprint, confirming that
+  no other system's bot (ConvertWay's) answers the same chats.
+
+A refusal, a block, a profile change or the switch going off takes the permission back. A
+successful staff reply never gives it. The gate is checked before the AI is called (no cost) and
+again just before its reply is sent. Suggest mode doesn't depend on any of this.
+
+**The emergency switch** (Sending tab, per brand): **off** stops every send from the CRM for the
+brand at once, staff and AI alike, without a restart. Incoming messages carry on. It is recorded in
+Activity logs ("Changed WhatsApp sending").
+
+**Reports:**
+
+- AI runs record what happened to each reply they wrote (`send`: accepted, failed, unknown,
+  blocked, with Meta's code, subcode and trace id). Results shows per model: written, accepted,
+  delivered (read included), read, failed, blocked, unknown.
+- The Sending tab shows outgoing messages per brand, for staff and AI: attempted, accepted,
+  delivered, read, failed, delivery unknown.
+- Older runs and messages count only for what they recorded; nothing is guessed. Refused attempts
+  are counted from this version on.
+
+**Conversation Routing in the code:**
+
+- A reply refused with **131070** ("another app is controlling this thread") or 2494191 is about
+  that chat, not the number:
+  - 409 `WHATSAPP_NOT_THREAD_OWNER`, telling staff to reply from the other app;
+  - the number keeps its status;
+  - the attempt is kept as failed (kind `thread_control`).
+- **Routing signs:** that refusal, a 131070 delivery failure, and any `standby` or
+  `messaging_handovers` webhook.
+  - Each one is kept on the number: first and last seen, the source and a count.
+  - Each one **takes back the AI's permission**.
+  - The Sending tab shows them.
+- **Standby copies keep enquiries, read-only.** If another app (ConvertWay) owns a chat, the CRM
+  gets copies on the `standby` webhook. This needs the business to grant standby visibility to the
+  CRM's app in Conversation routing, after accepting Meta's Business Agents and Platform Terms, and
+  the app to subscribe to `standby`.
+  - **Customer messages** go through the same queue as normal ones and become leads, re-enquiries
+    and notifications as usual. A message seen both as a copy and normally is stored once, whichever
+    comes first.
+  - **Read-only chat.** The chat is marked read-only (`standby` on the chat):
+    - no replies, files, templates, reactions or blue ticks (409 `WHATSAPP_READ_ONLY`, checked
+      before anything reaches Meta);
+    - no AI (not even a suggestion);
+    - the chat shows "Read-only chat".
+  - **Echoes** (what the other app sent) are kept on a chat the CRM already has, as "Sent from
+    another app" (the inbox says "Other app:"), with their ticks. They never count as CRM sends in
+    the reports, and a normal (non-standby) tick never touches them. An echo never starts a chat or a lead (the other app's
+    broadcasts are ignored).
+  - **Skipped:** a copy without the customer's phone number (someone using a WhatsApp username).
+- **Who owns a chat** comes only from what arrives:
+  - **back to the CRM:** a customer message delivered normally, or a `control_passed` handover;
+  - **read-only again:** a `control_taken` handover.
+
+  A standby copy older than the CRM's last owned message never makes the chat read-only. Events
+  from another brand's account are held.
+- **Allowed?** Meta's Standby pages tell apps to "store incoming standby events locally". The
+  WhatsApp Business Messaging Policy limits other data about a person to what supports messaging
+  with them, but exempts the content of message threads. The business remains responsible for its
+  privacy notice and consents (Policy §3). Meta doesn't speak to lead management in particular.
+
+**Ticks in any order:**
+
+- Ticks only move forward.
+- A tick that arrives before our own save of the message (`WhatsAppPendingStatus`, kept 15
+  minutes) is applied when the message is saved.
+- A tick from an account that belongs to another brand is never applied.
 
 ## AI assistant (WhatsApp → AI assistant)
 
@@ -369,9 +558,22 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - `GET /whatsapp/ai/usage?days=1..90`, `GET /whatsapp/ai/credit`, `POST /whatsapp/ai/credit`
   `{ provider, type: 'topup' | 'sync', amountUsd, at?, note? }`, `DELETE /whatsapp/ai/credit/:id`:
   `ai.manage` only. The warning amount is saved with `PATCH /whatsapp/ai/settings` (`lowBalanceUsd`).
-- `GET /whatsapp/ai/send-status`, `POST /whatsapp/ai/send-status/check`: `ai.manage` only. Each number
-  with `status` = `ok` | `partner_billing` | `no_access` | `unknown` (see "Sending and billing").
-- `GET  /whatsapp/leads/:leadId` includes `chat.canSend` (false while Meta refuses the number).
+- Sending (`ai.manage` only; never a token or secret):
+  - `GET /whatsapp/ai/sending`: each brand's profile, numbers (masked) with status, last failure,
+    health and the AI's permission, plus the outgoing report.
+  - `POST /whatsapp/ai/sending/check`: health checks (GET only).
+  - `PATCH /whatsapp/ai/sending/brands/:brand` `{ enabled, note? }`: the emergency switch.
+  - `POST /whatsapp/ai/sending/numbers/:phoneNumberId/ai` `{ confirmNoOtherBot: true }` allows the
+    AI; `DELETE` on the same path stops it.
+  - `POST /whatsapp/ai/sending/numbers/:phoneNumberId/reset`: refused or blocked → unverified.
+- `GET  /whatsapp/leads/:leadId` includes `chat.canSend` and `chat.sendBlock`
+  `{ reason, code, message }` when the CRM won't send from the chat's number, plus
+  `chat.readOnly` `{ since, source }` when another app owns the chat. Each message has `origin`:
+  `null`, `standby` or `other_app`.
+- Send errors (409 unless said): `WHATSAPP_SENDING_DISABLED`, `WHATSAPP_SENDING_CONFIG`,
+  `WHATSAPP_SEND_REFUSED`, `WHATSAPP_SEND_BLOCKED`, `WHATSAPP_RECIPIENT`,
+  `WHATSAPP_TEMPLATE_REFUSED` (400), `WHATSAPP_ACCESS` (503), `WHATSAPP_UNREACHABLE` (503),
+  `WHATSAPP_NOT_THREAD_OWNER`, `WHATSAPP_READ_ONLY`.
 - `GET  /leads/config` now includes `whatsapp.brands`: the brands with a connected number.
 
 ## Code
@@ -389,8 +591,11 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - `backend/src/modules/whatsapp/ai/`: `ai.usage.js` (usage report), `ai.credit.js` (estimate, levels,
   emails).
 - `frontend/src/pages/whatsapp/AiUsageTab.jsx`: the Usage & credit tab.
-- `backend/src/modules/whatsapp/send-check.js` and `backend/scripts/whatsapp-send-check.js`: which
-  numbers the CRM can send from.
+- `backend/src/modules/whatsapp/sending-profile.js`: sending profiles from the configuration.
+- `backend/src/modules/whatsapp/send-status.js` and `send-status.model.js`: the numbers' status,
+  the gate for every send, health checks, the switch, the AI's permission and the reports.
+- `backend/scripts/whatsapp-sending-profiles.js`: prints the profiles (configuration only).
+- `frontend/src/pages/whatsapp/WhatsAppSendingTab.jsx`: WhatsApp → AI assistant → Sending.
 - `frontend/src/api/whatsapp.js`: queries and mutations. The notification stream's `whatsapp`
   events refresh them.
 
@@ -404,11 +609,58 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - Who can see a chat; unread counts for the owner only.
 - Replies and ticks in order, failures, and the 24 h rule.
 - Templates.
-- A number paid by a partner: the reply is refused with a clear message, the chat says so, and
-  "Check now" (without a recipient) switches it back on. In `whatsapp-ai.test.js`, Auto-reply skips
-  such a number without calling the AI.
+- 10 / 2593181: refused with a neutral message, the attempt kept on the chat, the number held until
+  a Developer resets it.
+
+`backend/tests/whatsapp-sending.test.js` covers the sending profiles end to end:
+
+- **Modes:** legacy unchanged, independent (the account on text, files and templates; not on
+  reactions, uploads or read receipts), disabled.
+- **Configuration:** a missing Messaging account, the denied duplicate number, a brand with two
+  numbers, credentials per brand.
+- **Meta's answers:** 10 / 2593181, 131042, 131026, 190, a timeout, and the sanitised log line.
+- **Health:** BLOCKED with 141006; AVAILABLE never verifies.
+- **Ticks:** in order, early ticks, failure after acceptance.
+- **Webhooks:** duplicates through two accounts, and an account of another brand.
+- **Conversation Routing:**
+  - 131070 on a reply and on a delivery;
+  - standby enquiries as read-only leads (no reply, template, reaction, blue tick or AI);
+  - standby and normal copies stored once, either order;
+  - re-enquiries, and copies without a phone number;
+  - echoes and their ticks, and echoes to strangers;
+  - handovers both ways, and out-of-order copies;
+  - routing events from another brand's account.
+- **Controls:** the switch, the AI's permission, a restart and a profile change, the reports.
+
+`backend/tests/whatsapp-sending-profile.test.js` covers building profiles: typos, legacy accounts,
+conflicts and fingerprints. In `whatsapp-ai.test.js`, Auto-reply needs a verified, allowed number;
+a reply it couldn't send counts as failed, and one dropped by the switch as blocked.
 
 ## Changes
+
+- **2026-12-23**: **Sending profiles and sending status** (branch
+  `feature/whatsapp-independent-messaging`, not deployed).
+  - Per-brand modes: disabled, legacy, independent. Independent brands send `messaging_account_id`
+    and read templates only from their own account.
+  - The old send check (a message with no recipient) is gone. Numbers have a stored status that
+    only real sends verify.
+  - 10 / 2593181 is described as an unconfirmed permission refusal, no longer as "partner billing".
+  - Refused attempts stay on the chat, with Meta's codes and `fbtrace_id` logged safely.
+  - AI auto-replies need a verified number and a Developer's permission.
+  - Emergency switch per brand.
+  - Send outcomes in the reports.
+  - Webhook account recorded; another brand's account is held.
+  - Early ticks are kept until the message is saved.
+  - Conversation Routing:
+    - 131070 is about the chat;
+    - standby enquiries become leads on read-only chats;
+    - echoes are kept;
+    - handovers move ownership;
+    - any routing sign stops the AI;
+    - the Path C risk is written up under "Sending and billing".
+  - New Sending tab. The AI assistant's tab bar scrolls sideways on a phone, instead of widening
+    the page (`PageHeader` actions can shrink).
+  - The billing section is corrected: the credit line is a hypothesis.
 
 - **2026-12-22**: The WhatsApp inbox opens on **Mine** for managers who also work leads in a team
   (the Sales Team Lead). All and Unread are one click away. Others still open on All.

@@ -355,6 +355,30 @@ const envSchema = z
         return [...new Set(ids)];
       }),
 
+    // ---- WhatsApp sending profiles (see docs/whatsapp.md → "Sending profiles"). All optional:
+    // left out, every brand keeps today's sending ("legacy"). They are read as plain text and
+    // checked per brand (whatsapp/sending-profile.js), so a mistake in one brand's entries stops
+    // only that brand's sending, never the CRM or incoming messages.
+    // brand=disabled|legacy|independent
+    WHATSAPP_SENDING_MODES: optional(z.string().max(2000)),
+    // brand=<phone number id>: the number a brand writes from (needed when it has several).
+    WHATSAPP_OUTBOUND_NUMBERS: optional(z.string().max(2000)),
+    // brand=<Messaging account id>: sent as messaging_account_id (independent mode only).
+    WHATSAPP_MESSAGING_ACCOUNTS: optional(z.string().max(2000)),
+    // brand=<account id>: the only account a brand's templates are read from.
+    WHATSAPP_TEMPLATE_ACCOUNTS: optional(z.string().max(2000)),
+    // <WhatsApp or Messaging account id>=brand: accounts allowed to deliver a brand's webhooks.
+    WHATSAPP_ACCOUNT_BRANDS: optional(z.string().max(4000)),
+    // brand=brand|main: whose token signs a brand's sends (independent mode needs it to be clear).
+    WHATSAPP_CREDENTIAL_SOURCES: optional(z.string().max(2000)),
+    // brand=<Meta app id>: for the Developer page and the profile fingerprint only.
+    WHATSAPP_APP_IDS: optional(z.string().max(2000)),
+    // Phone number ids the CRM must never send from (and never map to a brand).
+    WHATSAPP_DENIED_NUMBER_IDS: optional(z.string().max(2000)),
+    // Extra operations that also get messaging_account_id: reaction, read. Off by default: Meta's
+    // documentation names only message sends.
+    WHATSAPP_ACCOUNT_ID_OPERATIONS: optional(z.string().max(200)),
+
     // ---- AI assistant for WhatsApp (WhatsApp → AI assistant). Each provider is optional; the
     // models of a provider without a key can't be chosen. Keys never go in the database.
     ANTHROPIC_API_KEY: optional(z.string().min(20, 'ANTHROPIC_API_KEY looks too short')),
@@ -704,6 +728,18 @@ export const config = Object.freeze({
     brandTokens: env.WHATSAPP_BRAND_TOKENS,
     brandAppSecrets: env.WHATSAPP_BRAND_APP_SECRETS,
     wabaIds: env.WHATSAPP_WABA_ID,
+    // Raw text, parsed by whatsapp/sending-profile.js.
+    sending: {
+      modes: env.WHATSAPP_SENDING_MODES ?? '',
+      outboundNumbers: env.WHATSAPP_OUTBOUND_NUMBERS ?? '',
+      messagingAccounts: env.WHATSAPP_MESSAGING_ACCOUNTS ?? '',
+      templateAccounts: env.WHATSAPP_TEMPLATE_ACCOUNTS ?? '',
+      accountBrands: env.WHATSAPP_ACCOUNT_BRANDS ?? '',
+      credentialSources: env.WHATSAPP_CREDENTIAL_SOURCES ?? '',
+      appIds: env.WHATSAPP_APP_IDS ?? '',
+      deniedNumberIds: env.WHATSAPP_DENIED_NUMBER_IDS ?? '',
+      accountIdOperations: env.WHATSAPP_ACCOUNT_ID_OPERATIONS ?? '',
+    },
   },
 
   ai: {

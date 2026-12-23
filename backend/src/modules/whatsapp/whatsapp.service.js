@@ -32,7 +32,17 @@ import { escapeRegex } from '#utils/string.js';
 import * as assistant from './ai/ai.service.js';
 import { aiModel } from '#constants/ai.js';
 import * as graph from './whatsapp.graph.js';
-import { BILLED_BY_PARTNER_SUBCODE, canSendFrom, recordSendResult } from './send-check.js';
+import {
+  classifyFailure,
+  logSendFailure,
+  recordDeliveryFailure,
+  recordSendAccepted,
+  recordSendFailure,
+  sendingBlock,
+  sendingContext,
+} from './send-status.js';
+import { WhatsAppPendingStatus } from './send-status.model.js';
+import { profileFor, SENDING_MODES, sendingCredentials } from './sending-profile.js';
 import { MESSAGE_STATUSES, STATUS_RANK, WhatsAppConversation, WhatsAppMessage } from './whatsapp.model.js';
 
 const HOUR = 60 * 60 * 1000;
@@ -55,10 +65,19 @@ const clip = (value, max) => (typeof value === 'string' && value ? value.slice(0
 export const brandForNumber = (phoneNumberId) =>
   config.whatsapp.numberBrands.get(String(phoneNumberId)) ?? null;
 
-/** The WhatsApp number (phone number id) a brand writes from, or null. */
+/**
+ * The WhatsApp number (phone number id) a brand starts new chats from, or null: its profile's
+ * outbound number (WHATSAPP_OUTBOUND_NUMBERS, or the brand's only number). Never "the first one"
+ * when a brand has several: replies always go from the chat's own number.
+ */
 export function numberForBrand(brand) {
-  for (const [id, numberBrand] of config.whatsapp.numberBrands) if (numberBrand === brand) return id;
-  return null;
+  return profileFor(brand)?.phoneNumberId ?? null;
+}
+
+/** What kind of operation a message is, for the sending profile (messaging_account_id). */
+export function operationFor(type) {
+  if (type === 'text' || type === 'template' || type === 'interactive' || type === 'reaction') return type;
+  return 'media';
 }
 
 /** Brands with a connected number (for the UI). */
@@ -213,6 +232,8 @@ function toMessageDTO(message, quotes = new Map()) {
       ? { model: message.ai.model, label: aiModel(message.ai.model)?.label ?? message.ai.model }
       : null,
     rating: message.rating?.value ?? null,
+    // 'standby': copied to the CRM while another app owned the chat; 'other_app': sent by that app.
+    origin: message.origin ?? null,
     at: message.at,
   };
 }
@@ -344,7 +365,7 @@ async function storeMedia(message, phoneNumberId) {
  * @param {object} input.message        the webhook's message object
  * @returns {Promise<{ lead: object|null, outcome: string }>}
  */
-export async function receiveMessage({ phoneNumberId, brand, phone, profileName, message }) {
+export async function receiveMessage({ phoneNumberId, brand, phone, profileName, message, standby = false }) {
   const waMessageId = String(message.id);
   const seconds = Number(message.timestamp);
   const at = Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000) : new Date();
@@ -390,6 +411,7 @@ export async function receiveMessage({ phoneNumberId, brand, phone, profileName,
       referral: parsed.referral,
       replyTo: clip(message.context?.id, 256) ?? null,
       status: MESSAGE_STATUSES.RECEIVED,
+      origin: standby ? 'standby' : null,
       at,
     });
   } catch (error) {
@@ -406,12 +428,14 @@ export async function receiveMessage({ phoneNumberId, brand, phone, profileName,
       ...(profileName && { $set: { profileName: clip(profileName, 100) } }),
     },
   );
+  await updateOwnership(conversation._id, { owned: !standby, at, source: 'standby' });
   await WhatsAppConversation.updateOne(
     { _id: conversation._id, $or: [{ lastMessageAt: null }, { lastMessageAt: { $lte: at } }] },
     {
       $set: {
         lastMessageAt: at,
         lastDirection: 'in',
+        lastFromOtherApp: false,
         previewEnc: encryptField(previewText(parsed.type, parsed.content)),
       },
     },
@@ -447,8 +471,161 @@ export async function receiveMessage({ phoneNumberId, brand, phone, profileName,
   }
   publishChat(updated);
   // The AI assistant (if on for this brand) answers or suggests a reply, a few seconds later.
-  assistant.onIncomingMessage(conversation._id);
+  // Never for a standby copy: another app owns that chat.
+  if (!standby) assistant.onIncomingMessage(conversation._id);
   return { lead: lead._id, outcome };
+}
+
+// ---- Conversation Routing: chats another app owns (see docs/whatsapp.md) ----
+
+/**
+ * Who owns the chat, from what reached the CRM (Meta has no API to ask). `owned`: a customer
+ * message as the owner, or a "control passed" to us. Otherwise a standby copy or a "control
+ * taken": the chat becomes read-only, unless the CRM already owned it at a later time (events
+ * can arrive out of order).
+ */
+async function updateOwnership(conversationId, { owned, at, source }) {
+  if (owned) {
+    await WhatsAppConversation.updateOne({ _id: conversationId }, { $max: { ownedAt: at } });
+    await WhatsAppConversation.updateOne(
+      { _id: conversationId, 'standby.at': { $lte: at } },
+      { $set: { standby: null } },
+    );
+    return;
+  }
+  // A handover is an explicit change, so it wins over an owned message of the same second; a
+  // standby copy only counts if it is newer than the last message the CRM got as the owner.
+  const notOwnedSince = source === 'control_taken' ? { $lte: at } : { $lt: at };
+  await WhatsAppConversation.updateOne(
+    { _id: conversationId, $or: [{ ownedAt: null }, { ownedAt: notOwnedSince }] },
+    [
+      {
+        $set: {
+          standby: {
+            since: { $ifNull: ['$standby.since', at] },
+            at: { $max: ['$standby.at', at] },
+            source,
+          },
+        },
+      },
+    ],
+    { updatePipeline: true },
+  );
+}
+
+/**
+ * A "messaging_handovers" webhook for one customer: `control_passed` gives us the chat,
+ * `control_taken` takes it away. Nothing happens for a customer the CRM has no chat with.
+ */
+export async function receiveHandover({ phoneNumberId, phone, type, at = new Date() }) {
+  if (!['control_passed', 'control_taken'].includes(type)) return false;
+  const conversation = await WhatsAppConversation.findOne({ phoneNumberId, phoneHash: phoneHashFor(phone) })
+    .select('_id lead')
+    .lean();
+  if (!conversation) return false;
+  await updateOwnership(conversation._id, { owned: type === 'control_passed', at, source: 'control_taken' });
+  if (conversation.lead) {
+    publishChat(await Lead.findById(conversation.lead).select('assignedTo team region').lean(), 'status');
+  }
+  return true;
+}
+
+/** What a standby "echo" (a message another app sent) shows: its text or caption, or its template. */
+function echoContent(echo) {
+  const text =
+    echo.text ?? (typeof echo.caption === 'string' ? echo.caption : null) ?? echo.interactiveText ?? null;
+  return { content: text ? { text: clip(text, 4096) } : {}, template: echo.template ?? null };
+}
+
+/**
+ * A message another app sent on a chat the CRM already has (a standby echo): kept, read-only, as
+ * the business's reply, so staff see the whole conversation. Never starts a chat or a lead, and
+ * never counts as a CRM send. Returns the queue result.
+ */
+export async function receiveEcho({ phoneNumberId, phone, echo }) {
+  const waMessageId = clip(echo.id, 256);
+  if (!waMessageId) return { status: 'ignored', outcome: 'echo_invalid', note: 'No message id' };
+  const conversation = await WhatsAppConversation.findOne({ phoneNumberId, phoneHash: phoneHashFor(phone) });
+  if (!conversation) {
+    return {
+      status: 'ignored',
+      outcome: 'echo_no_chat',
+      note: 'Sent by another app to someone with no chat here',
+    };
+  }
+  const seconds = Number(echo.timestamp);
+  const at = Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000) : new Date();
+  const type = clip(echo.type, 30) || 'unsupported';
+  const { content, template } = echoContent(echo);
+  try {
+    await WhatsAppMessage.create({
+      conversation: conversation._id,
+      waMessageId,
+      direction: 'out',
+      type,
+      contentEnc: encryptJson(content),
+      template,
+      status: MESSAGE_STATUSES.SENT,
+      origin: 'other_app',
+      at,
+    });
+  } catch (error) {
+    if (error.code === DUPLICATE_KEY)
+      return { status: 'done', lead: conversation.lead, outcome: 'echo_duplicate' };
+    throw error;
+  }
+  await WhatsAppConversation.updateOne(
+    { _id: conversation._id, $or: [{ lastMessageAt: null }, { lastMessageAt: { $lte: at } }] },
+    {
+      $set: {
+        lastMessageAt: at,
+        lastDirection: 'out',
+        lastFromOtherApp: true,
+        previewEnc: encryptField(previewText(template ? 'template' : type, content)),
+        // Someone answered (in the other app): the CRM's AI steps back, as after a staff reply.
+        'ai.humanAt': at,
+        'ai.suggestionEnc': null,
+        'ai.suggestionForSeq': null,
+      },
+    },
+  );
+  if (conversation.lead) {
+    await Lead.updateOne({ _id: conversation.lead }, { $max: { whatsappAt: at } });
+    publishChat(await Lead.findById(conversation.lead).select('assignedTo team region').lean(), 'sent');
+  }
+  return { status: 'done', lead: conversation.lead, outcome: 'echo' };
+}
+
+/**
+ * Ticks from standby ("statuses" of messages another app sent): applied only to that app's
+ * messages kept here, and only sent / delivered / read. Never to the CRM's own messages, and
+ * never counted against a number. Returns how many were applied.
+ */
+export async function applyStandbyStatuses(statuses) {
+  let applied = 0;
+  for (const update of statuses) {
+    const waMessageId = typeof update?.id === 'string' ? update.id.slice(0, 256) : null;
+    if (!waMessageId || !['sent', 'delivered', 'read'].includes(update.status)) continue;
+    const change = statusChange(update);
+    if (change && (await applyStatusChange(waMessageId, change, { otherApp: true }))) applied += 1;
+  }
+  return applied;
+}
+
+/** The chat's read-only block (another app owns it), in the shape of sendingBlock(), or null. */
+function readOnlyBlock(conversation) {
+  if (!conversation?.standby) return null;
+  return {
+    reason: 'standby',
+    code: 'WHATSAPP_READ_ONLY',
+    message:
+      'Another app (for example ConvertWay) is handling this chat on WhatsApp, so the CRM only keeps a read-only copy. Reply from that app.',
+  };
+}
+
+function assertNotReadOnly(conversation) {
+  const block = readOnlyBlock(conversation);
+  if (block) throw ApiError.conflict(block.message, { code: block.code, details: { reason: block.reason } });
 }
 
 /**
@@ -485,6 +662,7 @@ async function receiveReaction({ phoneNumberId, phoneHash, message, at }) {
         $set: {
           lastMessageAt: at,
           lastDirection: 'in',
+          lastFromOtherApp: false,
           previewEnc: encryptField(`Reacted ${emoji}${quoted ? ` to “${quoted}”` : ''}`.slice(0, 120)),
         },
       },
@@ -496,45 +674,111 @@ async function receiveReaction({ phoneNumberId, phoneHash, message, at }) {
   return { lead: conversation.lead, outcome: 'reaction' };
 }
 
+/** One webhook status -> the change it makes to our stored message, or null to ignore it. */
+function statusChange(update) {
+  const status = update?.status;
+  if (status === MESSAGE_STATUSES.FAILED) {
+    const problem = update.errors?.[0] ?? {};
+    return {
+      status,
+      filter: { status: { $in: ['pending', 'sent', 'delivered'] } },
+      set: {
+        status,
+        error: {
+          code: Number.isFinite(Number(problem.code)) ? Number(problem.code) : null,
+          title: clip(problem.error_data?.details ?? problem.title ?? problem.message, 300) ?? null,
+        },
+      },
+    };
+  }
+  if (status in STATUS_RANK) {
+    const lower = Object.keys(STATUS_RANK).filter((key) => STATUS_RANK[key] < STATUS_RANK[status]);
+    return { status, filter: { status: { $in: lower } }, set: { status } };
+  }
+  return null;
+}
+
+const PENDING_STATUS_MS = 15 * 60 * 1000;
+
+/**
+ * Applies one change to our message with that WhatsApp id (or, with `otherApp`, to a message
+ * another app sent, from a standby tick). Returns the message, or null.
+ */
+async function applyStatusChange(waMessageId, change, { otherApp = false } = {}) {
+  const message = await WhatsAppMessage.findOneAndUpdate(
+    {
+      waMessageId,
+      direction: 'out',
+      origin: otherApp ? 'other_app' : { $ne: 'other_app' },
+      ...change.filter,
+    },
+    { $set: change.set },
+    { projection: { conversation: 1 } },
+  );
+  if (!message) return null;
+  const chat = await WhatsAppConversation.findById(message.conversation).select('lead phoneNumberId').lean();
+  // Meta took the message, then reported it failed for the number's own reasons (not the
+  // customer's): that counts against the number like a refused send.
+  if (change.status === MESSAGE_STATUSES.FAILED && chat?.phoneNumberId && change.set.error?.code) {
+    await recordDeliveryFailure(chat.phoneNumberId, change.set.error).catch((error) =>
+      logger.warn({ err: error }, 'Could not record the WhatsApp delivery failure'),
+    );
+  }
+  if (chat?.lead)
+    publishChat(await Lead.findById(chat.lead).select('assignedTo team region').lean(), 'status');
+  return message;
+}
+
 /**
  * Delivery ticks and failures for messages we sent (webhook `statuses`). Ticks only move
- * forward; unknown message ids (sent from another tool) are ignored.
+ * forward, whatever order they arrive in. A tick for a message we haven't stored yet (the webhook
+ * was quicker than our save) is kept 15 minutes and applied when the message is saved; ticks for
+ * messages sent from another tool are never applied to anything.
  */
 export async function applyStatuses(statuses) {
   let applied = 0;
   for (const update of statuses) {
-    const status = update?.status;
-    const waMessageId = typeof update?.id === 'string' ? update.id : null;
+    const waMessageId = typeof update?.id === 'string' ? update.id.slice(0, 256) : null;
     if (!waMessageId) continue;
-    let change;
-    if (status === MESSAGE_STATUSES.FAILED) {
-      const problem = update.errors?.[0] ?? {};
-      change = {
-        filter: { status: { $in: ['pending', 'sent', 'delivered'] } },
-        set: {
-          status,
-          error: {
-            code: Number.isFinite(Number(problem.code)) ? Number(problem.code) : null,
-            title: clip(problem.error_data?.details ?? problem.title ?? problem.message, 300) ?? null,
-          },
+    const change = statusChange(update);
+    if (!change) continue;
+    if (await applyStatusChange(waMessageId, change)) {
+      applied += 1;
+      continue;
+    }
+    if (await WhatsAppMessage.exists({ waMessageId })) continue; // ours, already further along
+    await WhatsAppPendingStatus.updateOne(
+      { waMessageId, status: change.status },
+      {
+        $setOnInsert: {
+          waMessageId,
+          status: change.status,
+          error: change.set.error ?? null,
+          expiresAt: new Date(Date.now() + PENDING_STATUS_MS),
         },
-      };
-    } else if (status in STATUS_RANK) {
-      const lower = Object.keys(STATUS_RANK).filter((key) => STATUS_RANK[key] < STATUS_RANK[status]);
-      change = { filter: { status: { $in: lower } }, set: { status } };
-    } else continue;
-
-    const message = await WhatsAppMessage.findOneAndUpdate(
-      { waMessageId, direction: 'out', ...change.filter },
-      { $set: change.set },
-      { projection: { conversation: 1 } },
-    );
-    if (!message) continue;
-    applied += 1;
-    const chat = await WhatsAppConversation.findById(message.conversation).select('lead').lean();
-    if (chat?.lead)
-      publishChat(await Lead.findById(chat.lead).select('assignedTo team region').lean(), 'status');
+      },
+      { upsert: true },
+    ).catch((error) => {
+      if (error.code !== DUPLICATE_KEY) throw error;
+    });
   }
+  return applied;
+}
+
+/** Ticks that arrived before the message was stored, applied in order. Returns how many. */
+async function applyPendingStatuses(waMessageId) {
+  const pending = await WhatsAppPendingStatus.find({ waMessageId }).lean();
+  if (pending.length === 0) return 0;
+  let applied = 0;
+  const order = (status) => (status === MESSAGE_STATUSES.FAILED ? 99 : (STATUS_RANK[status] ?? -1));
+  for (const item of pending.sort((a, b) => order(a.status) - order(b.status))) {
+    const change = statusChange({
+      status: item.status,
+      errors: item.error ? [{ code: item.error.code, title: item.error.title }] : [],
+    });
+    if (change && (await applyStatusChange(waMessageId, change))) applied += 1;
+  }
+  await WhatsAppPendingStatus.deleteMany({ waMessageId });
   return applied;
 }
 
@@ -565,17 +809,36 @@ export async function getLeadChat(actor, leadId, { before } = {}) {
       .lean();
   }
   const hasMore = messages.length > PAGE_SIZE;
+  const connected = Boolean(
+    config.whatsapp.enabled &&
+    (phoneNumberId ? brandForNumber(phoneNumberId) : connectedBrands().includes(lead.brand)),
+  );
+  // Why the CRM won't send from this chat's number now (send-status.js), or null.
+  let block = readOnlyBlock(conversation);
+  if (connected && !block) {
+    block = phoneNumberId
+      ? await sendingBlock(phoneNumberId, 'text')
+      : {
+          reason: 'no_outbound_number',
+          code: 'WHATSAPP_NO_NUMBER',
+          message: `${brandLabel(lead.brand)} has several WhatsApp numbers and none is set for new chats, so the CRM can't start one.`,
+        };
+  }
   return {
     chat: {
-      connected: Boolean(config.whatsapp.enabled && phoneNumberId && brandForNumber(phoneNumberId)),
-      // False while Meta refuses the CRM's sends from this number (see send-check.js).
-      canSend: !phoneNumberId || canSendFrom(phoneNumberId),
+      connected,
+      canSend: !block,
+      sendBlock: block ? { reason: block.reason, code: block.code, message: block.message } : null,
       brand: lead.brand,
       started: Boolean(conversation),
+      // Another app owns this chat (Conversation Routing): the CRM has a read-only copy.
+      readOnly: conversation?.standby
+        ? { since: conversation.standby.since ?? null, source: conversation.standby.source ?? 'standby' }
+        : null,
       profileName: conversation?.profileName ?? null,
       windowOpenUntil: windowOpenUntil(conversation),
       unread: lead.whatsappUnread ?? 0,
-      templatesAvailable: config.whatsapp.wabaIds.length > 0,
+      templatesAvailable: templatesConfigured(lead.brand),
       ai: await assistant.chatAiState(lead.brand, conversation),
     },
     messages: await (async () => {
@@ -602,13 +865,26 @@ export async function markChatRead(actor, leadId) {
         .sort({ at: -1 })
         .lean()
     : null;
-  if (last?.waMessageId && config.whatsapp.enabled) {
-    graph
-      .markMessageRead(conversation.phoneNumberId, last.waMessageId)
-      .catch((error) => logger.warn({ err: error }, 'Could not mark the WhatsApp message as read'));
-  }
+  if (last?.waMessageId && config.whatsapp.enabled && !conversation.standby)
+    sendReadReceipt(conversation.phoneNumberId, last.waMessageId);
   publishChat(lead, 'read');
   return { unread: 0 };
+}
+
+/**
+ * Blue ticks, when the number may send at all (not when its sending is off, disabled or
+ * misconfigured). Never throws; a refusal is logged, not counted against the number.
+ */
+function sendReadReceipt(phoneNumberId, waMessageId) {
+  (async () => {
+    if (await sendingBlock(phoneNumberId, 'read')) return;
+    const context = await sendingContext(phoneNumberId, 'read');
+    try {
+      await graph.markMessageRead(context, waMessageId);
+    } catch (error) {
+      logSendFailure(context, 'read', error);
+    }
+  })().catch((error) => logger.warn({ err: error }, 'Could not mark the WhatsApp message as read'));
 }
 
 /** Chats the viewer can see (through their leads), latest message first. */
@@ -632,7 +908,7 @@ export async function listInbox(actor, { page, limit, unread, brand, mine, q }) 
     Lead.countDocuments(filter),
   ]);
   const conversations = await WhatsAppConversation.find({ lead: { $in: leads.map((lead) => lead._id) } })
-    .select('lead previewEnc lastDirection lastInboundAt profileName')
+    .select('lead previewEnc lastDirection lastFromOtherApp lastInboundAt profileName')
     .lean();
   const byLead = new Map(conversations.map((conversation) => [String(conversation.lead), conversation]));
 
@@ -660,6 +936,7 @@ export async function listInbox(actor, { page, limit, unread, brand, mine, q }) 
         unread: lead.whatsappUnread ?? 0,
         preview,
         lastDirection: conversation?.lastDirection ?? null,
+        lastFromOtherApp: Boolean(conversation?.lastFromOtherApp),
         windowOpenUntil: windowOpenUntil(conversation),
       };
     }),
@@ -715,23 +992,23 @@ export async function mediaLink(actor, messageId) {
 
 // ---- Sending ----
 
-const PARTNER_BILLING_MESSAGE =
-  "WhatsApp doesn't let the CRM send from this number yet: its messages are paid for by ConvertWay's partner. Reply from ConvertWay for now.";
+const errorLabel = (error) => `Meta error ${error.code ?? '?'}${error.subcode ? `/${error.subcode}` : ''}`;
 
-function sendError(error) {
+/**
+ * A Meta failure as the API's answer, logged once with Meta's diagnostics (never secrets or the
+ * customer's details). Error 10 / 2593181 is a permission refusal; its cause isn't confirmed, so
+ * the message doesn't name one.
+ */
+function sendError(error, context = null, operation = 'text') {
   if (!(error instanceof MetaGraphError)) return error;
-  logger.warn({ code: error.code, subcode: error.subcode, err: error }, 'WhatsApp send failed');
+  const kind = logSendFailure(context, operation, error);
   if (error.code === 131047) {
     return ApiError.conflict(
       "It's been more than 24 hours since their last message, so WhatsApp only allows a template now.",
       { code: 'WHATSAPP_WINDOW_CLOSED' },
     );
   }
-  // The account is billed on a partner's credit line (ConvertWay's Kaleyra): Meta lets only them send.
-  if (error.code === 10 && error.subcode === BILLED_BY_PARTNER_SUBCODE) {
-    return ApiError.conflict(PARTNER_BILLING_MESSAGE, { code: 'WHATSAPP_PARTNER_BILLING' });
-  }
-  if (error.isTokenError || error.isPermissionError) {
+  if (error.isTokenError) {
     return new ApiError(
       503,
       "WhatsApp refused the CRM's access. An admin needs to check the WhatsApp token.",
@@ -740,12 +1017,55 @@ function sendError(error) {
       },
     );
   }
+  if (kind === 'authorization') {
+    return ApiError.conflict(
+      `WhatsApp refused to let the CRM send from this number (${errorLabel(error)}: a permission refusal whose cause isn't confirmed). Reply from ConvertWay for now.`,
+      {
+        code: 'WHATSAPP_SEND_REFUSED',
+        details: { meta: { code: error.code, subcode: error.subcode, fbtraceId: error.fbtraceId ?? null } },
+      },
+    );
+  }
+  if (kind === 'thread_control') {
+    return ApiError.conflict(
+      `Another app (for example ConvertWay) is handling this chat on WhatsApp right now, so WhatsApp didn't let the CRM reply (${errorLabel(error)}). Reply from that app for now.`,
+      {
+        code: 'WHATSAPP_NOT_THREAD_OWNER',
+        details: { meta: { code: error.code, subcode: error.subcode, fbtraceId: error.fbtraceId ?? null } },
+      },
+    );
+  }
+  if (kind === 'account') {
+    return ApiError.conflict(
+      `WhatsApp says this number can't send right now (${errorLabel(error)}). Reply from ConvertWay for now.`,
+      {
+        code: 'WHATSAPP_SEND_BLOCKED',
+        details: { meta: { code: error.code, subcode: error.subcode, fbtraceId: error.fbtraceId ?? null } },
+      },
+    );
+  }
+  if (kind === 'template') {
+    return ApiError.badRequest(`WhatsApp didn't accept this template (${errorLabel(error)}).`, {
+      code: 'WHATSAPP_TEMPLATE_REFUSED',
+    });
+  }
+  if (kind === 'recipient') {
+    return ApiError.conflict(`WhatsApp couldn't send this to the customer (${errorLabel(error)}).`, {
+      code: 'WHATSAPP_RECIPIENT',
+    });
+  }
   if (error.isRateLimit)
     return ApiError.tooManyRequests('WhatsApp asked us to slow down. Try again in a minute.');
   if (error.isNetworkError) {
-    return new ApiError(503, "Couldn't reach WhatsApp. Please try again.", { code: 'WHATSAPP_UNREACHABLE' });
+    return new ApiError(
+      503,
+      "Couldn't reach WhatsApp. The message may not have been sent; check before trying again.",
+      {
+        code: 'WHATSAPP_UNREACHABLE',
+      },
+    );
   }
-  return new ApiError(502, `WhatsApp didn't accept the message: ${error.message}`, {
+  return new ApiError(502, `WhatsApp didn't accept the message (${errorLabel(error)}).`, {
     code: 'WHATSAPP_SEND_FAILED',
   });
 }
@@ -759,10 +1079,14 @@ async function replyTarget(actor, leadId) {
   const conversation = await conversationForLead(lead);
   const phoneNumberId = conversation?.phoneNumberId ?? numberForBrand(lead.brand);
   if (!phoneNumberId || !brandForNumber(phoneNumberId)) {
-    throw ApiError.conflict(`No WhatsApp number is connected for ${brandLabel(lead.brand)}.`, {
-      code: 'WHATSAPP_NO_NUMBER',
-    });
+    throw ApiError.conflict(
+      !phoneNumberId && connectedBrands().includes(lead.brand)
+        ? `${brandLabel(lead.brand)} has several WhatsApp numbers and none is set for new chats, so the CRM can't start one.`
+        : `No WhatsApp number is connected for ${brandLabel(lead.brand)}.`,
+      { code: 'WHATSAPP_NO_NUMBER' },
+    );
   }
+  assertNotReadOnly(conversation);
   return { lead, conversation, phoneNumberId };
 }
 
@@ -777,20 +1101,112 @@ function requireOpenWindow(conversation) {
   }
 }
 
-/** Sends through WhatsApp, then stores the message on the chat. */
+/**
+ * A message Meta refused (or didn't answer): kept on the chat as failed, so staff see what didn't
+ * go. It has no WhatsApp id, never moves the chat up and is never shown to the AI as said.
+ */
+async function storeFailedAttempt(
+  actor,
+  chat,
+  { type, content, media, template, replyTo, ai, context, error, kind },
+) {
+  if (!chat) return null;
+  const diagnostics = error instanceof MetaGraphError ? error.diagnostics() : {};
+  const title =
+    kind === 'network'
+      ? 'No answer from WhatsApp: it may or may not have been sent'
+      : (diagnostics.title ?? diagnostics.message ?? 'Not sent');
+  const message = await WhatsAppMessage.create({
+    conversation: chat._id,
+    waMessageId: null,
+    direction: 'out',
+    type,
+    contentEnc: encryptJson(content),
+    media,
+    template,
+    replyTo: replyTo?.waMessageId ?? null,
+    status: MESSAGE_STATUSES.FAILED,
+    error: {
+      code: diagnostics.code ?? null,
+      subcode: diagnostics.subcode ?? null,
+      title: String(title).slice(0, 300),
+      kind,
+      fbtraceId: diagnostics.fbtraceId ?? null,
+    },
+    sentBy: actor?.id ?? null,
+    ai,
+    messagingAccountId: context?.messagingAccountId ?? null,
+    at: new Date(Math.floor(Date.now() / 1000) * 1000),
+  });
+  return message;
+}
+
+/**
+ * Sends through WhatsApp, then stores the message on the chat. The sending context (the brand's
+ * profile: credentials, Messaging account) is checked first; a send it doesn't allow never
+ * reaches Meta. A thrown error carries `send`: { outcome: blocked | failed | unknown, … }.
+ */
 async function deliver(
   actor,
   { lead, conversation, phoneNumberId },
-  { type, content, media = null, template = null, replyTo = null, ai = null, payload },
+  { type, content, media = null, template = null, replyTo = null, ai = null, payload, context = null },
 ) {
+  const operation = operationFor(type);
+  if (conversation?._id) {
+    const owner = await WhatsAppConversation.findById(conversation._id).select('standby').lean();
+    try {
+      assertNotReadOnly(owner);
+    } catch (error) {
+      error.send = { outcome: 'blocked', reason: 'standby' };
+      throw error;
+    }
+  }
+  let sending = context;
+  if (!sending) {
+    try {
+      sending = await sendingContext(phoneNumberId, operation);
+    } catch (error) {
+      error.send = { outcome: 'blocked', reason: error.details?.reason ?? null };
+      throw error;
+    }
+  }
   let waMessageId;
   try {
-    waMessageId = await graph.sendMessage(phoneNumberId, decryptField(lead.phoneEnc), payload);
+    waMessageId = await graph.sendMessage(sending, decryptField(lead.phoneEnc), payload);
   } catch (error) {
-    recordSendResult(phoneNumberId, error);
-    throw sendError(error);
+    const kind = await recordSendFailure(sending, operation, error).catch((failure) => {
+      logger.error({ err: failure }, 'Could not record the WhatsApp send failure');
+      return classifyFailure(error);
+    });
+    const failed = await storeFailedAttempt(actor, conversation, {
+      type,
+      content,
+      media,
+      template,
+      replyTo,
+      ai,
+      context: sending,
+      error,
+      kind,
+    }).catch((failure) => {
+      logger.error({ err: failure }, 'Could not keep the failed WhatsApp message');
+      return null;
+    });
+    if (failed) publishChat(lead, 'sent');
+    const answer = sendError(error, sending, operation);
+    answer.send = {
+      outcome: kind === 'network' ? 'unknown' : 'failed',
+      kind,
+      code: error.code ?? null,
+      subcode: error.subcode ?? null,
+      fbtraceId: error.fbtraceId ?? null,
+      failedMessageId: failed?._id ?? null,
+    };
+    throw answer;
   }
-  recordSendResult(phoneNumberId);
+  await recordSendAccepted(sending, operation).catch((failure) =>
+    logger.error({ err: failure }, 'Could not record the WhatsApp send'),
+  );
   // To the second, like WhatsApp's timestamps on incoming messages, so a quick reply from the
   // customer never sorts before the message it answers (same second: stored order decides).
   const now = new Date(Math.floor(Date.now() / 1000) * 1000);
@@ -815,14 +1231,18 @@ async function deliver(
     status: MESSAGE_STATUSES.PENDING,
     sentBy: actor?.id ?? null,
     ai,
+    messagingAccountId: sending.messagingAccountId ?? null,
     at: now,
   });
+  // Ticks that came in before this save (the webhook can be quicker than we are).
+  const early = await applyPendingStatuses(waMessageId);
   await WhatsAppConversation.updateOne(
     { _id: chat._id },
     {
       $set: {
         lastMessageAt: now,
         lastDirection: 'out',
+        lastFromOtherApp: false,
         previewEnc: encryptField(previewText(type, content)),
         // A person replied: the AI assistant steps back in this enquiry. Their reply also makes
         // any AI suggestion out of date.
@@ -837,10 +1257,8 @@ async function deliver(
   );
   publishChat(lead, 'sent');
   const quotes = replyTo ? new Map([[replyTo.waMessageId, toQuoteDTO(replyTo)]]) : new Map();
-  return toMessageDTO(
-    { ...message.toObject(), sentBy: actor ? { _id: actor.id, name: actor.name } : null },
-    quotes,
-  );
+  const stored = early ? await WhatsAppMessage.findById(message._id).lean() : message.toObject();
+  return toMessageDTO({ ...stored, sentBy: actor ? { _id: actor.id, name: actor.name } : null }, quotes);
 }
 
 /**
@@ -862,7 +1280,11 @@ export async function sendAsAssistant({ lead, conversation, text, model }) {
 
 /** The chat as the AI assistant reads it: the latest messages, oldest first (decrypted). */
 export async function messagesForAssistant(conversationId, limit = 30) {
-  const messages = await WhatsAppMessage.find({ conversation: conversationId })
+  // Not messages Meta never took (failed attempts have no WhatsApp id): the customer never saw them.
+  const messages = await WhatsAppMessage.find({
+    conversation: conversationId,
+    $or: [{ direction: 'in' }, { waMessageId: { $type: 'string' } }],
+  })
     .sort({ at: -1, _id: -1 })
     .limit(limit)
     .lean();
@@ -925,14 +1347,17 @@ export async function sendReaction(actor, leadId, messageId, { emoji }) {
   const target = await replyTarget(actor, leadId);
   requireOpenWindow(target.conversation);
   const message = await chatMessage(target.conversation, messageId);
+  const context = await sendingContext(target.phoneNumberId, 'reaction');
   try {
-    await graph.sendMessage(target.phoneNumberId, decryptField(target.lead.phoneEnc), {
+    await graph.sendMessage(context, decryptField(target.lead.phoneEnc), {
       type: 'reaction',
       reaction: { message_id: message.waMessageId, emoji: emoji ?? '' },
     });
   } catch (error) {
-    throw sendError(error);
+    await recordSendFailure(context, 'reaction', error).catch(() => null);
+    throw sendError(error, context, 'reaction');
   }
+  await recordSendAccepted(context, 'reaction').catch(() => null);
   const reactions = {
     customer: message.reactions?.customer ?? null,
     business: emoji || null,
@@ -979,18 +1404,21 @@ export async function sendFile(actor, leadId, buffer, { mimeType, filename, capt
   const target = await replyTarget(actor, leadId);
   requireOpenWindow(target.conversation);
 
+  // Checked before the upload: nothing goes to Meta for a number that may not send.
+  const context = await sendingContext(target.phoneNumberId, 'media');
   const kind = sendKind(mimeType, buffer.length);
   const name = clip(filename, 200) ?? `file.${extensionFor(mimeType)}`;
   const key = mediaKey(mimeType);
   await saveFile(key, buffer, { contentType: mimeType });
   let waMediaId;
   try {
-    waMediaId = await graph.uploadMedia(target.phoneNumberId, buffer, { mimeType, filename: name });
+    waMediaId = await graph.uploadMedia(context, buffer, { mimeType, filename: name });
   } catch (error) {
-    throw sendError(error);
+    throw sendError(error, context, 'media_upload');
   }
   const text = clip(caption, 1024);
   return deliver(actor, target, {
+    context,
     type: kind,
     content: { text, filename: kind === 'document' ? name : undefined },
     media: { waMediaId, key, mimeType, size: buffer.length, problem: null },
@@ -1007,9 +1435,10 @@ export async function sendFile(actor, leadId, buffer, { mimeType, filename, capt
 
 // ---- Templates ----
 
-// Templates belong to a WhatsApp Business Account, so each number uses its own account's.
-let templateCache = new Map(); // wabaId -> { at, templates }
-let accountOfNumber = { at: 0, map: new Map() }; // phone number id -> wabaId
+// Templates belong to a WhatsApp (Messaging) account. Independent profiles read only their own
+// template account; legacy ones keep the old lookup unless WHATSAPP_TEMPLATE_ACCOUNTS names one.
+let templateCache = new Map(); // account id -> { at, templates }
+let accountOfNumber = { at: 0, map: new Map() }; // phone number id -> wabaId (legacy lookup)
 
 /** For tests. */
 export function resetTemplateCache() {
@@ -1017,8 +1446,8 @@ export function resetTemplateCache() {
   accountOfNumber = { at: 0, map: new Map() };
 }
 
-/** The WhatsApp Business Account (from WHATSAPP_WABA_ID) a number of ours is in, or null. */
-async function accountFor(phoneNumberId) {
+/** Legacy only: the WhatsApp Business Account (from WHATSAPP_WABA_ID) a number is in, or null. */
+async function discoveredAccountFor(phoneNumberId) {
   const { wabaIds } = config.whatsapp;
   if (wabaIds.length === 1) return wabaIds[0];
   if (Date.now() - accountOfNumber.at > TEMPLATE_CACHE_MS)
@@ -1036,6 +1465,48 @@ async function accountFor(phoneNumberId) {
     }
   }
   return accountOfNumber.map.get(String(phoneNumberId)) ?? null;
+}
+
+/** Can this brand have templates at all (an account to read them from)? */
+function templatesConfigured(brand) {
+  const profile = profileFor(brand);
+  if (!profile || profile.mode === SENDING_MODES.DISABLED) return false;
+  if (profile.templateSource === 'discovery') return config.whatsapp.wabaIds.length > 0;
+  return Boolean(profile.templateAccountId);
+}
+
+/**
+ * Where a number's templates come from, and with which credentials. Independent: only the
+ * profile's template account, with the profile's credentials (no lookup, no fallback). Legacy:
+ * the configured template account, else the old lookup.
+ */
+async function templateSourceFor(phoneNumberId) {
+  const brand = brandForNumber(phoneNumberId);
+  const profile = brand ? profileFor(brand) : null;
+  if (!profile || profile.mode === SENDING_MODES.DISABLED) return null;
+  if (profile.templateSource === 'invalid') {
+    throw ApiError.conflict(`${brandLabel(brand)}'s template account setting is not valid.`, {
+      code: 'WHATSAPP_SENDING_CONFIG',
+    });
+  }
+  if (profile.mode === SENDING_MODES.INDEPENDENT) {
+    const credentials = sendingCredentials(brand);
+    if (!profile.templateAccountId || !credentials) {
+      throw ApiError.conflict(
+        `${brandLabel(brand)} has no usable template account for its sending profile.`,
+        {
+          code: 'WHATSAPP_SENDING_CONFIG',
+        },
+      );
+    }
+    return { accountId: profile.templateAccountId, credentials };
+  }
+  if (profile.templateSource === 'configured') {
+    return { accountId: profile.templateAccountId, credentials: graph.credentialsFor(phoneNumberId) };
+  }
+  if (config.whatsapp.wabaIds.length === 0) return null;
+  const accountId = await discoveredAccountFor(phoneNumberId);
+  return accountId ? { accountId, credentials: graph.credentialsFor(phoneNumberId) } : { accountId: null };
 }
 
 /** "Hi {{1}}, your {{2}}" -> ['1', '2']; "Hi {{name}}" -> ['name']. In order, once each. */
@@ -1082,19 +1553,20 @@ function toTemplateDTO(template) {
 
 /** Approved templates a number can send (its account's; cached for a few minutes). */
 async function templatesForNumber(phoneNumberId, { fresh = false } = {}) {
-  if (!config.whatsapp.enabled || config.whatsapp.wabaIds.length === 0)
-    return { configured: false, templates: [] };
-  const wabaId = await accountFor(phoneNumberId);
-  if (!wabaId) return { configured: true, templates: [] };
-  const cached = templateCache.get(wabaId);
+  if (!config.whatsapp.enabled) return { configured: false, templates: [] };
+  const source = await templateSourceFor(phoneNumberId);
+  if (!source) return { configured: false, templates: [] };
+  if (!source.accountId) return { configured: true, templates: [] };
+  const { accountId, credentials } = source;
+  const cached = templateCache.get(accountId);
   if (fresh || !cached || Date.now() - cached.at > TEMPLATE_CACHE_MS) {
     let all;
     try {
-      all = await graph.fetchTemplates(wabaId, graph.credentialsFor(phoneNumberId));
+      all = await graph.fetchTemplates(accountId, credentials);
     } catch (error) {
-      throw sendError(error);
+      throw sendError(error, { brand: brandForNumber(phoneNumberId), phoneNumberId }, 'template_list');
     }
-    templateCache.set(wabaId, {
+    templateCache.set(accountId, {
       at: Date.now(),
       templates: all
         .filter((template) => template.status === 'APPROVED')
@@ -1103,15 +1575,15 @@ async function templatesForNumber(phoneNumberId, { fresh = false } = {}) {
         .sort((a, b) => a.name.localeCompare(b.name)),
     });
   }
-  return { configured: true, templates: templateCache.get(wabaId).templates };
+  return { configured: true, templates: templateCache.get(accountId).templates };
 }
 
-/** Approved templates the CRM can send to this lead (from its brand's WhatsApp account). */
+/** Approved templates the CRM can send to this lead (from its brand's template account). */
 export async function listTemplates(actor, leadId, { fresh = false } = {}) {
   const lead = await findLeadInScope(actor, leadId);
   const conversation = await conversationForLead(lead);
   const phoneNumberId = conversation?.phoneNumberId ?? numberForBrand(lead.brand);
-  if (!phoneNumberId) return { configured: config.whatsapp.wabaIds.length > 0, templates: [] };
+  if (!phoneNumberId) return { configured: templatesConfigured(lead.brand), templates: [] };
   return templatesForNumber(phoneNumberId, { fresh });
 }
 
@@ -1124,12 +1596,15 @@ const parameter = (key, value) => ({
 /** Sends an approved template: works outside the 24-hour window and to people who never wrote. */
 export async function sendTemplate(actor, leadId, { name, language, params = {} }) {
   const target = await replyTarget(actor, leadId);
+  // May this number send at all? (Before reading templates: a switched-off brand says so.)
+  const context = await sendingContext(target.phoneNumberId, 'template');
   const { templates } = await templatesForNumber(target.phoneNumberId);
   const template = templates.find((item) => item.name === name && item.language === language);
   if (!template)
-    throw ApiError.badRequest('This template is not available (it may not be approved yet).', {
-      code: 'WHATSAPP_TEMPLATE',
-    });
+    throw ApiError.badRequest(
+      `This template isn't in ${brandLabel(target.lead.brand)}'s template account (it may not be approved yet).`,
+      { code: 'WHATSAPP_TEMPLATE' },
+    );
 
   const values = {};
   const missing = [];
@@ -1158,6 +1633,7 @@ export async function sendTemplate(actor, leadId, { name, language, params = {} 
     .filter(Boolean)
     .join('\n\n');
   return deliver(actor, target, {
+    context,
     type: 'template',
     content: { text },
     template: { name, language },

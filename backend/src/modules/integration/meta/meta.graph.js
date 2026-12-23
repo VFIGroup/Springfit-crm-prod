@@ -23,7 +23,23 @@ const isRateLimitCode = (code) => RATE_LIMIT_CODES.has(code) || (code >= 80001 &
 const DEFAULT_RATE_LIMIT_WAIT_MS = 5 * MINUTE;
 
 export class MetaGraphError extends Error {
-  constructor(message, { status = null, code = null, subcode = null, retryAfterMs = null, cause } = {}) {
+  constructor(
+    message,
+    {
+      status = null,
+      code = null,
+      subcode = null,
+      retryAfterMs = null,
+      cause,
+      type = null,
+      userTitle = null,
+      userMessage = null,
+      errorData = null,
+      isTransient = null,
+      fbtraceId = null,
+      requestId = null,
+    } = {},
+  ) {
     super(message, { cause });
     this.name = 'MetaGraphError';
     this.status = status;
@@ -31,6 +47,14 @@ export class MetaGraphError extends Error {
     this.subcode = subcode;
     // Rate limited: how long Meta asks us to wait.
     this.retryAfterMs = retryAfterMs;
+    // Meta's own diagnostics, kept for support tickets (see diagnostics()).
+    this.type = type;
+    this.userTitle = userTitle;
+    this.userMessage = userMessage;
+    this.errorData = errorData;
+    this.isTransient = isTransient;
+    this.fbtraceId = fbtraceId;
+    this.requestId = requestId;
   }
 
   /** Meta is throttling us: wait `retryAfterMs`, then try again. */
@@ -52,7 +76,37 @@ export class MetaGraphError extends Error {
   get isPermissionError() {
     return this.code === 10 || (this.code >= 200 && this.code <= 299);
   }
+
+  /**
+   * What can be logged or shown to a Developer: Meta's codes and trace ids, and its own texts with
+   * long digit runs masked (a recipient's number can appear in them). Never the token, the proof,
+   * the request URL or the request body.
+   */
+  diagnostics() {
+    return {
+      http: this.status,
+      code: this.code,
+      subcode: this.subcode,
+      type: maskDigits(this.type),
+      message: maskDigits(this.message),
+      title: maskDigits(this.userTitle),
+      userMessage: maskDigits(this.userMessage),
+      details: maskDigits(typeof this.errorData?.details === 'string' ? this.errorData.details : null),
+      isTransient: typeof this.isTransient === 'boolean' ? this.isTransient : null,
+      fbtraceId: safeId(this.fbtraceId),
+      requestId: safeId(this.requestId),
+    };
+  }
 }
+
+/** Meta's free text, cut short and with any run of 7+ digits (a phone number) masked. */
+function maskDigits(value) {
+  if (typeof value !== 'string' || !value) return null;
+  return value.replace(/\+?\d[\d\s-]{5,}\d/g, '[number]').slice(0, 300);
+}
+
+/** Trace ids are short letters, digits, "_" and "-"; anything else is dropped. */
+const safeId = (value) => (typeof value === 'string' && /^[\w+/=-]{1,64}$/.test(value) ? value : null);
 
 /** `appSecret`: the secret of the app the token belongs to (default: the main Meta app's). */
 function authParams(token, proof, appSecret = config.meta.appSecret) {
@@ -149,6 +203,13 @@ async function send(url, init) {
       code,
       subcode: details.error_subcode ?? null,
       retryAfterMs,
+      type: typeof details.type === 'string' ? details.type : null,
+      userTitle: typeof details.error_user_title === 'string' ? details.error_user_title : null,
+      userMessage: typeof details.error_user_msg === 'string' ? details.error_user_msg : null,
+      errorData: details.error_data && typeof details.error_data === 'object' ? details.error_data : null,
+      isTransient: typeof details.is_transient === 'boolean' ? details.is_transient : null,
+      fbtraceId: typeof details.fbtrace_id === 'string' ? details.fbtrace_id : null,
+      requestId: response.headers?.get?.('x-fb-request-id') ?? null,
     });
   }
   return body ?? {};

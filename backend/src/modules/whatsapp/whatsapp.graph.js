@@ -18,7 +18,9 @@ const DOWNLOAD_TIMEOUT_MS = 60_000;
 
 /**
  * The token for one of our numbers: its brand's own (WHATSAPP_BRAND_TOKENS, for accounts in
- * another business portfolio), else the main WHATSAPP_ACCESS_TOKEN.
+ * another business portfolio), else the main WHATSAPP_ACCESS_TOKEN. Used for receiving (files)
+ * and the legacy template lookup only: sends use their sending context (send-status.js), which
+ * never falls back.
  */
 export function tokenForNumber(phoneNumberId) {
   const brand = config.whatsapp.numberBrands.get(String(phoneNumberId));
@@ -26,8 +28,8 @@ export function tokenForNumber(phoneNumberId) {
 }
 
 /**
- * Token and app secret for one of our numbers: brands on their own portfolio's app use that
- * app's secret for appsecret_proof (WHATSAPP_BRAND_APP_SECRETS), others the main app's.
+ * Token and app secret for one of our numbers, for receiving (see tokenForNumber): brands on their
+ * own portfolio's app use that app's secret for appsecret_proof, others the main app's.
  */
 export function credentialsFor(phoneNumberId) {
   const brand = config.whatsapp.numberBrands.get(String(phoneNumberId));
@@ -40,15 +42,26 @@ export function credentialsFor(phoneNumberId) {
 /** E.164 ("+919876543210") as WhatsApp wants it ("919876543210"). */
 const waNumber = (e164) => String(e164).replace(/^\+/, '');
 
+/** The parts of a sending context (send-status.js sendingContext) a call needs. */
+const auth = (context) => ({ token: context.token, appSecret: context.appSecret });
+
 /**
  * Sends one message. `message` is the type-specific part ({ type: 'text', text: {…} }, …).
+ * `context` is the send's sending context: its brand's credentials and, in independent mode, the
+ * Messaging account to bill (messaging_account_id, in the body; Meta's documented place).
  * @returns {Promise<string>} WhatsApp's message id (wamid)
  */
-export async function sendMessage(phoneNumberId, toE164, message) {
+export async function sendMessage(context, toE164, message) {
   const result = await graphPostJson(
-    `${phoneNumberId}/messages`,
-    { messaging_product: 'whatsapp', recipient_type: 'individual', to: waNumber(toE164), ...message },
-    credentialsFor(phoneNumberId),
+    `${context.phoneNumberId}/messages`,
+    {
+      messaging_product: 'whatsapp',
+      ...(context.messagingAccountId && { messaging_account_id: context.messagingAccountId }),
+      recipient_type: 'individual',
+      to: waNumber(toE164),
+      ...message,
+    },
+    auth(context),
   );
   const id = result.messages?.[0]?.id;
   if (!id) throw new MetaGraphError('WhatsApp did not return a message id', { status: 502 });
@@ -56,21 +69,27 @@ export async function sendMessage(phoneNumberId, toE164, message) {
 }
 
 /** Blue ticks for the customer: we've read their message. */
-export function markMessageRead(phoneNumberId, waMessageId) {
+export function markMessageRead(context, waMessageId) {
   return graphPostJson(
-    `${phoneNumberId}/messages`,
-    { messaging_product: 'whatsapp', status: 'read', message_id: waMessageId },
-    credentialsFor(phoneNumberId),
+    `${context.phoneNumberId}/messages`,
+    {
+      messaging_product: 'whatsapp',
+      ...(context.messagingAccountId && { messaging_account_id: context.messagingAccountId }),
+      status: 'read',
+      message_id: waMessageId,
+    },
+    auth(context),
   );
 }
 
 /** Uploads a file to send. @returns {Promise<string>} the media id */
-export async function uploadMedia(phoneNumberId, buffer, { mimeType, filename }) {
+// Never with messaging_account_id: Meta's upload takes only file, type and messaging_product.
+export async function uploadMedia(context, buffer, { mimeType, filename }) {
   const form = new FormData();
   form.append('messaging_product', 'whatsapp');
   form.append('type', mimeType);
   form.append('file', new Blob([buffer], { type: mimeType }), filename);
-  const result = await graphPostForm(`${phoneNumberId}/media`, form, credentialsFor(phoneNumberId));
+  const result = await graphPostForm(`${context.phoneNumberId}/media`, form, auth(context));
   if (!result.id) throw new MetaGraphError('WhatsApp did not return a media id', { status: 502 });
   return result.id;
 }

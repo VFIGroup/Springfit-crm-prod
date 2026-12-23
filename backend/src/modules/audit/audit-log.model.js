@@ -43,6 +43,9 @@ export const AUDIT_ACTIONS = Object.freeze({
   // Two leads for the same person made one
   LEAD_MERGE: 'lead.merge',
 
+  // WhatsApp → AI assistant → Sending: a brand's sending switch, AI activation, status reset
+  WHATSAPP_SENDING_UPDATE: 'whatsapp.sending_update',
+
   // Account management
   CUSTOMER_CONTACT_REVEAL: 'customer.contact_reveal',
   CUSTOMER_UPDATE: 'customer.update',
