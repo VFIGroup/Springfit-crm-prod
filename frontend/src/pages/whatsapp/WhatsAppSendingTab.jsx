@@ -23,18 +23,26 @@ const MODE_INFO = {
   legacy: { label: 'Legacy', tone: 'sky', hint: 'Sends as before, without naming a Messaging account.' },
   independent: { label: 'Independent', tone: 'lavender', hint: 'Sends on its own Messaging account (messaging_account_id).' },
 }
-const STATUS_INFO = {
-  unverified: { label: 'Not verified', tone: 'neutral' },
-  verified: { label: 'Verified', tone: 'mint' },
-  refused: { label: 'Refused by WhatsApp', tone: 'rose' },
-  blocked: { label: 'Blocked', tone: 'sun' },
+// What a number can send now (send-status.js sendStateOf).
+const SEND_STATES = {
+  service_replies_eligible: { label: 'Service replies eligible', tone: 'mint', hint: 'WhatsApp accepted a real message from the CRM; templates allowed too.' },
+  business_initiated_restricted: {
+    label: 'Business-initiated messaging restricted',
+    tone: 'sun',
+    hint: 'No valid payment method: replies inside the 24-hour window go (free monthly allowance, shared with other apps on the number); templates are refused.',
+  },
+  blocked: { label: 'Fully blocked', tone: 'rose', hint: 'The CRM sends nothing from this number.' },
+  unverified: { label: 'Unverified', tone: 'neutral', hint: 'No message from the CRM has been accepted with this setup yet.' },
 }
+const RESTRICTION_SOURCES = { health: 'health check', send: 'a refused template', delivery: 'a template that failed' }
 const REASONS = {
   new: 'No message accepted yet',
   profile_changed: 'Its sending profile changed',
   send_accepted: 'A message was accepted',
   send_refused: 'A message was refused',
   account_blocked: "WhatsApp said the number or account can't send",
+  send_payment_refused: 'A reply was refused for payment (free allowance used up?)',
+  delivery_payment_refused: 'A reply failed for payment after it was accepted',
   delivery_refused: 'A message failed after it was accepted',
   delivery_blocked: 'A message failed after it was accepted',
   health_blocked: 'Health check says BLOCKED',
@@ -78,7 +86,8 @@ function NumberRow({ brand, number, aiMode }) {
   const reset = useResetNumber()
   const [confirming, setConfirming] = useState(false)
   const [noOtherBot, setNoOtherBot] = useState(false)
-  const info = STATUS_INFO[number.status] ?? STATUS_INFO.unverified
+  const state = SEND_STATES[number.sendState] ?? SEND_STATES.unverified
+  const restriction = number.restriction
   const failure = number.lastFailure
   const fail = (title) => (error) => toast.error(title, error.message)
 
@@ -88,9 +97,11 @@ function NumberRow({ brand, number, aiMode }) {
         <span className="font-semibold tabular-nums">{number.masked}</span>
         {number.outbound && <Pill size="sm" tone="plain">Outbound</Pill>}
         {!number.sends && <Pill size="sm" tone="neutral">Not used to send</Pill>}
-        <Pill size="sm" tone={info.tone}>
-          {info.label}
-        </Pill>
+        <span title={state.hint}>
+          <Pill size="sm" tone={state.tone}>
+            {state.label}
+          </Pill>
+        </span>
         {number.statusReason && <span className="text-[0.78125rem] text-muted">{REASONS[number.statusReason] ?? number.statusReason}</span>}
       </div>
       <dl className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-3">
@@ -108,12 +119,21 @@ function NumberRow({ brand, number, aiMode }) {
           {number.health ? (
             <span title={number.health.problem ?? undefined}>
               {number.health.overall ?? 'No answer'}
+              {number.health.blockScope === 'business_initiated' ? ' (payment only)' : ''}
               {number.health.errorCodes?.length ? ` · ${number.health.errorCodes.join(', ')}` : ''} ·{' '}
               {formatRelativeTime(number.health.checkedAt)}
             </span>
           ) : null}
         </Detail>
       </dl>
+      {restriction && (
+        <p className="text-[0.78125rem] text-sun-ink" title={`Since ${formatDateTime(restriction.since)}`}>
+          Templates are refused: the WhatsApp account has no valid payment method (Meta {restriction.codes.join(', ') || 'payment'}, from{' '}
+          {RESTRICTION_SOURCES[restriction.source] ?? restriction.source}). Replies inside the 24-hour window{' '}
+          {number.status === 'verified' ? 'are going' : 'are allowed but not verified yet'}; if WhatsApp refuses one (free allowance used up), the number is
+          blocked. AI replies stay off.
+        </p>
+      )}
       {number.routing && (
         <p className="text-[0.78125rem] text-sun-ink" title={`First seen ${formatDateTime(number.routing.firstSeenAt ?? number.routing.seenAt)}`}>
           WhatsApp conversation routing seen on this number ({ROUTING_SOURCES[number.routing.source] ?? number.routing.source}, {number.routing.count}×, last{' '}
@@ -145,6 +165,8 @@ function NumberRow({ brand, number, aiMode }) {
               Stop AI replies
             </Button>
           </>
+        ) : restriction ? (
+          <span className="text-[0.78125rem] text-muted">AI replies stay off while the account has no valid payment method.</span>
         ) : number.status === 'verified' && number.sends ? (
           confirming ? (
             <div className="flex flex-wrap items-center gap-3 rounded-xl bg-page px-3 py-2">
@@ -183,7 +205,7 @@ function NumberRow({ brand, number, aiMode }) {
         ) : (
           <span className="text-[0.78125rem] text-muted">AI replies need a verified number (a staff reply WhatsApp accepted).</span>
         )}
-        {(number.status === 'refused' || number.status === 'blocked') && (
+        {(number.status === 'refused' || number.status === 'blocked' || (restriction && restriction.source !== 'health')) && (
           <Button
             type="button"
             size="sm"

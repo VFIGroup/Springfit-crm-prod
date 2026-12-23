@@ -11,10 +11,18 @@
  *       unverified  nothing proves sending works with this profile yet (also after any change)
  *       verified    Meta accepted a real message with this profile
  *       refused     Meta refused a message for authorization (e.g. 10 / 2593181; cause not claimed)
- *       blocked     Meta says the number or its account can't send (health BLOCKED, payment…)
+ *       blocked     Meta says the number or its account can't send (health BLOCKED, account
+ *                   errors, or a customer-service reply refused for payment)
  *   - Only real sends verify a number. Health status (a read-only GET) can only block it:
  *     numbers have shown AVAILABLE while every send was refused.
  *   - Errors about one recipient or one template never change the number's status.
+ *   - No valid payment method (141006, 131042) restricts only business-initiated messages
+ *     (templates): Meta still delivers customer-service replies inside the 24-hour window, within
+ *     the number's free monthly allowance. A health check whose only blocking errors are payment
+ *     ones, or a refused template, sets that restriction instead of blocking the number. A
+ *     customer-service reply Meta refuses for payment (allowance used up) blocks the number. Any
+ *     other blocking error blocks the number, whatever else is listed with it. While restricted,
+ *     AI replies are not allowed (the allowance is shared with every app on the number).
  *   - AI auto-replies need a verified number AND a Developer's explicit activation for its current
  *     profile. A refusal, a block or a profile change clears the activation; a successful staff
  *     send never sets it.
@@ -42,6 +50,7 @@ import {
 } from './sending-profile.js';
 import {
   NUMBER_SEND_STATUSES,
+  PAYMENT_ERROR_CODES,
   UNHANDLED_REASONS,
   WhatsAppBrandSending,
   WhatsAppNumberStatus,
@@ -62,7 +71,12 @@ export const maskId = (id) => (id ? `••••${String(id).slice(-4)}` : null
 // ---- What a Meta error means ----
 
 const AUTHORIZATION_CODES = new Set([3, 10, 190, 131005]);
-const ACCOUNT_CODES = new Set([368, 131031, 131042, 133010, 141006]);
+const ACCOUNT_CODES = new Set([368, 131031, 133010]);
+const PAYMENT_CODES = new Set(PAYMENT_ERROR_CODES);
+// Messages the business starts (allowed at any time, charged): the ones a payment restriction
+// stops. Everything else (text, media, interactive, reactions) is a reply inside the window.
+const BUSINESS_INITIATED_OPERATIONS = new Set(['template']);
+export const isBusinessInitiated = (operation) => BUSINESS_INITIATED_OPERATIONS.has(operation);
 const RECIPIENT_CODES = new Set([131021, 131026, 131030, 131047, 131049, 131050, 130472, 130497]);
 const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 130429, 131048, 131056]);
 const REQUEST_CODES = new Set([100, 131008, 131009, 131051, 131052, 131053]);
@@ -73,7 +87,9 @@ const THREAD_CONTROL_CODES = new Set([131070, 2494191]);
 /**
  * Sorts a failed Meta call:
  *   authorization  Meta won't let this app send for this account (refuses the number)
- *   account        the number or account can't send (payment, locked, policy) (blocks it)
+ *   account        the number or account can't send (locked, policy) (blocks it)
+ *   payment        no valid payment method (141006, 131042): restricts templates; a refused
+ *                  customer-service reply blocks the number
  *   recipient      about this customer only (24-hour window, undeliverable…)
  *   template       about this template only
  *   thread_control another app owns this chat under Conversation Routing (about the chat; it
@@ -86,6 +102,7 @@ export function classifyFailure(error) {
   const code = Number(error.code);
   if (THREAD_CONTROL_CODES.has(code)) return 'thread_control';
   if (AUTHORIZATION_CODES.has(code) || (code >= 200 && code <= 299)) return 'authorization';
+  if (PAYMENT_CODES.has(code)) return 'payment';
   if (ACCOUNT_CODES.has(code)) return 'account';
   if (RECIPIENT_CODES.has(code)) return 'recipient';
   if (code >= 132000 && code < 133000) return 'template';
@@ -95,9 +112,25 @@ export function classifyFailure(error) {
   return 'unknown';
 }
 
-/** The status a failure moves the number to, or null when it says nothing about the number. */
-const statusAfter = (kind) =>
-  kind === 'authorization' ? STATUS.REFUSED : kind === 'account' ? STATUS.BLOCKED : null;
+/**
+ * The status a failure of this operation moves the number to, or null when it says nothing about
+ * the number. A payment refusal of a template only restricts templates (see paymentRestricts).
+ */
+const statusAfter = (kind, operation) => {
+  if (kind === 'authorization') return STATUS.REFUSED;
+  if (kind === 'account') return STATUS.BLOCKED;
+  if (kind === 'payment' && !isBusinessInitiated(operation)) return STATUS.BLOCKED;
+  return null;
+};
+const paymentRestricts = (kind, operation) => kind === 'payment' && isBusinessInitiated(operation);
+
+const restrictionFrom = (source, codes, previous, now = new Date()) => ({
+  scope: 'business_initiated',
+  source: previous?.source ?? source,
+  codes: [...new Set([...(previous?.codes ?? []), ...codes])].slice(0, 10),
+  since: previous?.since ?? now,
+  seenAt: now,
+});
 
 /** A failure webhook (`statuses[].errors[0].code`) for a message Meta had accepted. */
 export const classifyCode = (code) =>
@@ -216,6 +249,8 @@ export async function numberStatus(phoneNumberId) {
       lastAcceptedAt: null,
       lastFailure: doc?.lastFailure ?? null,
       health: doc?.health ?? null,
+      // About the account, not the profile: kept until health, a template or a reset clears it.
+      restriction: doc?.restriction ?? null,
       routing: doc?.routing ?? null,
       ai: null,
       fingerprint,
@@ -239,6 +274,8 @@ export async function recordSendAccepted(context, operation) {
         statusReason: 'send_accepted',
         lastAcceptedAt: now,
         lastAcceptedOperation: operation,
+        // Meta took a business-initiated message: nothing restricts them any more.
+        ...(isBusinessInitiated(operation) && { restriction: null }),
       },
     },
   );
@@ -363,8 +400,9 @@ export async function unhandledReport({ days = 30 } = {}) {
 export async function recordSendFailure(context, operation, error) {
   const kind = classifyFailure(error);
   if (!context?.phoneNumberId) return kind;
-  await syncedStatus(context.phoneNumberId);
-  const next = statusAfter(kind);
+  const current = await syncedStatus(context.phoneNumberId);
+  const next = statusAfter(kind, operation);
+  const restrict = paymentRestricts(kind, operation);
   await WhatsAppNumberStatus.updateOne(
     { phoneNumberId: String(context.phoneNumberId) },
     {
@@ -377,7 +415,16 @@ export async function recordSendFailure(context, operation, error) {
         ...(next && {
           status: next,
           statusAt: new Date(),
-          statusReason: next === STATUS.REFUSED ? 'send_refused' : 'account_blocked',
+          statusReason:
+            next === STATUS.REFUSED
+              ? 'send_refused'
+              : kind === 'payment'
+                ? 'send_payment_refused'
+                : 'account_blocked',
+          ai: null,
+        }),
+        ...(restrict && {
+          restriction: restrictionFrom('send', [Number(error.code)], current?.restriction),
           ai: null,
         }),
       },
@@ -387,32 +434,48 @@ export async function recordSendFailure(context, operation, error) {
   return kind;
 }
 
-/** A "failed" delivery webhook for a message Meta had accepted: same rules as a refused send. */
-export async function recordDeliveryFailure(phoneNumberId, { code, title }) {
+/**
+ * A "failed" delivery webhook for a message Meta had accepted: same rules as a refused send of
+ * the same operation (`operation`: what the failed message was, e.g. 'template' or 'text').
+ */
+export async function recordDeliveryFailure(phoneNumberId, { code, title }, { operation = 'text' } = {}) {
   const kind = classifyCode(code);
   if (kind === 'thread_control') {
     await recordRoutingSignal(phoneNumberId, 'delivery_131070');
     return kind;
   }
-  const next = statusAfter(kind);
-  if (!next || !brandOfNumber(phoneNumberId)) return kind;
-  await syncedStatus(phoneNumberId);
+  const next = statusAfter(kind, operation);
+  const restrict = paymentRestricts(kind, operation);
+  if ((!next && !restrict) || !brandOfNumber(phoneNumberId)) return kind;
+  const current = await syncedStatus(phoneNumberId);
+  const lastFailure = {
+    at: new Date(),
+    operation: 'delivery',
+    kind,
+    code: Number(code) || null,
+    title: typeof title === 'string' ? title.slice(0, 300) : null,
+  };
   await WhatsAppNumberStatus.updateOne(
     { phoneNumberId: String(phoneNumberId) },
     {
-      $set: {
-        status: next,
-        statusAt: new Date(),
-        statusReason: next === STATUS.REFUSED ? 'delivery_refused' : 'delivery_blocked',
-        ai: null,
-        lastFailure: {
-          at: new Date(),
-          operation: 'delivery',
-          kind,
-          code: Number(code) || null,
-          title: typeof title === 'string' ? title.slice(0, 300) : null,
-        },
-      },
+      $set: next
+        ? {
+            status: next,
+            statusAt: new Date(),
+            statusReason:
+              next === STATUS.REFUSED
+                ? 'delivery_refused'
+                : kind === 'payment'
+                  ? 'delivery_payment_refused'
+                  : 'delivery_blocked',
+            ai: null,
+            lastFailure,
+          }
+        : {
+            restriction: restrictionFrom('delivery', [Number(code)], current?.restriction),
+            ai: null,
+            lastFailure,
+          },
     },
   );
   return kind;
@@ -542,8 +605,19 @@ export async function sendingBlock(phoneNumberId, operation = 'text') {
       message: `WhatsApp says this number can't send right now (${status.statusReason === 'health_blocked' ? 'its health check is BLOCKED' : errorLabel(status.lastFailure)}). Reply from ConvertWay for now.`,
     };
   }
+  if (status.restriction && isBusinessInitiated(operation)) {
+    return {
+      brand,
+      reason: 'business_initiated_restricted',
+      code: 'WHATSAPP_BUSINESS_INITIATED_RESTRICTED',
+      message: restrictedMessage(status.restriction),
+    };
+  }
   return null;
 }
+
+const restrictedMessage = (restriction) =>
+  `WhatsApp refuses templates from this number: its WhatsApp account has no valid payment method (Meta ${(restriction?.codes ?? []).join(', ') || 'payment'}). Replies to customers who wrote in the last 24 hours still go.`;
 
 /**
  * What a send from this number uses: its brand's profile and credentials, and the Messaging
@@ -597,6 +671,7 @@ export async function aiSendGate(phoneNumberId) {
   if (block) return { allowed: false, reason: block.reason };
   const status = await numberStatus(phoneNumberId);
   if (status.status !== STATUS.VERIFIED) return { allowed: false, reason: `number_${status.status}` };
+  if (status.restriction) return { allowed: false, reason: 'business_initiated_restricted' };
   if (!status.ai) return { allowed: false, reason: 'ai_not_activated' };
   return { allowed: true, reason: null };
 }
@@ -716,6 +791,12 @@ export async function activateAi(actor, phoneNumberId, { confirmNoOtherBot }, re
       { code: 'WHATSAPP_NOT_VERIFIED' },
     );
   }
+  if (status.restriction) {
+    throw ApiError.conflict(
+      "AI replies stay off while this number's WhatsApp account has no valid payment method: every reply uses the free monthly allowance shared with the other apps on the number, and Meta stops delivering once it is used up.",
+      { code: 'WHATSAPP_PAYMENT_RESTRICTED' },
+    );
+  }
   await WhatsAppNumberStatus.updateOne(
     { phoneNumberId: String(phoneNumberId), fingerprint: status.fingerprint, status: STATUS.VERIFIED },
     {
@@ -769,7 +850,16 @@ export async function resetNumberStatus(actor, phoneNumberId, requestInfo) {
   const status = await syncedStatus(phoneNumberId);
   await WhatsAppNumberStatus.updateOne(
     { phoneNumberId: String(phoneNumberId) },
-    { $set: { status: STATUS.UNVERIFIED, statusAt: new Date(), statusReason: 'reset', ai: null } },
+    // The restriction goes too; the next health check sets it again if Meta still says so.
+    {
+      $set: {
+        status: STATUS.UNVERIFIED,
+        statusAt: new Date(),
+        statusReason: 'reset',
+        ai: null,
+        restriction: null,
+      },
+    },
   );
   await recordAudit({
     actor,
@@ -777,6 +867,7 @@ export async function resetNumberStatus(actor, phoneNumberId, requestInfo) {
     target: { type: 'whatsapp_number' },
     changes: {
       status: { from: status?.status ?? null, to: STATUS.UNVERIFIED },
+      ...(status?.restriction && { restriction: { from: 'business_initiated', to: null } }),
       brand: { from: null, to: brand },
       phoneNumberId: { from: null, to: String(phoneNumberId) },
     },
@@ -810,9 +901,29 @@ function readHealth(body) {
 }
 
 /**
+ * What a health answer blocks:
+ *   null                 nothing is BLOCKED
+ *   'business_initiated' every BLOCKED part lists errors, and all of them are payment errors
+ *                        (Meta: "This will block business initiated conversations")
+ *   'all'                anything else BLOCKED: another error, a BLOCKED part with no error, or
+ *                        an overall BLOCKED no part explains. Never softened because a payment
+ *                        error is listed next to it.
+ */
+export function healthBlockScope(health) {
+  const blocked = (health?.entities ?? []).filter((entity) => entity.canSend === 'BLOCKED');
+  if (health?.overall !== 'BLOCKED' && blocked.length === 0) return null;
+  if (blocked.length === 0) return 'all';
+  const paymentOnly = blocked.every(
+    (entity) => entity.errorCodes?.length > 0 && entity.errorCodes.every((code) => PAYMENT_CODES.has(code)),
+  );
+  return paymentOnly ? 'business_initiated' : 'all';
+}
+
+/**
  * Asks Meta for the health of a number (and, in independent mode, of its Messaging account):
- * GET only, nothing is sent. BLOCKED blocks the number (and clears the AI's permission);
- * AVAILABLE or LIMITED never verify it, they only lift a block that came from health.
+ * GET only, nothing is sent. A full block (healthBlockScope 'all') blocks the number and clears
+ * the AI's permission; a payment-only block restricts business-initiated messages. AVAILABLE or
+ * LIMITED never verify a number; they only lift what health itself set.
  */
 export async function checkNumberHealth(phoneNumberId) {
   const id = String(phoneNumberId);
@@ -834,6 +945,7 @@ export async function checkNumberHealth(phoneNumberId) {
       entities: answers.flatMap((answer) => answer.entities).slice(0, 20),
       problem: null,
     };
+    health.blockScope = healthBlockScope(health);
   } catch (error) {
     const diagnostics = error instanceof MetaGraphError ? error.diagnostics() : {};
     logger.warn(
@@ -844,6 +956,7 @@ export async function checkNumberHealth(phoneNumberId) {
       checkedAt: new Date(),
       overall: null,
       entities: [],
+      blockScope: null,
       problem:
         `${diagnostics.code ? `Meta error ${diagnostics.code}${diagnostics.subcode ? `/${diagnostics.subcode}` : ''}: ` : ''}${diagnostics.message ?? 'no answer'}`.slice(
           0,
@@ -852,20 +965,28 @@ export async function checkNumberHealth(phoneNumberId) {
     };
   }
   const set = { health };
-  if (health.overall === 'BLOCKED') {
+  // A failed check (no answer) changes nothing: what was known stays.
+  const answered = Boolean(health.overall);
+  if (health.blockScope === 'all') {
     Object.assign(set, {
       status: STATUS.BLOCKED,
       statusAt: new Date(),
       statusReason: 'health_blocked',
       ai: null,
     });
-  } else if (
-    health.overall &&
-    status?.status === STATUS.BLOCKED &&
-    status.statusReason === 'health_blocked'
-  ) {
+  } else if (answered && status?.status === STATUS.BLOCKED && status.statusReason === 'health_blocked') {
     // The block came from health and health no longer says so: unverified, not verified.
     Object.assign(set, { status: STATUS.UNVERIFIED, statusAt: new Date(), statusReason: 'health_cleared' });
+  }
+  if (health.blockScope === 'business_initiated') {
+    const codes = health.entities
+      .filter((entity) => entity.canSend === 'BLOCKED')
+      .flatMap((entity) => entity.errorCodes);
+    set.restriction = restrictionFrom('health', codes, status?.restriction);
+    // Newly restricted: the AI's permission goes (it was given for a number that could pay).
+    if (!status?.restriction) set.ai = null;
+  } else if (answered && health.blockScope !== 'all' && status?.restriction?.source === 'health') {
+    set.restriction = null;
   }
   await WhatsAppNumberStatus.updateOne({ phoneNumberId: id }, { $set: set });
   return numberStatus(id);
@@ -940,6 +1061,20 @@ export function stopSendStatus() {
 
 // ---- The Developer page ----
 
+/**
+ * One word for what a number can send now (the Sending tab):
+ *   blocked                        nothing goes (refused or blocked)
+ *   business_initiated_restricted  replies inside the 24-hour window only; templates refused
+ *   unverified                     nothing proves sending works with this profile yet
+ *   service_replies_eligible       Meta accepted a real message with this profile
+ */
+export function sendStateOf(status) {
+  if (status.status === STATUS.BLOCKED || status.status === STATUS.REFUSED) return 'blocked';
+  if (status.restriction) return 'business_initiated_restricted';
+  if (status.status === STATUS.VERIFIED) return 'service_replies_eligible';
+  return 'unverified';
+}
+
 const failureView = (failure) =>
   failure
     ? {
@@ -979,10 +1114,20 @@ export async function sendingOverview({ aiModes = {} } = {}) {
         statusAt: status.statusAt ?? null,
         lastAcceptedAt: status.lastAcceptedAt ?? null,
         lastFailure: failureView(status.lastFailure),
+        sendState: sendStateOf(status),
+        restriction: status.restriction
+          ? {
+              source: status.restriction.source ?? null,
+              codes: status.restriction.codes ?? [],
+              since: status.restriction.since ?? null,
+              seenAt: status.restriction.seenAt ?? null,
+            }
+          : null,
         health: status.health
           ? {
               checkedAt: status.health.checkedAt ?? null,
               overall: status.health.overall ?? null,
+              blockScope: status.health.blockScope ?? null,
               errorCodes: [
                 ...new Set((status.health.entities ?? []).flatMap((entity) => entity.errorCodes ?? [])),
               ],

@@ -830,9 +830,13 @@ function Composer({ leadId, leadName, chat, replyTo, onClearReply, customerName,
             ? 'More than 24 hours since their last message: WhatsApp only allows a template until they reply.'
             : "They haven't written to this number yet: start the chat with a template."}
         </p>
-        <Button size="sm" onClick={() => setTemplateOpen(true)}>
-          Send a template
-        </Button>
+        {chat.templateBlock ? (
+          <p className="w-full text-[0.78125rem] text-sun-ink">{chat.templateBlock.message}</p>
+        ) : (
+          <Button size="sm" onClick={() => setTemplateOpen(true)}>
+            Send a template
+          </Button>
+        )}
         {templateOpen && <TemplateDialog leadId={leadId} leadName={leadName} onClose={() => setTemplateOpen(false)} />}
       </div>
     )
@@ -934,9 +938,13 @@ function Composer({ leadId, leadName, chat, replyTo, onClearReply, customerName,
       </form>
       <div className="flex items-center justify-between gap-3 px-1 text-[0.6875rem] text-muted">
         <span>Replies allowed for {windowLeft} more · Shift + Enter for a new line</span>
-        <button type="button" className={cn('cursor-pointer font-semibold text-accent-ink hover:underline', focusRing)} onClick={() => setTemplateOpen(true)}>
-          Send a template
-        </button>
+        {chat.templateBlock ? (
+          <span title={chat.templateBlock.message}>Templates unavailable (no payment method)</span>
+        ) : (
+          <button type="button" className={cn('cursor-pointer font-semibold text-accent-ink hover:underline', focusRing)} onClick={() => setTemplateOpen(true)}>
+            Send a template
+          </button>
+        )}
       </div>
       {templateOpen && <TemplateDialog leadId={leadId} leadName={leadName} onClose={() => setTemplateOpen(false)} />}
       {file && <FileDialog leadId={leadId} file={file} onClose={() => setFile(null)} />}

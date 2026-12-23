@@ -660,7 +660,7 @@ describe('WhatsApp sending profiles', () => {
     );
   });
 
-  it('blocks a number on a payment error (131042) but not on a customer’s own problem (131026)', async () => {
+  it('blocks a number when Meta refuses a reply for payment (131042) or the account (368), not for a customer (131026)', async () => {
     const leadId = await chatOn(DURFI);
     sendAnswers.push(refusal(131026, null, { message: 'Message undeliverable' }));
     assert.equal((await reply(leadId)).status, 409);
@@ -670,11 +670,18 @@ describe('WhatsApp sending profiles', () => {
       'one customer says nothing about the number',
     );
 
+    // A customer-service reply refused for payment (the free allowance may be used up): blocked.
     sendAnswers.push(refusal(131042, null, { message: 'Business eligibility payment issue' }));
     const res = await reply(leadId);
     assert.equal(errorOf(res).code, 'WHATSAPP_SEND_BLOCKED');
     assert.equal((await sendStatus.numberStatus(DURFI)).status, 'blocked');
-    assert.equal((await sendStatus.numberStatus(DURFI)).statusReason, 'account_blocked');
+    assert.equal((await sendStatus.numberStatus(DURFI)).statusReason, 'send_payment_refused');
+
+    // Any other account error blocks as before.
+    const sertaLead = await chatOn(SERTA);
+    sendAnswers.push(refusal(368, null, { message: 'Temporarily blocked for policies violations' }));
+    assert.equal(errorOf(await reply(sertaLead)).code, 'WHATSAPP_SEND_BLOCKED');
+    assert.equal((await sendStatus.numberStatus(SERTA)).statusReason, 'account_blocked');
   });
 
   it('treats an expired token (190) as an access problem that refuses the number', async () => {
@@ -764,7 +771,7 @@ describe('WhatsApp sending profiles', () => {
 
   // ---- Health ----
 
-  it('blocks a number whose health is BLOCKED (141006), and never verifies one from AVAILABLE', async () => {
+  it('restricts templates when health is BLOCKED for payment only (141006), and never verifies a number from AVAILABLE', async () => {
     healthAnswers[DURFI] = { can_send_message: 'AVAILABLE', entities: [] };
     healthAnswers[DURFI_NEW_ACCOUNT] = { can_send_message: 'AVAILABLE', entities: [] };
     await developer.api.post('/whatsapp/ai/sending/check').expect(200);
@@ -791,14 +798,289 @@ describe('WhatsApp sending profiles', () => {
     const number = res.body.data.brands
       .find((entry) => entry.brand === 'durfi')
       .numbers.find((entry) => entry.phoneNumberId === DURFI);
-    assert.equal(number.status, 'blocked');
-    assert.equal(number.statusReason, 'health_blocked');
+    assert.equal(number.status, 'unverified', 'a payment-only block does not block the number');
+    assert.equal(number.sendState, 'business_initiated_restricted');
+    assert.equal(number.health.blockScope, 'business_initiated');
     assert.deepEqual(number.health.errorCodes, [141006]);
+    assert.deepEqual(number.restriction.codes, [141006]);
+    assert.equal(number.restriction.source, 'health');
 
-    // Health clearing lifts only its own block, back to unverified (not verified).
+    // Health clearing lifts only what it set: the restriction goes, the number stays unverified.
     healthAnswers[DURFI_NEW_ACCOUNT] = { can_send_message: 'AVAILABLE', entities: [] };
     await developer.api.post('/whatsapp/ai/sending/check').expect(200);
-    assert.equal((await sendStatus.numberStatus(DURFI)).status, 'unverified');
+    const cleared = await sendStatus.numberStatus(DURFI);
+    assert.equal(cleared.status, 'unverified');
+    assert.equal(cleared.restriction, null);
+
+    // Any other blocking error blocks the number, and health clearing lifts that too.
+    healthAnswers[DURFI_NEW_ACCOUNT] = {
+      can_send_message: 'BLOCKED',
+      entities: [
+        {
+          entity_type: 'WABA',
+          id: DURFI_NEW_ACCOUNT,
+          can_send_message: 'BLOCKED',
+          errors: [{ error_code: 368 }],
+        },
+      ],
+    };
+    await developer.api.post('/whatsapp/ai/sending/check').expect(200);
+    assert.equal((await sendStatus.numberStatus(DURFI)).statusReason, 'health_blocked');
+    healthAnswers[DURFI_NEW_ACCOUNT] = { can_send_message: 'AVAILABLE', entities: [] };
+    await developer.api.post('/whatsapp/ai/sending/check').expect(200);
+    assert.equal((await sendStatus.numberStatus(DURFI)).statusReason, 'health_cleared');
+  });
+
+  it('decides what a health answer blocks: payment-only restricts, anything else blocks, mixed never softens', () => {
+    const entity = (canSend, codes) => ({ type: 'WABA', id: '1', canSend, errorCodes: codes });
+    const scope = (overall, entities) => sendStatus.healthBlockScope({ overall, entities });
+    assert.equal(scope('AVAILABLE', []), null);
+    assert.equal(scope('LIMITED', [entity('LIMITED', [141000])]), null);
+    assert.equal(scope('BLOCKED', [entity('BLOCKED', [141006])]), 'business_initiated');
+    assert.equal(scope('BLOCKED', [entity('BLOCKED', [131042, 141006])]), 'business_initiated');
+    // A payment error next to another one, on the same part or on another part: blocked.
+    assert.equal(scope('BLOCKED', [entity('BLOCKED', [141006, 368])]), 'all');
+    assert.equal(scope('BLOCKED', [entity('BLOCKED', [141006]), entity('BLOCKED', [131031])]), 'all');
+    // BLOCKED with nothing saying why: blocked (fail closed).
+    assert.equal(scope('BLOCKED', []), 'all');
+    assert.equal(scope('BLOCKED', [entity('BLOCKED', [])]), 'all');
+    assert.equal(scope('BLOCKED', [entity('LIMITED', [141000])]), 'all');
+  });
+
+  // ---- Amore: no payment method (141006), customer-service replies still go ----
+
+  describe('a number whose account has no payment method (Amore, 141006)', () => {
+    // As on the real server: legacy, the shared portfolio token, no Messaging account. Its health
+    // says the account is BLOCKED with 141006 and the number LIMITED (display name not approved).
+    const AMORE_HEALTH = {
+      can_send_message: 'BLOCKED',
+      entities: [
+        { entity_type: 'PHONE_NUMBER', id: AMORE, can_send_message: 'LIMITED', errors: [] },
+        {
+          entity_type: 'WABA',
+          id: '9990009990002',
+          can_send_message: 'BLOCKED',
+          errors: [
+            {
+              error_code: 141006,
+              error_description:
+                'There is an error with the payment method. This will block business initiated conversations.',
+            },
+          ],
+        },
+      ],
+    };
+    const HOURS_AGO = (hours) => new Date(Date.now() - hours * 60 * 60 * 1000);
+    let settings;
+    let saved;
+    let resetSendingProfiles;
+    let sendAsAssistant;
+    const amoreView = async () =>
+      (await brandView('amore')).numbers.find((entry) => entry.phoneNumberId === AMORE);
+    const checkHealth = () => developer.api.post('/whatsapp/ai/sending/check').expect(200);
+    const template = (leadId, name = 'serta_hello') =>
+      owner.api.post(`/whatsapp/leads/${leadId}/templates`, { name, language: 'en' });
+
+    before(async () => {
+      ({ resetSendingProfiles } = await import('#modules/whatsapp/sending-profile.js'));
+      ({ sendAsAssistant } = await import('#modules/whatsapp/whatsapp.service.js'));
+      settings = (await import('#config/env.js')).config.whatsapp.sending;
+      saved = { ...settings };
+      Object.assign(settings, { modes: 'durfi=independent,simmons=disabled' }); // Amore: legacy
+      resetSendingProfiles();
+    });
+    after(() => {
+      Object.assign(settings, saved);
+      resetSendingProfiles();
+    });
+
+    it('sends a staff reply inside the window, refuses templates, and shows "business-initiated restricted"', async () => {
+      assert.equal((await brandView('amore')).mode, 'legacy');
+      assert.equal((await brandView('amore')).valid, true);
+      healthAnswers[AMORE] = AMORE_HEALTH;
+      await checkHealth();
+      let number = await amoreView();
+      assert.equal(number.status, 'unverified', 'never blocked by 141006 alone');
+      assert.equal(number.sendState, 'business_initiated_restricted');
+      assert.deepEqual(number.restriction.codes, [141006]);
+      assert.equal(number.health.overall, 'BLOCKED');
+      assert.equal(number.health.blockScope, 'business_initiated');
+
+      const leadId = await chatOn(AMORE);
+      const view = (await owner.api.get(`/whatsapp/leads/${leadId}`).expect(200)).body.data.chat;
+      assert.equal(view.canSend, true);
+      assert.equal(view.templateBlock.reason, 'business_initiated_restricted');
+
+      await reply(leadId, 'Test').expect(201);
+      const sent = sends();
+      assert.equal(sent.length, 1);
+      assert.equal(sent[0].url.pathname.split('/')[2], AMORE);
+      assert.equal(sent[0].token, DURFI_TOKEN, "Amore's own (shared portfolio) token");
+      assert.equal(sent[0].proof, proofOf(DURFI_TOKEN, DURFI_SECRET));
+      assert.equal(sent[0].body.messaging_account_id, undefined, 'legacy: no Messaging account named');
+      assert.equal(sent[0].body.type, 'text');
+
+      number = await amoreView();
+      assert.equal(number.status, 'verified');
+      assert.equal(number.sendState, 'business_initiated_restricted', 'still no templates');
+
+      // A template is refused before anything reaches Meta (not even the template list).
+      const callsBefore = graphCalls.length;
+      const refused = await template(leadId);
+      assert.equal(refused.status, 409);
+      assert.equal(errorOf(refused).code, 'WHATSAPP_BUSINESS_INITIATED_RESTRICTED');
+      assert.equal(errorOf(refused).details?.reason, 'business_initiated_restricted');
+      assert.equal(graphCalls.length, callsBefore);
+
+      // Other brands are untouched.
+      assert.equal((await brandView('serta')).numbers[0].restriction, null);
+      await reply(await chatOn(SERTA)).expect(201);
+    });
+
+    it('sends nothing once the 24-hour window has closed: no reply, no template, no AI reply', async () => {
+      healthAnswers[AMORE] = AMORE_HEALTH;
+      await checkHealth();
+      const leadId = await chatOn(AMORE, { at: HOURS_AGO(25) });
+      const late = await reply(leadId);
+      assert.equal(late.status, 409);
+      assert.equal(errorOf(late).code, 'WHATSAPP_WINDOW_CLOSED');
+      assert.equal(errorOf(await template(leadId)).code, 'WHATSAPP_BUSINESS_INITIATED_RESTRICTED');
+
+      // The AI path checks the window itself too (whatever the caller thought).
+      const lead = await Lead.findById(leadId).lean();
+      const conversation = await WhatsAppConversation.findOne({ phoneNumberId: AMORE }).lean();
+      await assert.rejects(
+        sendAsAssistant({ lead, conversation, text: 'Hello', model: 'test-model' }),
+        (error) => error.code === 'WHATSAPP_WINDOW_CLOSED' && error.send?.outcome === 'blocked',
+      );
+      assert.equal(sends().length, 0, 'nothing reached Meta');
+    });
+
+    it('keeps AI replies off while restricted: the gate, activation, and an activation made before', async () => {
+      // Before any restriction: verified and allowed by a Developer.
+      const leadId = await chatOn(AMORE);
+      await reply(leadId).expect(201);
+      await developer.api
+        .post(`/whatsapp/ai/sending/numbers/${AMORE}/ai`, { confirmNoOtherBot: true })
+        .expect(200);
+      assert.equal((await sendStatus.aiSendGate(AMORE)).allowed, true);
+
+      // Health starts saying 141006: the activation goes, and can't be given again.
+      healthAnswers[AMORE] = AMORE_HEALTH;
+      await checkHealth();
+      assert.equal((await amoreView()).ai, null);
+      assert.deepEqual(await sendStatus.aiSendGate(AMORE), {
+        allowed: false,
+        reason: 'business_initiated_restricted',
+      });
+      const again = await developer.api.post(`/whatsapp/ai/sending/numbers/${AMORE}/ai`, {
+        confirmNoOtherBot: true,
+      });
+      assert.equal(again.status, 409);
+      assert.equal(errorOf(again).code, 'WHATSAPP_PAYMENT_RESTRICTED');
+      // Staff replies carry on.
+      await reply(leadId).expect(201);
+    });
+
+    it('blocks everything when another blocking error is listed with 141006 (same part or another)', async () => {
+      const leadId = await chatOn(AMORE);
+      for (const entities of [
+        [
+          {
+            entity_type: 'WABA',
+            id: '1',
+            can_send_message: 'BLOCKED',
+            errors: [{ error_code: 141006 }, { error_code: 368 }],
+          },
+        ],
+        [
+          { entity_type: 'WABA', id: '1', can_send_message: 'BLOCKED', errors: [{ error_code: 141006 }] },
+          { entity_type: 'BUSINESS', id: '2', can_send_message: 'BLOCKED', errors: [{ error_code: 131031 }] },
+        ],
+      ]) {
+        healthAnswers[AMORE] = { can_send_message: 'BLOCKED', entities };
+        await checkHealth();
+        const number = await amoreView();
+        assert.equal(number.status, 'blocked');
+        assert.equal(number.sendState, 'blocked');
+        assert.equal(number.health.blockScope, 'all');
+        const res = await reply(leadId);
+        assert.equal(errorOf(res).code, 'WHATSAPP_SEND_BLOCKED');
+      }
+      assert.equal(sends().length, 0);
+      // Health back to payment-only: the health block lifts, the restriction stays.
+      healthAnswers[AMORE] = AMORE_HEALTH;
+      await checkHealth();
+      const number = await amoreView();
+      assert.equal(number.status, 'unverified');
+      assert.equal(number.sendState, 'business_initiated_restricted');
+      await reply(leadId).expect(201);
+    });
+
+    it('a reply Meta refuses for payment (free allowance used up) blocks the number: one call, no retry', async () => {
+      healthAnswers[AMORE] = AMORE_HEALTH;
+      await checkHealth();
+      const leadId = await chatOn(AMORE);
+      sendAnswers.push(refusal(141006, null, { message: 'Payment method error' }));
+      const res = await reply(leadId);
+      assert.equal(res.status, 409);
+      assert.equal(errorOf(res).code, 'WHATSAPP_SEND_BLOCKED');
+      assert.equal(sends().length, 1, 'exactly one request, never retried');
+      const number = await amoreView();
+      assert.equal(number.status, 'blocked');
+      assert.equal(number.statusReason, 'send_payment_refused');
+      assert.equal(number.sendState, 'blocked');
+      assert.equal(await WhatsAppMessage.countDocuments({ direction: 'out', status: 'failed' }), 1);
+      // The next reply never reaches Meta, and the next health check doesn't undo the block.
+      await checkHealth();
+      assert.equal(errorOf(await reply(leadId)).code, 'WHATSAPP_SEND_BLOCKED');
+      assert.equal(sends().length, 1);
+      // Only a Developer lets staff try again (the restriction comes back with health).
+      await developer.api.post(`/whatsapp/ai/sending/numbers/${AMORE}/reset`).expect(200);
+      await checkHealth();
+      assert.equal((await amoreView()).sendState, 'business_initiated_restricted');
+      await reply(leadId).expect(201);
+    });
+
+    it('a template refused for payment restricts templates only; replies keep going; a reset clears it', async () => {
+      const leadId = await chatOn(SERTA); // legacy, shared token, templates found from its account
+      await reply(leadId).expect(201);
+      sendAnswers.push(refusal(141006, null, { message: 'Payment method error' }));
+      const res = await template(leadId);
+      assert.equal(errorOf(res).code, 'WHATSAPP_BUSINESS_INITIATED_RESTRICTED');
+      let number = (await brandView('serta')).numbers[0];
+      assert.equal(number.status, 'verified', 'the number is not blocked');
+      assert.equal(number.sendState, 'business_initiated_restricted');
+      assert.equal(number.restriction.source, 'send');
+      const sentBefore = sends().length;
+      assert.equal(errorOf(await template(leadId)).details?.reason, 'business_initiated_restricted');
+      assert.equal(sends().length, sentBefore, 'the second template never reaches Meta');
+      await reply(leadId).expect(201);
+
+      await developer.api.post(`/whatsapp/ai/sending/numbers/${SERTA}/reset`).expect(200);
+      await template(leadId).expect(201);
+      number = (await brandView('serta')).numbers[0];
+      assert.equal(number.restriction, null);
+      assert.equal(number.sendState, 'service_replies_eligible');
+    });
+
+    it('a failed delivery for payment: a template restricts, a reply blocks', async () => {
+      const leadId = await chatOn(SERTA);
+      const sentTemplate = (await template(leadId).expect(201)).body.data.message;
+      const templateWamid = (await WhatsAppMessage.findById(sentTemplate.id).lean()).waMessageId;
+      const errors = [{ code: 131042, title: 'Business eligibility payment issue' }];
+      await post(statusUpdate(templateWamid, 'failed', { number: SERTA, errors })).expect(200);
+      let number = (await brandView('serta')).numbers[0];
+      assert.equal(number.status, 'verified');
+      assert.equal(number.restriction.source, 'delivery');
+
+      const sentReply = (await reply(leadId).expect(201)).body.data.message;
+      const replyWamid = (await WhatsAppMessage.findById(sentReply.id).lean()).waMessageId;
+      await post(statusUpdate(replyWamid, 'failed', { number: SERTA, errors })).expect(200);
+      number = (await brandView('serta')).numbers[0];
+      assert.equal(number.status, 'blocked');
+      assert.equal(number.statusReason, 'delivery_payment_refused');
+    });
   });
 
   // ---- Ticks ----

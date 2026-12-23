@@ -34,6 +34,7 @@ import { aiModel } from '#constants/ai.js';
 import * as graph from './whatsapp.graph.js';
 import {
   classifyFailure,
+  isBusinessInitiated,
   logSendFailure,
   recordDeliveryFailure,
   recordSendAccepted,
@@ -726,16 +727,16 @@ async function applyStatusChange(waMessageId, change, { otherApp = false } = {})
       ...change.filter,
     },
     { $set: change.set },
-    { projection: { conversation: 1 } },
+    { projection: { conversation: 1, type: 1 } },
   );
   if (!message) return null;
   const chat = await WhatsAppConversation.findById(message.conversation).select('lead phoneNumberId').lean();
   // Meta took the message, then reported it failed for the number's own reasons (not the
   // customer's): that counts against the number like a refused send.
   if (change.status === MESSAGE_STATUSES.FAILED && chat?.phoneNumberId && change.set.error?.code) {
-    await recordDeliveryFailure(chat.phoneNumberId, change.set.error).catch((error) =>
-      logger.warn({ err: error }, 'Could not record the WhatsApp delivery failure'),
-    );
+    await recordDeliveryFailure(chat.phoneNumberId, change.set.error, {
+      operation: operationFor(message.type),
+    }).catch((error) => logger.warn({ err: error }, 'Could not record the WhatsApp delivery failure'));
   }
   if (chat?.lead)
     publishChat(await Lead.findById(chat.lead).select('assignedTo team region').lean(), 'status');
@@ -837,11 +838,17 @@ export async function getLeadChat(actor, leadId, { before } = {}) {
           message: `${brandLabel(lead.brand)} has several WhatsApp numbers and none is set for new chats, so the CRM can't start one.`,
         };
   }
+  // Templates can be refused while replies still go (no payment method on the account).
+  const templateBlock =
+    connected && !block && phoneNumberId ? await sendingBlock(phoneNumberId, 'template') : null;
   return {
     chat: {
       connected,
       canSend: !block,
       sendBlock: block ? { reason: block.reason, code: block.code, message: block.message } : null,
+      templateBlock: templateBlock
+        ? { reason: templateBlock.reason, code: templateBlock.code, message: templateBlock.message }
+        : null,
       brand: lead.brand,
       started: Boolean(conversation),
       // Another app owns this chat (Conversation Routing): the CRM has a read-only copy.
@@ -1048,6 +1055,27 @@ function sendError(error, context = null, operation = 'text') {
       },
     );
   }
+  if (kind === 'payment') {
+    return isBusinessInitiated(operation)
+      ? ApiError.conflict(
+          `WhatsApp refused this template: the number's WhatsApp account has no valid payment method (${errorLabel(error)}). Replies to customers who wrote in the last 24 hours still go.`,
+          {
+            code: 'WHATSAPP_BUSINESS_INITIATED_RESTRICTED',
+            details: {
+              meta: { code: error.code, subcode: error.subcode, fbtraceId: error.fbtraceId ?? null },
+            },
+          },
+        )
+      : ApiError.conflict(
+          `WhatsApp refused this reply because of the account's payment method (${errorLabel(error)}): the number's free monthly allowance may be used up. The CRM won't send from this number until a Developer lets staff try again. Reply from ConvertWay for now.`,
+          {
+            code: 'WHATSAPP_SEND_BLOCKED',
+            details: {
+              meta: { code: error.code, subcode: error.subcode, fbtraceId: error.fbtraceId ?? null },
+            },
+          },
+        );
+  }
   if (kind === 'account') {
     return ApiError.conflict(
       `WhatsApp says this number can't send right now (${errorLabel(error)}). Reply from ConvertWay for now.`,
@@ -1103,15 +1131,16 @@ async function replyTarget(actor, leadId) {
   return { lead, conversation, phoneNumberId };
 }
 
+const windowClosed = (conversation) =>
+  ApiError.conflict(
+    conversation?.lastInboundAt
+      ? "It's been more than 24 hours since their last message, so WhatsApp only allows a template now."
+      : "They haven't messaged this number yet, so WhatsApp only allows a template to start the chat.",
+    { code: 'WHATSAPP_WINDOW_CLOSED' },
+  );
+
 function requireOpenWindow(conversation) {
-  if (!isWindowOpen(conversation)) {
-    throw ApiError.conflict(
-      conversation?.lastInboundAt
-        ? "It's been more than 24 hours since their last message, so WhatsApp only allows a template now."
-        : "They haven't messaged this number yet, so WhatsApp only allows a template to start the chat.",
-      { code: 'WHATSAPP_WINDOW_CLOSED' },
-    );
-  }
+  if (!isWindowOpen(conversation)) throw windowClosed(conversation);
 }
 
 /**
@@ -1171,6 +1200,18 @@ async function deliver(
       assertNotReadOnly(owner);
     } catch (error) {
       error.send = { outcome: 'blocked', reason: 'standby' };
+      throw error;
+    }
+  }
+  // Anything but a template is a customer-service reply: only inside the 24-hour window, for
+  // every sender (staff and AI), whatever the number's payment status. Never reaches Meta.
+  if (operation !== 'template') {
+    const fresh = conversation?._id
+      ? await WhatsAppConversation.findById(conversation._id).select('lastInboundAt').lean()
+      : null;
+    if (!isWindowOpen(fresh)) {
+      const error = windowClosed(fresh);
+      error.send = { outcome: 'blocked', reason: 'window_closed' };
       throw error;
     }
   }

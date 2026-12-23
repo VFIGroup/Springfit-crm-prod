@@ -100,9 +100,12 @@ Found on 2026-12-22, when Auto-reply was switched on for every brand and every r
 - **Leading hypothesis (not proven): billing.** Those four WhatsApp accounts are paid for by a
   **line of credit from Kaleyra**, the Meta partner that ConvertWay works through. Meta doesn't
   document what subcode 2593181 means, and only Meta can confirm the cause.
-  - Amore (no payment method) passed the old send check, but that check only proved an incomplete
-    request was understood (code 100), not that a real message would be taken. Amore's account
-    health is BLOCKED (141006, no payment method), so it is no proof either way.
+  - **Amore sends (23 Dec).** A staff reply from the live CRM on Amore's number was accepted,
+    delivered and read. It used the same app, token and system user as Durfi, with no
+    `messaging_account_id`, inside an open window. Kaleyra has full access there too. Amore's
+    account has **no payment method and no credit line**, and its health is BLOCKED with 141006,
+    which Meta describes as blocking *business-initiated* conversations only. This strongly
+    supports, but doesn't prove, the credit-line hypothesis.
 - **What the tests showed (22 Dec, one approved test number, Durfi):**
   - A real reply inside an open 24-hour window was refused with 10 / 2593181, exactly like one
     sent with the window closed. So the window, the recipient and the text are ruled out.
@@ -299,12 +302,46 @@ Each number has a stored status (`WhatsAppNumberStatus`), kept against its profi
 | `unverified` | a new number, a profile change, or a Developer's reset | yes (Meta decides) | no |
 | `verified` | a real message accepted by Meta with the current profile | yes | only once a Developer allows it |
 | `refused` | a send refused for authorization (code 10 including 2593181, 190, 200–299, 131005) | no, until reset | no |
-| `blocked` | an account-level refusal (131042, 131031, 368, 133010), health BLOCKED, or the same reasons in a failure webhook | no, until reset or health clears its own block | no |
+| `blocked` | an account-level refusal (131031, 368, 133010), a customer-service reply refused for payment (141006, 131042), health BLOCKED for any reason other than payment alone, or the same reasons in a failure webhook | no, until reset or health clears its own block | no |
+
+**No payment method: business-initiated messages restricted.** Meta's pricing page says each number
+gets 1,000 free customer-service messages a month, and that without a payment method Meta still
+delivers them (inside the 24-hour window) and refuses the rest. Error 141006 says *"This will block
+business initiated conversations"*. So the payment errors (141006, 131042) don't block a number by
+themselves; they set a **restriction** (`restriction` on the number's status):
+
+- **Set by** a health check whose every BLOCKED part lists only payment errors, a template Meta
+  refused for payment, or a template whose delivery failed for payment.
+- **What it stops:** templates (the only business-initiated messages the CRM sends), before anything
+  reaches Meta (409 `WHATSAPP_BUSINESS_INITIATED_RESTRICTED`). The chat shows *"Templates
+  unavailable"* and staff can still reply inside the window.
+- **What it doesn't stop:** text, files, interactive messages and reactions inside the 24-hour
+  window. Outside it nothing free-form goes, for staff or the AI (checked again just before every
+  send, `WHATSAPP_WINDOW_CLOSED`).
+- **Nothing else is softened.** Any other blocking error next to 141006 (on the same part or
+  another), a BLOCKED part with no error, or an overall BLOCKED no part explains, blocks the number.
+  Authorization refusals, Conversation Routing, the brand switch, the independent lock and disabled
+  mode apply as before.
+- **The free allowance is never assumed.** If Meta refuses a customer-service reply for payment
+  (141006, 131042: the allowance may be used up, and it is shared with every app on the number),
+  the number is **blocked** (`send_payment_refused`, or `delivery_payment_refused` for a failure
+  webhook). There is one request and no retry, and the failed attempt stays on the chat. Only a
+  Developer's reset lets staff try again.
+- **AI replies stay off while restricted.** The gate says `business_initiated_restricted`,
+  activation is refused (409 `WHATSAPP_PAYMENT_RESTRICTED`), and a restriction appearing clears an
+  earlier activation.
+- **Cleared by** a health check that no longer says so (when health set it), a template Meta
+  accepts, or a Developer's reset (the next health check sets it again if Meta still says so).
+
+The Sending tab shows one of four states per number: **Service replies eligible** (verified),
+**Business-initiated messaging restricted**, **Fully blocked** (refused or blocked) and
+**Unverified**. A restricted number that hasn't sent yet shows as restricted, with *"replies allowed
+but not verified yet"*.
 
 - **Only real sends verify a number.** The health check (`GET <id>?fields=health_status`, on the
-  number and, for independent brands, its Messaging account) can only block one: AVAILABLE or
-  LIMITED never verifies. A block that came from health is lifted (back to unverified, not
-  verified) when health stops saying BLOCKED. It runs at start, every 30 minutes and on **Check
+  number and, for independent brands, its Messaging account) can only block or restrict one:
+  AVAILABLE or LIMITED never verifies. A block that came from health is lifted (back to
+  unverified, not verified) when health stops saying BLOCKED for a non-payment reason. It runs at start, every 30 minutes and on **Check
   health now**.
 - **A customer's or template's problem never changes the number.** Recipient errors (131026, 131047
   and similar), template errors (132xxx), rate limits, bad requests, timeouts and Meta's own
@@ -683,8 +720,20 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
   reactions, uploads or read receipts), disabled.
 - **Configuration:** a missing Messaging account, the denied duplicate number, a brand with two
   numbers, credentials per brand.
-- **Meta's answers:** 10 / 2593181, 131042, 131026, 190, a timeout, and the sanitised log line.
-- **Health:** BLOCKED with 141006; AVAILABLE never verifies.
+- **Meta's answers:** 10 / 2593181, 131042 and 368 on a reply, 131026, 190, a timeout, and the
+  sanitised log line.
+- **Health:** payment-only BLOCKED (141006) restricts and clears; any other BLOCKED blocks and
+  clears; mixed errors never soften; AVAILABLE never verifies.
+- **No payment method (Amore's case: legacy, shared token, account BLOCKED 141006, number
+  LIMITED):**
+  - a staff reply inside the window goes, with Amore's token and no Messaging account;
+  - templates are refused before Meta, and other brands are untouched;
+  - with a closed window nothing goes: no reply, no template, no AI reply;
+  - AI stays off (the gate, activation, and an earlier activation);
+  - 141006 with another blocking error blocks everything;
+  - a reply refused for payment blocks the number, with one request and no retry;
+  - a template refused for payment restricts templates only, and a reset clears it;
+  - a failed delivery for payment restricts on a template and blocks on a reply.
 - **Ticks:** in order, early ticks, failure after acceptance.
 - **Webhooks:** duplicates through two accounts, and an account of another brand.
 - **Conversation Routing:**
@@ -713,6 +762,16 @@ a reply it couldn't send counts as failed, and one dropped by the switch as bloc
 
 ## Changes
 
+- **2026-12-23**: **No payment method no longer blocks customer-service replies** (same branch, not
+  deployed).
+  - Before this, a health BLOCKED with 141006 blocked every send, including the free service
+    replies Amore's number delivers today.
+  - Payment errors now restrict templates only; replies inside the window go.
+  - Any other blocking error still blocks the number.
+  - A reply Meta refuses for payment blocks the number.
+  - Free-form sends check the window just before sending.
+  - AI stays off while restricted.
+  - The Sending tab shows four states, and chats say when templates are unavailable.
 - **2026-12-23**: **Sending profiles and sending status** (branch
   `feature/whatsapp-independent-messaging`, not deployed).
   - Per-brand modes: disabled, legacy, independent. Independent brands send `messaging_account_id`

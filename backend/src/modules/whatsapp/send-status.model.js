@@ -10,16 +10,25 @@ export const NUMBER_SEND_STATUSES = Object.freeze({
   VERIFIED: 'verified',
   // Meta refused a message for authorization (e.g. code 10 / 2593181). The cause isn't claimed.
   REFUSED: 'refused',
-  // Meta says the number or its account can't send (health BLOCKED, payment or account errors).
+  // Meta says the number or its account can't send (health BLOCKED for a reason other than a
+  // missing payment method, an account error, or a refused customer-service reply).
   BLOCKED: 'blocked',
 });
+
+/**
+ * Error codes that only say the WhatsApp account has no valid payment method. Meta then refuses
+ * business-initiated messages (templates) but still delivers customer-service replies inside the
+ * 24-hour window, within the number's free monthly allowance (Meta's pricing page).
+ */
+export const PAYMENT_ERROR_CODES = Object.freeze([141006, 131042]);
 
 /** What one failed Meta call said, without anything secret or personal (see diagnostics()). */
 const failureSchema = new mongoose.Schema(
   {
     at: Date,
     operation: { type: String, maxlength: 20 },
-    // authorization, account, recipient, template, rate_limit, request, network, meta_error, unknown
+    // authorization, account, payment, recipient, template, thread_control, rate_limit, request,
+    // network, meta_error, unknown
     kind: { type: String, maxlength: 20 },
     http: Number,
     code: Number,
@@ -50,12 +59,15 @@ const numberStatusSchema = new mongoose.Schema(
       default: NUMBER_SEND_STATUSES.UNVERIFIED,
     },
     statusAt: { type: Date, default: null },
-    // Why: profile_changed, send_accepted, send_refused, account_blocked, health_blocked, reset…
+    // Why: profile_changed, send_accepted, send_refused, account_blocked, health_blocked,
+    // send_payment_refused, delivery_payment_refused, reset…
     statusReason: { type: String, maxlength: 40, default: null },
     lastAcceptedAt: { type: Date, default: null },
     lastAcceptedOperation: { type: String, maxlength: 20, default: null },
     lastFailure: { type: failureSchema, default: null },
-    // Meta's health_status (read-only GET). AVAILABLE never verifies a number; BLOCKED blocks it.
+    // Meta's health_status (read-only GET). AVAILABLE never verifies a number. BLOCKED blocks it,
+    // except when every blocking error is a payment one: then only business-initiated messages are
+    // restricted (`blockScope`, and `restriction` below).
     health: {
       type: new mongoose.Schema(
         {
@@ -73,6 +85,8 @@ const numberStatusSchema = new mongoose.Schema(
             ],
             default: [],
           },
+          // What the answer blocks: 'all', 'business_initiated' (payment errors only) or null.
+          blockScope: { type: String, maxlength: 20, default: null },
           // The check itself failed (no answer, refused): what Meta said.
           problem: { type: String, maxlength: 300, default: null },
         },
@@ -89,6 +103,24 @@ const numberStatusSchema = new mongoose.Schema(
           activatedBy: { type: ObjectId, ref: 'User' },
           activatedByName: { type: String, maxlength: 120 },
           fingerprint: { type: String, maxlength: 64 },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    // Business-initiated messages (templates) are refused: the account has no valid payment method
+    // (PAYMENT_ERROR_CODES), seen in the health check, a refused template or a failed template
+    // delivery. Customer-service replies inside the 24-hour window still go. Cleared by a health
+    // check that no longer says so (when health set it), an accepted template, or a Developer's
+    // reset. While set, AI replies are not allowed.
+    restriction: {
+      type: new mongoose.Schema(
+        {
+          scope: { type: String, enum: ['business_initiated'], default: 'business_initiated' },
+          source: { type: String, enum: ['health', 'send', 'delivery'] },
+          codes: { type: [Number], default: [] },
+          since: Date,
+          seenAt: Date,
         },
         { _id: false },
       ),
