@@ -1525,6 +1525,29 @@ describe('WhatsApp sending profiles', () => {
     assert.equal(counted.count, 1);
   });
 
+  it('adds a standby copy from a customer who already has a normal lead to that lead, and leaves other normal leads alone', async () => {
+    const from = nextPhone();
+    const first = await receive(incoming({ from, number: DURFI, id: 'wamid.mixed.1' }));
+    assert.equal(first.outcome, 'created');
+    await settle(standby('messages', { from, id: 'wamid.mixed.2', at: new Date(Date.now() + 5000) }));
+    assert.equal(await Lead.countDocuments(), 1, 'no second lead for the same customer');
+    const item = await InboundLead.findOne({ externalId: 'wamid.mixed.2' }).lean();
+    assert.equal(String(item.lead), String(first.lead));
+    const chat = await WhatsAppConversation.findOne({ lead: first.lead }).lean();
+    assert.equal(chat.standby.source, 'standby', 'the chat is read-only once another app owns it');
+    assert.deepEqual(
+      (await WhatsAppMessage.find({ conversation: chat._id }).sort({ at: 1 }).lean()).map((m) => m.origin),
+      [null, 'standby'],
+    );
+
+    // Another customer writing normally at the same time: an ordinary lead and chat, not read-only.
+    const other = await receive(incoming({ from: nextPhone(), number: DURFI, id: 'wamid.mixed.3' }));
+    assert.equal(other.outcome, 'created');
+    const otherChat = await WhatsAppConversation.findOne({ lead: other.lead }).lean();
+    assert.equal(otherChat.standby ?? null, null);
+    assert.equal(await Lead.countDocuments(), 2);
+  });
+
   // ---- Standby copies of a brand not in WHATSAPP_STANDBY_LEADS (the default) ----
 
   it('keeps nothing of a standby copy for a brand without standby leads, but makes its existing chat read-only', async () => {
