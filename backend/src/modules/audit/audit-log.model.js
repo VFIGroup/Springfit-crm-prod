@@ -45,6 +45,14 @@ export const AUDIT_ACTIONS = Object.freeze({
 
   // WhatsApp → AI assistant → Sending: a brand's sending switch, AI activation, status reset
   WHATSAPP_SENDING_UPDATE: 'whatsapp.sending_update',
+  // WhatsApp → Campaigns: drafts, approvals, launches, pause/resume/cancel, exports, settings
+  WHATSAPP_CAMPAIGN_CREATE: 'whatsapp.campaign_create',
+  WHATSAPP_CAMPAIGN_UPDATE: 'whatsapp.campaign_update',
+  WHATSAPP_CAMPAIGN_APPROVAL: 'whatsapp.campaign_approval',
+  WHATSAPP_CAMPAIGN_LAUNCH: 'whatsapp.campaign_launch',
+  WHATSAPP_CAMPAIGN_CONTROL: 'whatsapp.campaign_control',
+  WHATSAPP_CAMPAIGN_EXPORT: 'whatsapp.campaign_export',
+  WHATSAPP_CAMPAIGN_SETTINGS: 'whatsapp.campaign_settings',
 
   // Account management
   CUSTOMER_CONTACT_REVEAL: 'customer.contact_reveal',

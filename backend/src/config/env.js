@@ -381,6 +381,13 @@ const envSchema = z
     // Brands whose standby copies (chats another app owns) are kept and become leads, comma-
     // separated (e.g. "durfi"). Empty: none; such copies only make the chat read-only.
     WHATSAPP_STANDBY_LEADS: optional(z.string().max(200)),
+    // ---- WhatsApp campaigns (broadcasts; docs/whatsapp-campaigns.md) ----
+    // off (default): campaigns can be drafted and approved, never sent. dry_run: everything runs
+    // except the call to Meta (nothing is sent or charged). live: sends for real.
+    WHATSAPP_CAMPAIGNS_MODE: z.enum(['off', 'dry_run', 'live']).default('off'),
+    // Tests and the local sandbox only: let live mode run on the mock template/audience sources.
+    // Refused in production.
+    WHATSAPP_CAMPAIGNS_ALLOW_MOCK_SOURCES: booleanString,
 
     // ---- AI assistant for WhatsApp (WhatsApp → AI assistant). Each provider is optional; the
     // models of a provider without a key can't be chosen. Keys never go in the database.
@@ -743,6 +750,10 @@ export const config = Object.freeze({
       deniedNumberIds: env.WHATSAPP_DENIED_NUMBER_IDS ?? '',
       accountIdOperations: env.WHATSAPP_ACCOUNT_ID_OPERATIONS ?? '',
       standbyLeads: env.WHATSAPP_STANDBY_LEADS ?? '',
+    },
+    campaigns: {
+      mode: env.WHATSAPP_CAMPAIGNS_MODE,
+      allowMockSources: env.NODE_ENV !== 'production' && env.WHATSAPP_CAMPAIGNS_ALLOW_MOCK_SOURCES,
     },
   },
 

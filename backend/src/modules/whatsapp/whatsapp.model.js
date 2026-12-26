@@ -211,6 +211,8 @@ const messageSchema = new mongoose.Schema(
     },
     // Who sent it from the CRM (outgoing).
     sentBy: { type: ObjectId, ref: 'User', default: null },
+    // Sent by a WhatsApp campaign (broadcast), not by a person or the AI.
+    campaign: { type: ObjectId, ref: 'WhatsAppCampaign', default: null },
     // When it was sent (WhatsApp's timestamp for incoming messages).
     at: { type: Date, required: true },
   },

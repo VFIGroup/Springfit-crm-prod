@@ -34,6 +34,7 @@
  * Anything not added (a username, a standby copy not kept, an unknown field, an event without
  * ids) is counted per day, number and reason (WhatsAppUnhandledEvent): never who or what.
  */
+import { applyCampaignStatuses } from '#modules/whatsapp/campaign/campaign.tracking.js';
 import { timingSafeEqual } from 'node:crypto';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
@@ -124,6 +125,8 @@ export async function recordWhatsAppWebhook(payload, log = logger) {
   let received = 0;
   let queued = 0;
   const statuses = [];
+  // The same statuses, per number, for campaign delivery tracking (after the chats' own ticks).
+  const campaignStatuses = [];
   if (!isObject(payload) || payload.object !== 'whatsapp_business_account') {
     log.info({ object: payload?.object }, 'WhatsApp webhook: not a WhatsApp Business Account event, ignored');
     return { received, queued, statuses: 0 };
@@ -182,6 +185,8 @@ export async function recordWhatsAppWebhook(payload, log = logger) {
         held += 1;
       } else {
         statuses.push(...list(value.statuses));
+        if (list(value.statuses).length)
+          campaignStatuses.push({ phoneNumberId, statuses: list(value.statuses) });
       }
       if (account === 'unknown') {
         log.warn({ accountId, phoneNumberId }, 'WhatsApp webhook from an account not in the configuration');
@@ -219,6 +224,12 @@ export async function recordWhatsAppWebhook(payload, log = logger) {
   }
 
   const applied = statuses.length > 0 ? await applyStatuses(statuses) : 0;
+  if (campaignStatuses.length > 0) {
+    // Never lets a campaign problem affect chats, leads or the webhook's answer.
+    await applyCampaignStatuses(campaignStatuses).catch((error) =>
+      log.error({ err: error }, 'WhatsApp campaign statuses not applied'),
+    );
+  }
   if (received > 0 || statuses.length > 0 || held > 0 || routing > 0) {
     log.info(
       { received, queued, statuses: statuses.length, applied, held, routing },

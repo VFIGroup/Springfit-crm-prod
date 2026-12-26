@@ -235,6 +235,8 @@ function toMessageDTO(message, quotes = new Map()) {
     rating: message.rating?.value ?? null,
     // 'standby': copied to the CRM while another app owned the chat; 'other_app': sent by that app.
     origin: message.origin ?? null,
+    // Sent by a WhatsApp campaign (its id).
+    campaign: message.campaign ? String(message.campaign) : null,
     at: message.at,
   };
 }
@@ -1313,6 +1315,49 @@ async function deliver(
   const quotes = replyTo ? new Map([[replyTo.waMessageId, toQuoteDTO(replyTo)]]) : new Map();
   const stored = early ? await WhatsAppMessage.findById(message._id).lean() : message.toObject();
   return toMessageDTO({ ...stored, sentBy: actor ? { _id: actor.id, name: actor.name } : null }, quotes);
+}
+
+/**
+ * Keeps a campaign's template on the customer's chat (campaign/campaign.sender.js). Unlike a staff
+ * send it doesn't move the chat up, count as a reply or touch the inbox or unread counts: a
+ * broadcast to thousands must not flood the inbox. The chat shows it in its place when opened,
+ * and its ticks arrive like any other message's (including ticks that came before this save).
+ */
+export async function recordCampaignMessage({
+  phoneNumberId,
+  brand,
+  phoneHash,
+  phoneEnc,
+  leadId = null,
+  waMessageId,
+  text,
+  template,
+  messagingAccountId = null,
+  campaignId,
+}) {
+  const chat = await upsertConversation({ phoneNumberId, brand, phoneHash, phoneEnc });
+  if (leadId && !chat.lead) await linkConversation(chat, leadId);
+  const message = await WhatsAppMessage.create({
+    conversation: chat._id,
+    waMessageId,
+    direction: 'out',
+    type: 'template',
+    contentEnc: encryptJson({ text }),
+    template,
+    status: MESSAGE_STATUSES.PENDING,
+    sentBy: null,
+    campaign: campaignId,
+    messagingAccountId,
+    at: new Date(Math.floor(Date.now() / 1000) * 1000),
+  });
+  await applyPendingStatuses(waMessageId);
+  return message;
+}
+
+/** Is this chat read-only (another app owns it under Conversation Routing)? */
+export async function chatIsReadOnly(phoneNumberId, phoneHash) {
+  const chat = await WhatsAppConversation.findOne({ phoneNumberId, phoneHash }).select('standby').lean();
+  return Boolean(readOnlyBlock(chat));
 }
 
 /**
