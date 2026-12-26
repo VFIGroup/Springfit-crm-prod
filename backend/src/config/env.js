@@ -6,6 +6,7 @@
  * Everywhere else in the app should import `config` from here and never
  * read `process.env` directly.
  */
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -304,6 +305,29 @@ const envSchema = z
     S3_BUCKET: optional(z.string()),
     AWS_REGION: z.string().default('ap-south-1'),
 
+    // ---- Automatic backups (docs/backups.md). Off while BACKUP_S3_BUCKET is empty. ----
+    // A private bucket used for nothing else. Access comes from the server's IAM role.
+    BACKUP_S3_BUCKET: optional(z.string().regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/)),
+    BACKUP_S3_REGION: optional(z.string()),
+    // Public half of the recovery key ("age1…"). The private half never goes on this server.
+    BACKUP_RECOVERY_KEY: optional(z.string().regex(/^age1[0-9a-z]{50,}$/, 'should start with age1')),
+    // File with the restore-test key: opens database backups only, never the settings backup.
+    BACKUP_TEST_KEY_FILE: optional(z.string()),
+    // How many of each to keep. The bucket's own rules delete old ones (deploy/aws/backup-bucket.yaml).
+    BACKUP_KEEP_DAILY: z.coerce.number().int().min(3).max(365).default(14),
+    BACKUP_KEEP_WEEKLY: z.coerce.number().int().min(0).max(104).default(8),
+    BACKUP_KEEP_MONTHLY: z.coerce.number().int().min(0).max(120).default(12),
+    // The newest few also stay on this server, for a quick restore.
+    BACKUP_KEEP_LOCAL: z.coerce.number().int().min(0).max(30).default(3),
+    BACKUP_DIR: optional(z.string()),
+    // Folder with mongodump and mongorestore, and the mongod used for restore tests (default: PATH).
+    BACKUP_TOOLS_DIR: optional(z.string()),
+    BACKUP_MONGOD: z.string().default('mongod'),
+    // Files and folders in the settings backup, comma separated (default: see backup.settings.js).
+    BACKUP_CONFIG_PATHS: optional(z.string()),
+    // Optional: an outside "did it run?" service opens an alarm when this address stays quiet.
+    BACKUP_PING_URL: optional(z.url({ protocol: /^https$/ })),
+
     // ---- Meta lead ads (Facebook / Instagram). See README "Lead sources: Meta lead ads". ----
     // App secret: checks that webhook calls really come from Meta.
     META_APP_SECRET: optional(z.string()),
@@ -594,6 +618,23 @@ const envSchema = z
       });
     }
 
+    if (env.BACKUP_S3_BUCKET) {
+      for (const key of ['BACKUP_RECOVERY_KEY', 'BACKUP_TEST_KEY_FILE']) {
+        if (!env[key])
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: `${key} is required with BACKUP_S3_BUCKET (npm run backup-keys)`,
+          });
+      }
+      if (env.BACKUP_S3_BUCKET === env.S3_BUCKET)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BACKUP_S3_BUCKET'],
+          message: 'Backups need their own bucket, not the uploads one',
+        });
+    }
+
     // SMTP is optional, even in production: accounts are managed by admins, so email only carries
     // account emails (welcome, forgot password, password changed). Without it they're skipped.
     if (env.NODE_ENV !== 'production') return;
@@ -776,6 +817,28 @@ export const config = Object.freeze({
       ? path.resolve(env.UPLOAD_DIR)
       : fileURLToPath(new URL('../../uploads', import.meta.url)),
     s3: { bucket: env.S3_BUCKET ?? null, region: env.AWS_REGION },
+  },
+
+  backup: {
+    enabled: Boolean(env.BACKUP_S3_BUCKET),
+    bucket: env.BACKUP_S3_BUCKET ?? null,
+    region: env.BACKUP_S3_REGION ?? env.AWS_REGION,
+    recoveryKey: env.BACKUP_RECOVERY_KEY ?? null,
+    testKeyFile: env.BACKUP_TEST_KEY_FILE ?? null,
+    keep: {
+      daily: env.BACKUP_KEEP_DAILY,
+      weekly: env.BACKUP_KEEP_WEEKLY,
+      monthly: env.BACKUP_KEEP_MONTHLY,
+      local: env.BACKUP_KEEP_LOCAL,
+    },
+    dir: path.resolve(env.BACKUP_DIR ?? path.join(homedir(), 'backups', 'auto')),
+    toolsDir: env.BACKUP_TOOLS_DIR ?? null,
+    mongod: env.BACKUP_MONGOD,
+    configPaths:
+      env.BACKUP_CONFIG_PATHS?.split(',')
+        .map((item) => item.trim())
+        .filter(Boolean) ?? null,
+    pingUrl: env.BACKUP_PING_URL ?? null,
   },
 
   email: {

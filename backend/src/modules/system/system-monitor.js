@@ -4,6 +4,7 @@
  *  - Google Ads can't be read;
  *  - leads from Meta/Google fail to save, or the queue stops moving;
  *  - Meta leads or IVR calls stop arriving in the middle of a working day (usually a broken webhook);
+ *  - a backup failed or didn't run, or the weekly restore test failed (docs/backups.md);
  *  - the database connection drops for over a minute;
  *  - the server stopped unexpectedly (reported when it comes back).
  *
@@ -15,6 +16,7 @@ import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { LEAD_SOURCES } from '#constants/leads.js';
 import { PERMISSIONS } from '#constants/permissions.js';
+import { backupProblems } from '#modules/backup/backup.health.js';
 import { GoogleAdsConnection } from '#modules/integration/google/google-ads.connection.model.js';
 import { INBOUND_LEAD_STATUSES, InboundLead } from '#modules/integration/inbound-lead.model.js';
 import {
@@ -161,6 +163,9 @@ async function currentProblems(now) {
     googleProblems(),
     queueProblems(now),
     quietProblems(now),
+    backupProblems(now).then((problems) =>
+      problems.map((problem) => ({ ...problem, link: frontendLinks.page('/developer/backups') })),
+    ),
   ]);
   const problems = [];
   for (const result of results) {

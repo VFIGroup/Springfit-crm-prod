@@ -126,6 +126,7 @@ export const queryKeys = {
   metaIntegration: ['integrations', 'meta'],
   emailIntegration: ['integrations', 'email'],
   shopifyIntegration: ['integrations', 'shopify'],
+  backups: ['backups'],
   authOptions: ['auth', 'options'],
   activity: ['activity'],
   activityCatalog: ['activity', 'catalog'],

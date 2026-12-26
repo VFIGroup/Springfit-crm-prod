@@ -1,0 +1,10 @@
+[Unit]
+Description=VFI CRM backup every night at 2:30 (India)
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 Asia/Kolkata
+# A night the server was off is made up for when it is back.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

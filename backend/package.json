@@ -31,6 +31,8 @@
     "meta": "node scripts/meta.js",
     "google": "node scripts/google.js",
     "shopify": "node scripts/shopify.js",
+    "backup": "node scripts/backup.js",
+    "backup-keys": "node scripts/backup-keys.js",
     "dealer-sheets": "node scripts/dealer-sheets.js",
     "dealer-locations": "node scripts/dealer-locations.js",
     "hotel-leads": "node scripts/hotel-leads.js"
@@ -39,6 +41,7 @@
     "@anthropic-ai/sdk": "^1.22.0",
     "@aws-sdk/client-s3": "^3.1189.0",
     "@aws-sdk/s3-request-presigner": "^3.1189.0",
+    "age-encryption": "^0.4.0",
     "bcrypt": "^6.0.0",
     "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",

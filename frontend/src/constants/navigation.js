@@ -213,6 +213,7 @@ export const NAV_SECTIONS = [
         count: { key: 'feedbackNew', style: 'pill', suffix: 'new', tone: 'sky' },
       },
       { label: 'Integrations', path: '/developer/integrations', icon: BoltIcon, permissions: ['integration.manage'] },
+      { label: 'Backups', path: '/developer/backups', icon: ShieldCheckIcon, permissions: ['integration.manage'] },
       {
         label: 'Help content',
         path: '/developer/help-content',

@@ -1,0 +1,27 @@
+# Weekly restore test of the newest CRM backup (docs/backups.md). Installed by deploy/backup/install.sh.
+[Unit]
+Description=VFI CRM backup restore test
+Wants=network-online.target
+After=network-online.target vfi-backup.service
+# At most two tries.
+StartLimitIntervalSec=4h
+StartLimitBurst=2
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/srv/vfi-crm/backend
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node scripts/backup.js restore-test
+Restart=on-failure
+RestartSec=20min
+TimeoutStartSec=2h
+# Behind the CRM for processor and disk, and stopped before it could squeeze the CRM out of memory.
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=900M
+OOMScoreAdjust=700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full

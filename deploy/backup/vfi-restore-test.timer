@@ -1,0 +1,10 @@
+[Unit]
+Description=VFI CRM backup restore test every Sunday at 3:30 (India)
+
+[Timer]
+OnCalendar=Sun *-*-* 03:30:00 Asia/Kolkata
+# Missed while the server was off: done when it is back.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

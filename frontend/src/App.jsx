@@ -25,6 +25,7 @@ import { DistributionStudioPage } from './pages/distribution/DistributionStudioP
 import { IvrDeskPage } from './pages/ivr/IvrDeskPage'
 import { WhatsAppAiPage } from './pages/whatsapp/WhatsAppAiPage'
 import { FreshStartPage } from './pages/developer/FreshStartPage'
+import { BackupsPage } from './pages/developer/BackupsPage'
 import { FeedbackInboxPage } from './pages/developer/FeedbackInboxPage'
 import { HelpContentPage } from './pages/developer/HelpContentPage'
 import { EmailsPage } from './pages/developer/EmailsPage'
@@ -178,6 +179,7 @@ function App() {
         <Route path="/developer/emails/welcome" element={<RequirePermission anyOf={[P.WELCOME_SEND]}><EmailsPage tab="welcome" /></RequirePermission>} />
         <Route path="/developer/welcome-email" element={<Navigate to="/developer/emails/welcome" replace />} />
         <Route path="/developer/feedback" element={<RequirePermission anyOf={[P.FEEDBACK_MANAGE]}><FeedbackInboxPage /></RequirePermission>} />
+        <Route path="/developer/backups" element={<RequirePermission anyOf={[P.INTEGRATION_MANAGE]}><BackupsPage /></RequirePermission>} />
         <Route path="/developer/integrations" element={<RequirePermission anyOf={[P.INTEGRATION_MANAGE]}><IntegrationsPage /></RequirePermission>} />
         {/* The old address (bookmarks, Shopify installs) goes to the new one, query kept. */}
         <Route path="/admin/integrations" element={<Navigate to={{ pathname: '/developer/integrations', search: window.location.search }} replace />} />

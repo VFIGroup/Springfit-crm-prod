@@ -1,0 +1,27 @@
+# Nightly backup of the CRM (docs/backups.md). Installed by deploy/backup/install.sh.
+[Unit]
+Description=VFI CRM backup to S3
+Wants=network-online.target
+After=network-online.target
+# At most three tries in a night.
+StartLimitIntervalSec=4h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/srv/vfi-crm/backend
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node scripts/backup.js run
+Restart=on-failure
+RestartSec=20min
+TimeoutStartSec=2h
+# Behind the CRM for processor and disk, and stopped before it could squeeze the CRM out of memory.
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=700M
+OOMScoreAdjust=700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full

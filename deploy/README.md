@@ -17,6 +17,8 @@ MongoDB Atlas (allow the server's Elastic IP in Atlas → Network Access)
 | `deploy.sh`                | Pull from GitHub, install, build, restart. Run for every update.     |
 | `nginx/vfi-crm.conf`       | Nginx site: frontend + `/api` proxy                                  |
 | `../backend/ecosystem.config.cjs` | PM2 process settings                                          |
+| `backup/install.sh`        | Turns on the nightly backups ([docs/backups.md](../docs/backups.md)) |
+| `aws/backup-bucket.yaml`   | The private S3 bucket they go to (CloudFormation)                    |
 
 ## First-time setup
 
@@ -85,4 +87,6 @@ Switching to the real domain: follow the steps above with the new name, change t
 | Restart the API  | `pm2 restart vfi-crm-api --update-env`         |
 | Nginx logs       | `sudo tail -f /var/log/nginx/error.log`        |
 | Roll back        | `git -C /srv/vfi-crm log --oneline -10`, then `bash /srv/vfi-crm/deploy/deploy.sh <commit>` |
+| Backup status    | `cd /srv/vfi-crm/backend && npm run backup -- status` |
+| Server lost      | [docs/disaster-recovery.md](../docs/disaster-recovery.md) |
 | Locked out admin | `cd /srv/vfi-crm/backend && npm run reset-password -- --email …` |
