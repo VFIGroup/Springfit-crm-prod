@@ -344,3 +344,29 @@ export function useRateAiMessage(leadId) {
     onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.whatsappChat(leadId) }),
   })
 }
+
+// ---- WhatsApp → Templates (people who run WhatsApp) ----
+
+const templateLibraryKey = ['whatsapp-template-library']
+
+/**
+ * Every brand's template sync state, and the chosen brand's templates with the filters applied.
+ * The server reads Meta every 15 minutes; this re-reads the server every minute while open.
+ */
+export function useTemplateLibrary(filters) {
+  return useQuery({
+    queryKey: [...templateLibraryKey, filters],
+    queryFn: ({ signal }) => api.get('/whatsapp/templates/library', { query: filters, signal }).then((res) => res.data),
+    placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
+  })
+}
+
+/** "Refresh now": the server reads the brand's templates from Meta again (read-only). */
+export function useRefreshTemplates() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (brand) => api.post('/whatsapp/templates/library/refresh', { brand }).then((res) => res.data.result),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: templateLibraryKey }),
+  })
+}

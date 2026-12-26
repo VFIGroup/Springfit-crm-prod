@@ -1563,6 +1563,22 @@ async function templateSourceFor(phoneNumberId) {
   return accountId ? { accountId, credentials: graph.credentialsFor(phoneNumberId) } : { accountId: null };
 }
 
+/**
+ * Where a brand's templates are read from, for the template library: the same account and
+ * credentials as the chat's "Send a template" (its outbound number's source), so both always agree.
+ * Null when the brand has no number or its sending is disabled.
+ */
+export async function templateSourceForBrand(brand) {
+  const phoneNumberId = numberForBrand(brand);
+  if (!phoneNumberId) return null;
+  return templateSourceFor(phoneNumberId);
+}
+
+/** Forget one account's cached template list (the library just read it again). */
+export function forgetTemplates(accountId) {
+  templateCache.delete(String(accountId));
+}
+
 /** "Hi {{1}}, your {{2}}" -> ['1', '2']; "Hi {{name}}" -> ['name']. In order, once each. */
 const placeholders = (text) => [
   ...new Set([...String(text ?? '').matchAll(/\{\{\s*([\w]+)\s*\}\}/g)].map((m) => m[1])),
@@ -1604,6 +1620,9 @@ function toTemplateDTO(template) {
     params: { header: placeholders(header?.text), body: placeholders(body.text) },
   };
 }
+
+/** Can the chat's "Send a template" send this Meta template (once it is approved)? */
+export const crmCanSend = (template) => Boolean(toTemplateDTO(template));
 
 /** Approved templates a number can send (its account's; cached for a few minutes). */
 async function templatesForNumber(phoneNumberId, { fresh = false } = {}) {

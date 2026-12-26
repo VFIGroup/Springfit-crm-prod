@@ -107,6 +107,8 @@ export const DEFAULT_ROLES = Object.freeze([
       P.VISIT_FIELD,
       P.VISIT_VIEW,
       P.VISIT_MANAGE,
+      // WhatsApp → Templates (and later broadcasts and automated messages).
+      P.WHATSAPP_MANAGE,
       ...ACCOUNT_MANAGEMENT,
     ],
   },

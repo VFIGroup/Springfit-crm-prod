@@ -27,6 +27,7 @@ import {
   SunriseIcon,
   UsersIcon,
   ListIcon,
+  NoteIcon,
 } from '../components/icons'
 
 /**
@@ -117,6 +118,13 @@ export const NAV_SECTIONS = [
         feature: 'whatsapp',
         end: true,
         count: { key: 'whatsappUnread', style: 'pill', suffix: 'unread', tone: 'mint' },
+      },
+      {
+        label: 'Templates',
+        path: '/whatsapp/templates',
+        icon: NoteIcon,
+        permissions: ['whatsapp.manage'],
+        feature: 'whatsapp',
       },
     ],
   },

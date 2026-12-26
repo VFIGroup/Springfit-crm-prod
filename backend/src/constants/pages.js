@@ -43,6 +43,7 @@ export const CRM_PAGES = Object.freeze([
     ],
   },
   { label: 'Products', path: '/products', permissions: ['customer.manage', 'service.manage'] },
+  { label: 'Templates', path: '/whatsapp/templates', permissions: ['whatsapp.manage'] },
   { label: 'AI assistant', path: '/whatsapp/ai', permissions: ['ai.manage'] },
   { label: 'Fresh start', path: '/developer/fresh-start', permissions: ['lead.fresh_start'] },
   { label: 'Emails', path: '/developer/emails', permissions: ['welcome.send'] },

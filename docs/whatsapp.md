@@ -7,7 +7,8 @@ Built in stages:
 
 1. **Chats become leads, and the shared inbox** (this stage, live).
 2. Auto-reply bot for each brand (welcome message and a few questions).
-3. Templates for follow-ups, broadcasts and opt-out.
+3. Templates: first the read-only library (WhatsApp → Templates, built 2026-12-26, not deployed),
+   then follow-ups, broadcasts and opt-out.
 4. Moving each brand's number off Convertway, one at a time.
 
 ## Who uses it
@@ -16,9 +17,9 @@ Built in stages:
   with `lead.view` and reply with `lead.update`. No new permission is needed.
 - **Managers** see their team's or region's chats in the inbox. Looking at a chat doesn't mark it
   read for the owner.
-- **People who run WhatsApp** (`whatsapp.manage`, Super Admin by default; give it to others in
-  Roles) get a **WhatsApp** section in the sidebar: Chats now, automated messages and broadcasts
-  later. Everyone else has a single **WhatsApp** menu item for their chats.
+- **People who run WhatsApp** (`whatsapp.manage`: Super Admin and Developer, and Admin by default on
+  a new database; an existing Admin role needs it ticked in Roles) get a **WhatsApp** section in the
+  sidebar: Chats and Templates now, automated messages and broadcasts later. Everyone else has a single **WhatsApp** menu item for their chats.
 - **Super Admin** sets it up in the server `.env` (below).
 
 ## How a chat becomes a lead
@@ -456,6 +457,50 @@ number, name, id or text.
   minutes) is applied when the message is saved.
 - A tick from an account that belongs to another brand is never applied.
 
+## Templates (WhatsApp → Templates)
+
+A read-only library of each brand's message templates, read from the brand's own WhatsApp account.
+Nothing is created, edited, submitted, moved or deleted at Meta from here.
+
+- **Who:** `whatsapp.manage` only (page, menu item and API). Staff who send templates from a chat
+  keep the chat's **Send a template** exactly as before (`lead.update`); it still reads approved
+  templates from Meta itself and doesn't depend on the library.
+- **Which account:** the same one the chat's "Send a template" uses (`templateSourceFor`): an
+  independent brand's template account with its own credentials, a legacy brand's configured
+  account or the old lookup over `WHATSAPP_WABA_ID`. A brand with sending off (or no number) is not
+  read and shows an info note.
+- **Brand isolation:** a brand's templates are stored and listed under its current account only.
+  An account that is another brand's template account is never read for this one
+  (`shared_account`). When a brand's account changes, its old rows are removed at the next good
+  read, and so are rows that Meta no longer returns.
+- **Reading (polling):** every 15 minutes, one brand after another, starting a minute after the
+  server starts (not in tests, not when WhatsApp is off). **Refresh now** reads one brand again,
+  unless a read finished in the last 10 seconds; two reads of a brand never run at once. One read
+  is one `GET /<account>/message_templates` per page of 100 (fields: id, name, language, status,
+  category, components, quality_score, rejected_reason, parameter_format), following Meta's `after`
+  cursor. No retries.
+- **All or nothing:** a page without a template list, a template without an id, a next page
+  without a cursor, a repeated page, more than 100 pages, or any failed page fails the whole read
+  (*"Meta's template list came back incomplete …, so nothing was changed"*). Only a whole list
+  can remove templates, and a template Meta still lists is never removed.
+- **A failed read keeps the last good list** and shows *"The last read failed …"* with the reason.
+  Only Meta's own refusals say "Meta error <code>"; setting problems are shown as they are. No
+  token, URL or raw payload is stored or shown.
+- **Statuses:** Approved; Pending (also In appeal); Rejected (with Meta's reason); Paused; Disabled
+  (also Limit exceeded, Archived, Pending deletion, Deleted). **Categories:** Marketing, Utility,
+  Authentication. **Quality:** High, Medium, Low, not rated yet.
+- **Filters:** search (name or text), status, category, quality and *Usable in chats* (approved
+  and fillable by the chat's sender: no media header, no dynamic link, no special button), all
+  kept in the address.
+- **Preview:** a WhatsApp-style bubble on the chat wall with the header (text, or a placeholder for
+  an image, video or document), *bold*, _italic_ and ~strike~, the variables as chips or as
+  Meta's sample values, the footer and the buttons; then the details, a table of every variable
+  (positional or named, with Meta's sample) and the buttons. Media files themselves are not
+  downloaded or stored. On a phone the preview opens in a dialog.
+- **Production note:** the existing Admin role does not get `whatsapp.manage` automatically
+  (default roles are only filled on a new database); tick it in Roles after deploy if Admins should
+  see the page.
+
 ## AI assistant (WhatsApp → AI assistant)
 
 An AI (Claude or OpenAI, chosen in the settings) that chats with customers on WhatsApp. It is set up
@@ -563,6 +608,8 @@ to the first enabled one.
 | Photos, voice notes and documents (up to 25 MB; bigger ones stay at WhatsApp and show "too big") | file storage, `whatsapp/<year>/<month>/…` |
 | Each number's sending status, the AI's permission and routing signs; each brand's switch and independent lock | `whatsappnumberstatuses`, `whatsappbrandsendings` |
 | Counts of events not added (per day, number id, reason; no customer data; 90 days) | `whatsappunhandledevents` |
+| Each brand's templates as Meta returns them (account, Meta ID, name, language, category, status, quality, rejected reason, header, body, footer, buttons, variables with Meta's samples, first seen, last read); no customer data | `whatsapptemplates` |
+| Each brand's last template read: account, last try, last good read, last error (code and words), count | `whatsapptemplatesyncs` |
 | A username's message waiting for support (encrypted) | `inboundleads` (failed, `USERNAME_ONLY`) |
 
 Customers type anything into a chat, including phone numbers and addresses, so message text is
@@ -644,6 +691,10 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - `GET  /whatsapp/templates?leadId=`: approved templates the CRM can send to that lead, from its brand's
   WhatsApp account (cached 5 min; `&fresh=true`).
 - `POST /whatsapp/leads/:leadId/templates` `{ name, language, params: { header, body } }`.
+- `GET  /whatsapp/templates/library?brand=&status=&category=&quality=&sendable=&q=`
+  (`whatsapp.manage`): every brand's read state and counts, plus the chosen brand's templates.
+- `POST /whatsapp/templates/library/refresh` `{ brand }` (`whatsapp.manage`): read one brand again
+  now; `{ result: { ok, count } | { ok: false, code } | { skipped: true } }`.
 - `GET  /whatsapp/messages/:messageId/media`: a short-lived link to a message's file.
 - `POST /whatsapp/leads/:leadId/ai/suggest`: an AI suggestion for the chat (`lead.update`).
 - `POST /whatsapp/leads/:leadId/ai/take-over`: take the chat over from the AI (`lead.update`);
@@ -697,6 +748,9 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 - `backend/src/modules/whatsapp/send-status.js` and `send-status.model.js`: the numbers' status,
   the gate for every send, health checks, the switch, the AI's permission and the reports.
 - `backend/scripts/whatsapp-sending-profiles.js`: prints the profiles (configuration only).
+- `backend/src/modules/whatsapp/template-library.js` and `template.model.js`: the template library,
+  its reads from Meta (polling and Refresh now) and the list.
+- `frontend/src/pages/whatsapp/WhatsAppTemplatesPage.jsx`: WhatsApp → Templates.
 - `frontend/src/pages/whatsapp/WhatsAppSendingTab.jsx`: WhatsApp → AI assistant → Sending.
 - `frontend/src/api/whatsapp.js`: queries and mutations. The notification stream's `whatsapp`
   events refresh them.
@@ -760,7 +814,25 @@ All under `/api/v1`. Chats are reached through their lead, and lead scope applie
 conflicts and fingerprints. In `whatsapp-ai.test.js`, Auto-reply needs a verified, allowed number;
 a reply it couldn't send counts as failed, and one dropped by the switch as blocked.
 
+`backend/tests/whatsapp-templates.test.js` fakes Meta's template list and covers: access
+(`whatsapp.manage` only), what is stored from a read (statuses, quality, media, buttons, positional
+and named variables), the filters, brand isolation and clean-up after an account change, templates
+Meta no longer returns, a failed read keeping the last list, paging by cursor (250 templates over
+three pages), incomplete answers that remove nothing (no list, no id, no cursor, a repeated page, a
+failed later page, too many pages), a brand with sending off, the Refresh
+now gap, one read per brand at a time, and the poll order.
+
 ## Changes
+
+- **2026-12-26**: **WhatsApp → Templates, stage 1** (branch `feature/whatsapp-templates`, not
+  deployed).
+  - A read-only library of each brand's templates, read every 15 minutes and on **Refresh now**,
+    with search, status, category and quality filters, quality dots and a WhatsApp-style preview
+    (media placeholders, buttons, variables and Meta's samples).
+  - Strict brand isolation: only the brand's own template account is read and listed.
+  - Reads are all or nothing: pages follow Meta's cursor, and an incomplete answer removes nothing.
+  - `whatsapp.manage` only; Admin gets it by default on a new database. The chat's "Send a
+    template" is unchanged.
 
 - **2026-12-23**: **No payment method no longer blocks customer-service replies** (same branch, not
   deployed).

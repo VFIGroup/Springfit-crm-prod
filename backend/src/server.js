@@ -2,6 +2,7 @@
  * Entry point: connects to MongoDB, starts the HTTP server, and shuts down cleanly.
  */
 import { startSendStatus, stopSendStatus } from '#modules/whatsapp/send-status.js';
+import { startTemplateSync, stopTemplateSync } from '#modules/whatsapp/template-library.js';
 import { connectDatabase, disconnectDatabase } from '#config/database.js';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
@@ -74,6 +75,8 @@ async function start() {
   startInboundLeadWorker();
   startWhatsAppAi();
   startSendStatus();
+  // WhatsApp → Templates: reads each brand's templates from Meta every 15 minutes (read-only).
+  startTemplateSync();
   // Reads Google Ads lead form submissions every few minutes (once connected).
   if (startGoogleAdsReader()) {
     const { customerIds, pollIntervalMs } = config.google.ads;
@@ -159,6 +162,7 @@ async function start() {
         await stopInboundLeadWorker();
         stopWhatsAppAi();
         stopSendStatus();
+        stopTemplateSync();
         stopShopifySync();
         await stopShopifyWorker();
         await stopped;
