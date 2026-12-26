@@ -30,6 +30,18 @@ export const PERMISSIONS = Object.freeze({
   // WhatsApp templates: write, submit to Meta, edit and delete them, and map their blanks.
   WHATSAPP_TEMPLATES: 'whatsapp.templates',
 
+  // WhatsApp → Audience & Segments (contacts, segments, tags, imports, consent and suppression).
+  // Contacts follow the role's scope like leads (modules/audience/audience.access.js).
+  AUDIENCE_VIEW: 'audience.view',
+  AUDIENCE_SEGMENT_CREATE: 'audience.segment.create',
+  AUDIENCE_SEGMENT_EDIT: 'audience.segment.edit',
+  AUDIENCE_SEGMENT_ARCHIVE: 'audience.segment.archive',
+  AUDIENCE_IMPORT: 'audience.import',
+  AUDIENCE_EXPORT: 'audience.export',
+  AUDIENCE_TAG_MANAGE: 'audience.tag.manage',
+  AUDIENCE_SUPPRESSION_MANAGE: 'audience.suppression.manage',
+  AUDIENCE_CONTACT_REVEAL: 'audience.contact.reveal',
+
   // Field visits to dealers (limited by scope)
   VISIT_FIELD: 'visit.field',
   VISIT_VIEW: 'visit.view',
@@ -151,6 +163,41 @@ export const PERMISSION_GROUPS = Object.freeze([
           'Write WhatsApp templates and send them to Meta for review; edit, duplicate and delete ' +
           'them; choose which CRM field fills each blank. (Sending an approved template from a ' +
           'chat follows lead access.)',
+      },
+    ],
+  },
+  {
+    group: 'WhatsApp audience',
+    permissions: [
+      {
+        key: PERMISSIONS.AUDIENCE_VIEW,
+        description:
+          'See WhatsApp → Audience: contacts (phones masked), segments, tags, imports and the suppression list, within their scope',
+      },
+      { key: PERMISSIONS.AUDIENCE_SEGMENT_CREATE, description: 'Create and duplicate segments' },
+      {
+        key: PERMISSIONS.AUDIENCE_SEGMENT_EDIT,
+        description: 'Edit segments: name, conditions, and who is in a static segment',
+      },
+      { key: PERMISSIONS.AUDIENCE_SEGMENT_ARCHIVE, description: 'Archive and restore segments' },
+      {
+        key: PERMISSIONS.AUDIENCE_IMPORT,
+        description:
+          'Import marketing contacts from CSV or Excel (never marked as opted in, never made into leads)',
+      },
+      { key: PERMISSIONS.AUDIENCE_EXPORT, description: 'Export audience contacts (every export is logged)' },
+      {
+        key: PERMISSIONS.AUDIENCE_TAG_MANAGE,
+        description: 'Create, rename and archive tags, and tag contacts (one at a time or in bulk)',
+      },
+      {
+        key: PERMISSIONS.AUDIENCE_SUPPRESSION_MANAGE,
+        description:
+          'Record WhatsApp consent (opt-in with evidence, opt-out) and manage the do-not-contact list (logged)',
+      },
+      {
+        key: PERMISSIONS.AUDIENCE_CONTACT_REVEAL,
+        description: 'Reveal one audience contact’s phone number at a time (logged, shares the daily limit)',
       },
     ],
   },

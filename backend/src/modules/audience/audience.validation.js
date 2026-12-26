@@ -1,0 +1,310 @@
+/**
+ * Request schemas for /whatsapp/audience. Condition trees are only shape-checked here (an object
+ * with a bounded size); segment.compiler.js checks every field, operator and value.
+ */
+import { z } from 'zod';
+import { LEAD_BRAND_KEYS } from '#constants/leads.js';
+import { objectId, paginationQuery } from '#utils/validation.js';
+import {
+  AUDIENCE_LIMITS as LIMITS,
+  CONSENT_SOURCE_KEYS,
+  CONSENT_STATUS_KEYS,
+  CONTACT_ORIGIN_KEYS,
+  CONTACT_SORTS,
+  SEGMENT_TYPES,
+  SUPPRESSION_REASON_KEYS,
+  TAG_COLORS,
+} from './audience.constants.js';
+import { IMPORT_COUNTRIES, IMPORT_FIELDS } from './import.service.js';
+
+const brand = z.enum(LEAD_BRAND_KEYS);
+const id = (label) => objectId(label);
+const ids = (label, max = LIMITS.bulkIds) => z.array(objectId(label)).min(1).max(max);
+const text = (max) => z.string().trim().max(max);
+const name = (label, max) => z.string().trim().min(1, `${label} is required`).max(max);
+
+// A condition tree: any JSON object, but small (the compiler does the real checking).
+const conditions = z
+  .any()
+  .refine(
+    (value) => value && typeof value === 'object' && !Array.isArray(value),
+    'Conditions must be a group',
+  )
+  .refine((value) => JSON.stringify(value).length <= 20_000, 'These conditions are too large');
+
+const params = z.object({ id: id('Id') });
+const pageQuery = {
+  page: paginationQuery.page,
+  limit: z.coerce.number().int().min(1).max(LIMITS.pageSize).default(25),
+};
+
+/** The contacts list's filters (also the "everyone matching" target of bulk actions). */
+const contactFilters = z.object({
+  brand: brand.optional(),
+  q: text(80).optional(),
+  consent: z.enum(CONSENT_STATUS_KEYS).optional(),
+  tag: id('Tag').optional(),
+  origin: z.enum(CONTACT_ORIGIN_KEYS).optional(),
+  segment: id('Segment').optional(),
+  eligibility: z.enum(['eligible', 'reachable', 'not_eligible']).optional(),
+  suppressed: z.enum(['yes']).optional(),
+});
+
+const sortQuery = {
+  sort: z.enum(Object.keys(CONTACT_SORTS)).default('lastInteraction'),
+  dir: z.enum(['asc', 'desc']).default('desc'),
+};
+
+export const schemas = {
+  config: { query: z.object({ brand: brand.optional() }) },
+  overview: { query: z.object({ brand: brand.optional() }) },
+  contacts: { query: contactFilters.extend({ ...pageQuery, ...sortQuery }) },
+  contact: { params },
+  exportContacts: {
+    body: z
+      .object({
+        filters: contactFilters.default({}),
+        reason: name('A reason', 300),
+      })
+      .strict(),
+  },
+  tagContacts: {
+    body: z
+      .object({
+        brand,
+        contactIds: ids('Contact').optional(),
+        filter: contactFilters.optional(),
+        add: z.array(id('Tag')).max(10).default([]),
+        remove: z.array(id('Tag')).max(10).default([]),
+      })
+      .strict()
+      .refine((body) => Boolean(body.contactIds) !== Boolean(body.filter), 'Pick contacts, or use the filter')
+      .refine((body) => body.add.length + body.remove.length > 0, 'Pick a tag to add or remove'),
+  },
+  consent: {
+    body: z
+      .object({
+        contactIds: ids('Contact'),
+        status: z.enum(CONSENT_STATUS_KEYS),
+        source: z.enum(CONSENT_SOURCE_KEYS),
+        purpose: text(120).optional(),
+        evidence: text(LIMITS.evidence).optional(),
+        confirmResubscribe: z.boolean().default(false),
+      })
+      .strict(),
+  },
+  suppress: {
+    body: z
+      .object({
+        contactIds: ids('Contact').optional(),
+        brand: z.union([brand, z.literal('all')]).optional(),
+        phones: z.array(z.string().max(40)).min(1).max(LIMITS.suppressionPaste).optional(),
+        defaultCountry: z.enum(IMPORT_COUNTRIES.map((country) => country.key)).default('IN'),
+        reason: z.enum(SUPPRESSION_REASON_KEYS),
+        note: text(300).optional(),
+      })
+      .strict()
+      .refine(
+        (body) => (body.contactIds ? !body.phones : Boolean(body.phones && body.brand)),
+        'Pick contacts, or paste numbers and choose the brand',
+      ),
+  },
+  lift: { body: z.object({ contactIds: ids('Contact'), note: name('A note', 300) }).strict() },
+  suppressionList: {
+    query: z.object({
+      brand: brand.optional(),
+      q: text(80).optional(),
+      kind: z.enum(['suppressed', 'opted_out', 'all']).default('all'),
+      ...pageQuery,
+    }),
+  },
+
+  segments: {
+    query: z.object({
+      brand: brand.optional(),
+      status: z.enum(['active', 'archived']).default('active'),
+      type: z.enum(Object.values(SEGMENT_TYPES)).optional(),
+      q: text(80).optional(),
+      sort: z.enum(['updated', 'name', 'contacts']).default('updated'),
+      ...pageQuery,
+    }),
+  },
+  segment: { params },
+  createSegment: {
+    body: z
+      .object({
+        brand,
+        name: name('A name', LIMITS.name),
+        description: text(LIMITS.description).optional(),
+        type: z.enum(Object.values(SEGMENT_TYPES)),
+        conditions: conditions.optional(),
+        // Static only: the first members.
+        contactIds: ids('Contact').optional(),
+        filter: contactFilters.optional(),
+      })
+      .strict()
+      .refine(
+        (body) => body.type === SEGMENT_TYPES.STATIC || body.conditions,
+        'A dynamic segment needs conditions',
+      )
+      .refine((body) => body.type === SEGMENT_TYPES.STATIC || (!body.contactIds && !body.filter), {
+        message: 'A dynamic segment has conditions, not picked contacts',
+      }),
+  },
+  updateSegment: {
+    params,
+    body: z
+      .object({
+        name: name('A name', LIMITS.name).optional(),
+        description: text(LIMITS.description).optional(),
+        conditions: conditions.optional(),
+      })
+      .strict()
+      .refine((body) => Object.keys(body).length > 0, 'Nothing to change'),
+  },
+  previewSegment: {
+    body: z
+      .object({
+        brand,
+        type: z.enum(Object.values(SEGMENT_TYPES)).default(SEGMENT_TYPES.DYNAMIC),
+        conditions: conditions.optional(),
+        segmentId: id('Segment').optional(),
+        page: z.coerce.number().int().min(1).max(1000).default(1),
+        limit: z.coerce.number().int().min(1).max(50).default(10),
+        ...sortQuery,
+      })
+      .strict(),
+  },
+  members: {
+    params,
+    body: z
+      .object({
+        action: z.enum(['add', 'remove']),
+        contactIds: ids('Contact').optional(),
+        filter: contactFilters.optional(),
+        conditions: conditions.optional(),
+      })
+      .strict()
+      .refine(
+        (body) => [body.contactIds, body.filter, body.conditions].filter(Boolean).length === 1,
+        'Pick contacts, use the filter, or give conditions',
+      ),
+  },
+
+  tags: {
+    query: z.object({
+      brand: brand.optional(),
+      status: z.enum(['active', 'archived', 'all']).default('active'),
+      q: text(40).optional(),
+    }),
+  },
+  createTag: {
+    body: z
+      .object({
+        brand,
+        name: name('A name', 40),
+        color: z.enum(TAG_COLORS).default('lavender'),
+        description: text(200).optional(),
+      })
+      .strict(),
+  },
+  updateTag: {
+    params,
+    body: z
+      .object({
+        name: name('A name', 40).optional(),
+        color: z.enum(TAG_COLORS).optional(),
+        description: text(200).optional(),
+        archived: z.boolean().optional(),
+      })
+      .strict()
+      .refine((body) => Object.keys(body).length > 0, 'Nothing to change'),
+  },
+
+  imports: { query: z.object({ brand: brand.optional(), ...pageQuery }) },
+  importId: { params },
+  createImport: {
+    body: z
+      .object({
+        brand,
+        fileName: name('The file name', 200),
+        totalRows: z.number().int().min(1).max(LIMITS.importRows),
+        defaultCountry: z.enum(IMPORT_COUNTRIES.map((country) => country.key)).default('IN'),
+        fields: z
+          .array(z.enum(IMPORT_FIELDS.map((field) => field.key)))
+          .max(IMPORT_FIELDS.length)
+          .default([]),
+        options: z
+          .object({
+            tags: z.array(id('Tag')).max(10).default([]),
+            segment: id('Segment').optional(),
+            consent: z.enum(['none', 'opt_out']).default('none'),
+          })
+          .strict()
+          .default({ tags: [], consent: 'none' }),
+      })
+      .strict(),
+  },
+  importRows: {
+    params,
+    body: z
+      .object({
+        rows: z
+          .array(
+            z
+              .object({
+                rowNumber: z.number().int().min(1).max(1_000_000),
+                phone: z.union([z.string().max(60), z.number()]).optional(),
+                name: z.string().max(500).optional(),
+                city: z.string().max(500).optional(),
+                state: z.string().max(500).optional(),
+                tags: z.string().max(500).optional(),
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(LIMITS.importChunk),
+      })
+      .strict(),
+  },
+
+  campaignSegments: { query: z.object({ brand }) },
+  campaignAudience: {
+    body: z
+      .object({
+        brand,
+        segmentIds: ids('Segment', LIMITS.snapshotSegments),
+        excludeSegmentIds: z.array(id('Segment')).max(LIMITS.snapshotSegments).default([]),
+      })
+      .strict(),
+  },
+  campaignResolve: {
+    body: z
+      .object({
+        brand,
+        segmentIds: ids('Segment', LIMITS.snapshotSegments),
+        excludeSegmentIds: z.array(id('Segment')).max(LIMITS.snapshotSegments).default([]),
+        after: id('Cursor').optional(),
+        limit: z.number().int().min(1).max(1000).default(500),
+      })
+      .strict(),
+  },
+  createSnapshot: {
+    body: z
+      .object({
+        brand,
+        segmentIds: ids('Segment', LIMITS.snapshotSegments),
+        excludeSegmentIds: z.array(id('Segment')).max(LIMITS.snapshotSegments).default([]),
+        campaignRef: text(100).optional(),
+      })
+      .strict(),
+  },
+  snapshot: { params },
+  snapshotPage: {
+    params,
+    query: z.object({
+      after: z.coerce.number().int().min(0).default(0),
+      limit: z.coerce.number().int().min(1).max(1000).default(500),
+    }),
+  },
+};

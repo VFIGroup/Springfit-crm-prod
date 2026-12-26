@@ -11,6 +11,16 @@ export const P = Object.freeze({
   WHATSAPP_MANAGE: 'whatsapp.manage',
   // WhatsApp templates: write, submit to Meta, edit, delete, map blanks, header files, analytics
   WHATSAPP_TEMPLATES: 'whatsapp.templates',
+  // WhatsApp → Audience & Segments
+  AUDIENCE_VIEW: 'audience.view',
+  AUDIENCE_SEGMENT_CREATE: 'audience.segment.create',
+  AUDIENCE_SEGMENT_EDIT: 'audience.segment.edit',
+  AUDIENCE_SEGMENT_ARCHIVE: 'audience.segment.archive',
+  AUDIENCE_IMPORT: 'audience.import',
+  AUDIENCE_EXPORT: 'audience.export',
+  AUDIENCE_TAG_MANAGE: 'audience.tag.manage',
+  AUDIENCE_SUPPRESSION_MANAGE: 'audience.suppression.manage',
+  AUDIENCE_CONTACT_REVEAL: 'audience.contact.reveal',
   AI_MANAGE: 'ai.manage',
   LEAD_FRESH_START: 'lead.fresh_start',
   LEAD_OLD_VIEW: 'lead.old.view',

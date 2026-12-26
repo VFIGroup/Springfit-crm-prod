@@ -54,6 +54,20 @@ export const AUDIT_ACTIONS = Object.freeze({
   WHATSAPP_TEMPLATE_MAPPING: 'whatsapp.template_mapping',
   WHATSAPP_TEMPLATE_MEDIA: 'whatsapp.template_media',
 
+  // WhatsApp → Audience & Segments (modules/audience)
+  AUDIENCE_SEGMENT_CREATE: 'audience.segment_create',
+  AUDIENCE_SEGMENT_UPDATE: 'audience.segment_update',
+  AUDIENCE_SEGMENT_ARCHIVE: 'audience.segment_archive',
+  AUDIENCE_MEMBERS_UPDATE: 'audience.members_update',
+  AUDIENCE_TAG_UPDATE: 'audience.tag_update',
+  AUDIENCE_CONTACT_TAGS: 'audience.contact_tags',
+  AUDIENCE_IMPORT: 'audience.import',
+  AUDIENCE_EXPORT: 'audience.export',
+  AUDIENCE_CONSENT_UPDATE: 'audience.consent_update',
+  AUDIENCE_SUPPRESSION_UPDATE: 'audience.suppression_update',
+  AUDIENCE_CONTACT_REVEAL: 'audience.contact_reveal',
+  AUDIENCE_SNAPSHOT_CREATE: 'audience.snapshot_create',
+
   // Account management
   CUSTOMER_CONTACT_REVEAL: 'customer.contact_reveal',
   CUSTOMER_UPDATE: 'customer.update',

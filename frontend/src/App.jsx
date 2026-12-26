@@ -62,6 +62,9 @@ const WarrantiesPage = servicePage('WarrantiesPage')
 const TicketsPage = servicePage('TicketsPage')
 const TicketPage = servicePage('TicketPage')
 const NewTicketPage = servicePage('NewTicketPage')
+const audiencePage = (name) => lazy(() => import('./pages/whatsapp/audience/routes').then((module) => ({ default: module[name] })))
+const AudiencePage = audiencePage('AudiencePage')
+const SegmentBuilderPage = audiencePage('SegmentBuilderPage')
 
 function VisitRoute({ anyOf, children }) {
   return (
@@ -158,6 +161,9 @@ function App() {
         <Route path="/whatsapp/templates/new" element={<RequirePermission anyOf={[P.WHATSAPP_TEMPLATES]}><TemplateEditorPage /></RequirePermission>} />
         <Route path="/whatsapp/templates/drafts/:draftId" element={<RequirePermission anyOf={[P.WHATSAPP_TEMPLATES]}><TemplateEditorPage /></RequirePermission>} />
         <Route path="/whatsapp/ai" element={<RequirePermission anyOf={[P.AI_MANAGE]}><WhatsAppAiPage /></RequirePermission>} />
+        <Route path="/whatsapp/audience" element={<VisitRoute anyOf={[P.AUDIENCE_VIEW]}><AudiencePage /></VisitRoute>} />
+        <Route path="/whatsapp/audience/segments/new" element={<VisitRoute anyOf={[P.AUDIENCE_SEGMENT_CREATE]}><SegmentBuilderPage /></VisitRoute>} />
+        <Route path="/whatsapp/audience/segments/:id" element={<VisitRoute anyOf={[P.AUDIENCE_VIEW]}><SegmentBuilderPage /></VisitRoute>} />
         <Route path="/developer/fresh-start" element={<RequirePermission anyOf={[P.LEAD_FRESH_START]}><FreshStartPage /></RequirePermission>} />
         <Route path="/developer/emails" element={<RequirePermission anyOf={[P.WELCOME_SEND]}><EmailsPage /></RequirePermission>} />
         <Route path="/developer/emails/welcome" element={<RequirePermission anyOf={[P.WELCOME_SEND]}><EmailsPage tab="welcome" /></RequirePermission>} />

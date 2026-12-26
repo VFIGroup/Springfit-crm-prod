@@ -3,6 +3,8 @@
  */
 import { startSendStatus, stopSendStatus } from '#modules/whatsapp/send-status.js';
 import { startTemplateSync, stopTemplateSync } from '#modules/whatsapp/template-library.js';
+import { startAudienceSync, stopAudienceSync } from '#modules/audience/audience.sync.js';
+import { recountAllSegments } from '#modules/audience/segment.service.js';
 import { connectDatabase, disconnectDatabase } from '#config/database.js';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
@@ -77,6 +79,8 @@ async function start() {
   startSendStatus();
   // WhatsApp → Templates: reads each brand's templates from Meta every 15 minutes (read-only).
   startTemplateSync();
+  // WhatsApp → Audience: contacts follow leads, customers, orders and chats (every minute).
+  startAudienceSync({ recount: recountAllSegments });
   // Reads Google Ads lead form submissions every few minutes (once connected).
   if (startGoogleAdsReader()) {
     const { customerIds, pollIntervalMs } = config.google.ads;
@@ -163,6 +167,7 @@ async function start() {
         stopWhatsAppAi();
         stopSendStatus();
         stopTemplateSync();
+        stopAudienceSync();
         stopShopifySync();
         await stopShopifyWorker();
         await stopped;

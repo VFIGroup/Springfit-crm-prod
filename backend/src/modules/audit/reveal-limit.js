@@ -1,13 +1,17 @@
 /**
- * One daily limit for seeing contact details one at a time, shared by lead phone numbers and
- * customer contacts: a CCE who works both gets one allowance, not two.
+ * One daily limit for seeing contact details one at a time, shared by lead phone numbers,
+ * customer contacts and WhatsApp audience contacts: a CCE who works both gets one allowance, not two.
  */
 import { config } from '#config/env.js';
 import { ApiError } from '#utils/api-error.js';
 import { AUDIT_ACTIONS, AuditLog } from './audit-log.model.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const REVEAL_ACTIONS = [AUDIT_ACTIONS.LEAD_PHONE_REVEAL, AUDIT_ACTIONS.CUSTOMER_CONTACT_REVEAL];
+const REVEAL_ACTIONS = [
+  AUDIT_ACTIONS.LEAD_PHONE_REVEAL,
+  AUDIT_ACTIONS.CUSTOMER_CONTACT_REVEAL,
+  AUDIT_ACTIONS.AUDIENCE_CONTACT_REVEAL,
+];
 
 /**
  * Checks the actor may reveal one more record's contact details today. Revealing the same record

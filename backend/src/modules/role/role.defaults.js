@@ -49,6 +49,22 @@ const ACCOUNT_MANAGEMENT = Object.freeze([
   P.REPORT_EXPORT,
 ]);
 
+/**
+ * WhatsApp → Audience & Segments. Admin gets all of it on a new database; on an existing one an
+ * admin grants it in Roles (no automatic grant: a live role never gains marketing access unasked).
+ */
+export const AUDIENCE_PERMISSIONS = Object.freeze([
+  P.AUDIENCE_VIEW,
+  P.AUDIENCE_SEGMENT_CREATE,
+  P.AUDIENCE_SEGMENT_EDIT,
+  P.AUDIENCE_SEGMENT_ARCHIVE,
+  P.AUDIENCE_IMPORT,
+  P.AUDIENCE_EXPORT,
+  P.AUDIENCE_TAG_MANAGE,
+  P.AUDIENCE_SUPPRESSION_MANAGE,
+  P.AUDIENCE_CONTACT_REVEAL,
+]);
+
 /** CCEs work tickets and claims as well as leads. */
 const SERVICE_WORKER = Object.freeze([P.CUSTOMER_VIEW, P.SERVICE_WORK]);
 
@@ -111,6 +127,7 @@ export const DEFAULT_ROLES = Object.freeze([
       P.WHATSAPP_MANAGE,
       P.WHATSAPP_TEMPLATES,
       ...ACCOUNT_MANAGEMENT,
+      ...AUDIENCE_PERMISSIONS,
     ],
   },
   SERVICE_MANAGER_ROLE,
@@ -167,7 +184,8 @@ export const DEFAULT_ROLES = Object.freeze([
     name: 'Marketing',
     description: 'Campaign, source and lead-quality reports. Read-only, phone numbers masked.',
     scope: SCOPES.ALL,
-    permissions: [P.LEAD_VIEW, P.REPORT_VIEW],
+    // Audience view: segments and counts for campaigns, phones masked (new databases only).
+    permissions: [P.LEAD_VIEW, P.REPORT_VIEW, P.AUDIENCE_VIEW],
   },
   {
     slug: 'management',

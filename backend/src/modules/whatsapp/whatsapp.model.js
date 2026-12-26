@@ -88,6 +88,8 @@ conversationSchema.index({ phoneNumberId: 1, phoneHash: 1 }, { unique: true });
 // A lead's chat (the lead knows its brand and phone hash).
 conversationSchema.index({ brand: 1, phoneHash: 1, lastMessageAt: -1 });
 conversationSchema.index({ lead: 1 });
+// WhatsApp → Audience sync: chats changed since the last sync (engagement, last interaction).
+conversationSchema.index({ updatedAt: 1, _id: 1 });
 
 export const WhatsAppConversation = mongoose.model('WhatsAppConversation', conversationSchema);
 
