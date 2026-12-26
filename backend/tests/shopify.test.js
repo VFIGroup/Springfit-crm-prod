@@ -903,6 +903,25 @@ describe('Catch-up sync through the Admin API', () => {
     assert.equal(await models.Warranty.countDocuments({ importKey: /:9200/ }), 3);
   });
 
+  it('a catch-up leaves its own refusals for the next run; a retry on its own tries every set-aside order', async () => {
+    const refused = gqlOrder(922000, nextPhone());
+    refused.name = '';
+    await readyForCatchUp([refused]);
+    assert.equal((await sync.catchUpStore(demoStore)).failed, 1);
+    const [{ lastAt }] = (await stateOf()).failedOrders;
+    refused.name = '#922000';
+
+    // Refused at or after the run's start: not read again in that run, whatever the clock says.
+    assert.equal(await sync.retryFailedOrders(demoStore, lastAt), 0);
+    assert.deepEqual(
+      (await stateOf()).failedOrders.map((order) => order.attempts),
+      [1],
+    );
+    // No run in progress: tried even in the same millisecond as the refusal.
+    assert.equal(await sync.retryFailedOrders(demoStore), 1);
+    assert.deepEqual((await stateOf()).failedOrders, []);
+  });
+
   it('forgets a set-aside order that is gone from the store', async () => {
     const refused = gqlOrder(921000, nextPhone());
     refused.name = '';

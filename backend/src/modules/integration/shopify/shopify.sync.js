@@ -133,12 +133,17 @@ async function applyOrder(store, order) {
   }
 }
 
-/** Reads the orders set aside before `before` again, and applies the ones that now fit. */
-export async function retryFailedOrders(store, before = new Date()) {
+/**
+ * Reads the orders set aside again and applies the ones that now fit. A catch-up passes its own start
+ * as `before`, so an order it refused a moment ago waits for the next run. Without `before` every
+ * set-aside order is tried (no cut-off from the clock: one taken now could fall in the same
+ * millisecond as the last refusal and skip it).
+ */
+export async function retryFailedOrders(store, before = null) {
   const state = await ShopifyStoreState.findOne({ store: store.domain }).select('failedOrders').lean();
   let recovered = 0;
   for (const { shopifyId, number, lastAt } of state?.failedOrders ?? []) {
-    if (lastAt >= before) continue; // refused a moment ago, in this same run
+    if (before && lastAt >= before) continue; // refused a moment ago, in this same run
     const { order: node } = await shopifyGraphql(store, ORDER_QUERY, {
       id: `gid://shopify/Order/${shopifyId}`,
     });
