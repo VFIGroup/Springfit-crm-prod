@@ -325,6 +325,21 @@ in any order):
   since the last run (with 15 minutes of overlap) through the Admin API.
   - It puts back any order webhooks Shopify removed after failed deliveries.
   - A DB lease per store stops two servers running it at once.
+  - An order the CRM refuses (one of its own fields does not pass, `shopify.errors.js`) does not
+    stop the others. It is set aside in the store's state (`failedOrders`: order number, reason and
+    field names, never buyer details), shown on Developer → Integrations and in
+    `npm run shopify -- status`, and read again at each catch-up until it fits or is gone from the
+    store.
+  - The sync point (`lastSyncedAt`) only moves on when every other order was applied. A Shopify,
+    network or database error, or more than 50 orders set aside, stops the run; the next one starts
+    from the same point.
+- **The same order twice** (a repeated webhook, or webhook and catch-up together) stays one order:
+  - Orders are unique per store and Shopify id, and each unit's warranty has a fixed key.
+  - An order saved whose warranties were interrupted (`reconcilePending`) is finished the next time
+    it arrives.
+- **Phones** are checked with the same rule as customers (`normalizeCustomerPhone`). A placeholder
+  typed at the checkout (one digit ten times, 1234567890) counts as no phone: the next number on the
+  order is used, or the order is kept with the flag `no_phone`.
   - It also links waiting codes the catalog now knows.
 - **Access:** the Admin API token comes from the client credentials grant (client id + secret, a
   token for about 24 hours, kept in memory only).
@@ -618,3 +633,6 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
 - **2026-12-21**: Sales Exec / Telecaller loses `customer.view`, `service.work` and `lead.create`
   (one-time grant with the new `remove`). A lead marked Sale makes the buyer a customer (or links the
   one with that number) with a `lead_sale` event on their timeline.
+- **2026-12-26**: Shopify catch-up: one refused order no longer blocks the store's catch-up (it is set
+  aside, shown and tried again); placeholder phones count as no phone, with the same rule as
+  customers; an order whose warranties were interrupted is finished the next time it arrives.

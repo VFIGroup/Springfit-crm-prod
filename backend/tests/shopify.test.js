@@ -34,6 +34,7 @@ function startFakeShopify() {
     products: [],
     variants: [],
     denyProducts: false,
+    failOrders: false,
   };
   const httpServer = http.createServer((req, res) => {
     let body = '';
@@ -84,7 +85,17 @@ function startFakeShopify() {
         const nodes = field === 'products' ? state.products : state.variants;
         return send(200, { data: { [field]: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } });
       }
+      if (query.includes('order(id:')) {
+        const node = state.orders.find((order) => order.id === variables.id) ?? null;
+        return send(200, { data: { order: node } });
+      }
       if (query.includes('orders(')) {
+        // A Shopify error on the second page: the first page was read and applied.
+        if (state.failOrders && variables.after)
+          return send(200, {
+            errors: [{ message: 'Access denied', extensions: { code: 'ACCESS_DENIED' } }],
+            data: null,
+          });
         if (state.throttleOnce) {
           state.throttleOnce = false;
           return send(200, {
@@ -634,6 +645,45 @@ describe('Orders without a phone', () => {
   });
 });
 
+describe('Placeholder phone numbers', () => {
+  for (const phone of ['+91 99999 99999', '9999999999', '1234567890']) {
+    it(`"${phone}" counts as no phone: the order is kept, with no customer`, async () => {
+      const order = restOrder({ phone });
+      await deliverAndApply(order);
+      const saved = await orderOf(order.id);
+      assert.equal(saved.customer, null);
+      assert.deepEqual(saved.flags, ['no_phone']);
+    });
+  }
+
+  it('the real number on the same order is used instead, and the placeholder is not kept', async () => {
+    const order = restOrder();
+    order.billing_address.phone = '9999999999';
+    await deliverAndApply(order);
+    const saved = await orderOf(order.id);
+    assert.ok(saved.customer);
+    const customer = await models.Customer.findById(saved.customer).lean();
+    assert.equal(customer.altPhoneHash ?? null, null);
+    assert.equal(saved.items[0].warranties.length, 2);
+  });
+
+  it('a failed delivery can be tried again, any number of times, without a second order', async () => {
+    const order = restOrder({ phone: '9999999999' });
+    const event = await deliverAndApply(order);
+    const { encryptField } = await import('#utils/field-encryption.js');
+    const worker = await import('#modules/integration/shopify/shopify.worker.js');
+    await models.ShopifyEvent.updateOne(
+      { _id: event._id },
+      { $set: { status: 'failed', payloadEnc: encryptField(JSON.stringify(order)) } },
+    );
+    assert.equal(await worker.retryFailedShopifyEvents(), 1);
+    await worker.drainShopifyEvents();
+    const again = await models.ShopifyEvent.findById(event._id).lean();
+    assert.deepEqual([again.status, again.outcome, again.payloadEnc], ['done', 'stale', null]);
+    assert.equal(await models.Order.countDocuments({ shopifyId: String(order.id) }), 1);
+  });
+});
+
 describe('Where orders show', () => {
   it("on the customer's page, without contact details", async () => {
     const phone = nextPhone();
@@ -768,6 +818,167 @@ describe('Catch-up sync through the Admin API', () => {
       { $set: { lockedUntil: new Date(Date.now() + 60_000) } },
     );
     assert.equal((await sync.catchUpStore(store)).skipped, 'locked');
+  });
+
+  // Numbers buyers type to get past the checkout. The phone library accepts them; customers don't.
+  const PLACEHOLDER = '+91 99999 99999';
+  const demoStore = {
+    domain: SHOP,
+    brand: 'springfit',
+    clientId: 'democlientid000000000001',
+    clientSecret: SECRET,
+  };
+  const stateOf = () => models.ShopifyStoreState.findOne({ store: SHOP }).lean();
+  const readyForCatchUp = async (orders) => {
+    const from = new Date(Date.now() - 60 * 60 * 1000);
+    await models.ShopifyStoreState.updateOne(
+      { store: SHOP },
+      { $set: { lockedUntil: null, lastError: null, lastSyncedAt: from, failedOrders: [] } },
+      { upsert: true },
+    );
+    fake.state.orders = orders;
+    return from;
+  };
+
+  it('an order with a placeholder phone is kept without a customer and does not stop the catch-up', async () => {
+    const bad = gqlOrder(910001, PLACEHOLDER);
+    bad.cancelledAt = '2026-12-01T05:30:00Z';
+    const from = await readyForCatchUp([gqlOrder(910000, nextPhone()), bad, gqlOrder(910002, nextPhone())]);
+
+    const result = await sync.catchUpStore(demoStore);
+    assert.deepEqual([result.orders, result.created, result.failed], [3, 3, 0]);
+    const saved = await orderOf(910001);
+    assert.equal(saved.customer, null);
+    assert.deepEqual(saved.flags, ['no_phone']);
+    assert.equal(saved.items[0].state, 'cancelled');
+    assert.equal(await models.Warranty.countDocuments({ importKey: /:910001:/ }), 0);
+    const state = await stateOf();
+    assert.ok(state.lastSyncedAt > from, 'the sync point moved on');
+    assert.equal(state.lastError, null);
+  });
+
+  it('sets aside an order the CRM refuses, applies the rest, and takes it once it fits', async () => {
+    const refused = gqlOrder(920001, nextPhone());
+    refused.name = ''; // the CRM needs an order number
+    const from = await readyForCatchUp([
+      gqlOrder(920000, nextPhone()),
+      refused,
+      gqlOrder(920002, nextPhone()),
+    ]);
+
+    const first = await sync.catchUpStore(demoStore);
+    assert.deepEqual([first.created, first.failed, first.recovered], [2, 1, 0]);
+    let state = await stateOf();
+    assert.ok(state.lastSyncedAt > from);
+    assert.equal(state.lastError, null);
+    assert.equal(state.failedOrders.length, 1);
+    const [entry] = state.failedOrders;
+    assert.equal(entry.shopifyId, '920001');
+    assert.equal(entry.message, 'Validation failed: number');
+    assert.equal(entry.attempts, 1);
+    const kept = JSON.stringify(state.failedOrders);
+    assert.ok(!kept.includes('98765') && !kept.includes('example.com') && !kept.includes('Synced Buyer'));
+
+    const developer = await server.signedIn({ role: 'developer' });
+    const [shown] = (await developer.api.get('/integrations/shopify')).body.data.stores;
+    assert.deepEqual(
+      shown.failedOrders.map(({ number, message }) => [number, message]),
+      [['id 920001', 'Validation failed: number']],
+    );
+
+    // Still refused: one entry, one more attempt.
+    await sync.retryFailedOrders(demoStore);
+    state = await stateOf();
+    assert.deepEqual(
+      state.failedOrders.map((order) => order.attempts),
+      [2],
+    );
+
+    refused.name = '#920001';
+    assert.equal(await sync.retryFailedOrders(demoStore), 1);
+    assert.deepEqual((await stateOf()).failedOrders, []);
+    assert.equal((await orderOf(920001)).items[0].warranties.length, 1);
+    assert.equal((await sync.catchUpStore(demoStore)).unchanged, 3, 'nothing is added twice');
+    assert.equal(await models.Order.countDocuments({ shopifyId: /^9200/ }), 3);
+    assert.equal(await models.Warranty.countDocuments({ importKey: /:9200/ }), 3);
+  });
+
+  it('forgets a set-aside order that is gone from the store', async () => {
+    const refused = gqlOrder(921000, nextPhone());
+    refused.name = '';
+    await readyForCatchUp([refused]);
+    assert.equal((await sync.catchUpStore(demoStore)).failed, 1);
+    fake.state.orders = [];
+    assert.equal(await sync.retryFailedOrders(demoStore), 0);
+    assert.deepEqual((await stateOf()).failedOrders, []);
+  });
+
+  it('stops without moving on when too many orders are refused', async () => {
+    const orders = Array.from({ length: sync.MAX_FAILED_ORDERS + 1 }, (_, i) => {
+      const order = gqlOrder(930000 + i, null);
+      order.name = '';
+      return order;
+    });
+    const from = await readyForCatchUp(orders);
+    await assert.rejects(sync.catchUpStore(demoStore), { code: 'TOO_MANY_FAILED_ORDERS' });
+    const state = await stateOf();
+    assert.equal(state.lastSyncedAt.getTime(), from.getTime());
+    assert.equal(state.lastError.code, 'TOO_MANY_FAILED_ORDERS');
+    assert.equal(state.failedOrders.length, sync.MAX_FAILED_ORDERS);
+  });
+
+  it('a Shopify error still stops the catch-up without moving on, and the next run adds nothing twice', async () => {
+    const from = await readyForCatchUp(
+      Array.from({ length: 22 }, (_, i) => gqlOrder(940000 + i, nextPhone())),
+    );
+    fake.state.failOrders = true;
+    await assert.rejects(sync.catchUpStore(demoStore));
+    fake.state.failOrders = false;
+    let state = await stateOf();
+    assert.equal(state.lastSyncedAt.getTime(), from.getTime());
+    assert.ok(state.lastError);
+    assert.deepEqual(state.failedOrders, []);
+
+    const again = await sync.catchUpStore(demoStore);
+    assert.deepEqual([again.unchanged, again.created], [20, 2]);
+    assert.equal(await models.Order.countDocuments({ shopifyId: /^9400/ }), 22);
+    state = await stateOf();
+    assert.ok(state.lastSyncedAt > from);
+  });
+
+  it('a database error stops the catch-up, and the next run finishes the half-applied order', async (t) => {
+    const from = await readyForCatchUp([gqlOrder(950000, nextPhone())]);
+    const down = t.mock.method(models.Warranty, 'create', async () => {
+      throw new Error('connection lost');
+    });
+    await assert.rejects(sync.catchUpStore(demoStore), /connection lost/);
+    assert.equal((await stateOf()).lastSyncedAt.getTime(), from.getTime());
+    assert.equal((await orderOf(950000)).items[0].warranties.length, 0);
+    down.mock.restore();
+
+    assert.equal((await sync.catchUpStore(demoStore)).unchanged, 1);
+    const saved = await orderOf(950000);
+    assert.equal(saved.items[0].warranties.length, 1);
+    assert.equal(saved.reconcilePending, false);
+    assert.equal(await models.Warranty.countDocuments({ importKey: /:950000:/ }), 1);
+  });
+
+  it('the webhook and the catch-up bringing the same order at once make one order', async () => {
+    const id = 960000;
+    const phone = nextPhone();
+    const node = gqlOrder(id, phone);
+    await readyForCatchUp([node]);
+    const webhook = restOrder({ id, phone, updatedAt: node.updatedAt });
+    webhook.line_items[0].id = Number(`${id}1`);
+    webhook.line_items[0].quantity = 1;
+    webhook.line_items[0].current_quantity = 1;
+    await Promise.all([deliverAndApply(webhook), sync.catchUpStore(demoStore)]);
+    await deliverAndApply(webhook, { topic: 'orders/updated' });
+    assert.equal(await models.Order.countDocuments({ shopifyId: String(id) }), 1);
+    assert.equal(await models.Warranty.countDocuments({ importKey: new RegExp(`:${id}:`) }), 1);
+    const saved = await orderOf(id);
+    assert.equal(saved.items[0].warranties.length, 1);
+    assert.equal(await models.Order.countDocuments({ customer: saved.customer }), 1);
   });
 
   it('shows each store on Developer -> Integrations', async () => {

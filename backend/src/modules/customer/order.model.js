@@ -45,6 +45,9 @@ const orderSchema = new mongoose.Schema(
     currency: { type: String, default: 'INR' },
     items: { type: [itemSchema], default: [] },
     flags: { type: [{ type: String, enum: ORDER_FLAG_KEYS }], default: [] },
+    // Saved, but its items and warranties are not brought in line yet. Still true later means that
+    // step failed: the next time the same order arrives, it is done again.
+    reconcilePending: { type: Boolean, default: false },
   },
   { timestamps: true },
 );

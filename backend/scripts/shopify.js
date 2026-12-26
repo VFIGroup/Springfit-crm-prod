@@ -154,6 +154,8 @@ async function sync() {
         ok(
           `${totals.orders} orders read: ${totals.created} new, ${totals.updated} updated, ${totals.unchanged} unchanged`,
         );
+        if (totals.failed)
+          bad(`${totals.failed} refused and set aside (see status); each catch-up tries them again`);
       } else {
         ok(`${totals.orders} orders: ${totals.created} not in the CRM yet, ${totals.updated} already in`);
         info(
@@ -187,6 +189,10 @@ async function status() {
       { $group: { _id: '$status', count: { $sum: 1 } } },
     ]);
     info(`Deliveries:    ${counts.map(({ _id, count }) => `${_id} ${count}`).join(', ') || 'none yet'}`);
+    for (const order of state?.failedOrders ?? [])
+      info(
+        `  ✖ order ${order.number} set aside: ${order.message} (${order.attempts}×, last ${formatDate(order.lastAt)})`,
+      );
     const failed = await ShopifyEvent.find({ store: store.domain, status: 'failed' })
       .sort({ updatedAt: -1 })
       .limit(5)

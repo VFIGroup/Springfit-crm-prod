@@ -35,7 +35,7 @@ export function ShopifyCard() {
       ) : (
         <ul className="border-t border-line-soft">
           {data.stores.map((store) => {
-            const problem = store.lastError || store.failedDeliveries > 0
+            const problem = store.lastError || store.failedDeliveries > 0 || store.failedOrders?.length > 0
             return (
               <li key={store.domain} className="flex flex-col gap-1.5 border-b border-line-soft px-6 py-4 last:border-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -54,6 +54,13 @@ export function ShopifyCard() {
                   {store.lastSyncRunAt && ` · checked ${formatRelativeTime(store.lastSyncRunAt)}`}
                 </p>
                 {store.lastError && <p className="text-[0.78125rem] text-rose-ink">{store.lastError.message}</p>}
+                {store.failedOrders?.length > 0 && (
+                  <p className="text-[0.78125rem] text-sun-ink">
+                    {plural(store.failedOrders.length, 'order')} set aside, tried again at each check:{' '}
+                    {store.failedOrders.slice(0, 5).map((order) => `${order.number} (${order.message})`).join(', ')}
+                    {store.failedOrders.length > 5 && ` and ${store.failedOrders.length - 5} more`}
+                  </p>
+                )}
                 {store.failedDeliveries > 0 && (
                   <p className="text-[0.78125rem] text-sun-ink">
                     {plural(store.failedDeliveries, 'order delivery', 'order deliveries')} failed (npm run shopify -- status)

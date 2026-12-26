@@ -8,6 +8,7 @@ import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { decryptField } from '#utils/field-encryption.js';
 import { ShopifyError, storeFor } from './shopify.client.js';
+import { orderDataProblem } from './shopify.errors.js';
 import { fromWebhook } from './shopify.mapper.js';
 import { ShopifyEvent, SHOPIFY_EVENT_STATUSES as STATUS } from './shopify.models.js';
 import { upsertOrder } from './shopify.orders.js';
@@ -97,7 +98,7 @@ async function processOne(event) {
   } catch (error) {
     const giveUp = error.retryable === false || event.attempts >= MAX_ATTEMPTS;
     const code = typeof error.code === 'string' ? error.code : 'UNEXPECTED_ERROR';
-    const message = String(error.message ?? error).slice(0, 500);
+    const message = orderDataProblem(error)?.message ?? String(error.message ?? error).slice(0, 500);
     await ShopifyEvent.updateOne(
       { _id: event._id, status: STATUS.PROCESSING },
       {

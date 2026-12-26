@@ -162,6 +162,17 @@ const inUse = async (warranty) =>
  * again (each unit's warranty has a fixed key). Returns the saved order.
  */
 export async function reconcileOrder(orderId) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await reconcileOnce(orderId);
+    } catch (error) {
+      // A webhook and the catch-up worked on the same order at the same moment: look again.
+      if (error?.name !== 'VersionError' || attempt >= 3) throw error;
+    }
+  }
+}
+
+async function reconcileOnce(orderId) {
   const order = await Order.findById(orderId);
   if (!order) return null;
   const skus = await skuInfo(order.brand, order.items);
@@ -259,6 +270,7 @@ export async function reconcileOrder(orderId) {
   }
 
   order.flags = [...flags];
+  order.reconcilePending = false;
   await order.save();
   return order;
 }
@@ -272,8 +284,11 @@ const STATUS_FIELDS = ['financialStatus', 'fulfillmentStatus'];
 export async function upsertOrder(store, normalized) {
   const filter = { store: store.domain, shopifyId: normalized.shopifyId };
   const before = await Order.findOne(filter).lean();
-  if (before && before.shopifyUpdatedAt >= normalized.updatedAt)
+  if (before && before.shopifyUpdatedAt >= normalized.updatedAt) {
+    // Saved earlier, but its warranties were interrupted: finish them now.
+    if (before.reconcilePending) await reconcileOrder(before._id);
     return { outcome: 'stale', order: before._id };
+  }
 
   const customer = await customerFor(store, normalized, before?.customer);
   const previous = new Map((before?.items ?? []).map((item) => [item.lineId, item]));
@@ -306,6 +321,7 @@ export async function upsertOrder(store, normalized) {
     total: normalized.total,
     currency: normalized.currency,
     items,
+    reconcilePending: true,
   };
 
   let saved;

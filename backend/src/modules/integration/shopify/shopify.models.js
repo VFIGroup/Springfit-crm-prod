@@ -127,6 +127,25 @@ const shopifyStoreStateSchema = new mongoose.Schema(
       type: new mongoose.Schema({ code: String, message: String, at: Date }, { _id: false }),
       default: null,
     },
+    // Orders the CRM refused (shopify.errors.js): tried again at each catch-up until they fit or
+    // are gone from the store. Order number and field names only, no buyer details.
+    failedOrders: {
+      type: [
+        new mongoose.Schema(
+          {
+            shopifyId: String,
+            number: String,
+            code: String,
+            message: String,
+            attempts: Number,
+            firstAt: Date,
+            lastAt: Date,
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     subscriptions: { type: [String], default: [] }, // topics seen at the last check
     lockedUntil: { type: Date, default: null },
     // A store connected by an install link (its app is in another Dev Dashboard organization, so

@@ -375,6 +375,11 @@ export async function storeStatus() {
         lastWebhookAt: state?.lastWebhookAt ?? null,
         lastSyncRunAt: state?.lastSyncRunAt ?? null,
         lastError: state?.lastError ?? null,
+        failedOrders: (state?.failedOrders ?? []).map(({ number, message, lastAt }) => ({
+          number,
+          message,
+          lastAt,
+        })),
         failedDeliveries: failedMap.get(domain)?.count ?? 0,
         orders: orderMap.get(domain)?.count ?? 0,
         lastOrderAt: orderMap.get(domain)?.last ?? null,

@@ -8,9 +8,11 @@
  *
  * Phones: the first Indian number among billing, shipping, order and customer phone is the main
  * one (any valid number if none is Indian); a second, different number becomes the alternate.
+ * It must be the same check createCustomerRecord makes: placeholders typed at the checkout (one
+ * digit ten times) count as no phone, or the order would be refused instead of kept.
  */
 import { normalizeEmail } from '#utils/contact.js';
-import { normalizePhone } from '#utils/phone.js';
+import { normalizeCustomerPhone } from '#utils/phone.js';
 
 const text = (value, max) =>
   String(value ?? '')
@@ -39,7 +41,7 @@ const lower = (value, fallback) => (value ? String(value).toLowerCase() : fallba
 function pickPhones(candidates) {
   const valid = [];
   for (const raw of candidates) {
-    const e164 = raw ? normalizePhone(String(raw).replace(/^'+/, '')) : null;
+    const e164 = raw ? normalizeCustomerPhone(String(raw).replace(/^'+/, '')) : null;
     if (e164 && !valid.includes(e164)) valid.push(e164);
   }
   const indian = valid.filter((phone) => phone.startsWith('+91'));
