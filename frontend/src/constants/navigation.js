@@ -50,7 +50,7 @@ import {
  *   'status' -> a short word (e.g. "Off", "Live") in a matching colour
  */
 // Anyone with a page in the WhatsApp section gets their chats there too, so there is one WhatsApp entry.
-const WHATSAPP_SECTION = ['whatsapp.manage', 'whatsapp.templates', 'campaign.view', 'audience.view', 'ai.manage']
+const WHATSAPP_SECTION = ['whatsapp.manage', 'whatsapp.templates', 'campaign.view', 'automation.view', 'audience.view', 'ai.manage']
 
 // Messages and Notifications are in the top bar (components/AppHeader.jsx), not in this menu.
 export const NAV_SECTIONS = [
@@ -135,6 +135,13 @@ export const NAV_SECTIONS = [
         path: '/whatsapp/campaigns',
         icon: MegaphoneIcon,
         permissions: ['campaign.view'],
+        feature: 'whatsapp',
+      },
+      {
+        label: 'Automations',
+        path: '/whatsapp/automations',
+        icon: BoltIcon,
+        permissions: ['automation.view'],
         feature: 'whatsapp',
       },
       // Contacts, segments, tags and consent for campaigns. Shown without a connected number too.

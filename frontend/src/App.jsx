@@ -59,6 +59,11 @@ const campaignPage = (name) =>
 const CampaignsPage = campaignPage('CampaignsPage')
 const CampaignWizardPage = campaignPage('CampaignWizardPage')
 const CampaignDetailPage = campaignPage('CampaignDetailPage')
+const automationPage = (name) =>
+  lazy(() => import('./pages/whatsapp/automations/routes').then((module) => ({ default: module[name] })))
+const AutomationsPage = automationPage('AutomationsPage')
+const AutomationBuilderPage = automationPage('AutomationBuilderPage')
+const AutomationDetailPage = automationPage('AutomationDetailPage')
 const MessagesPage = lazy(() => import('./pages/messages/routes').then((module) => ({ default: module.MessagesPage })))
 const CustomerImportPage = servicePage('CustomerImportPage')
 const CustomerPage = servicePage('CustomerPage')
@@ -174,6 +179,10 @@ function App() {
         <Route path="/whatsapp/campaigns/new" element={<VisitRoute anyOf={[P.CAMPAIGN_CREATE]}><CampaignWizardPage /></VisitRoute>} />
         <Route path="/whatsapp/campaigns/:id" element={<VisitRoute anyOf={[P.CAMPAIGN_VIEW]}><CampaignDetailPage /></VisitRoute>} />
         <Route path="/whatsapp/campaigns/:id/edit" element={<VisitRoute anyOf={[P.CAMPAIGN_CREATE]}><CampaignWizardPage /></VisitRoute>} />
+        <Route path="/whatsapp/automations" element={<VisitRoute anyOf={[P.AUTOMATION_VIEW]}><AutomationsPage /></VisitRoute>} />
+        <Route path="/whatsapp/automations/new" element={<VisitRoute anyOf={[P.AUTOMATION_CREATE]}><AutomationBuilderPage /></VisitRoute>} />
+        <Route path="/whatsapp/automations/:id" element={<VisitRoute anyOf={[P.AUTOMATION_VIEW]}><AutomationDetailPage /></VisitRoute>} />
+        <Route path="/whatsapp/automations/:id/edit" element={<VisitRoute anyOf={[P.AUTOMATION_CREATE]}><AutomationBuilderPage /></VisitRoute>} />
         <Route path="/developer/fresh-start" element={<RequirePermission anyOf={[P.LEAD_FRESH_START]}><FreshStartPage /></RequirePermission>} />
         <Route path="/developer/emails" element={<RequirePermission anyOf={[P.WELCOME_SEND]}><EmailsPage /></RequirePermission>} />
         <Route path="/developer/emails/welcome" element={<RequirePermission anyOf={[P.WELCOME_SEND]}><EmailsPage tab="welcome" /></RequirePermission>} />

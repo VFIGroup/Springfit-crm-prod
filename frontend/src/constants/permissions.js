@@ -30,6 +30,12 @@ export const P = Object.freeze({
   CAMPAIGN_APPROVE: 'campaign.approve',
   CAMPAIGN_LAUNCH: 'campaign.launch',
   CAMPAIGN_CANCEL: 'campaign.cancel',
+  // WhatsApp → Automations: see / build / approve / switch on / pause, resume, archive and settings
+  AUTOMATION_VIEW: 'automation.view',
+  AUTOMATION_CREATE: 'automation.create',
+  AUTOMATION_APPROVE: 'automation.approve',
+  AUTOMATION_ACTIVATE: 'automation.activate',
+  AUTOMATION_MANAGE: 'automation.manage',
   AI_MANAGE: 'ai.manage',
   LEAD_FRESH_START: 'lead.fresh_start',
   LEAD_OLD_VIEW: 'lead.old.view',
