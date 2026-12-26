@@ -118,6 +118,13 @@ export const NAV_SECTIONS = [
         end: true,
         count: { key: 'whatsappUnread', style: 'pill', suffix: 'unread', tone: 'mint' },
       },
+      {
+        label: 'Campaigns',
+        path: '/whatsapp/campaigns',
+        icon: MegaphoneIcon,
+        permissions: ['campaign.view'],
+        feature: 'whatsapp',
+      },
     ],
   },
   {

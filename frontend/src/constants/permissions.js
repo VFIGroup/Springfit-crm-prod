@@ -9,6 +9,12 @@ export const P = Object.freeze({
   // The IVR desk: runs it (Super Admin) / works on it (given to the desk's members automatically)
   IVR_DESK_MANAGE: 'ivr.desk.manage',
   WHATSAPP_MANAGE: 'whatsapp.manage',
+  // WhatsApp → Campaigns: see / build / approve / launch (and pause, resume) / cancel
+  CAMPAIGN_VIEW: 'campaign.view',
+  CAMPAIGN_CREATE: 'campaign.create',
+  CAMPAIGN_APPROVE: 'campaign.approve',
+  CAMPAIGN_LAUNCH: 'campaign.launch',
+  CAMPAIGN_CANCEL: 'campaign.cancel',
   AI_MANAGE: 'ai.manage',
   LEAD_FRESH_START: 'lead.fresh_start',
   LEAD_OLD_VIEW: 'lead.old.view',

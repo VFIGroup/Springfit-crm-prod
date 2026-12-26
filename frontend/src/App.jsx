@@ -51,6 +51,11 @@ const VisitsPage = visitPage('VisitsPage')
 
 // Account management pages, also loaded only when opened.
 const servicePage = (name) => lazy(() => import('./pages/service/routes').then((module) => ({ default: module[name] })))
+const campaignPage = (name) =>
+  lazy(() => import('./pages/whatsapp/campaigns/routes').then((module) => ({ default: module[name] })))
+const CampaignsPage = campaignPage('CampaignsPage')
+const CampaignWizardPage = campaignPage('CampaignWizardPage')
+const CampaignDetailPage = campaignPage('CampaignDetailPage')
 const MessagesPage = lazy(() => import('./pages/messages/routes').then((module) => ({ default: module.MessagesPage })))
 const CustomerImportPage = servicePage('CustomerImportPage')
 const CustomerPage = servicePage('CustomerPage')
@@ -153,6 +158,10 @@ function App() {
         <Route path="/messages/:id" element={<OpenRoute><MessagesPage /></OpenRoute>} />
         <Route path="/whatsapp" element={<RequirePermission anyOf={[P.LEAD_VIEW]}><WhatsAppInboxPage /></RequirePermission>} />
         <Route path="/whatsapp/ai" element={<RequirePermission anyOf={[P.AI_MANAGE]}><WhatsAppAiPage /></RequirePermission>} />
+        <Route path="/whatsapp/campaigns" element={<VisitRoute anyOf={[P.CAMPAIGN_VIEW]}><CampaignsPage /></VisitRoute>} />
+        <Route path="/whatsapp/campaigns/new" element={<VisitRoute anyOf={[P.CAMPAIGN_CREATE]}><CampaignWizardPage /></VisitRoute>} />
+        <Route path="/whatsapp/campaigns/:id" element={<VisitRoute anyOf={[P.CAMPAIGN_VIEW]}><CampaignDetailPage /></VisitRoute>} />
+        <Route path="/whatsapp/campaigns/:id/edit" element={<VisitRoute anyOf={[P.CAMPAIGN_CREATE]}><CampaignWizardPage /></VisitRoute>} />
         <Route path="/developer/fresh-start" element={<RequirePermission anyOf={[P.LEAD_FRESH_START]}><FreshStartPage /></RequirePermission>} />
         <Route path="/developer/emails" element={<RequirePermission anyOf={[P.WELCOME_SEND]}><EmailsPage /></RequirePermission>} />
         <Route path="/developer/emails/welcome" element={<RequirePermission anyOf={[P.WELCOME_SEND]}><EmailsPage tab="welcome" /></RequirePermission>} />
