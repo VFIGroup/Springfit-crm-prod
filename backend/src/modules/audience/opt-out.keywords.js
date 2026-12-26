@@ -38,6 +38,12 @@ const PHRASES = [
   'please unsubscribe',
   'please unsubscribe me',
   'un subscribe',
+  // Meta's own examples of a marketing template's opt-out quick-reply button.
+  'unsubscribe from promos',
+  'unsubscribe from promotions',
+  'unsubscribe from all',
+  'unsubscribe from offers',
+  'stop all promotions',
   'opt out',
   'optout',
   'opt me out',

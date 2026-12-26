@@ -126,7 +126,11 @@ function LiftDialog({ open, onClose, contactId }) {
 }
 
 const HISTORY_TEXT = {
-  consent: (event) => `${CONSENT_LABEL[event.from] ?? 'Unknown'} → ${CONSENT_LABEL[event.to] ?? event.to}`,
+  consent: (event) =>
+    event.from === event.to
+      ? `${CONSENT_LABEL[event.to] ?? event.to} (unchanged)`
+      : `${CONSENT_LABEL[event.from] ?? 'Unknown'} → ${CONSENT_LABEL[event.to] ?? event.to}`,
+  prompt: (event) => (event.to === 'declined' ? 'Said no to the consent request' : 'Consent request sent'),
   suppression: (event) => (event.to === 'suppressed' ? 'Added to do not contact' : 'Do not contact lifted'),
 }
 
@@ -137,8 +141,10 @@ export function ContactDrawer({ contactId, onClose, config, tags }) {
   const [dialog, setDialog] = useState(null)
   const labels = labelsFrom(config)
   const data = contact.data
-  const sourceLabel = (key) =>
-    [...(config?.consentSources ?? []), ...(config?.systemConsentSources ?? [])].find((item) => item.key === key)?.label ?? key
+  const sourceLabel = (key) => (config?.allConsentSources ?? config?.consentSources ?? []).find((item) => item.key === key)?.label ?? key
+  const channelLabel = (key) =>
+    config?.consentChannels?.find((item) => item.key === key)?.label ??
+    (key?.startsWith('import:') ? `Import · ${config?.optInMethods?.find((item) => item.key === key.slice(7))?.label ?? key.slice(7)}` : key)
   const reasonLabel = (key) => config?.suppressionReasons?.find((item) => item.key === key)?.label ?? key
 
   return (
@@ -232,7 +238,9 @@ export function ContactDrawer({ contactId, onClose, config, tags }) {
             action={
               can(P.AUDIENCE_SUPPRESSION_MANAGE) && (
                 <span className="flex gap-1">
-                  <Button size="sm" variant="ghost" onClick={() => setDialog('consent')}>Change</Button>
+                  {data.consent.status !== 'opted_out' && (
+                    <Button size="sm" variant="ghost" onClick={() => setDialog('consent')}>Record opt-out</Button>
+                  )}
                   {data.suppression.active ? (
                     <Button size="sm" variant="ghost" onClick={() => setDialog('lift')}>Lift do not contact</Button>
                   ) : (
@@ -245,10 +253,30 @@ export function ContactDrawer({ contactId, onClose, config, tags }) {
             <dl>
               <Row label="Status"><ConsentPill status={data.consent.status} /></Row>
               <Row label="Source">{data.consent.source && sourceLabel(data.consent.source)}</Row>
+              <Row label="How">{data.consent.channel && channelLabel(data.consent.channel)}</Row>
+              <Row label="Given on">{data.consent.capturedAt && formatDateTime(data.consent.capturedAt)}</Row>
               <Row label="Recorded">{data.consent.at && formatDateTime(data.consent.at)}</Row>
-              <Row label="Purpose">{data.consent.purpose}</Row>
+              <Row label="Wording">
+                {data.consent.wordingText && (
+                  <span className="flex flex-col gap-0.5">
+                    <span className="text-ink-2">“{data.consent.wordingText}”</span>
+                    {data.consent.wordingVersion && <span className="text-[0.75rem] text-muted">Version {data.consent.wordingVersion}</span>}
+                  </span>
+                )}
+              </Row>
+              <Row label="Reference">{data.consent.reference && <span className="break-all">{data.consent.reference}</span>}</Row>
               <Row label="Evidence">{data.consent.evidence}</Row>
+              <Row label="Asked">
+                {data.consent.promptedAt && `Consent request sent ${formatRelativeTime(data.consent.promptedAt)}`}
+                {data.consent.declinedAt && ` · said no ${formatRelativeTime(data.consent.declinedAt)}`}
+              </Row>
             </dl>
+            {data.consent.status === 'unknown' && (
+              <p className="mt-1 text-[0.8125rem] text-muted">
+                No marketing consent yet. It can only come from the person: a “Yes” on a consent request in their WhatsApp chat, a
+                ticked box on a website or Meta form, or an approved consent import.
+              </p>
+            )}
             {data.history.length > 0 && (
               <ol className="mt-2 flex flex-col gap-2 border-l-2 border-line-soft pl-4" aria-label="Consent history">
                 {data.history.map((event) => (
@@ -256,10 +284,12 @@ export function ContactDrawer({ contactId, onClose, config, tags }) {
                     <span className="font-semibold">{(HISTORY_TEXT[event.kind] ?? (() => event.kind))(event)}</span>
                     <span className="text-muted">
                       {formatDateTime(event.at)} · {event.by}
-                      {event.source && ` · ${sourceLabel(event.source)}`}
+                      {event.source && event.kind !== 'prompt' && ` · ${sourceLabel(event.source)}`}
                       {event.reason && ` · ${reasonLabel(event.reason)}`}
                     </span>
                     {(event.evidence || event.note) && <span className="text-ink-2">“{event.evidence || event.note}”</span>}
+                    {event.wordingVersion && <span className="text-muted">Wording version {event.wordingVersion}{event.reference && ` · ref ${event.reference}`}</span>}
+                    {event.outcome && <span className="text-rose-ink">{event.outcome}</span>}
                   </li>
                 ))}
               </ol>
@@ -281,7 +311,7 @@ export function ContactDrawer({ contactId, onClose, config, tags }) {
       {data && dialog === 'tags' && (
         <TagDialog open onClose={() => setDialog(null)} brand={data.brand} tags={tags} target={{ contactIds: [data.id], request: { contactIds: [data.id] } }} />
       )}
-      {data && dialog === 'consent' && <ConsentDialog open onClose={() => setDialog(null)} contactIds={[data.id]} config={config} current={data.consent.status} />}
+      {data && dialog === 'consent' && <ConsentDialog open onClose={() => setDialog(null)} contactIds={[data.id]} config={config} />}
       {data && dialog === 'suppress' && <SuppressDialog open onClose={() => setDialog(null)} contactIds={[data.id]} config={config} />}
       {data && dialog === 'lift' && <LiftDialog open onClose={() => setDialog(null)} contactId={data.id} />}
     </Dialog>

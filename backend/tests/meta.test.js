@@ -240,6 +240,58 @@ describe('Meta webhook: receiving leads', () => {
     assert.ok(!JSON.stringify(lead).includes('9999999999'));
   });
 
+  it('records WhatsApp consent from a ticked consent box whose wording is saved in the CRM', async () => {
+    const { AudienceConsentWording } = await import('#modules/audience/consent.model.js');
+    const { AudienceContact, AudienceConsentEvent } = await import('#modules/audience/audience.model.js');
+    const wording = await AudienceConsentWording.create({
+      brand: 'springfit',
+      channel: 'meta_lead_form',
+      version: 1,
+      text: 'Yes, Springfit may send me offers on WhatsApp. I can reply STOP to opt out at any time.',
+      checkboxKey: 'whatsapp_offers',
+      formIds: [FORM_ID],
+      status: 'active',
+      createdBy: '000000000000000000000001',
+    });
+    // Saved before the lead came in.
+    await AudienceConsentWording.collection.updateOne(
+      { _id: wording._id },
+      { $set: { createdAt: new Date(Date.now() - 86_400_000) } },
+    );
+    const now = new Date().toISOString().replace(/\.\d+Z$/, '+0000');
+    const ticked = metaLead({
+      created_time: now,
+      custom_disclaimer_responses: [{ checkbox_key: 'whatsapp_offers', is_checked: '1' }],
+    });
+    const item = await deliver(ticked);
+    assert.equal(item.status, 'done');
+    const lead = await Lead.findById(item.lead).lean();
+    const contact = await AudienceContact.findOne({ brand: 'springfit', phoneHash: lead.phoneHash }).lean();
+    assert.equal(contact.consent.status, 'opted_in');
+    assert.equal(contact.consent.source, 'meta_lead_form');
+    assert.equal(contact.consent.wordingVersion, 1);
+    assert.equal(contact.consent.reference, `meta-lead:${ticked.id}`);
+    const event = await AudienceConsentEvent.findOne({ contact: contact._id }).lean();
+    assert.equal(event.wordingText, wording.text);
+
+    // Not ticked, or a box the CRM has no wording for: the lead comes in, no consent.
+    for (const responses of [
+      [{ checkbox_key: 'whatsapp_offers', is_checked: '' }],
+      [{ checkbox_key: 'something_else', is_checked: '1' }],
+    ]) {
+      const other = metaLead({ created_time: now, custom_disclaimer_responses: responses });
+      const done = await deliver(other);
+      assert.equal(done.status, 'done');
+      const otherLead = await Lead.findById(done.lead).lean();
+      const known = await AudienceContact.findOne({
+        brand: 'springfit',
+        phoneHash: otherLead.phoneHash,
+      }).lean();
+      assert.notEqual(known?.consent?.status, 'opted_in');
+    }
+    await AudienceConsentWording.deleteMany({});
+  });
+
   it('reads the lead with the page token, signed with appsecret_proof', async () => {
     await deliver(metaLead());
     const leadCall = graphCalls.find((url) => url.searchParams.get('fields')?.includes('field_data'));

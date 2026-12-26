@@ -193,8 +193,8 @@ export function ContactsTab({ brand, config, params, update }) {
             )}
             {can(P.AUDIENCE_SUPPRESSION_MANAGE) && (
               <>
-                <Button size="sm" variant="secondary" disabled={allMatching || count > bulkLimit} title={allMatching ? 'Pick contacts on the page: consent is recorded for chosen people' : undefined} onClick={() => setDialog('consent')}>
-                  Consent
+                <Button size="sm" variant="secondary" disabled={allMatching || count > bulkLimit} title={allMatching ? 'Pick contacts on the page: opt-outs are recorded for chosen people' : 'They asked us to stop marketing messages'} onClick={() => setDialog('consent')}>
+                  Record opt-out
                 </Button>
                 <Button size="sm" variant="secondary" disabled={allMatching || count > bulkLimit} onClick={() => setDialog('suppress')}>
                   Do not contact

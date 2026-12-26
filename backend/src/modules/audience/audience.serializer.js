@@ -6,7 +6,7 @@ import { Team } from '#modules/org/team.model.js';
 import { User } from '#modules/user/user.model.js';
 import { SEGMENT_STATUSES } from './audience.constants.js';
 import { AudienceSegment, AudienceTag } from './audience.model.js';
-import { exclusionReason } from './audience.query.js';
+import { exclusionReason, hasValidConsent } from './audience.query.js';
 
 const idOf = (value) => (value ? String(value._id ?? value) : null);
 
@@ -75,9 +75,15 @@ export function toContactDTO(contact, lookups) {
       lastInboundAt: contact.waLastInboundAt ?? null,
     },
     consent: {
-      status: contact.consent?.status ?? 'unknown',
+      // "Opted in" only with accepted evidence (an old hand-recorded opt-in shows as Unknown).
+      status: hasValidConsent(contact)
+        ? 'opted_in'
+        : contact.consent?.status === 'opted_out'
+          ? 'opted_out'
+          : 'unknown',
       source: contact.consent?.source ?? null,
       at: contact.consent?.at ?? null,
+      capturedAt: contact.consent?.capturedAt ?? null,
       optedOutAt: contact.consent?.optedOutAt ?? null,
     },
     suppression: contact.suppression?.active

@@ -42,6 +42,7 @@ import { formatDateTime, formatTime } from '../../lib/format'
 import { chatClosed, chatOpened } from '../../lib/openChats'
 import { focusRing } from '../../lib/styles'
 import { TemplateSendDialog } from './TemplateSendDialog'
+import { ConsentRequestDialog, ConsentRequestLink } from './audience/ConsentRequestDialog'
 
 // What the paperclip accepts (the server checks again).
 const FILE_TYPES = [
@@ -658,6 +659,7 @@ function Composer({ leadId, chat, replyTo, onClearReply, customerName, inputRef 
   const [text, setText] = useState('')
   const [file, setFile] = useState(null)
   const [templateOpen, setTemplateOpen] = useState(false)
+  const [consentOpen, setConsentOpen] = useState(false)
   const windowLeft = chat.windowOpenUntil ? hoursLeft(chat.windowOpenUntil) : null
   const suggest = useSuggestReply(leadId)
   const canSuggest = Boolean(chat.ai?.canSuggest)
@@ -828,14 +830,19 @@ function Composer({ leadId, chat, replyTo, onClearReply, customerName, inputRef 
       </form>
       <div className="flex items-center justify-between gap-3 px-1 text-[0.6875rem] text-muted">
         <span>Replies allowed for {windowLeft} more · Shift + Enter for a new line</span>
-        {chat.templateBlock ? (
-          <span title={chat.templateBlock.message}>Templates unavailable (no payment method)</span>
-        ) : (
-          <button type="button" className={cn('cursor-pointer font-semibold text-accent-ink hover:underline', focusRing)} onClick={() => setTemplateOpen(true)}>
-            Send a template
-          </button>
-        )}
+        <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+          {/* WhatsApp marketing consent (Audience → Consent): two reply buttons, only while the chat is open. */}
+          <ConsentRequestLink leadId={leadId} onOpen={() => setConsentOpen(true)} />
+          {chat.templateBlock ? (
+            <span title={chat.templateBlock.message}>Templates unavailable (no payment method)</span>
+          ) : (
+            <button type="button" className={cn('cursor-pointer font-semibold text-accent-ink hover:underline', focusRing)} onClick={() => setTemplateOpen(true)}>
+              Send a template
+            </button>
+          )}
+        </span>
       </div>
+      {consentOpen && <ConsentRequestDialog leadId={leadId} onClose={() => setConsentOpen(false)} />}
       {templateOpen && <TemplateSendDialog leadId={leadId} onClose={() => setTemplateOpen(false)} />}
       {file && <FileDialog leadId={leadId} file={file} onClose={() => setFile(null)} />}
     </div>

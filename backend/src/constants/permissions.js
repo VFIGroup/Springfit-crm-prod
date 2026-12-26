@@ -41,6 +41,11 @@ export const PERMISSIONS = Object.freeze({
   AUDIENCE_TAG_MANAGE: 'audience.tag.manage',
   AUDIENCE_SUPPRESSION_MANAGE: 'audience.suppression.manage',
   AUDIENCE_CONTACT_REVEAL: 'audience.contact.reveal',
+  // WhatsApp consent collection: wording and settings; consent imports; approving opt-in imports
+  // (never by whoever uploaded the file).
+  AUDIENCE_CONSENT_MANAGE: 'audience.consent.manage',
+  AUDIENCE_CONSENT_IMPORT: 'audience.consent.import',
+  AUDIENCE_CONSENT_APPROVE: 'audience.consent.approve',
   // WhatsApp → Campaigns (broadcasts). Each step is its own permission, so no one person has to
   // be able to build, approve and send a broadcast (see docs/whatsapp-campaigns.md).
   CAMPAIGN_VIEW: 'campaign.view',
@@ -200,11 +205,25 @@ export const PERMISSION_GROUPS = Object.freeze([
       {
         key: PERMISSIONS.AUDIENCE_SUPPRESSION_MANAGE,
         description:
-          'Record WhatsApp consent (opt-in with evidence, opt-out) and manage the do-not-contact list (logged)',
+          'Record that people asked to stop WhatsApp marketing, and manage the do-not-contact list (logged)',
       },
       {
         key: PERMISSIONS.AUDIENCE_CONTACT_REVEAL,
         description: 'Reveal one audience contact’s phone number at a time (logged, shares the daily limit)',
+      },
+      {
+        key: PERMISSIONS.AUDIENCE_CONSENT_MANAGE,
+        description:
+          'Write the WhatsApp consent wording (new versions only) and switch consent requests on or off per brand',
+      },
+      {
+        key: PERMISSIONS.AUDIENCE_CONSENT_IMPORT,
+        description:
+          'Import opt-out lists and evidence files of opt-ins (opt-ins need someone else’s approval)',
+      },
+      {
+        key: PERMISSIONS.AUDIENCE_CONSENT_APPROVE,
+        description: 'Approve or reject opt-in imports uploaded by someone else',
       },
     ],
   },

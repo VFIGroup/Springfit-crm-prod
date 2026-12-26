@@ -18,26 +18,69 @@ export const CONSENT_STATUS_INFO = Object.freeze([
   { key: CONSENT_STATUSES.UNKNOWN, label: 'Unknown', tone: 'neutral' },
 ]);
 
-/** Where a consent decision came from (shown in the history, required with every change). */
+/**
+ * Where a consent decision came from. Opting in has evidence-backed sources only: the person's
+ * own tap or tick, or an approved evidence-checked import. Nobody can opt anyone in by hand.
+ */
+export const OPT_IN_SOURCES = Object.freeze([
+  { key: 'whatsapp_button', label: 'Tapped “Yes” on a WhatsApp consent request' },
+  { key: 'website_form', label: 'Ticked the WhatsApp box on a website form' },
+  { key: 'meta_lead_form', label: 'Ticked the WhatsApp box on a Meta lead form' },
+  { key: 'consent_import', label: 'Approved consent import (evidence checked)' },
+]);
+export const OPT_IN_SOURCE_KEYS = Object.freeze(OPT_IN_SOURCES.map((source) => source.key));
+
+/** What staff can record when someone asks to stop (opt-outs only). */
 export const CONSENT_SOURCES = Object.freeze([
-  { key: 'whatsapp_message', label: 'WhatsApp message from the customer' },
-  { key: 'website_form', label: 'Website or landing page form' },
-  { key: 'store', label: 'In store (signed form)' },
-  { key: 'phone_call', label: 'Phone call (recorded)' },
   { key: 'customer_request', label: 'Customer asked us' },
-  { key: 'import_file', label: 'Do-not-contact file' },
+  { key: 'phone_call', label: 'Phone call' },
+  { key: 'whatsapp_message', label: 'WhatsApp message from the customer' },
+  { key: 'store', label: 'In store' },
   { key: 'staff', label: 'Staff decision' },
 ]);
 export const CONSENT_SOURCE_KEYS = Object.freeze(CONSENT_SOURCES.map((source) => source.key));
-/** Set by the CRM itself, never chosen by a person (opt-out.service.js). */
+/** Set by the CRM itself, never chosen by a person. */
 export const SYSTEM_CONSENT_SOURCES = Object.freeze([
   { key: 'whatsapp_stop', label: 'Customer sent STOP on WhatsApp' },
   { key: 'whatsapp_preference', label: 'Customer turned off marketing messages in WhatsApp' },
+  { key: 'optout_import', label: 'Opt-out import (e.g. ConvertWay unsubscribes)' },
+  { key: 'import_file', label: 'Do-not-contact file' },
 ]);
 export const ALL_CONSENT_SOURCE_KEYS = Object.freeze([
-  ...CONSENT_SOURCE_KEYS,
-  ...SYSTEM_CONSENT_SOURCES.map((source) => source.key),
+  ...new Set([
+    ...OPT_IN_SOURCE_KEYS,
+    ...CONSENT_SOURCE_KEYS,
+    ...SYSTEM_CONSENT_SOURCES.map((source) => source.key),
+  ]),
 ]);
+export const ALL_CONSENT_SOURCES = Object.freeze([
+  ...OPT_IN_SOURCES,
+  ...CONSENT_SOURCES,
+  ...SYSTEM_CONSENT_SOURCES,
+]);
+
+/**
+ * Where consent is collected, each with its own wording per brand (versioned, never edited:
+ * a change is a new version, so every opt-in points at the exact words the person saw).
+ */
+export const CONSENT_CHANNELS = Object.freeze([
+  { key: 'whatsapp_button', label: 'WhatsApp consent request', source: 'whatsapp_button' },
+  { key: 'website_form', label: 'Website form checkbox', source: 'website_form' },
+  { key: 'meta_lead_form', label: 'Meta lead form checkbox', source: 'meta_lead_form' },
+]);
+export const CONSENT_CHANNEL_KEYS = Object.freeze(CONSENT_CHANNELS.map((channel) => channel.key));
+
+/** How an imported opt-in was collected (column "method" of an opt-in import). */
+export const IMPORT_OPT_IN_METHODS = Object.freeze([
+  { key: 'checkout_checkbox', label: 'Checkbox at checkout' },
+  { key: 'website_form', label: 'Website form checkbox' },
+  { key: 'popup_form', label: 'Website pop-up form' },
+  { key: 'lead_form', label: 'Ad lead form checkbox' },
+  { key: 'whatsapp_button', label: 'WhatsApp button reply' },
+  { key: 'whatsapp_message', label: 'WhatsApp message asking to join' },
+  { key: 'store_form', label: 'Signed form in store' },
+]);
+export const IMPORT_OPT_IN_METHOD_KEYS = Object.freeze(IMPORT_OPT_IN_METHODS.map((method) => method.key));
 
 /** Why a number is on the do-not-contact list. */
 export const SUPPRESSION_REASONS = Object.freeze([
@@ -103,6 +146,20 @@ export const AUDIENCE_LIMITS = Object.freeze({
   evidence: 500,
   // Opting someone back in after they opted out needs at least this much evidence text.
   resubscribeEvidence: 15,
+  // Consent wording: WhatsApp allows 1,024 characters in a button message's body, 20 per button.
+  wordingText: 1024,
+  wordingButton: 20,
+  wordingVersionsPerChannel: 100,
+  // A consent request's "Yes" counts for this long after it was sent.
+  promptValidDays: 7,
+  // Automatic requests (off by default): at most one per person per brand in this many days, and
+  // only after the chat has been quiet this long.
+  promptCooldownDays: 30,
+  promptQuietMinutes: 15,
+  autoPromptsPerRun: 20,
+  // Consent imports: rows per file, and how old an imported opt-in may be.
+  consentImportRows: 50_000,
+  optInMaxAgeDays: 730,
   suppressionPaste: 1000,
   snapshotSegments: 20,
   snapshotLeads: 500,

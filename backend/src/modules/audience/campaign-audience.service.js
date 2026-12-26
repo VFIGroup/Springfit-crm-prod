@@ -45,6 +45,7 @@ import { andFilters, audienceScopeFilter, seesWholeAudience } from './audience.a
 import {
   AUDIENCE_LIMITS as LIMITS,
   CONSENT_STATUSES,
+  OPT_IN_SOURCE_KEYS,
   SEGMENT_STATUSES,
   SEGMENT_TYPES,
 } from './audience.constants.js';
@@ -219,7 +220,19 @@ export async function breakdown(filters) {
                 { case: { $eq: ['$suppression.active', true] }, then: 'suppressed' },
                 { case: { $eq: ['$consent.status', CONSENT_STATUSES.OPTED_OUT] }, then: 'opted_out' },
                 { case: { $ne: ['$whatsappCapable', true] }, then: 'not_whatsapp' },
-                { case: { $ne: ['$consent.status', CONSENT_STATUSES.OPTED_IN] }, then: 'no_consent' },
+                {
+                  case: {
+                    $not: [
+                      {
+                        $and: [
+                          { $eq: ['$consent.status', CONSENT_STATUSES.OPTED_IN] },
+                          { $in: [{ $ifNull: ['$consent.source', ''] }, [...OPT_IN_SOURCE_KEYS]] },
+                        ],
+                      },
+                    ],
+                  },
+                  then: 'no_consent',
+                },
               ],
               default: 'eligible',
             },
@@ -547,7 +560,19 @@ export async function recheckSummary(actor, id) {
               { case: { $eq: ['$c.suppression.active', true] }, then: 'suppressed' },
               { case: { $eq: ['$c.consent.status', CONSENT_STATUSES.OPTED_OUT] }, then: 'opted_out' },
               { case: { $ne: ['$c.whatsappCapable', true] }, then: 'not_whatsapp' },
-              { case: { $ne: ['$c.consent.status', CONSENT_STATUSES.OPTED_IN] }, then: 'no_consent' },
+              {
+                case: {
+                  $not: [
+                    {
+                      $and: [
+                        { $eq: ['$c.consent.status', CONSENT_STATUSES.OPTED_IN] },
+                        { $in: [{ $ifNull: ['$c.consent.source', ''] }, [...OPT_IN_SOURCE_KEYS]] },
+                      ],
+                    },
+                  ],
+                },
+                then: 'no_consent',
+              },
             ],
             default: 'sendable',
           },

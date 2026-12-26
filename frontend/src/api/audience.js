@@ -18,6 +18,7 @@ export const audienceKeys = {
   imports: (filters) => ['audience', 'imports', filters],
   import: (id) => ['audience', 'import', id],
   suppression: (filters) => ['audience', 'suppression', filters],
+  consent: (part, filters) => ['audience', 'consent', part, filters ?? null],
 }
 
 const data = (res) => res.data
@@ -142,6 +143,39 @@ export const useLiftSuppression = () => useAudienceMutation((body) => api.post(`
 export const useRefreshAudience = () => useAudienceMutation(() => api.post(`${BASE}/sync`).then(data))
 export const useCommitImport = () => useAudienceMutation((id) => api.post(`${BASE}/imports/${id}/commit`).then(data))
 export const useCancelImport = () => useAudienceMutation((id) => api.post(`${BASE}/imports/${id}/cancel`).then(data))
+
+// ---- Consent collection (docs/whatsapp-audience.md, "Collecting consent") ----
+
+const consentQuery = (part, path, filters, options = {}) => ({
+  queryKey: audienceKeys.consent(part, filters),
+  queryFn: ({ signal }) => api.get(`${BASE}/consent/${path}`, { query: filters, signal }).then(data),
+  placeholderData: keepPreviousData,
+  ...options,
+})
+export const useConsentAnalytics = (filters) => useQuery(consentQuery('analytics', 'analytics', filters))
+export const useConsentEvents = (filters, options) => useQuery(consentQuery('events', 'events', filters, options))
+export const useConsentPrompts = (filters, options) => useQuery(consentQuery('prompts', 'prompts', filters, options))
+export const useConsentWordings = (filters) => useQuery(consentQuery('wordings', 'wordings', filters))
+export const useConsentSettings = () => useQuery(consentQuery('settings', 'settings'))
+export const useConsentImports = (filters, options) => useQuery(consentQuery('imports', 'imports', filters, options))
+/** One consent import; polls while it is being applied. */
+export function useConsentImport(id, filters) {
+  return useQuery({
+    queryKey: audienceKeys.consent('import', { id, ...filters }),
+    queryFn: ({ signal }) => api.get(`${BASE}/consent/imports/${id}`, { query: filters, signal }).then(data),
+    enabled: Boolean(id),
+    placeholderData: keepPreviousData,
+    refetchInterval: (query) => (query.state.data?.import?.status === 'applying' ? 1500 : false),
+  })
+}
+export const useCreateWording = () => useAudienceMutation((body) => api.post(`${BASE}/consent/wordings`, body).then(data))
+export const useRetireWording = () => useAudienceMutation((id) => api.post(`${BASE}/consent/wordings/${id}/retire`).then(data))
+export const useUpdateConsentSettings = () =>
+  useAudienceMutation(({ brand, ...body }) => api.patch(`${BASE}/consent/settings/${brand}`, body).then(data))
+export const useConsentImportAction = () =>
+  useAudienceMutation(({ id, action, body }) => api.post(`${BASE}/consent/imports/${id}/${action}`, body ?? {}).then(data))
+export const createConsentImport = (body) => api.post(`${BASE}/consent/imports`, body).then((res) => res.data.import)
+export const sendConsentRows = (id, rows) => api.post(`${BASE}/consent/imports/${id}/rows`, { rows }).then(data)
 
 export const createImport = (body) => api.post(`${BASE}/imports`, body).then((res) => res.data.import)
 export const sendImportRows = (id, rows) => api.post(`${BASE}/imports/${id}/rows`, { rows }).then(data)

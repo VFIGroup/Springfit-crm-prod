@@ -208,7 +208,7 @@ export function SuppressionTab({ brand, config, params, update }) {
         )}
       </div>
       <p className="px-5 text-[0.8125rem] text-muted">
-        People here are never in a campaign’s recipients. Opted-out people come off only if they ask for messages again (recorded with evidence); the do-not-contact block needs a note to lift.
+        People here are never in a campaign’s recipients. Opted-out people come off only if they tap “Yes” on a new consent request in their WhatsApp chat; the do-not-contact block needs a note to lift.
       </p>
 
       {list.isError ? (

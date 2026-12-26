@@ -20,6 +20,7 @@ let compiler;
 let campaign;
 let phoneFields;
 let nameKeysFor;
+let consentService;
 
 let admin;
 let superAdmin;
@@ -105,6 +106,22 @@ async function makeOrder(
 
 const contactFor = async (lead) => Contact.findOne({ brand: lead.brand, phoneHash: lead.phoneHash }).lean();
 
+/** Valid opt-ins for contacts (by id), as a ticked website form would record them. */
+async function optIn(ids, reference = 'website:test') {
+  const list = await Contact.find({ _id: { $in: ids } })
+    .select('brand phoneHash')
+    .lean();
+  for (const contact of list) {
+    await consentService.recordOptIn({
+      brand: contact.brand,
+      phoneHash: contact.phoneHash,
+      source: 'website_form',
+      reference,
+      wordingText: 'Test wording',
+    });
+  }
+}
+
 const rule = (field, operator, value) => ({ type: 'rule', field, operator, value });
 const group = (op, ...children) => ({ type: 'group', op, children });
 
@@ -129,6 +146,7 @@ before(async () => {
   compiler = await import('#modules/audience/segment.compiler.js');
   campaign = await import('#modules/audience/campaign-audience.service.js');
   ({ phoneFields, nameKeysFor } = await import('#utils/contact.js'));
+  consentService = await import('#modules/audience/consent.service.js');
   await Promise.all([
     Lead.init(),
     Customer.init(),
@@ -805,68 +823,48 @@ describe('Tags', () => {
 });
 
 describe('Consent and suppression', () => {
-  it('opting in needs evidence; opting back in after an opt-out needs explicit confirmation', async () => {
+  it('staff can only record opt-outs; an opt-out is locked and never reversed by hand', async () => {
     const lead = await makeLead({ brand: 'serta', name: 'Consent Person' });
     await sync.syncPhones([lead.phoneHash]);
     const id = String((await contactFor(lead))._id);
     const url = `${BASE}/contacts/consent`;
 
-    const noEvidence = await admin.api.post(url, {
-      contactIds: [id],
-      status: 'opted_in',
-      source: 'website_form',
-    });
-    assert.equal(noEvidence.body.code, 'CONSENT_EVIDENCE_REQUIRED');
-    const optIn = await admin.api.post(url, {
-      contactIds: [id],
-      status: 'opted_in',
-      source: 'website_form',
-      purpose: 'Offers on WhatsApp',
-      evidence: 'Ticked the box on the winter sale page',
-    });
-    assert.equal(optIn.body.data.changed, 1);
+    for (const status of ['opted_in', 'unknown']) {
+      const refused = await admin.api.post(url, {
+        contactIds: [id],
+        status,
+        source: 'website_form',
+        purpose: 'Offers on WhatsApp',
+        evidence: 'Ticked the box on the winter sale page',
+      });
+      assert.equal(refused.status, 400, status);
+    }
+    assert.equal((await contactFor(lead)).consent.status, 'unknown');
+
+    await optIn([id]);
+    assert.equal((await contactFor(lead)).consent.status, 'opted_in');
     const optOut = await admin.api.post(url, {
       contactIds: [id],
       status: 'opted_out',
       source: 'customer_request',
     });
     assert.equal(optOut.body.data.changed, 1);
-
-    const toUnknown = await admin.api.post(url, { contactIds: [id], status: 'unknown', source: 'staff' });
-    assert.equal(toUnknown.body.code, 'OPT_OUT_LOCKED');
-    const quiet = await admin.api.post(url, {
-      contactIds: [id],
-      status: 'opted_in',
-      source: 'staff',
-      purpose: 'Offers',
-      evidence: 'Asked again',
+    // A form tick afterwards never reverses it.
+    const later = await consentService.recordOptIn({
+      brand: 'serta',
+      phoneHash: lead.phoneHash,
+      source: 'website_form',
+      reference: 'website:later',
     });
-    assert.equal(quiet.status, 409);
-    assert.equal(quiet.body.code, 'RESUBSCRIBE_CONFIRM_NEEDED');
-    const short = await admin.api.post(url, {
-      contactIds: [id],
-      status: 'opted_in',
-      source: 'staff',
-      purpose: 'Offers',
-      evidence: 'Yes',
-      confirmResubscribe: true,
-    });
-    assert.equal(short.status, 409);
-    const confirmed = await admin.api.post(url, {
-      contactIds: [id],
-      status: 'opted_in',
-      source: 'whatsapp_message',
-      purpose: 'Offers',
-      evidence: 'Customer sent START on 26 Dec after our call',
-      confirmResubscribe: true,
-    });
-    assert.equal(confirmed.body.data.changed, 1);
+    assert.equal(later.outcome, 'kept_opted_out');
+    assert.equal((await contactFor(lead)).consent.status, 'opted_out');
 
     const history = await ConsentEvent.find({ contact: id }).sort({ at: 1 }).lean();
     assert.deepEqual(
       history.map((event) => event.to),
-      ['opted_in', 'opted_out', 'opted_in'],
+      ['opted_in', 'opted_out', 'opted_out'],
     );
+    assert.match(history[2].outcome, /refused/);
     await assert.rejects(
       () => ConsentEvent.updateOne({ contact: id }, { $set: { to: 'x' } }),
       /can't be changed/,
@@ -880,13 +878,7 @@ describe('Consent and suppression', () => {
     const lead = await makeLead({ brand: 'amore', name: 'Suppress Me' });
     await sync.syncPhones([lead.phoneHash]);
     const contact = await contactFor(lead);
-    await admin.api.post(`${BASE}/contacts/consent`, {
-      contactIds: [String(contact._id)],
-      status: 'opted_in',
-      source: 'store',
-      purpose: 'Offers',
-      evidence: 'Signed form #12',
-    });
+    await optIn([String(contact._id)]);
 
     const res = await admin.api.post(`${BASE}/suppression`, {
       contactIds: [String(contact._id)],
@@ -1072,13 +1064,7 @@ describe('Campaigns contract', () => {
     contacts = await Promise.all(leads.map(contactFor));
     const ids = contacts.map((contact) => String(contact._id));
     // 0–7 opted in; 8 opted out; 9 unknown. 7 suppressed.
-    await admin.api.post(`${BASE}/contacts/consent`, {
-      contactIds: ids.slice(0, 8),
-      status: 'opted_in',
-      source: 'website_form',
-      purpose: 'Offers',
-      evidence: 'Campaign test form',
-    });
+    await optIn(ids.slice(0, 8));
     await admin.api.post(`${BASE}/contacts/consent`, {
       contactIds: [ids[8]],
       status: 'opted_out',

@@ -67,6 +67,11 @@ export const AUDIT_ACTIONS = Object.freeze({
   AUDIENCE_SUPPRESSION_UPDATE: 'audience.suppression_update',
   AUDIENCE_CONTACT_REVEAL: 'audience.contact_reveal',
   AUDIENCE_SNAPSHOT_CREATE: 'audience.snapshot_create',
+  // WhatsApp consent collection (wording, settings, requests sent, consent imports and approvals)
+  AUDIENCE_CONSENT_WORDING: 'audience.consent_wording',
+  AUDIENCE_CONSENT_SETTINGS: 'audience.consent_settings',
+  AUDIENCE_CONSENT_PROMPT: 'audience.consent_prompt',
+  AUDIENCE_CONSENT_IMPORT: 'audience.consent_import',
   // WhatsApp → Campaigns: drafts, approvals, launches, pause/resume/cancel, exports, settings
   WHATSAPP_CAMPAIGN_CREATE: 'whatsapp.campaign_create',
   WHATSAPP_CAMPAIGN_UPDATE: 'whatsapp.campaign_update',
