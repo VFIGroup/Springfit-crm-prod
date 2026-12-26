@@ -194,6 +194,7 @@ export async function startTestServer({ env = {} } = {}) {
       get: (path) => call('get', path),
       post: (path, body) => call('post', path, body),
       patch: (path, body) => call('patch', path, body),
+      put: (path, body) => call('put', path, body),
       delete: (path) => call('delete', path),
     };
   }

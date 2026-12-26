@@ -1,14 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRefreshTemplates, useTemplateLibrary } from '../../api/whatsapp'
-import {
-  AlertIcon,
-  CopyIcon,
-  NoteIcon,
-  PhoneIcon,
-  RefreshIcon,
-  SearchIcon,
-} from '../../components/icons'
+import { AlertIcon, NoteIcon, RefreshIcon, SearchIcon } from '../../components/icons'
 import { PageHeader } from '../../components/PageHeader'
+import { BUTTON_LABELS, CATEGORY_LABELS, CATEGORY_TONES, MEDIA_LABELS } from '../../components/whatsapp/template-labels'
+import { TemplatePreview } from '../../components/whatsapp/TemplatePreview'
 import { SearchField } from '../../components/SearchField'
 import { useToast } from '../../components/toast/useToast'
 import { Alert } from '../../components/ui/Alert'
@@ -44,24 +39,11 @@ const SENDABLE_BY_STATUS = {
   paused: 'Not while paused',
   disabled: 'No: disabled by Meta',
 }
-const CATEGORY_LABELS = { MARKETING: 'Marketing', UTILITY: 'Utility', AUTHENTICATION: 'Authentication' }
-const CATEGORY_TONES = { MARKETING: 'lavender', UTILITY: 'sky', AUTHENTICATION: 'peach' }
 const QUALITY = {
   GREEN: { label: 'High quality', dot: 'bg-mint-ink', tone: 'mint' },
   YELLOW: { label: 'Medium quality', dot: 'bg-sun-ink', tone: 'sun' },
   RED: { label: 'Low quality', dot: 'bg-rose-ink', tone: 'rose' },
   UNKNOWN: { label: 'Quality not rated yet', dot: 'bg-neutral-ink/50', tone: 'neutral' },
-}
-const MEDIA_LABELS = { IMAGE: 'Image', VIDEO: 'Video', DOCUMENT: 'Document', LOCATION: 'Location' }
-const BUTTON_LABELS = {
-  QUICK_REPLY: 'Quick reply',
-  URL: 'Link',
-  PHONE_NUMBER: 'Call',
-  COPY_CODE: 'Copy code',
-  OTP: 'One-time code',
-  FLOW: 'Form',
-  CATALOG: 'Catalogue',
-  MPM: 'Products',
 }
 const REJECTED_REASONS = {
   ABUSIVE_CONTENT: 'Abusive content',
@@ -70,112 +52,7 @@ const REJECTED_REASONS = {
   TAG_CONTENT_MISMATCH: 'Content does not match the category',
   SCAM: 'Flagged as a scam',
 }
-const WALL_STYLE = {
-  backgroundImage: 'radial-gradient(var(--color-chat-pattern) 1.1px, transparent 1.3px)',
-  backgroundSize: '18px 18px',
-}
-
 const shortId = (id) => (id ? `${id.slice(0, 4)}…${id.slice(-4)}` : '—')
-
-/** Text with WhatsApp's *bold*, _italic_ and ~strike~, and {{variables}} shown as chips. */
-function RichText({ text, variables, part, showSamples }) {
-  const samples = Object.fromEntries(variables.filter((v) => v.part === part).map((v) => [v.key, v.example]))
-  const pieces = String(text ?? '').split(/(\{\{\s*\w+\s*\}\})/g)
-  return pieces.map((piece, index) => {
-    const variable = piece.match(/^\{\{\s*(\w+)\s*\}\}$/)
-    if (variable) {
-      const sample = samples[variable[1]]
-      return (
-        <span
-          key={index}
-          className="mx-px rounded bg-sky px-1 font-medium text-sky-ink"
-          title={`Variable {{${variable[1]}}}${sample ? ` · sample: ${sample}` : ''}`}
-        >
-          {showSamples && sample ? sample : `{{${variable[1]}}}`}
-        </span>
-      )
-    }
-    return <Formatted key={index} text={piece} />
-  })
-}
-
-function Formatted({ text }) {
-  const parts = text.split(/(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/g)
-  return parts.map((part, index) => {
-    if (/^\*[^*]+\*$/.test(part)) return <strong key={index}>{part.slice(1, -1)}</strong>
-    if (/^_[^_]+_$/.test(part)) return <em key={index}>{part.slice(1, -1)}</em>
-    if (/^~[^~]+~$/.test(part)) return <s key={index}>{part.slice(1, -1)}</s>
-    return <span key={index}>{part}</span>
-  })
-}
-
-function ButtonIcon({ type }) {
-  if (type === 'PHONE_NUMBER') return <PhoneIcon className="size-4" aria-hidden="true" />
-  if (type === 'COPY_CODE' || type === 'OTP') return <CopyIcon className="size-4" aria-hidden="true" />
-  if (type === 'URL')
-    return (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4" aria-hidden="true">
-        <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
-      </svg>
-    )
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4" aria-hidden="true">
-      <path d="M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3" />
-    </svg>
-  )
-}
-
-/** The template as a customer would see it in WhatsApp on their phone. */
-function PhonePreview({ template, showSamples }) {
-  const media = template.header && template.header.format !== 'TEXT' ? template.header.format : null
-  return (
-    <div className="mx-auto w-full max-w-[22rem] overflow-hidden rounded-[1.75rem] border-[6px] border-night bg-chat-wall shadow-lg">
-      <div className="flex items-center gap-2 bg-surface px-3 py-2 shadow-xs">
-        <span className="grid size-7 place-items-center rounded-full bg-mint text-[0.6875rem] font-bold text-mint-ink">WA</span>
-        <span className="text-[0.8125rem] font-semibold">Customer’s WhatsApp</span>
-      </div>
-      <div className="min-h-64 px-3 py-4" style={WALL_STYLE}>
-        <div className="relative max-w-[92%]">
-          <span aria-hidden="true" className="absolute top-0 -left-2 size-0 border-r-[9px] border-b-[10px] border-r-bubble-in border-b-transparent" />
-          <div className="rounded-lg rounded-tl-none bg-bubble-in px-2 pt-1.5 pb-1 text-[0.90625rem] leading-[1.4] text-bubble-ink shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
-            {media && (
-              <div className="mb-1.5 grid h-32 place-items-center rounded-md bg-bubble-ink/[0.06] text-bubble-meta">
-                <span className="flex flex-col items-center gap-1 text-[0.78125rem]">
-                  <NoteIcon className="size-6" aria-hidden="true" />
-                  {MEDIA_LABELS[media] ?? media} header · added when sending
-                </span>
-              </div>
-            )}
-            {template.header?.format === 'TEXT' && template.header.text && (
-              <p className="mb-1 font-bold">
-                <RichText text={template.header.text} variables={template.variables} part="header" showSamples={showSamples} />
-              </p>
-            )}
-            <p className="break-words whitespace-pre-wrap">
-              <RichText text={template.body} variables={template.variables} part="body" showSamples={showSamples} />
-            </p>
-            {template.footer && <p className="mt-1 text-[0.78125rem] text-bubble-meta">{template.footer}</p>}
-            <span className="mt-0.5 block text-right text-[0.6875rem] text-bubble-meta">12:00 PM</span>
-          </div>
-          {template.buttons.length > 0 && (
-            <div className="mt-0.5 flex flex-col gap-0.5">
-              {template.buttons.map((button, index) => (
-                <span
-                  key={index}
-                  className="flex items-center justify-center gap-1.5 rounded-lg bg-bubble-in px-2 py-2 text-[0.84375rem] font-medium text-bubble-ink shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]"
-                  title={button.url ?? button.phone ?? BUTTON_LABELS[button.type] ?? button.type}
-                >
-                  <ButtonIcon type={button.type} />
-                  {button.text ?? BUTTON_LABELS[button.type] ?? button.type}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
 
 function Detail({ label, children }) {
   return (
@@ -215,7 +92,14 @@ function TemplateDetails({ template }) {
           </label>
         )}
       </div>
-      <PhonePreview template={template} showSamples={showSamples} />
+      <TemplatePreview
+        header={template.header}
+        body={template.body}
+        footer={template.footer}
+        buttons={template.buttons}
+        variables={template.variables}
+        showSamples={showSamples}
+      />
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
         <Detail label="Language">{template.language}</Detail>
         <Detail label="Quality">

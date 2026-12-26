@@ -2,7 +2,7 @@
  * WhatsApp → Templates: each brand's message templates, copied from Meta by polling.
  *
  * - Read-only towards Meta: it only lists templates (GET <account>/message_templates). Creating,
- *   editing, deleting or migrating templates is not done here.
+ *   editing and deleting templates is template-editor.js; migrating is not done in the CRM.
  * - A brand's templates come only from its own template account: the same account and credentials as
  *   the chat's "Send a template" (whatsapp.service.js templateSourceForBrand), never another brand's
  *   and never a fallback. An account that two brands would share is refused.
@@ -12,17 +12,23 @@
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { LEAD_BRAND_KEYS, LEAD_BRANDS } from '#constants/leads.js';
+import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
+import { recordAudit } from '#modules/audit/audit.service.js';
+import { ApiError } from '#utils/api-error.js';
 import { escapeRegex } from '#utils/string.js';
+import { VARIABLE_SOURCE_KEYS } from './template-fields.js';
 import { profileFor, SENDING_MODES } from './sending-profile.js';
 import * as graph from './whatsapp.graph.js';
+import { analyzeTemplate } from './template-compat.js';
 import {
   TEMPLATE_CATEGORIES,
   TEMPLATE_QUALITIES,
   TEMPLATE_STATUS_GROUPS,
   WhatsAppTemplate,
+  WhatsAppTemplateEvent,
   WhatsAppTemplateSync,
 } from './template.model.js';
-import { crmCanSend, forgetTemplates, templateSourceForBrand } from './whatsapp.service.js';
+import { forgetTemplates, templateSourceForBrand } from './whatsapp.service.js';
 
 export const TEMPLATE_SYNC_EVERY_MS = 15 * 60 * 1000;
 // A manual refresh right after another one just returns what was read.
@@ -93,6 +99,11 @@ export function toLibraryRow(template) {
   });
 
   const quality = template.quality_score?.score;
+  const analysis = analyzeTemplate({
+    components,
+    category: template.category,
+    parameterFormat: template.parameter_format,
+  });
   return {
     metaId: String(template.id),
     name: template.name.slice(0, 512),
@@ -110,7 +121,9 @@ export function toLibraryRow(template) {
     footer: clip(footer?.text, 200),
     buttons: rowButtons,
     variables,
-    crmSendable: crmCanSend(template),
+    components: JSON.parse(JSON.stringify(components)),
+    crmSendable: analysis.sendable,
+    sendProblems: analysis.problems.map((problem) => problem.message),
   };
 }
 
@@ -188,6 +201,12 @@ async function syncNow(brand) {
   }
 
   const rows = templates.map(toLibraryRow).filter(Boolean);
+  const before = new Map(
+    (await WhatsAppTemplate.find({ accountId, brand }).select('metaId status').lean()).map((row) => [
+      row.metaId,
+      row.status,
+    ]),
+  );
   if (rows.length) {
     await WhatsAppTemplate.bulkWrite(
       rows.map((row) => ({
@@ -215,6 +234,24 @@ async function syncNow(brand) {
     { $set: { accountId, lastAttemptAt: at, lastSyncedAt: at, lastError: null, count: rows.length } },
     { upsert: true },
   );
+  // Status changes Meta made (review results, pauses), in each template's history.
+  const changes = rows.filter((row) => before.has(row.metaId) && before.get(row.metaId) !== row.status);
+  if (changes.length) {
+    await WhatsAppTemplateEvent.insertMany(
+      changes.map((row) => ({
+        brand,
+        accountId,
+        metaId: row.metaId,
+        name: row.name,
+        language: row.language,
+        action: 'status_changed',
+        from: before.get(row.metaId),
+        to: row.status,
+        detail: row.rejectedReason ? `Meta's reason: ${row.rejectedReason}` : null,
+        at,
+      })),
+    );
+  }
   forgetTemplates(accountId);
   return { brand, ok: true, accountId, count: rows.length };
 }
@@ -296,6 +333,9 @@ const toDTO = (row) => ({
   buttons: row.buttons ?? [],
   variables: row.variables ?? [],
   crmSendable: row.crmSendable,
+  sendProblems: row.sendProblems ?? [],
+  slots: analyzeTemplate(row).slots.map(({ slot, label, kind, example }) => ({ slot, label, kind, example })),
+  variableMap: row.variableMap ?? {},
   firstSeenAt: row.firstSeenAt,
   syncedAt: row.syncedAt,
 });
@@ -342,7 +382,7 @@ export async function templateLibrary({ brand, ...filters } = {}) {
     brands.push({
       brand: key,
       label: brandLabel(key),
-      connected: sendingOn(brand),
+      connected: sendingOn(key),
       mode: profile?.mode ?? null,
       accountId: sync?.accountId ?? null,
       lastSyncedAt: sync?.lastSyncedAt ?? null,
@@ -370,4 +410,53 @@ export async function templateLibrary({ brand, ...filters } = {}) {
     categories: TEMPLATE_CATEGORIES,
     syncEveryMinutes: TEMPLATE_SYNC_EVERY_MS / 60000,
   };
+}
+
+/**
+ * Which CRM field fills each blank of a template ({ "body:1": "lead.first_name" }; a blank left
+ * out is guessed, or typed by whoever sends). Kept across reads from Meta.
+ */
+export async function setVariableMap(actor, templateId, mapping, requestInfo) {
+  const row = /^[a-f\d]{24}$/i.test(String(templateId))
+    ? await WhatsAppTemplate.findById(templateId).lean()
+    : null;
+  if (!row) throw ApiError.notFound('Template not found');
+  const slots = new Set(
+    analyzeTemplate(row)
+      .slots.filter((slot) => slot.kind === 'text')
+      .map((slot) => slot.slot),
+  );
+  const clean = {};
+  for (const [slot, source] of Object.entries(mapping ?? {})) {
+    if (!source) continue;
+    if (!slots.has(slot))
+      throw ApiError.badRequest(`“${slot}” isn’t a blank of this template.`, { code: 'VALIDATION_ERROR' });
+    if (!VARIABLE_SOURCE_KEYS.includes(source))
+      throw ApiError.badRequest(`“${source}” isn’t a CRM field.`, { code: 'VALIDATION_ERROR' });
+    clean[slot] = source;
+  }
+  await WhatsAppTemplate.updateOne({ _id: row._id }, { $set: { variableMap: clean } });
+  await WhatsAppTemplateEvent.create({
+    brand: row.brand,
+    accountId: row.accountId,
+    metaId: row.metaId,
+    name: row.name,
+    language: row.language,
+    action: 'mapping_changed',
+    by: actor?.id ?? null,
+    detail:
+      Object.entries(clean)
+        .map(([slot, source]) => `${slot} ← ${source}`)
+        .join(', ')
+        .slice(0, 400) || 'cleared',
+    at: new Date(),
+  });
+  await recordAudit({
+    actor,
+    action: AUDIT_ACTIONS.WHATSAPP_TEMPLATE_MAPPING,
+    target: { type: 'WhatsAppTemplate', id: row._id },
+    changes: { brand: row.brand, template: `${row.name} (${row.language})`, mapping: clean },
+    requestInfo,
+  });
+  return { variableMap: clean };
 }

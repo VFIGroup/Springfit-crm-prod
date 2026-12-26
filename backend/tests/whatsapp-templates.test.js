@@ -237,11 +237,13 @@ describe('WhatsApp template library', () => {
     const sale = byName.summer_sale;
     assert.equal(sale.header.format, 'IMAGE');
     assert.equal(sale.quality, 'YELLOW');
-    assert.equal(
-      sale.crmSendable,
-      false,
-      'a photo header and a dynamic link are not sendable from chats yet',
+    assert.equal(sale.crmSendable, true, 'a photo header and a dynamic link can be sent from chats');
+    assert.deepEqual(
+      sale.slots.map((slot) => [slot.slot, slot.kind]),
+      [['button:0', 'url']],
     );
+    assert.equal(byName.login_code.crmSendable, false, 'authentication templates are not sent from chats');
+    assert.match(byName.login_code.sendProblems.join(' '), /sign-in/);
     assert.deepEqual(sale.buttons[0], {
       type: 'URL',
       text: 'Shop now',
@@ -273,7 +275,7 @@ describe('WhatsApp template library', () => {
     assert.deepEqual(await names('&status=rejected'), ['old_offer']);
     assert.deepEqual(await names('&category=AUTHENTICATION'), ['login_code']);
     assert.deepEqual(await names('&quality=RED'), ['paused_reminder']);
-    assert.deepEqual(await names('&sendable=true'), ['order_update']);
+    assert.deepEqual(await names('&sendable=true'), ['order_update', 'summer_sale']);
     assert.deepEqual(await names('&sendable=true&status=pending'), [], 'usable in chats means approved');
     assert.deepEqual(await names('&q=summer'), ['summer_sale']);
     assert.deepEqual(await names('&q=on%20its%20way'), ['order_update'], 'searches the text too');
@@ -355,6 +357,10 @@ describe('WhatsApp template library', () => {
     assert.match(simmons.lastError.message, /no WhatsApp number with sending on/);
     assert.equal(simmons.total, 0);
     assert.equal(simmons.connected, false);
+    // Each brand's own state, whichever brand is chosen.
+    const fromDurfi = (await page(admin, '?brand=durfi')).brands;
+    assert.equal(fromDurfi.find((brand) => brand.brand === 'simmons').connected, false);
+    assert.equal(fromDurfi.find((brand) => brand.brand === 'durfi').connected, true);
   });
 
   it('does not read again when refreshed twice within a few seconds', async () => {

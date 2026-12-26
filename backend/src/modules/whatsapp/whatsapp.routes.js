@@ -25,6 +25,7 @@ import * as assistant from './ai/ai.service.js';
 import { usageReport } from './ai/ai.usage.js';
 import * as service from './whatsapp.service.js';
 import * as templates from './template-library.js';
+import templateRoutes from './template.routes.js';
 import { TEMPLATE_CATEGORIES, TEMPLATE_QUALITIES, TEMPLATE_STATUS_GROUPS } from './template.model.js';
 
 const leadParams = z.object({ leadId: objectId('Lead') });
@@ -306,6 +307,9 @@ router.post(
     sendSuccess(res, { message: result.ok ? 'Templates refreshed' : 'Refresh failed', data: { result } });
   },
 );
+
+// Sending templates (lead access), header files, editor, analytics: each route has its own gate.
+router.use(templateRoutes);
 
 router.use(authenticate, requirePermission(PERMISSIONS.LEAD_VIEW));
 // Chats are personal data: never cached.

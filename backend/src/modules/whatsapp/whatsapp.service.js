@@ -688,6 +688,29 @@ async function receiveReaction({ phoneNumberId, phoneHash, message, at }) {
   return { lead: conversation.lead, outcome: 'reaction' };
 }
 
+/**
+ * What Meta says it charges for a message we sent (a status's "pricing": billable, category,
+ * model, type; no amounts), kept for WhatsApp → Templates → Analytics. Whatever order the
+ * statuses come in, the latest one Meta sends is kept.
+ */
+async function recordPricing(waMessageId, pricing) {
+  if (!pricing || typeof pricing !== 'object') return;
+  const text = (value, max) => (typeof value === 'string' && value ? value.slice(0, max) : null);
+  await WhatsAppMessage.updateOne(
+    { waMessageId, direction: 'out', origin: { $ne: 'other_app' } },
+    {
+      $set: {
+        pricing: {
+          billable: typeof pricing.billable === 'boolean' ? pricing.billable : null,
+          category: text(pricing.category, 40),
+          model: text(pricing.pricing_model, 20),
+          type: text(pricing.type, 40),
+        },
+      },
+    },
+  );
+}
+
 /** One webhook status -> the change it makes to our stored message, or null to ignore it. */
 function statusChange(update) {
   const status = update?.status;
@@ -754,6 +777,7 @@ export async function applyStatuses(statuses) {
   for (const update of statuses) {
     const waMessageId = typeof update?.id === 'string' ? update.id.slice(0, 256) : null;
     if (!waMessageId) continue;
+    await recordPricing(waMessageId, update?.pricing);
     const change = statusChange(update);
     if (!change) continue;
     if (await applyStatusChange(waMessageId, change)) {
@@ -1113,7 +1137,14 @@ function sendError(error, context = null, operation = 'text') {
 
 /** The lead, its chat and the number to write from. Throws if WhatsApp can't be used for it. */
 async function replyTarget(actor, leadId) {
-  const lead = await findLeadInScope(actor, leadId);
+  return targetForLead(await findLeadInScope(actor, leadId));
+}
+
+/**
+ * The chat and the number to write from for a lead the caller already holds (server code that
+ * has checked access itself, e.g. campaigns). Same checks as a reply, without the person's scope.
+ */
+async function targetForLead(lead) {
   if (!config.whatsapp.enabled) {
     throw ApiError.conflict('WhatsApp is not connected yet.', { code: 'WHATSAPP_NOT_CONFIGURED' });
   }
@@ -1150,7 +1181,7 @@ function requireOpenWindow(conversation) {
 async function storeFailedAttempt(
   actor,
   chat,
-  { type, content, media, template, replyTo, ai, context, error, kind },
+  { type, content, media, template, replyTo, ai, context, error, kind, sendKey = null },
 ) {
   if (!chat) return null;
   const diagnostics = error instanceof MetaGraphError ? error.diagnostics() : {};
@@ -1178,6 +1209,7 @@ async function storeFailedAttempt(
     sentBy: actor?.id ?? null,
     ai,
     messagingAccountId: context?.messagingAccountId ?? null,
+    sendKey,
     at: new Date(Math.floor(Date.now() / 1000) * 1000),
   });
   return message;
@@ -1191,7 +1223,17 @@ async function storeFailedAttempt(
 async function deliver(
   actor,
   { lead, conversation, phoneNumberId },
-  { type, content, media = null, template = null, replyTo = null, ai = null, payload, context = null },
+  {
+    type,
+    content,
+    media = null,
+    template = null,
+    replyTo = null,
+    ai = null,
+    payload,
+    context = null,
+    sendKey = null,
+  },
 ) {
   const operation = operationFor(type);
   if (conversation?._id) {
@@ -1242,6 +1284,7 @@ async function deliver(
       context: sending,
       error,
       kind,
+      sendKey,
     }).catch((failure) => {
       logger.error({ err: failure }, 'Could not keep the failed WhatsApp message');
       return null;
@@ -1286,6 +1329,7 @@ async function deliver(
     sentBy: actor?.id ?? null,
     ai,
     messagingAccountId: sending.messagingAccountId ?? null,
+    sendKey,
     at: now,
   });
   // Ticks that came in before this save (the webhook can be quicker than we are).
@@ -1621,9 +1665,6 @@ function toTemplateDTO(template) {
   };
 }
 
-/** Can the chat's "Send a template" send this Meta template (once it is approved)? */
-export const crmCanSend = (template) => Boolean(toTemplateDTO(template));
-
 /** Approved templates a number can send (its account's; cached for a few minutes). */
 async function templatesForNumber(phoneNumberId, { fresh = false } = {}) {
   if (!config.whatsapp.enabled) return { configured: false, templates: [] };
@@ -1716,3 +1757,12 @@ export async function sendTemplate(actor, leadId, { name, language, params = {} 
     },
   });
 }
+
+// For the template service (template-send.js): the same checks and sending as every chat message.
+export {
+  deliver as deliverMessage,
+  replyTarget as sendTarget,
+  targetForLead,
+  templateSourceFor,
+  isWindowOpen,
+};

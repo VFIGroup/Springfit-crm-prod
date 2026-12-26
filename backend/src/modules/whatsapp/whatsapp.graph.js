@@ -5,8 +5,11 @@
  */
 import { config } from '#config/env.js';
 import {
+  graphDelete,
   graphGet,
   graphList,
+  graphPost,
+  graphPostBytes,
   graphPostForm,
   graphPostJson,
   MetaGraphError,
@@ -218,4 +221,41 @@ export async function fetchTemplates(
     templates.push(template);
   }
   return templates;
+}
+
+// ---- Template management (template-editor.js). Each is one call: never retried. ----
+
+/** Sends a new template to Meta for review. Returns { id, status, category }. */
+export function createTemplate(accountId, definition, { token, appSecret }) {
+  return graphPostJson(`${accountId}/message_templates`, definition, { token, appSecret });
+}
+
+/** Changes an existing template (its parts; its category only while not approved). */
+export function editTemplate(metaId, changes, { token, appSecret }) {
+  return graphPostJson(String(metaId), changes, { token, appSecret });
+}
+
+/** Deletes one template (one language) by its id and name. */
+export function deleteTemplate(accountId, { metaId, name }, { token, appSecret }) {
+  return graphDelete(`${accountId}/message_templates`, {
+    token,
+    appSecret,
+    params: { hsm_id: String(metaId), name },
+  });
+}
+
+/**
+ * The sample file of a new template's media header: Meta's resumable upload (an upload session
+ * on the brand's app, then the bytes). Returns the handle ("h") the template definition uses.
+ */
+export async function uploadTemplateSample(appId, buffer, { mimeType, filename }, { token, appSecret }) {
+  const session = await graphPost(`${appId}/uploads`, {
+    token,
+    appSecret,
+    params: { file_name: filename, file_length: String(buffer.length), file_type: mimeType },
+  });
+  if (!session?.id) throw new MetaGraphError('Meta did not open an upload session', { status: 502 });
+  const done = await graphPostBytes(session.id, buffer, { token, appSecret });
+  if (!done?.h) throw new MetaGraphError('Meta did not return the upload handle', { status: 502 });
+  return done.h;
 }

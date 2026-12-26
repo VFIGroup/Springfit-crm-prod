@@ -45,6 +45,14 @@ export const AUDIT_ACTIONS = Object.freeze({
 
   // WhatsApp → AI assistant → Sending: a brand's sending switch, AI activation, status reset
   WHATSAPP_SENDING_UPDATE: 'whatsapp.sending_update',
+  // WhatsApp → Templates: drafts, sending to Meta for review, edits, deletes, blank mapping,
+  // header files (never a token or Meta's raw answer)
+  WHATSAPP_TEMPLATE_DRAFT: 'whatsapp.template_draft',
+  WHATSAPP_TEMPLATE_SUBMIT: 'whatsapp.template_submit',
+  WHATSAPP_TEMPLATE_EDIT: 'whatsapp.template_edit',
+  WHATSAPP_TEMPLATE_DELETE: 'whatsapp.template_delete',
+  WHATSAPP_TEMPLATE_MAPPING: 'whatsapp.template_mapping',
+  WHATSAPP_TEMPLATE_MEDIA: 'whatsapp.template_media',
 
   // Account management
   CUSTOMER_CONTACT_REVEAL: 'customer.contact_reveal',

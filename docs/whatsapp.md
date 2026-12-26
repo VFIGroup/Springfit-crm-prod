@@ -7,8 +7,9 @@ Built in stages:
 
 1. **Chats become leads, and the shared inbox** (this stage, live).
 2. Auto-reply bot for each brand (welcome message and a few questions).
-3. Templates: first the read-only library (WhatsApp → Templates, built 2026-12-26, not deployed),
-   then follow-ups, broadcasts and opt-out.
+3. Templates: the library, sending with header files and CRM values, the editor and analytics
+   (built 2026-12-26, not deployed; [whatsapp-templates.md](whatsapp-templates.md)), then
+   campaigns and opt-out.
 4. Moving each brand's number off Convertway, one at a time.
 
 ## Who uses it
@@ -59,9 +60,9 @@ leads (`inbound-lead.*`), so nothing is lost if the database or Meta is slow.
 
 - **Free text and files** can only be sent within 24 hours of the customer's last message (WhatsApp's
   rule). After that, or for a lead who never wrote, only an **approved template** can be sent.
-  Templates are made in WhatsApp Manager. The CRM lists the approved ones that it can fill in: a text
-  header and body with blanks, and plain buttons. Templates with a photo header or a link that
-  changes per customer come in stage 3.
+  **Send a template** lists the brand's approved templates, fills the blanks from the CRM, takes a
+  header file, shows the preview and asks to confirm the customer and brand before sending
+  ([whatsapp-templates.md](whatsapp-templates.md)).
 - **Files:** photos (sent as a document if over 5 MB), PDFs, Office files, MP4 video and MP3/OGG
   audio, up to 16 MB.
 - **Ticks** arrive by webhook: clock (sending), one tick, two ticks, blue ticks. A failed message
@@ -463,8 +464,8 @@ A read-only library of each brand's message templates, read from the brand's own
 Nothing is created, edited, submitted, moved or deleted at Meta from here.
 
 - **Who:** `whatsapp.manage` only (page, menu item and API). Staff who send templates from a chat
-  keep the chat's **Send a template** exactly as before (`lead.update`); it still reads approved
-  templates from Meta itself and doesn't depend on the library.
+  use the chat's **Send a template** (`lead.update`), which sends from the library's rows for the
+  lead's brand ([whatsapp-templates.md](whatsapp-templates.md)).
 - **Which account:** the same one the chat's "Send a template" uses (`templateSourceFor`): an
   independent brand's template account with its own credentials, a legacy brand's configured
   account or the old lookup over `WHATSAPP_WABA_ID`. A brand with sending off (or no number) is not
@@ -824,6 +825,9 @@ now gap, one read per brand at a time, and the poll order.
 
 ## Changes
 
+- **2026-12-26**: **Sending templates** (same branch, not deployed): header files, dynamic links,
+  coupon codes, CRM values, checks, confirmation, one send per key, and the Template service for
+  Campaigns and Automations. Details in [whatsapp-templates.md](whatsapp-templates.md).
 - **2026-12-26**: **WhatsApp → Templates, stage 1** (branch `feature/whatsapp-templates`, not
   deployed).
   - A read-only library of each brand's templates, read every 15 minutes and on **Refresh now**,

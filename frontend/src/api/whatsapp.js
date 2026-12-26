@@ -118,6 +118,68 @@ export function useSendWhatsAppTemplate(leadId) {
   )
 }
 
+// ---- Sending templates (the Template service) ----
+
+/** The lead's brand's approved templates, each saying whether the CRM can send it and why not. */
+export function useLeadTemplates(leadId, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: ['whatsapp', 'lead-templates', leadId],
+    queryFn: ({ signal }) => api.get(`/whatsapp/leads/${leadId}/templates`, { signal }).then((res) => res.data),
+    staleTime: 60_000,
+    enabled: enabled && Boolean(leadId),
+  })
+}
+
+/**
+ * The server's view of sending this template to this lead with these values (nothing is sent):
+ * every blank with its CRM value, the preview, problems, recipient, brand and estimate.
+ */
+export function usePrepareTemplate(leadId, input, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: ['whatsapp', 'template-prepare', leadId, input],
+    queryFn: ({ signal }) =>
+      api.post(`/whatsapp/leads/${leadId}/templates/prepare`, input, { signal }).then((res) => res.data),
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+    enabled: enabled && Boolean(leadId && input?.template),
+  })
+}
+
+/** Sends once per sendKey: the same key again returns what the first send did (never a second message). */
+export function useSendLeadTemplate(leadId) {
+  return useChatMutation(leadId, (input) =>
+    api.post(`/whatsapp/leads/${leadId}/templates/send`, input).then((res) => res.data),
+  )
+}
+
+/** The brand's header files of one kind (IMAGE, VIDEO or DOCUMENT), for this lead's brand. */
+export function useLeadTemplateMedia(leadId, kind, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: ['whatsapp', 'template-media', leadId, kind],
+    queryFn: ({ signal }) =>
+      api.get(`/whatsapp/leads/${leadId}/template-media`, { query: { kind }, signal }).then((res) => res.data.items),
+    enabled: enabled && Boolean(leadId && kind),
+  })
+}
+
+export function useUploadLeadTemplateMedia(leadId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (file) =>
+      api
+        .post(`/whatsapp/leads/${leadId}/template-media`, file, {
+          headers: { 'X-Filename': encodeURIComponent(file.name ?? '') },
+        })
+        .then((res) => res.data.item),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['whatsapp', 'template-media', leadId] }),
+  })
+}
+
+/** A short-lived link to a header file (for the preview). */
+export function fetchLeadTemplateMediaLink(leadId, mediaId) {
+  return api.get(`/whatsapp/leads/${leadId}/template-media/${mediaId}/link`).then((res) => res.data)
+}
+
 /** Sends a File. The caption and file name go in headers (the body is the file itself). */
 export function useSendWhatsAppFile(leadId) {
   return useChatMutation(leadId, ({ file, caption }) =>

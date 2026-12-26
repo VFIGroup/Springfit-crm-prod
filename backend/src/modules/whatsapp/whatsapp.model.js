@@ -135,10 +135,36 @@ const messageSchema = new mongoose.Schema(
     type: { type: String, maxlength: 30, required: true },
     contentEnc: { type: String, default: null },
     media: { type: mediaSchema, default: null },
-    // Outgoing templates: which one.
+    // Outgoing templates: which one, its category, where the send came from (chat, campaign,
+    // automation; set by the template service) and the cost estimated when it was sent (INR).
     template: {
       type: new mongoose.Schema(
-        { name: { type: String, maxlength: 512 }, language: { type: String, maxlength: 15 } },
+        {
+          name: { type: String, maxlength: 512 },
+          language: { type: String, maxlength: 15 },
+          metaId: { type: String, maxlength: 32, default: null },
+          category: { type: String, maxlength: 30, default: null },
+          origin: { type: String, enum: ['chat', 'campaign', 'automation', null], default: null },
+          campaignId: { type: String, maxlength: 64, default: null },
+          automationId: { type: String, maxlength: 64, default: null },
+          estimate: { type: Number, default: null },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    // The sender's own key for one send (template service): a second send with the same key is
+    // never sent again, it returns this message.
+    sendKey: { type: String, maxlength: 120, default: null },
+    // What Meta said it charges for this message (status webhooks' "pricing"; no amounts).
+    pricing: {
+      type: new mongoose.Schema(
+        {
+          billable: { type: Boolean, default: null },
+          category: { type: String, maxlength: 40, default: null },
+          model: { type: String, maxlength: 20, default: null },
+          type: { type: String, maxlength: 40, default: null },
+        },
         { _id: false },
       ),
       default: null,
@@ -222,5 +248,13 @@ messageSchema.index(
   { unique: true, partialFilterExpression: { waMessageId: { $type: 'string' } } },
 );
 messageSchema.index({ conversation: 1, at: -1, _id: -1 });
+messageSchema.index(
+  { sendKey: 1 },
+  { unique: true, partialFilterExpression: { sendKey: { $type: 'string' } } },
+);
+messageSchema.index(
+  { type: 1, 'template.name': 1, at: -1 },
+  { partialFilterExpression: { type: 'template' } },
+);
 
 export const WhatsAppMessage = mongoose.model('WhatsAppMessage', messageSchema);

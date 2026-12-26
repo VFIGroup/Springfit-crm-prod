@@ -74,8 +74,15 @@ const templateSchema = new mongoose.Schema(
     footer: { type: String, maxlength: 200, default: null },
     buttons: { type: [buttonSchema], default: [] },
     variables: { type: [variableSchema], default: [] },
-    // The chat's "Send a template" can send it today (text header and body, plain buttons).
+    // Meta's own parts of the template, as read (sending builds the message from these).
+    components: { type: mongoose.Schema.Types.Mixed, default: [] },
+    // The CRM can send it (template-compat.js analyzeTemplate), whatever its status.
     crmSendable: { type: Boolean, default: false },
+    // Why the CRM can't send it, when it can't.
+    sendProblems: { type: [String], default: [] },
+    // Which CRM field fills each blank ({ "body:1": "lead.first_name", … }), set on the Templates
+    // page; kept across reads.
+    variableMap: { type: mongoose.Schema.Types.Mixed, default: {} },
     // When it was first and last seen at Meta.
     firstSeenAt: { type: Date, required: true },
     syncedAt: { type: Date, required: true },
@@ -113,3 +120,171 @@ const syncSchema = new mongoose.Schema(
 );
 
 export const WhatsAppTemplateSync = mongoose.model('WhatsAppTemplateSync', syncSchema);
+
+/**
+ * Files for media headers (images, videos, PDFs), per brand: uploaded once, then picked when a
+ * template is sent (uploaded to WhatsApp for the sending number, again after 25 days) or used as
+ * the sample of a new template (Meta's upload handle). Never shared between brands.
+ */
+const mediaSchema = new mongoose.Schema(
+  {
+    brand: { type: String, enum: LEAD_BRAND_KEYS, required: true },
+    kind: { type: String, enum: ['IMAGE', 'VIDEO', 'DOCUMENT'], required: true },
+    mimeType: { type: String, maxlength: 100, required: true },
+    size: { type: Number, required: true },
+    filename: { type: String, maxlength: 200, required: true },
+    // Stored copy (file-storage.js key) and its fingerprint (the same file is kept once a brand).
+    key: { type: String, maxlength: 200, required: true },
+    sha256: { type: String, maxlength: 64, required: true },
+    uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    // WhatsApp media ids, one per sending number (they last about 30 days).
+    uploads: {
+      type: [
+        new mongoose.Schema(
+          {
+            phoneNumberId: { type: String, maxlength: 32 },
+            waMediaId: { type: String, maxlength: 64 },
+            at: { type: Date },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    removedAt: { type: Date, default: null },
+  },
+  { timestamps: true },
+);
+mediaSchema.index({ brand: 1, removedAt: 1, createdAt: -1 });
+mediaSchema.index({ brand: 1, sha256: 1 });
+
+export const WhatsAppTemplateMedia = mongoose.model('WhatsAppTemplateMedia', mediaSchema);
+
+export const DRAFT_STATUSES = Object.freeze(['draft', 'submitted', 'failed']);
+
+const draftButtonSchema = new mongoose.Schema(
+  {
+    type: { type: String, enum: ['QUICK_REPLY', 'URL', 'PHONE_NUMBER', 'COPY_CODE'], required: true },
+    text: { type: String, maxlength: 40, default: '' },
+    url: { type: String, maxlength: 2000, default: null },
+    // The sample of a dynamic link's ending (the {{1}}), or the coupon code's sample.
+    example: { type: String, maxlength: 2000, default: null },
+    phone: { type: String, maxlength: 25, default: null },
+  },
+  { _id: false },
+);
+
+/**
+ * A template being written in the CRM, before (and after) it is sent to Meta for review. A
+ * draft for a new template has no metaId; one that changes an existing template has `editOf`.
+ */
+const draftSchema = new mongoose.Schema(
+  {
+    brand: { type: String, enum: LEAD_BRAND_KEYS, required: true },
+    name: { type: String, maxlength: 512, default: '' },
+    language: { type: String, maxlength: 15, default: 'en' },
+    category: { type: String, enum: TEMPLATE_CATEGORIES, default: 'UTILITY' },
+    parameterFormat: { type: String, enum: ['POSITIONAL', 'NAMED'], default: 'POSITIONAL' },
+    header: {
+      type: new mongoose.Schema(
+        {
+          format: { type: String, enum: ['NONE', 'TEXT', 'IMAGE', 'VIDEO', 'DOCUMENT'], default: 'NONE' },
+          text: { type: String, maxlength: 200, default: '' },
+          media: { type: mongoose.Schema.Types.ObjectId, ref: 'WhatsAppTemplateMedia', default: null },
+        },
+        { _id: false },
+      ),
+      default: () => ({}),
+    },
+    body: { type: String, maxlength: 2000, default: '' },
+    footer: { type: String, maxlength: 200, default: '' },
+    buttons: { type: [draftButtonSchema], default: [] },
+    // Sample values for review: { "header:1": "…", "body:customer_name": "…" }.
+    samples: { type: mongoose.Schema.Types.Mixed, default: {} },
+    status: { type: String, enum: DRAFT_STATUSES, default: 'draft' },
+    // Editing an existing (library) template: its Meta id and account.
+    editOf: {
+      type: new mongoose.Schema(
+        { metaId: { type: String, maxlength: 32 }, accountId: { type: String, maxlength: 32 } },
+        { _id: false },
+      ),
+      default: null,
+    },
+    // After it went to Meta.
+    metaId: { type: String, maxlength: 32, default: null },
+    accountId: { type: String, maxlength: 32, default: null },
+    submittedAt: { type: Date, default: null },
+    submittedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    lastError: {
+      type: new mongoose.Schema(
+        { code: { type: String, maxlength: 40 }, message: { type: String, maxlength: 400 }, at: Date },
+        { _id: false },
+      ),
+      default: null,
+    },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  },
+  { timestamps: true },
+);
+draftSchema.index({ brand: 1, status: 1, updatedAt: -1 });
+
+export const WhatsAppTemplateDraft = mongoose.model('WhatsAppTemplateDraft', draftSchema);
+
+export const TEMPLATE_EVENT_ACTIONS = Object.freeze([
+  'draft_created',
+  'draft_updated',
+  'draft_deleted',
+  'duplicated',
+  'submitted',
+  'submit_failed',
+  'edited',
+  'edit_failed',
+  'deleted',
+  'delete_failed',
+  'status_changed',
+  'mapping_changed',
+]);
+
+/**
+ * A template's history in the CRM: who did what, when (also in Admin → Activity logs), and the
+ * status changes seen when templates are read. Never holds tokens or Meta's raw answers.
+ */
+const eventSchema = new mongoose.Schema(
+  {
+    brand: { type: String, enum: LEAD_BRAND_KEYS, required: true },
+    accountId: { type: String, maxlength: 32, default: null },
+    metaId: { type: String, maxlength: 32, default: null },
+    draft: { type: mongoose.Schema.Types.ObjectId, ref: 'WhatsAppTemplateDraft', default: null },
+    name: { type: String, maxlength: 512, default: null },
+    language: { type: String, maxlength: 15, default: null },
+    action: { type: String, enum: TEMPLATE_EVENT_ACTIONS, required: true },
+    by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    from: { type: String, maxlength: 30, default: null },
+    to: { type: String, maxlength: 30, default: null },
+    detail: { type: String, maxlength: 400, default: null },
+    at: { type: Date, required: true },
+  },
+  { timestamps: false },
+);
+eventSchema.index({ brand: 1, metaId: 1, at: -1 });
+eventSchema.index({ draft: 1, at: -1 });
+eventSchema.index({ accountId: 1, action: 1, at: -1 });
+
+export const WhatsAppTemplateEvent = mongoose.model('WhatsAppTemplateEvent', eventSchema);
+
+/**
+ * Send keys (template-send.js): the caller's key for one send, claimed before anything goes to
+ * Meta, so the same key never sends twice, even when two requests arrive at once.
+ */
+const sendKeySchema = new mongoose.Schema(
+  {
+    key: { type: String, maxlength: 120, required: true, unique: true },
+    state: { type: String, enum: ['sending', 'sent', 'failed'], default: 'sending' },
+    message: { type: mongoose.Schema.Types.ObjectId, ref: 'WhatsAppMessage', default: null },
+    at: { type: Date, required: true },
+  },
+  { timestamps: false },
+);
+
+export const WhatsAppTemplateSendKey = mongoose.model('WhatsAppTemplateSendKey', sendKeySchema);
