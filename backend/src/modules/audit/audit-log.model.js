@@ -80,6 +80,14 @@ export const AUDIT_ACTIONS = Object.freeze({
   WHATSAPP_CAMPAIGN_CONTROL: 'whatsapp.campaign_control',
   WHATSAPP_CAMPAIGN_EXPORT: 'whatsapp.campaign_export',
   WHATSAPP_CAMPAIGN_SETTINGS: 'whatsapp.campaign_settings',
+  // WhatsApp → Automations: changes, approvals, switching on/off, settings, previews and dry runs
+  WHATSAPP_AUTOMATION_CREATE: 'whatsapp.automation_create',
+  WHATSAPP_AUTOMATION_UPDATE: 'whatsapp.automation_update',
+  WHATSAPP_AUTOMATION_APPROVAL: 'whatsapp.automation_approval',
+  WHATSAPP_AUTOMATION_ACTIVATE: 'whatsapp.automation_activate',
+  WHATSAPP_AUTOMATION_CONTROL: 'whatsapp.automation_control',
+  WHATSAPP_AUTOMATION_SETTINGS: 'whatsapp.automation_settings',
+  WHATSAPP_AUTOMATION_RUN: 'whatsapp.automation_run',
 
   // Account management
   CUSTOMER_CONTACT_REVEAL: 'customer.contact_reveal',

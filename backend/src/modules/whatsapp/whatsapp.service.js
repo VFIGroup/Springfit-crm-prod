@@ -1458,6 +1458,52 @@ export async function recordCampaignMessage({
   return message;
 }
 
+/**
+ * Keeps an automation's template on the customer's chat (automation/automation.sender.js), like a
+ * campaign's: it doesn't move the chat up, count as a reply or touch unread counts (an order
+ * confirmation for every buyer must not flood the inbox). Ticks arrive like any other message's.
+ */
+export async function recordAutomationMessage({
+  phoneNumberId,
+  brand,
+  phoneHash,
+  phoneEnc,
+  leadId = null,
+  waMessageId,
+  text,
+  template,
+  media = null,
+  messagingAccountId = null,
+  automationId,
+}) {
+  const chat = await upsertConversation({ phoneNumberId, brand, phoneHash, phoneEnc });
+  if (leadId && !chat.lead) await linkConversation(chat, leadId);
+  const message = await WhatsAppMessage.create({
+    conversation: chat._id,
+    waMessageId,
+    direction: 'out',
+    type: 'template',
+    contentEnc: encryptJson({ text, ...(media?.filename && { filename: media.filename }) }),
+    media: media
+      ? {
+          waMediaId: media.waMediaId,
+          key: media.key,
+          mimeType: media.mimeType,
+          size: media.size,
+          problem: null,
+        }
+      : null,
+    // The same record as a template sent from a chat, so Templates → Analytics counts it too.
+    template: { ...template, origin: 'automation', automationId: String(automationId) },
+    status: MESSAGE_STATUSES.PENDING,
+    sentBy: null,
+    messagingAccountId,
+    at: new Date(Math.floor(Date.now() / 1000) * 1000),
+  });
+  await applyPendingStatuses(waMessageId);
+  return message;
+}
+
 /** Is this chat read-only (another app owns it under Conversation Routing)? */
 export async function chatIsReadOnly(phoneNumberId, phoneHash) {
   const chat = await WhatsAppConversation.findOne({ phoneNumberId, phoneHash }).select('standby').lean();

@@ -42,6 +42,7 @@
 import { optOutFromMessage } from '#modules/audience/consent.service.js';
 import { applyUserPreference } from '#modules/audience/opt-out.signals.js';
 import { applyCampaignStatuses } from '#modules/whatsapp/campaign/campaign.tracking.js';
+import { applyAutomationStatuses } from '#modules/whatsapp/automation/automation.tracking.js';
 import { timingSafeEqual } from 'node:crypto';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
@@ -290,6 +291,10 @@ export async function recordWhatsAppWebhook(payload, log = logger) {
     // Never lets a campaign problem affect chats, leads or the webhook's answer.
     await applyCampaignStatuses(campaignStatuses).catch((error) =>
       log.error({ err: error }, 'WhatsApp campaign statuses not applied'),
+    );
+    // Automation messages' ticks, the same way (never affects chats, leads or the answer).
+    await applyAutomationStatuses(campaignStatuses).catch((error) =>
+      log.error({ err: error }, 'WhatsApp automation statuses not applied'),
     );
   }
   if (received > 0 || statuses.length > 0 || held > 0 || routing > 0) {

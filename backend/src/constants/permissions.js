@@ -53,6 +53,13 @@ export const PERMISSIONS = Object.freeze({
   CAMPAIGN_APPROVE: 'campaign.approve',
   CAMPAIGN_LAUNCH: 'campaign.launch',
   CAMPAIGN_CANCEL: 'campaign.cancel',
+  // WhatsApp → Automations (messages sent on a trigger: order updates, lead follow-ups…). Building,
+  // approving, switching on and running them are separate (docs/whatsapp-automations.md).
+  AUTOMATION_VIEW: 'automation.view',
+  AUTOMATION_CREATE: 'automation.create',
+  AUTOMATION_APPROVE: 'automation.approve',
+  AUTOMATION_ACTIVATE: 'automation.activate',
+  AUTOMATION_MANAGE: 'automation.manage',
 
   // Field visits to dealers (limited by scope)
   VISIT_FIELD: 'visit.field',
@@ -247,6 +254,34 @@ export const PERMISSION_GROUPS = Object.freeze([
         description: 'Send an approved campaign now or schedule it, and pause or resume it',
       },
       { key: PERMISSIONS.CAMPAIGN_CANCEL, description: 'Cancel a scheduled, running or paused campaign' },
+    ],
+  },
+  {
+    group: 'WhatsApp automations',
+    permissions: [
+      {
+        key: PERMISSIONS.AUTOMATION_VIEW,
+        description: 'See WhatsApp automations of their brands, their results and journeys (phones masked)',
+      },
+      {
+        key: PERMISSIONS.AUTOMATION_CREATE,
+        description:
+          'Build and change automations (trigger, steps, templates), preview them, send for approval',
+      },
+      {
+        key: PERMISSIONS.AUTOMATION_APPROVE,
+        description:
+          'Approve or reject an automation before it can be switched on (not their own, by default)',
+      },
+      {
+        key: PERMISSIONS.AUTOMATION_ACTIVATE,
+        description: 'Switch an approved automation on, as a dry run or (when the server allows) for real',
+      },
+      {
+        key: PERMISSIONS.AUTOMATION_MANAGE,
+        description:
+          'Pause, resume and archive automations; brand and trigger switches, limits, ConvertWay overlap',
+      },
     ],
   },
   {

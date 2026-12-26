@@ -9,6 +9,10 @@ import { cleanUpConsentImports } from '#modules/audience/consent-import.service.
 import { startConsentPrompts, stopConsentPrompts } from '#modules/audience/consent-prompt.service.js';
 import { recountAllSegments } from '#modules/audience/segment.service.js';
 import { startCampaignEngine, stopCampaignEngine } from '#modules/whatsapp/campaign/campaign.engine.js';
+import {
+  startAutomationEngine,
+  stopAutomationEngine,
+} from '#modules/whatsapp/automation/automation.engine.js';
 import { connectDatabase, disconnectDatabase } from '#config/database.js';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
@@ -92,6 +96,8 @@ async function start() {
   startConsentPrompts();
   // WhatsApp campaigns: sends running ones in the background (nothing while WHATSAPP_CAMPAIGNS_MODE=off).
   startCampaignEngine();
+  // WhatsApp automations: journeys from orders, leads and messages (nothing while WHATSAPP_AUTOMATIONS_MODE=off).
+  startAutomationEngine();
   // Reads Google Ads lead form submissions every few minutes (once connected).
   if (startGoogleAdsReader()) {
     const { customerIds, pollIntervalMs } = config.google.ads;
@@ -181,6 +187,7 @@ async function start() {
         stopAudienceSync();
         stopConsentPrompts();
         await stopCampaignEngine();
+        stopAutomationEngine();
         stopShopifySync();
         await stopShopifyWorker();
         await stopped;

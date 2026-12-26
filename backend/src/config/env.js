@@ -413,6 +413,11 @@ const envSchema = z
     // off (default): campaigns can be drafted and approved, never sent. dry_run: everything runs
     // except the call to Meta (nothing is sent or charged). live: sends for real.
     WHATSAPP_CAMPAIGNS_MODE: z.enum(['off', 'dry_run', 'live']).default('off'),
+    // ---- WhatsApp automations (order updates, lead follow-ups…; docs/whatsapp-automations.md) ----
+    // off (default): automations can be built and approved, nothing is enrolled or sent. dry_run:
+    // triggers enrol people and every step runs except the call to Meta. live: sends for real
+    // (each brand and trigger still has its own switch, off until someone turns it on).
+    WHATSAPP_AUTOMATIONS_MODE: z.enum(['off', 'dry_run', 'live']).default('off'),
 
     // ---- AI assistant for WhatsApp (WhatsApp → AI assistant). Each provider is optional; the
     // models of a provider without a key can't be chosen. Keys never go in the database.
@@ -796,6 +801,9 @@ export const config = Object.freeze({
     templateRates: env.WHATSAPP_TEMPLATE_RATES ?? '',
     campaigns: {
       mode: env.WHATSAPP_CAMPAIGNS_MODE,
+    },
+    automations: {
+      mode: env.WHATSAPP_AUTOMATIONS_MODE,
     },
   },
 
