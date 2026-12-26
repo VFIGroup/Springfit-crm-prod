@@ -11,7 +11,7 @@ import { fieldA11y } from '../../../lib/forms'
 import { StepFooter } from './CampaignBits'
 import { formatCount, variableId, variableLabel } from './campaignFormat'
 
-const ATTRIBUTE_SOURCES = new Set(['customer_name', 'first_name', 'product', 'city', 'executive'])
+const ATTRIBUTE_SOURCES = new Set(['customer_name', 'first_name', 'product', 'city', 'state', 'executive'])
 
 function initialMappings(template, mappings) {
   return Object.fromEntries(
@@ -33,7 +33,7 @@ function problemsOf(template, state, columns) {
     const m = state[id]
     if (!m?.source) problems[id] = 'Choose where this value comes from'
     else if (m.source === 'static' && !m.value.trim()) problems[id] = 'Type the text to use'
-    else if (m.source === 'column' && !columns.includes(m.column)) problems[id] = 'Choose a column of an uploaded file'
+    else if (m.source === 'column' && !columns.includes(m.column)) problems[id] = 'Choose a column of an imported file'
   }
   return problems
 }
@@ -73,6 +73,7 @@ export function VariablesStep({ campaign, meta, onDone, onBack, onPreview }) {
   const samples = !dirty ? (preview.data?.samples ?? []) : []
   const current = samples[Math.min(sample, samples.length - 1)]
   const missing = !dirty ? preview.data?.summary?.excluded?.missing_variable : null
+  const invalid = !dirty ? preview.data?.summary?.excluded?.invalid_variable : null
 
   useEffect(() => {
     onPreview({
@@ -131,7 +132,7 @@ export function VariablesStep({ campaign, meta, onDone, onBack, onPreview }) {
       ) : (
         <>
           <p className="text-[0.875rem] text-muted">
-            Choose what goes in each blank. Values come from the lead (or the uploaded file) for each person. Someone without a value gets the fallback; with no fallback, they are left out, so nobody gets a message with a gap.
+            Choose what goes in each blank. Values come from the lead (or the imported file) for each person. Someone without a value gets the fallback; with no fallback, they are left out, so nobody gets a message with a gap.
           </p>
           <ul className="flex flex-col gap-3">
             {variables.map((variable) => {
@@ -151,7 +152,7 @@ export function VariablesStep({ campaign, meta, onDone, onBack, onPreview }) {
                         <option value="">Choose…</option>
                         {meta.variableSources.map((source) => (
                           <option key={source.key} value={source.key} disabled={source.key === 'column' && columns.length === 0}>
-                            {source.label}{source.key === 'column' && columns.length === 0 ? ' (upload a file in step 3)' : ''}
+                            {source.label}{source.key === 'column' && columns.length === 0 ? ' (keep a column when importing a file)' : ''}
                           </option>
                         ))}
                       </Select>
@@ -209,6 +210,11 @@ export function VariablesStep({ campaign, meta, onDone, onBack, onPreview }) {
         {missing > 0 && (
           <Alert tone="warning">
             {formatCount(missing)} {missing === 1 ? 'person has' : 'people have'} no value for a blank and will be left out. Add a fallback to include them.
+          </Alert>
+        )}
+        {invalid > 0 && (
+          <Alert tone="warning">
+            {formatCount(invalid)} {invalid === 1 ? 'person has' : 'people have'} a value WhatsApp doesn’t accept there (too long, for example) and will be left out.
           </Alert>
         )}
       </section>

@@ -29,6 +29,10 @@ const OTHER_HOMES = [
   { path: '/visits', anyOf: [P.VISIT_VIEW, P.VISIT_MANAGE] },
   { path: '/tickets', anyOf: [P.SERVICE_WORK, P.SERVICE_MANAGE] },
   { path: '/customers', anyOf: [P.CUSTOMER_VIEW, P.CUSTOMER_MANAGE] },
+  // People who only run WhatsApp marketing (an approver, an agency).
+  { path: '/whatsapp/campaigns', anyOf: [P.CAMPAIGN_VIEW] },
+  { path: '/whatsapp/audience', anyOf: [P.AUDIENCE_VIEW] },
+  { path: '/whatsapp/templates', anyOf: [P.WHATSAPP_TEMPLATES, P.WHATSAPP_MANAGE] },
   // Developers
   { path: '/whatsapp/ai', anyOf: [P.AI_MANAGE] },
 ]

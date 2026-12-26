@@ -55,6 +55,7 @@ export function ConfirmProvider({ children }) {
           tone={request.tone ?? 'primary'}
           title={request.title}
           confirmLabel={request.confirmLabel ?? 'Confirm'}
+          cancelLabel={request.cancelLabel}
         >
           {request.body}
           {request.details?.length > 0 && (

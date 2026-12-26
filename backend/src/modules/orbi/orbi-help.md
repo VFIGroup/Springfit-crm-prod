@@ -74,6 +74,25 @@ what. Update it when a screen changes (docs/orbi.md).
 - Reading the chat needs permission to view the lead; replying needs permission to update it.
 - When a brand's AI assistant answers chats by itself, the chat shows "AI is chatting with this customer". Press **Take over** to reply yourself: the AI steps back and writes a one-line summary of the chat above the message box (**Summarise chat** gets one later). If the customer is then left waiting (15 minutes by default), the AI answers so they aren't ignored, and you get a notification.
 
+## whatsapp-templates | WhatsApp templates | template library, new template, approved template, submit template to meta | whatsapp.manage, whatsapp.templates
+
+- **WhatsApp → Templates** lists each brand's message templates with WhatsApp's approval status and a preview.
+- People with permission to manage templates press **New template**, write it, and submit it. WhatsApp decides whether it is approved; only approved templates can be sent.
+
+## whatsapp-audience | WhatsApp audience and segments | audience, segment, consent, opt out, stop, do not contact, import contacts, tags | audience.view
+
+- **WhatsApp → Audience & Segments** has the brand's contacts, segments (saved groups), tags, imports and the **Suppression list** (people who opted out or must not be contacted).
+- **New segment** makes a group from conditions (it keeps itself up to date) or from people you pick.
+- **Import contacts** adds people from a CSV or Excel file. Imported people are **not** opted in: consent has to be recorded separately, with evidence.
+- A customer who sends only STOP is opted out of that brand's marketing at once. Their lead and chat go on as usual, and you can still reply.
+
+## whatsapp-campaigns | WhatsApp campaigns | campaign, bulk whatsapp, broadcast, marketing message, launch, approve campaign | campaign.view
+
+- **WhatsApp → Campaigns** sends an approved template to a segment or an imported file. The steps: Details, Template, Audience, Personalise and Review, then **Send for approval**.
+- Someone else has to approve it, and then a person with launch permission presses **Launch**. A running campaign can be paused, resumed or cancelled.
+- Only people who agreed to WhatsApp messages get it. The review step shows how many are left out and why.
+- Costs shown are the CRM's own calculation, not WhatsApp's bill.
+
 ## messages | Messages (staff chat) | message colleague, chat, group, send message, staff chat
 
 - **Messages** in the top bar is the chat for staff: direct chats and groups (3 to 100 people).
@@ -153,7 +172,7 @@ what. Update it when a screen changes (docs/orbi.md).
 
 ## ai-settings | AI assistant settings and costs | ai settings, whatsapp ai, auto reply, ai cost, credit, orbi settings | ai.manage
 
-- **Developer → AI assistant** sets the WhatsApp AI per brand (Off, Suggest or Auto-reply), its instructions and limits, and Orbi (switch, daily questions, and which roles can use it).
+- **WhatsApp → AI assistant** sets the WhatsApp AI per brand (Off, Suggest or Auto-reply), its instructions and limits, and Orbi (switch, daily questions, and which roles can use it).
 - **Usage & credit** shows what the AI costs and the estimated credit left.
 
 ## emails | Emails to staff | announcement, email everyone, send update, rollout, welcome email | welcome.send

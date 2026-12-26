@@ -6,7 +6,7 @@
  *   - Permissions: campaign.view / create / approve / launch / cancel (separate on purpose).
  *   - Brands: a person sees and works only campaigns of the brands their scope covers
  *     (all-scope: every brand; region: its teams' brands; team or own: their team's brand).
- *   - Leads: audiences are resolved with the person's own lead scope (the Audience provider
+ *   - Leads: audiences are resolved with the person's own lead scope (the Audience module
  *     enforces it); recipient lists show a lead's name only to people who can open that lead.
  */
 import { config } from '#config/env.js';
@@ -22,10 +22,16 @@ import { effectiveScope, hasPermission } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
 import { encryptField } from '#utils/field-encryption.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
-import { maskE164 } from '#utils/phone.js';
 import { escapeRegex } from '#utils/string.js';
 import { sendingBlock } from '../send-status.js';
 import { profileFor, SENDING_MODES } from '../sending-profile.js';
+import { HEADER_MEDIA } from '../template-compat.js';
+import {
+  listTemplateMedia,
+  templateMediaFor,
+  templateMediaLink,
+  uploadTemplateMedia,
+} from '../template-media.js';
 import { connectedBrands } from '../whatsapp.service.js';
 import {
   ACCEPTED_STATUSES,
@@ -38,15 +44,22 @@ import {
   WhatsAppCampaignRecipient,
 } from './campaign.model.js';
 import { costOf, loadSettings, rateFor, settingsDTO } from './campaign.settings.js';
-import { mappingProblems, renderText, resolveValues, SOURCE_INFO } from './campaign.variables.js';
+import {
+  mappingProblems,
+  needsHeaderMedia,
+  renderText,
+  resolveValues,
+  SOURCE_INFO,
+} from './campaign.variables.js';
 import { audienceProvider } from './providers/audience.js';
-import { templateProvider } from './providers/templates.js';
+import { contentOf, templateProvider } from './providers/templates.js';
 
 const S = CAMPAIGN_STATUSES;
 const R = RECIPIENT_STATUSES;
 const brandLabel = (key) => LEAD_BRANDS.find((brand) => brand.key === key)?.label ?? key;
 const CATEGORY_FOR = { [CAMPAIGN_PURPOSES.MARKETING]: 'MARKETING', [CAMPAIGN_PURPOSES.UTILITY]: 'UTILITY' };
-const INSERT_CHUNK = 1000;
+// A submit that takes longer than this is taken to have died with its server.
+const FREEZE_LIMIT_MS = 10 * 60 * 1000;
 const SAMPLE_SIZE = 3;
 const MAX_SCHEDULE_DAYS = 90;
 
@@ -88,25 +101,15 @@ async function loadCampaign(actor, id) {
 
 const can = (actor, permission) => hasPermission(actor, permission);
 
-// ---- Server state and sources ----
+// ---- Server state ----
 
-/** Why this server won't send campaigns live right now, or null. */
+/** Why this server won't send campaigns right now, or null. */
 export function liveBlock() {
-  const { mode, allowMockSources } = config.whatsapp.campaigns;
-  if (mode === 'off') {
-    return {
-      reason: 'sending_off',
-      message: 'Campaign sending is switched off on this server (WHATSAPP_CAMPAIGNS_MODE=off).',
-    };
-  }
-  if (mode === 'live' && !allowMockSources && (templateProvider().mock || audienceProvider().mock)) {
-    return {
-      reason: 'mock_sources',
-      message:
-        'Templates or audiences still come from the stand-in (mock) sources, so this server will not send campaigns for real.',
-    };
-  }
-  return null;
+  if (config.whatsapp.campaigns.mode !== 'off') return null;
+  return {
+    reason: 'sending_off',
+    message: 'Campaign sending is switched off on this server (WHATSAPP_CAMPAIGNS_MODE=off).',
+  };
 }
 
 /**
@@ -158,7 +161,11 @@ const emptyStats = () => ({
   unknown: 0,
   skipped: 0,
   cancelled: 0,
+  // From Meta's delivery reports: billable messages, and how many it has reported on at all.
   billable: 0,
+  priced: 0,
+  // Billable, but in another category than the template's (the campaign's rate isn't theirs).
+  billableOther: 0,
 });
 
 /** Per-campaign counts from the send list. "sent" counts everything Meta accepted. */
@@ -167,18 +174,35 @@ export async function statsFor(campaignIds) {
     { $match: { campaign: { $in: campaignIds } } },
     {
       $group: {
-        _id: { campaign: '$campaign', status: '$status' },
+        _id: {
+          campaign: '$campaign',
+          status: '$status',
+          billable: '$billable',
+          category: '$pricingCategory',
+        },
         n: { $sum: 1 },
-        billable: { $sum: { $cond: [{ $eq: ['$billable', true] }, 1, 0] } },
       },
     },
   ]);
+  const categories = new Map(
+    (
+      await WhatsAppCampaign.find({ _id: { $in: campaignIds } })
+        .select('template.category')
+        .lean()
+    ).map((campaign) => [String(campaign._id), campaign.template?.category?.toLowerCase() ?? null]),
+  );
   const stats = new Map(campaignIds.map((id) => [String(id), emptyStats()]));
   for (const row of rows) {
     const item = stats.get(String(row._id.campaign));
     if (!item) continue;
     item.recipients += row.n;
-    item.billable += row.billable;
+    if (typeof row._id.billable === 'boolean') item.priced += row.n;
+    if (row._id.billable === true) {
+      const category = categories.get(String(row._id.campaign));
+      if (row._id.category && category && row._id.category.toLowerCase() !== category) {
+        item.billableOther += row.n;
+      } else item.billable += row.n;
+    }
     if (ACCEPTED_STATUSES.includes(row._id.status)) item.sent += row.n;
     if (row._id.status === R.DELIVERED || row._id.status === R.READ) item.delivered += row.n;
     if (row._id.status === R.READ) item.read += row.n;
@@ -207,11 +231,15 @@ function costView(campaign, stats, settings) {
     rateUpdatedAt: rate?.updatedAt ?? null,
     available: Boolean(rate),
     estimate: launched ? (campaign.cost?.estimate ?? null) : costOf(count, rate),
-    // What Meta accepted so far, priced at the rate (the budget cap counts this).
-    spent: costOf(stats.sent + stats.sending, rate),
-    // Meta's own "billable" flag on delivery webhooks, priced at the rate.
+    // What went out or may have (sent, being sent, no answer), at the rate: the budget cap counts this.
+    spent: costOf(stats.sent + stats.sending + stats.unknown, rate),
+    // Messages Meta reported as billable, times our rate. A calculation, never what was billed: Meta
+    // reports no amounts to the CRM (its invoice does).
     recorded: launched && !campaign.dryRun ? costOf(stats.billable, rate) : null,
     billable: stats.billable,
+    billableOther: stats.billableOther,
+    // Of the messages sent, how many Meta has said "billable" or "not billable" about.
+    priced: stats.priced,
     budgetCap: campaign.cost?.budgetCap ?? null,
     acknowledgedUnknown: Boolean(campaign.cost?.acknowledgedUnknown),
   };
@@ -249,12 +277,13 @@ function toDTO(actor, campaign, stats = emptyStats(), settings = null) {
     status: c.status,
     version: c.version,
     step: c.step,
-    template: c.template,
+    // Meta's raw parts stay on the server; the screens use the read ones (header, body, buttons).
+    template: c.template ? { ...c.template, components: undefined } : null,
     mappings: c.mappings,
-    headerMedia: c.headerMedia,
+    headerMedia: c.headerMedia ? { ...c.headerMedia, mediaId: String(c.headerMedia.mediaId) } : null,
     audience: {
       selection: c.audience?.selection ?? null,
-      provider: c.audience?.provider ?? null,
+      snapshot: c.audience?.snapshot ? String(c.audience.snapshot) : null,
       summary: c.audience?.summary ?? null,
       frozenAt: c.audience?.frozenAt ?? null,
       frozen: c.audience?.frozenVersion === c.version && Boolean(c.audience?.frozenAt),
@@ -312,8 +341,6 @@ export async function campaignMeta(actor) {
   const brands = await campaignBrandsFor(actor);
   const connected = new Set(connectedBrands());
   const settings = await loadSettings();
-  const audience = audienceProvider();
-  const templates = templateProvider();
   return {
     mode: config.whatsapp.campaigns.mode,
     liveBlock: liveBlock(),
@@ -333,13 +360,11 @@ export async function campaignMeta(actor) {
     ],
     statuses: Object.values(S),
     variableSources: SOURCE_INFO,
+    // Per header kind: the file types and size WhatsApp takes.
+    headerMedia: HEADER_MEDIA,
     exclusionReasons: EXCLUSION_REASONS,
     leadStatuses: LEAD_STATUS_INFO.filter((info) => !info.retired).map(({ key, label }) => ({ key, label })),
     leadSources: LEAD_SOURCE_INFO.map(({ key, label }) => ({ key, label })),
-    sources: {
-      audience: { id: audience.id, mock: audience.mock, capabilities: audience.capabilities() },
-      templates: { id: templates.id, mock: templates.mock },
-    },
     settings: settingsDTO(settings),
     timezone: 'Asia/Kolkata',
   };
@@ -347,16 +372,39 @@ export async function campaignMeta(actor) {
 
 // ---- Templates ----
 
-const supported = (template) => template.header?.format !== 'LOCATION';
-
 export async function listCampaignTemplates(actor, { brand, purpose }) {
   await assertBrand(actor, brand);
   const category = CATEGORY_FOR[purpose];
-  const templates = await templateProvider().listApproved(brand);
+  const templates = await templateProvider.listApproved(brand);
   return templates
     .filter((template) => template.brand === brand && template.status === 'APPROVED')
     .filter((template) => !category || template.category === category)
-    .map((template) => ({ ...template, supported: supported(template) }));
+    .map((template) => ({ ...template, components: undefined }));
+}
+
+/** The brand's header files (WhatsApp → Templates → files), to pick one for a campaign. */
+export async function listCampaignMedia(actor, { brand, kind }) {
+  await assertBrand(actor, brand);
+  return listTemplateMedia(brand, { kind });
+}
+
+export async function campaignMediaLink(actor, mediaId, { brand }) {
+  await assertBrand(actor, brand);
+  return templateMediaLink(mediaId, brand);
+}
+
+/** Adds a header file for the brand (the same checks and store as on the Templates page). */
+export async function uploadCampaignMedia(actor, { brand, ...file }, requestInfo) {
+  await assertBrand(actor, brand);
+  const item = await uploadTemplateMedia({ actor, brand, ...file });
+  await recordAudit({
+    actor,
+    action: AUDIT_ACTIONS.WHATSAPP_TEMPLATE_MEDIA,
+    target: { type: 'WhatsAppTemplateMedia', id: item.id },
+    changes: { added: item.filename, brand, for: 'campaign' },
+    requestInfo,
+  });
+  return item;
 }
 
 // ---- Drafts ----
@@ -397,7 +445,7 @@ function assertDraft(campaign) {
   }
 }
 
-/** Keeps only what the Audience contract knows: no phones, no free-form data. */
+/** Keeps only what the Audience module takes: no phones, no free-form data. */
 function cleanSelection(selection) {
   if (!selection) return null;
   const filters = selection.leadFilters;
@@ -415,6 +463,7 @@ function cleanSelection(selection) {
       : null,
     leadIds: [...new Set(selection.leadIds ?? [])],
     segmentIds: [...new Set(selection.segmentIds ?? [])],
+    excludeSegmentIds: [...new Set(selection.excludeSegmentIds ?? [])],
     importIds: [...new Set(selection.importIds ?? [])],
   };
 }
@@ -453,7 +502,7 @@ export async function updateCampaign(actor, id, body, requestInfo) {
       campaign.mappings = [];
       campaign.headerMedia = null;
     } else if (body.templateId !== campaign.template?.id) {
-      const template = await templateProvider().getTemplate(campaign.brand, body.templateId);
+      const template = await templateProvider.getTemplate(campaign.brand, body.templateId);
       if (!template || template.brand !== campaign.brand || template.status !== 'APPROVED') {
         throw ApiError.badRequest(`This template isn't an approved ${brandLabel(campaign.brand)} template.`, {
           code: 'CAMPAIGN_TEMPLATE',
@@ -465,15 +514,14 @@ export async function updateCampaign(actor, id, body, requestInfo) {
           { code: 'CAMPAIGN_TEMPLATE_CATEGORY' },
         );
       }
-      if (!supported(template)) {
-        throw ApiError.badRequest('Templates with a location header can’t be used in campaigns yet.', {
+      if (!template.supported) {
+        throw ApiError.badRequest(`The CRM can’t send this template. ${template.problems.join(' ')}`, {
           code: 'CAMPAIGN_TEMPLATE',
         });
       }
-      const snapshot = { ...template };
-      for (const key of ['supported', 'status', 'brand']) delete snapshot[key];
-      campaign.template = snapshot;
-      campaign.mappings = [];
+      campaign.template = template;
+      // Start from what the Templates page says fills each blank; the person can change any of it.
+      campaign.mappings = template.suggestedMappings;
       campaign.headerMedia = null;
     }
     changed.push('template');
@@ -486,12 +534,21 @@ export async function updateCampaign(actor, id, body, requestInfo) {
     changed.push('mappings');
   }
   if (body.headerMedia !== undefined) {
-    campaign.headerMedia = body.headerMedia?.link ? body.headerMedia : null;
+    campaign.headerMedia = null;
+    if (body.headerMedia?.mediaId) {
+      // Only this brand's files are ever found.
+      const file = await templateMediaFor(body.headerMedia.mediaId, campaign.brand);
+      if (!needsHeaderMedia(campaign.template) || file.kind !== campaign.template.header.format) {
+        throw ApiError.badRequest('This file doesn’t fit the template’s header.', {
+          code: 'CAMPAIGN_HEADER_MEDIA',
+        });
+      }
+      campaign.headerMedia = { mediaId: file._id, kind: file.kind, filename: file.filename };
+    }
     changed.push('headerMedia');
   }
   if (body.selection !== undefined) {
     campaign.audience.selection = cleanSelection(body.selection);
-    campaign.audience.provider = audienceProvider().id;
     campaign.audience.summary = null;
     changed.push('audience');
   }
@@ -529,6 +586,7 @@ export async function discardCampaign(actor, id, requestInfo) {
   assertDraft(campaign);
   await WhatsAppCampaignRecipient.deleteMany({ campaign: campaign._id });
   await campaign.deleteOne();
+  await audienceProvider.forget(campaign.audience?.snapshot);
   await recordAudit({
     actor,
     action: AUDIT_ACTIONS.WHATSAPP_CAMPAIGN_UPDATE,
@@ -548,13 +606,7 @@ export async function duplicateCampaign(actor, id, requestInfo) {
     template: source.template,
     mappings: source.mappings,
     headerMedia: source.headerMedia,
-    // Imported files belong to the person who uploaded them, and expire: not copied.
-    audience: {
-      selection: source.audience?.selection
-        ? { ...cleanSelection(source.audience.selection), importIds: [] }
-        : null,
-      provider: source.audience?.provider ?? null,
-    },
+    audience: { selection: cleanSelection(source.audience?.selection) },
     cost: { budgetCap: source.cost?.budgetCap ?? null },
     step: 2,
     createdBy: actor.id,
@@ -574,38 +626,29 @@ export async function duplicateCampaign(actor, id, requestInfo) {
 
 export async function audienceSegments(actor, id) {
   const campaign = await loadCampaign(actor, id);
-  return audienceProvider().listSegments(actor, { brand: campaign.brand });
+  return audienceProvider.listSegments(actor, { brand: campaign.brand });
 }
 
 export async function audienceLeadSearch(actor, id, { q }) {
   const campaign = await loadCampaign(actor, id);
-  return audienceProvider().searchLeads(actor, { brand: campaign.brand, q, limit: 20 });
+  return audienceProvider.searchLeads(actor, { brand: campaign.brand, q, limit: 20 });
 }
 
-export async function audienceImport(actor, id, file) {
+/** Finished CSV / Excel imports of the brand (WhatsApp → Audience → Imports) to send to. */
+export async function audienceImports(actor, id) {
   const campaign = await loadCampaign(actor, id);
-  assertDraft(campaign);
-  try {
-    return await audienceProvider().importFile(actor, { brand: campaign.brand, ...file });
-  } catch (error) {
-    if (error.code?.startsWith?.('AUDIENCE_')) throw ApiError.badRequest(error.message, { code: error.code });
-    throw error;
-  }
+  return audienceProvider.listImports(actor, { brand: campaign.brand });
 }
 
 /**
- * The audience through the provider, with our own last checks: the personalisation values for
- * each person (missing ones leave them out) and the size limit.
+ * Goes through the people of an opened or fixed audience with our own last checks: the values for
+ * each person (someone with a missing or refused one is left out). Calls `keep(batch)` with
+ * [{ person, values }] and returns the campaign's summary and the first few as samples.
  */
-async function resolveAudience(actor, campaign, settings) {
-  const resolved = await audienceProvider().resolve(actor, {
-    brand: campaign.brand,
-    purpose: campaign.purpose,
-    selection: campaign.audience.selection,
-    limit: settings.maxRecipients,
-  });
-  const excluded = { ...resolved.excluded };
-  const ready = [];
+async function personalise(campaign, audience, keep = async () => {}) {
+  const excluded = { ...audience.excluded };
+  const samples = [];
+  let eligible = 0;
   // Values are checked once every blank has a source (step 4). Before that (counting the audience
   // in step 3) nobody is left out for a value that hasn't been chosen yet; sending for approval
   // still refuses an incomplete mapping (assertComplete).
@@ -614,40 +657,38 @@ async function resolveAudience(actor, campaign, settings) {
     (campaign.template.variables ?? []).every((v) =>
       (campaign.mappings ?? []).some((m) => m.part === v.part && m.key === v.key),
     );
-  for (const recipient of resolved.recipients) {
-    // The provider promised brand-only recipients; never trust that blindly.
-    if (recipient.brand && recipient.brand !== campaign.brand) {
-      excluded.wrong_brand = (excluded.wrong_brand ?? 0) + 1;
-      continue;
+  for await (const people of audience.people) {
+    const batch = [];
+    for (const person of people) {
+      const { values, missing, invalid } = mapped
+        ? resolveValues(campaign.template, campaign.mappings, person)
+        : { values: {}, missing: [], invalid: [] };
+      if (missing.length || invalid.length) {
+        const reason = missing.length ? 'missing_variable' : 'invalid_variable';
+        excluded[reason] = (excluded[reason] ?? 0) + 1;
+        continue;
+      }
+      eligible += 1;
+      batch.push({ person, values });
+      if (campaign.template && samples.length < SAMPLE_SIZE) {
+        samples.push({
+          phoneMasked: person.phoneMasked,
+          text: renderText(campaign.template, values),
+          values,
+        });
+      }
     }
-    const { values, missing } = mapped
-      ? resolveValues(campaign.template, campaign.mappings, recipient)
-      : { values: {}, missing: [] };
-    if (missing.length > 0) {
-      excluded.missing_variable = (excluded.missing_variable ?? 0) + 1;
-      continue;
-    }
-    ready.push({ recipient, values });
+    if (batch.length) await keep(batch);
   }
   return {
-    ready,
     summary: {
-      total: resolved.total,
-      eligible: ready.length,
+      total: audience.total,
+      eligible,
       excluded,
       excludedTotal: Object.values(excluded).reduce((sum, n) => sum + n, 0),
     },
-    columns: resolved.columns ?? [],
+    samples,
   };
-}
-
-function samplesOf(campaign, ready) {
-  if (!campaign.template) return [];
-  return ready.slice(0, SAMPLE_SIZE).map(({ recipient, values }) => ({
-    phoneMasked: maskE164(recipient.phone),
-    text: renderText(campaign.template, values),
-    values,
-  }));
 }
 
 /** Counts and a few personalised samples, without building the send list. */
@@ -657,7 +698,13 @@ export async function previewAudience(actor, id) {
     throw ApiError.badRequest('Choose who gets this campaign first.', { code: 'CAMPAIGN_NO_AUDIENCE' });
   }
   const settings = await loadSettings();
-  const { ready, summary, columns } = await resolveAudience(actor, campaign, settings);
+  const audience = await audienceProvider.open(actor, {
+    brand: campaign.brand,
+    selection: campaign.audience.selection,
+    limit: settings.maxRecipients,
+  });
+  const { summary, samples } = await personalise(campaign, audience);
+  const { columns } = audience;
   if (campaign.status === S.DRAFT) {
     await WhatsAppCampaign.updateOne(
       { _id: campaign._id, version: campaign.version },
@@ -668,7 +715,7 @@ export async function previewAudience(actor, id) {
   return {
     summary,
     columns,
-    samples: samplesOf(campaign, ready),
+    samples,
     cost: { rate: rate?.inr ?? null, estimate: costOf(summary.eligible, rate), available: Boolean(rate) },
   };
 }
@@ -689,30 +736,35 @@ function assertComplete(campaign) {
   }
 }
 
-/** Builds the send list (replacing any earlier one). Returns how many are in it. */
-async function freezeRecipients(campaign, ready) {
-  await WhatsAppCampaignRecipient.deleteMany({ campaign: campaign._id });
-  for (let i = 0; i < ready.length; i += INSERT_CHUNK) {
-    const docs = ready.slice(i, i + INSERT_CHUNK).map(({ recipient, values }) => ({
-      campaign: campaign._id,
-      brand: campaign.brand,
-      phoneHash: recipient.phoneHash,
-      phoneEnc: encryptField(recipient.phone),
-      phoneMasked: maskE164(recipient.phone),
-      lead: recipient.lead ?? null,
-      contactRef: recipient.contactRef ?? null,
-      origin: recipient.origin ?? null,
-      consent: recipient.consent ?? null,
-      valuesEnc: encryptField(JSON.stringify(values)),
-    }));
-    try {
-      await WhatsAppCampaignRecipient.insertMany(docs, { ordered: false });
-    } catch (error) {
-      // A number twice: the unique index keeps one (the duplicate-send guard).
-      if (error.code !== 11000 && !error.writeErrors) throw error;
-    }
+/** Adds a batch of people to the send list. */
+async function addRecipients(campaign, batch) {
+  const docs = batch.map(({ person, values }) => ({
+    campaign: campaign._id,
+    brand: campaign.brand,
+    contact: person.contactId,
+    phoneHash: person.phoneHash,
+    phoneMasked: person.phoneMasked,
+    lead: person.leadId ?? null,
+    consent: person.consent ?? null,
+    valuesEnc: encryptField(JSON.stringify(values)),
+  }));
+  try {
+    await WhatsAppCampaignRecipient.insertMany(docs, { ordered: false });
+  } catch (error) {
+    // A number twice: the unique index keeps one (the duplicate-send guard).
+    const writeErrors = error.writeErrors ?? [];
+    const onlyDuplicates =
+      error.code === 11000 || writeErrors.every((item) => (item.code ?? item.err?.code) === 11000);
+    if (!onlyDuplicates) throw error;
   }
-  return WhatsAppCampaignRecipient.countDocuments({ campaign: campaign._id });
+}
+
+/** Fills assertComplete's "column" check: the columns of the imports chosen now. */
+async function columnsOf(actor, campaign) {
+  const importIds = new Set(campaign.audience?.selection?.importIds ?? []);
+  if (!importIds.size) return [];
+  const imports = await audienceProvider.listImports(actor, { brand: campaign.brand, limit: 1000 });
+  return [...new Set(imports.filter((item) => importIds.has(item.id)).flatMap((item) => item.columns))];
 }
 
 export async function submitForApproval(actor, id, requestInfo) {
@@ -721,46 +773,116 @@ export async function submitForApproval(actor, id, requestInfo) {
   if (campaign.approval?.status === APPROVAL_STATUSES.PENDING) {
     throw ApiError.conflict('This campaign is already waiting for approval.', { code: 'CAMPAIGN_APPROVAL' });
   }
-  const template = await templateProvider().getTemplate(campaign.brand, campaign.template?.id);
+  if (!campaign.template) assertComplete(campaign);
+  const template = await templateProvider.getTemplate(campaign.brand, campaign.template?.id);
   if (!template || template.status !== 'APPROVED') {
     throw ApiError.conflict('The template is no longer approved at WhatsApp. Choose another.', {
       code: 'CAMPAIGN_TEMPLATE',
     });
   }
   const settings = await loadSettings();
-  const { ready, summary, columns } = await resolveAudience(actor, campaign, settings);
-  campaign.audience.columns = columns;
+  if (!selectionIsEmpty(campaign.audience?.selection)) {
+    campaign.audience.columns = await columnsOf(actor, campaign);
+  }
   assertComplete(campaign);
-  if (ready.length === 0) {
-    throw ApiError.badRequest('Nobody in this audience can be sent the campaign.', {
-      code: 'CAMPAIGN_NO_RECIPIENTS',
-      details: Object.entries(summary.excluded).map(([reason, count]) => ({
-        field: reason,
-        message: String(count),
-      })),
+
+  // One submit at a time (two presses would build the list twice at once).
+  const now = new Date();
+  const claimed = await WhatsAppCampaign.findOneAndUpdate(
+    {
+      _id: campaign._id,
+      status: S.DRAFT,
+      version: campaign.version,
+      'approval.status': { $ne: APPROVAL_STATUSES.PENDING },
+      $or: [
+        { 'audience.freezingAt': null },
+        { 'audience.freezingAt': { $lt: new Date(now.getTime() - FREEZE_LIMIT_MS) } },
+      ],
+    },
+    { $set: { 'audience.freezingAt': now } },
+  );
+  if (!claimed) {
+    throw ApiError.conflict('This campaign is being submitted or was changed. Reload it.', {
+      code: 'CAMPAIGN_APPROVAL',
     });
   }
-  const count = await freezeRecipients(campaign, ready);
-  const rate = rateFor(settings, campaign.template.category);
-  campaign.audience.summary = { ...summary, duplicatesInList: ready.length - count };
-  campaign.audience.frozenAt = new Date();
-  campaign.audience.frozenBy = actor.id;
-  campaign.audience.frozenVersion = campaign.version;
-  campaign.audience.recipients = count;
-  campaign.cost.estimate = costOf(count, rate);
-  campaign.approval = {
-    status: APPROVAL_STATUSES.PENDING,
-    version: campaign.version,
-    requestedBy: actor.id,
-    requestedAt: new Date(),
-  };
-  campaign.step = 5;
-  await campaign.save();
+  const previous = campaign.audience?.snapshot ?? null;
+  let summary;
+  let count;
+  let snapshotId = null;
+  try {
+    await WhatsAppCampaignRecipient.deleteMany({ campaign: campaign._id });
+    const audience = await audienceProvider.freeze(
+      actor,
+      {
+        brand: campaign.brand,
+        selection: campaign.audience.selection,
+        limit: settings.maxRecipients,
+        campaignId: campaign._id,
+      },
+      requestInfo,
+    );
+    snapshotId = audience.snapshotId;
+    ({ summary } = await personalise(campaign, audience, (batch) => addRecipients(campaign, batch)));
+    count = await WhatsAppCampaignRecipient.countDocuments({ campaign: campaign._id });
+    if (count === 0) {
+      throw ApiError.badRequest('Nobody in this audience can be sent the campaign.', {
+        code: 'CAMPAIGN_NO_RECIPIENTS',
+        details: Object.entries(summary.excluded).map(([reason, n]) => ({
+          field: reason,
+          message: String(n),
+        })),
+      });
+    }
+    const rate = rateFor(settings, campaign.template.category);
+    // Only if nobody edited it while the list was built.
+    const saved = await WhatsAppCampaign.updateOne(
+      { _id: campaign._id, status: S.DRAFT, version: campaign.version },
+      {
+        $set: {
+          'audience.columns': campaign.audience.columns,
+          'audience.summary': summary,
+          'audience.snapshot': snapshotId,
+          'audience.frozenAt': new Date(),
+          'audience.frozenBy': actor.id,
+          'audience.frozenVersion': campaign.version,
+          'audience.recipients': count,
+          'audience.freezingAt': null,
+          'cost.estimate': costOf(count, rate),
+          approval: {
+            status: APPROVAL_STATUSES.PENDING,
+            version: campaign.version,
+            requestedBy: actor.id,
+            requestedAt: new Date(),
+          },
+          step: 5,
+        },
+      },
+    );
+    if (saved.matchedCount === 0) {
+      throw ApiError.conflict('The campaign was changed meanwhile. Submit it again.', {
+        code: 'CAMPAIGN_STATE',
+      });
+    }
+  } catch (error) {
+    await WhatsAppCampaign.updateOne({ _id: campaign._id }, { $set: { 'audience.freezingAt': null } });
+    await WhatsAppCampaignRecipient.deleteMany({ campaign: campaign._id });
+    await audienceProvider.forget(snapshotId);
+    throw error;
+  }
+  // The list an earlier version was submitted with (never launched) isn't needed any more.
+  await audienceProvider.forget(previous);
   await recordAudit({
     actor,
     action: AUDIT_ACTIONS.WHATSAPP_CAMPAIGN_APPROVAL,
     target: { type: 'WhatsAppCampaign', id: campaign._id },
-    changes: { event: 'submitted', version: campaign.version, recipients: count, excluded: summary.excluded },
+    changes: {
+      event: 'submitted',
+      version: campaign.version,
+      recipients: count,
+      excluded: summary.excluded,
+      snapshot: snapshotId,
+    },
     requestInfo,
   });
   return detailDTO(actor, campaign._id);
@@ -786,7 +908,7 @@ export async function decideApproval(actor, id, { decision, note }, requestInfo)
     });
   }
   if (decision === 'approve') {
-    const template = await templateProvider().getTemplate(campaign.brand, campaign.template?.id);
+    const template = await templateProvider.getTemplate(campaign.brand, campaign.template?.id);
     if (!template || template.status !== 'APPROVED') {
       throw ApiError.conflict('The template is no longer approved at WhatsApp.', {
         code: 'CAMPAIGN_TEMPLATE',
@@ -848,11 +970,11 @@ export function toUtc(local, timezone = 'Asia/Kolkata') {
 
 /**
  * Does the server's mode let this campaign send? Off stops everything. A live campaign needs live
- * mode (and real sources); a dry run (decided at launch) runs in dry_run or live mode and never
+ * mode; a dry run (decided at launch) runs in dry_run or live mode and never
  * reaches Meta.
  */
 function modeProblem(campaign, launching) {
-  const { mode, allowMockSources } = config.whatsapp.campaigns;
+  const { mode } = config.whatsapp.campaigns;
   if (mode === 'off') return liveBlock();
   const dry = launching ? mode === 'dry_run' : campaign.dryRun;
   if (dry) return null;
@@ -863,7 +985,6 @@ function modeProblem(campaign, launching) {
         'This server is in dry-run mode now, so it would not really send. Resume once it is live again.',
     };
   }
-  if (!allowMockSources && (templateProvider().mock || audienceProvider().mock)) return liveBlock();
   return null;
 }
 
@@ -891,7 +1012,7 @@ export async function sendGate(campaign, { launching = false } = {}) {
   }
   const blocked = await sendingBlock(profile.phoneNumberId, 'template');
   if (blocked) return { reason: 'sending_blocked', message: blocked.message, final: false };
-  const template = await templateProvider().getTemplate(campaign.brand, campaign.template?.id);
+  const template = await templateProvider.getTemplate(campaign.brand, campaign.template?.id);
   if (!template || template.brand !== campaign.brand) {
     return {
       reason: 'template_unavailable',
@@ -920,6 +1041,14 @@ export async function sendGate(campaign, { launching = false } = {}) {
     return {
       reason: 'template_account',
       message: "The template doesn't belong to this brand's own template account.",
+      final: true,
+    };
+  }
+  if (contentOf(template) !== contentOf(campaign.template)) {
+    return {
+      reason: 'template_changed',
+      message:
+        'The template was edited at WhatsApp after this campaign was built, so customers would get a text nobody approved here. Duplicate the campaign to use the new text.',
       final: true,
     };
   }
@@ -1006,6 +1135,7 @@ export async function launchCampaign(actor, id, body, requestInfo) {
         'cost.estimate': costOf(campaign.audience.recipients, rate),
         'cost.budgetCap': budgetCap,
         'cost.acknowledgedUnknown': !rate,
+        'cost.reserved': 0,
         launched: { by: actor.id, at: now },
         ...(!later && { startedAt: now }),
         failureStreak: 0,
@@ -1085,7 +1215,8 @@ export async function resumeCampaign(actor, id, { budgetCap } = {}, requestInfo)
   const cap = budgetCap !== undefined ? budgetCap : campaign.cost?.budgetCap;
   if (cap !== null && cap !== undefined && Number.isFinite(campaign.cost?.rate)) {
     const stats = (await statsFor([campaign._id])).get(String(campaign._id));
-    if (costOf(stats.sent + 1, { inr: campaign.cost.rate }) > cap) {
+    // As the engine counts it: sent, no answer (may have been charged), and one more.
+    if ((stats.sent + stats.unknown + stats.sending + 1) * campaign.cost.rate > cap + 1e-9) {
       throw ApiError.conflict('The budget is used up. Raise the budget to resume.', {
         code: 'CAMPAIGN_BUDGET',
       });
@@ -1308,7 +1439,7 @@ export async function listRecipients(actor, id, query) {
       .sort({ _id: 1 })
       .skip(skipFor(query))
       .limit(query.limit)
-      .select('-phoneEnc -valuesEnc -phoneHash -attemptId')
+      .select('-valuesEnc -phoneHash -attemptId')
       .lean(),
   ]);
   // A lead's name only for people who can open that lead.
@@ -1327,7 +1458,7 @@ export async function listRecipients(actor, id, query) {
         row.lead && names.has(String(row.lead))
           ? { id: String(row.lead), name: names.get(String(row.lead)) }
           : null,
-      origin: row.origin,
+      contactId: String(row.contact),
       consent: row.consent,
       status: row.status,
       attempts: row.attempts,
@@ -1368,7 +1499,7 @@ export async function exportRecipients(actor, id, requestInfo) {
   const header = [
     'Phone (masked)',
     'Lead',
-    'Source',
+    'Consent from',
     'Status',
     'Sent (IST)',
     'Delivered (IST)',
@@ -1377,13 +1508,13 @@ export async function exportRecipients(actor, id, requestInfo) {
     'Error code',
     'Error',
     'Not sent because',
-    'Billable (Meta)',
-    'Pricing category',
+    'Billable (reported by Meta)',
+    'Category (reported by Meta)',
   ];
   const lines = [header.map(csvCell).join(',')];
   const cursor = WhatsAppCampaignRecipient.find({ campaign: campaign._id })
     .sort({ _id: 1 })
-    .select('-phoneEnc -valuesEnc -phoneHash')
+    .select('-valuesEnc -phoneHash')
     .lean()
     .cursor({ batchSize: 1000 });
   const visibleCache = new Map();
@@ -1404,7 +1535,7 @@ export async function exportRecipients(actor, id, requestInfo) {
         [
           row.phoneMasked,
           row.lead ? (visibleCache.get(String(row.lead)) ?? '') : '',
-          row.origin ?? '',
+          row.consent ?? '',
           row.status,
           ist(row.sentAt),
           ist(row.deliveredAt),

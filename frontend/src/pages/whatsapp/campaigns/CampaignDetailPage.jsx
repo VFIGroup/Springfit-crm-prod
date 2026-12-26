@@ -164,6 +164,7 @@ function Actions({ campaign, onDialog }) {
               title: 'Cancel this campaign?',
               body: `${formatCount(campaign.stats.pending)} people still waiting won’t get it. Messages already sent stay sent. This can’t be undone; duplicate the campaign to send again.`,
               confirmLabel: 'Cancel campaign',
+              cancelLabel: 'Keep it',
               tone: 'danger',
               action: () => cancel.mutateAsync({ id: campaign.id }),
             })
@@ -331,7 +332,7 @@ function Recipients({ campaign }) {
                       <tr key={r.id}>
                         <td className="border-b border-line-soft px-3 py-2.5 pl-5 font-medium whitespace-nowrap text-ink tabular-nums">{r.phoneMasked}</td>
                         <td className="border-b border-line-soft px-3 py-2.5">
-                          {r.lead ? <Link to={`/leads?lead=${r.lead.id}`} className="font-semibold text-accent-ink hover:underline">{r.lead.name}</Link> : <span className="text-muted">{r.origin === 'import' ? 'From a file' : '–'}</span>}
+                          {r.lead ? <Link to={`/leads?lead=${r.lead.id}`} className="font-semibold text-accent-ink hover:underline">{r.lead.name}</Link> : <span className="text-muted">No lead</span>}
                         </td>
                         <td className="border-b border-line-soft px-3 py-2.5"><Pill size="sm" tone={info.tone}>{info.label}</Pill></td>
                         <td className="border-b border-line-soft px-3 py-2.5 whitespace-nowrap text-ink-2">{last ? formatDateTime(last).replace(' IST', '') : '–'}</td>
@@ -461,17 +462,23 @@ export function CampaignDetailPage() {
             <h2 className="text-[0.875rem] font-bold text-ink">Cost (₹, before GST)</h2>
             <dl className="flex flex-col gap-2 text-[0.84375rem]">
               <div className="flex justify-between gap-3"><dt className="text-muted">Estimated</dt><dd className="font-semibold tabular-nums">{cost?.available ? formatInr(cost.estimate) : 'No rate set'}</dd></div>
-              <div className="flex justify-between gap-3" title="Meta’s billable flag on delivery updates × the rate"><dt className="text-muted">Recorded (Meta billable)</dt><dd className="font-semibold tabular-nums">{campaign.dryRun ? 'Dry run: none' : launched ? (cost?.recorded !== null ? formatInr(cost.recorded) : 'No rate') : '–'}</dd></div>
-              {launched && <div className="flex justify-between gap-3"><dt className="text-muted">Spent (accepted)</dt><dd className="tabular-nums">{cost?.spent !== null ? formatInr(cost?.spent) : '–'}</dd></div>}
+              <div className="flex justify-between gap-3" title="Messages Meta reported as billable × your rate. A calculation, not Meta’s bill."><dt className="text-muted">Calculated from delivery reports</dt><dd className="font-semibold tabular-nums">{campaign.dryRun ? 'Dry run: none' : launched ? (cost?.recorded !== null ? formatInr(cost.recorded) : 'No rate') : '–'}</dd></div>
+              {launched && <div className="flex justify-between gap-3"><dt className="text-muted">Counted against the budget</dt><dd className="tabular-nums">{cost?.spent !== null ? formatInr(cost?.spent) : '–'}</dd></div>}
               <div className="flex justify-between gap-3"><dt className="text-muted">Budget cap</dt><dd className="tabular-nums">{cost?.budgetCap ? formatInr(cost.budgetCap) : 'None'}</dd></div>
               <div className="flex justify-between gap-3"><dt className="text-muted">Rate</dt><dd className="tabular-nums">{cost?.rate !== null ? `${formatInr(cost.rate)} / message` : '–'}</dd></div>
             </dl>
             {cost?.rateNote && <p className="text-[0.75rem] text-muted">Rate source: {cost.rateNote}</p>}
-            <p className="text-[0.75rem] text-muted">Meta’s invoice is the final word. Recorded cost uses the rate frozen at launch.</p>
+            {launched && !campaign.dryRun && (
+              <p className="text-[0.75rem] text-muted">
+                Meta has reported on {formatCount(cost?.priced ?? 0)} of {formatCount(campaign.stats.sent)} sent: {formatCount(cost?.billable ?? 0)} billable
+                {cost?.billableOther > 0 && `, and ${formatCount(cost.billableOther)} billed as another category (not in the sum)`}.
+              </p>
+            )}
+            <p className="text-[0.75rem] text-muted">These are sums at the rate you set, not amounts from Meta. Meta’s invoice is the final word.</p>
           </Card>
           <Card className="gap-3 p-4">
             <h2 className="text-[0.875rem] font-bold text-ink">Message</h2>
-            {campaign.template ? <TemplatePreview template={campaign.template} headerMedia={campaign.headerMedia} /> : <p className="text-[0.8125rem] text-muted">No template yet.</p>}
+            {campaign.template ? <TemplatePreview template={campaign.template} brand={campaign.brand} headerMedia={campaign.headerMedia} /> : <p className="text-[0.8125rem] text-muted">No template yet.</p>}
           </Card>
           <Card className="gap-2 p-4 text-[0.8125rem]">
             <h2 className="text-[0.875rem] font-bold text-ink">History</h2>

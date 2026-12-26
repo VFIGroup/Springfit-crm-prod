@@ -174,14 +174,14 @@ export function TemplateAnalytics({ brand, brandLabel }) {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <Tile label="Estimated cost" value={money(data.costs.estimated)} note="Rate card at the time of sending" />
                 <Tile
-                  label="Recorded cost"
+                  label="Calculated from delivery reports"
                   value={money(data.costs.recorded)}
-                  note={`From Meta’s pricing on ${count(data.costs.reported)} message${data.costs.reported === 1 ? '' : 's'}`}
+                  note={`Billable per Meta × your rate, on ${count(data.costs.reported)} message${data.costs.reported === 1 ? '' : 's'}. Not Meta’s bill.`}
                 />
                 <Tile
                   label="Not reported yet"
                   value={count(Math.max(0, data.costs.unreported))}
-                  note="Messages without Meta’s pricing (yet). Meta’s invoice is final."
+                  note="Messages Meta hasn’t said “billable” or not about. Its invoice is final."
                 />
               </div>
 
@@ -198,7 +198,7 @@ export function TemplateAnalytics({ brand, brandLabel }) {
                         <th scope="col" className="px-3 py-2 text-right font-semibold">Read</th>
                         <th scope="col" className="px-3 py-2 text-right font-semibold">Failed</th>
                         <th scope="col" className="px-3 py-2 text-right font-semibold">Estimated</th>
-                        <th scope="col" className="px-4 py-2 text-right font-semibold">Recorded</th>
+                        <th scope="col" className="px-4 py-2 text-right font-semibold">Calculated</th>
                       </tr>
                     </thead>
                     <tbody>

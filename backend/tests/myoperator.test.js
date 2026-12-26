@@ -92,23 +92,33 @@ function summary({
 
 const send = (body, key = AMORE_KEY) => request(server.app).post(URL_).set('x-crm-key', key).send(body);
 
+// Generous: the whole suite may be running on a busy machine.
+const WAIT_MS = 15_000;
+
+/** Nothing queued is due or being worked on, so everything about each call is written. */
+const queueIdle = async () =>
+  !(await InboundLead.exists({
+    $or: [{ status: 'processing' }, { status: 'pending', nextAttemptAt: { $lte: new Date() } }],
+  }));
+
 async function waitForLeads(count = 1) {
-  const deadline = Date.now() + 3000;
+  const deadline = Date.now() + WAIT_MS;
   while (Date.now() < deadline) {
     processInboundLeadsSoon();
     const leads = await Lead.find({}).lean();
-    if (leads.length >= count) return leads;
+    // The lead is there before its call result is: wait for the whole notification.
+    if (leads.length >= count && (await queueIdle())) return Lead.find({}).lean();
     await new Promise((resolve) => setTimeout(resolve, 30));
   }
   throw new Error('leads not created');
 }
 
 async function waitForCalls(leadId, count) {
-  const deadline = Date.now() + 3000;
+  const deadline = Date.now() + WAIT_MS;
   while (Date.now() < deadline) {
     processInboundLeadsSoon();
     const calls = await IvrCall.find({ lead: leadId }).sort({ startedAt: 1, _id: 1 }).lean();
-    if (calls.length >= count) return calls;
+    if (calls.length >= count && (await queueIdle())) return calls;
     await new Promise((resolve) => setTimeout(resolve, 30));
   }
   throw new Error('calls not stored');
@@ -130,6 +140,10 @@ describe('MyOperator calls', () => {
   });
   after(() => server.stop());
   beforeEach(async () => {
+    // A notification of the test before, still being worked on, would land in this one.
+    for (let tries = 0; tries < 500 && !(await queueIdle()); tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
     await Promise.all([
       Lead.deleteMany({}),
       InboundLead.deleteMany({}),
@@ -169,12 +183,12 @@ describe('MyOperator calls', () => {
     await send(first).expect(200); // MyOperator retry
     await waitForLeads();
     await send(summary({ status: 'missed' })).expect(200);
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + WAIT_MS;
     let lead;
     while (Date.now() < deadline) {
       processInboundLeadsSoon();
       lead = await Lead.findOne({}).lean();
-      if (lead.enquiryCount === 2) break;
+      if (lead.enquiryCount === 2 && (await queueIdle())) break;
       await new Promise((resolve) => setTimeout(resolve, 30));
     }
     assert.equal(await Lead.countDocuments({}), 1);

@@ -20,7 +20,7 @@
 import mongoose from 'mongoose';
 import { LEAD_BRAND_KEYS, LEAD_SOURCES, LEAD_STATUSES, LEAD_TYPE_KEYS } from '#constants/leads.js';
 import {
-  CONSENT_SOURCE_KEYS,
+  ALL_CONSENT_SOURCE_KEYS,
   CONSENT_STATUS_KEYS,
   CONSENT_STATUSES,
   CONTACT_ORIGIN_KEYS,
@@ -45,7 +45,7 @@ function refuseUpdates(schema, name) {
 const consentSchema = new mongoose.Schema(
   {
     status: { type: String, enum: CONSENT_STATUS_KEYS, default: CONSENT_STATUSES.UNKNOWN },
-    source: { type: String, enum: [...CONSENT_SOURCE_KEYS, null], default: null },
+    source: { type: String, enum: [...ALL_CONSENT_SOURCE_KEYS, null], default: null },
     purpose: { type: String, trim: true, maxlength: 120, default: null },
     evidence: { type: String, trim: true, maxlength: 500, default: null },
     at: { type: Date, default: null },
@@ -147,6 +147,8 @@ const contactSchema = new mongoose.Schema(
       ),
       default: null,
     },
+    // Every import this person was in (campaigns can send to an import). `imported` is the latest.
+    imports: { type: [{ type: ObjectId, ref: 'AudienceImport' }], default: [] },
     consent: { type: consentSchema, default: () => ({}) },
     suppression: { type: suppressionSchema, default: () => ({}) },
     syncedAt: { type: Date, default: null },
@@ -164,6 +166,7 @@ contactSchema.index({ brand: 1, 'consent.status': 1 });
 contactSchema.index({ brand: 1, 'suppression.active': 1 });
 contactSchema.index({ brand: 1, tags: 1 });
 contactSchema.index({ staticSegments: 1 });
+contactSchema.index({ imports: 1 });
 contactSchema.index({ brand: 1, nameKeys: 1 });
 contactSchema.index({ brand: 1, nameSort: 1 });
 contactSchema.index({ assignedTo: 1, brand: 1 });
@@ -191,11 +194,17 @@ const consentEventSchema = new mongoose.Schema(
     by: { type: ObjectId, ref: 'User', default: null },
     // e.g. an import id for an imported do-not-contact list.
     ref: { type: String, default: null },
+    // The WhatsApp message (or status) an automatic opt-out came from: each is handled once.
+    waMessageId: { type: String, maxlength: 256, default: null },
     at: { type: Date, required: true },
   },
   { timestamps: false },
 );
 consentEventSchema.index({ contact: 1, at: -1 });
+consentEventSchema.index(
+  { waMessageId: 1 },
+  { unique: true, partialFilterExpression: { waMessageId: { $gt: '' } } },
+);
 consentEventSchema.index({ brand: 1, at: -1 });
 refuseUpdates(consentEventSchema, 'Consent history');
 export const AudienceConsentEvent = mongoose.model('AudienceConsentEvent', consentEventSchema);
@@ -272,6 +281,10 @@ const importSchema = new mongoose.Schema(
     defaultCountry: { type: String, default: 'IN' },
     // Columns the person mapped (field keys only, for the record).
     fields: { type: [String], default: [] },
+    // Other columns of the file kept for campaign personalisation (names only; the values are on
+    // the rows, encrypted, until columnsUntil).
+    columns: { type: [String], default: [] },
+    columnsUntil: { type: Date, default: null },
     options: {
       type: new mongoose.Schema(
         {
@@ -343,6 +356,8 @@ const importRowSchema = new mongoose.Schema(
     },
     outcome: { type: String, enum: ['imported', 'failed', null], default: null },
     contact: { type: ObjectId, ref: 'AudienceContact', default: null },
+    // The kept extra columns (encrypted JSON: { "Offer code": "X1" }), wiped after columnsUntil.
+    columnsEnc: { type: String, default: null },
   },
   { timestamps: false },
 );
@@ -353,6 +368,7 @@ importRowSchema.index(
   { unique: true, partialFilterExpression: { status: 'valid' } },
 );
 importRowSchema.index({ import: 1, status: 1, rowNumber: 1 });
+importRowSchema.index({ import: 1, contact: 1 }, { partialFilterExpression: { outcome: 'imported' } });
 export const AudienceImportRow = mongoose.model('AudienceImportRow', importRowSchema);
 
 /**
@@ -363,9 +379,11 @@ export const AudienceImportRow = mongoose.model('AudienceImportRow', importRowSc
 const snapshotSchema = new mongoose.Schema(
   {
     brand: { type: String, enum: LEAD_BRAND_KEYS, required: true },
-    segments: { type: [{ type: ObjectId, ref: 'AudienceSegment' }], required: true },
+    segments: { type: [{ type: ObjectId, ref: 'AudienceSegment' }], default: [] },
     excludeSegments: { type: [{ type: ObjectId, ref: 'AudienceSegment' }], default: [] },
-    // The segments as they were (name, type, conditions), so the snapshot explains itself later.
+    imports: { type: [{ type: ObjectId, ref: 'AudienceImport' }], default: [] },
+    // Everything chosen, as it was (segments with name, type and conditions; lead filters; how many
+    // picked leads; imports), so the snapshot explains itself later.
     definition: { type: Mixed, required: true },
     // Set by the Campaigns module: its own id for the campaign (opaque here).
     campaignRef: { type: String, trim: true, maxlength: 100, default: null },
@@ -379,6 +397,10 @@ const snapshotSchema = new mongoose.Schema(
           noConsent: { type: Number, default: 0 },
           suppressed: { type: Number, default: 0 },
           notWhatsApp: { type: Number, default: 0 },
+          // Picked leads the person may not see (or that no longer exist for this brand).
+          notVisible: { type: Number, default: 0 },
+          // Eligible people left out because the campaign's size limit was reached.
+          overLimit: { type: Number, default: 0 },
           recipients: { type: Number, default: 0 },
         },
         { _id: false },
@@ -391,7 +413,7 @@ const snapshotSchema = new mongoose.Schema(
   { timestamps: false },
 );
 snapshotSchema.index({ brand: 1, createdAt: -1 });
-snapshotSchema.index({ campaignRef: 1 }, { partialFilterExpression: { campaignRef: { $type: 'string' } } });
+snapshotSchema.index({ campaignRef: 1 }, { partialFilterExpression: { campaignRef: { $gt: '' } } });
 refuseUpdates(snapshotSchema, 'Campaign audience');
 export const AudienceSnapshot = mongoose.model('AudienceSnapshot', snapshotSchema);
 

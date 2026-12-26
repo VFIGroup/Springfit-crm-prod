@@ -8,8 +8,8 @@
  *   - Brand isolation: a status counts only if it came through the number the campaign sends
  *     from (the webhook has already held statuses from another brand's account).
  *   - Ticks only move forward. Meta's pricing block (billable, category, type) is kept.
- *   - "This person doesn't take marketing messages" (131050) and "not on WhatsApp" (131026) are
- *     passed on to the Audience module, which owns suppression.
+ *   - "This person doesn't take marketing messages" (131050) opts them out for the brand (the Audience
+ *     module keeps it, with this message as evidence).
  */
 import mongoose from 'mongoose';
 import { logger } from '#config/logger.js';
@@ -19,7 +19,7 @@ import {
   WhatsAppCampaign,
   WhatsAppCampaignRecipient,
 } from './campaign.model.js';
-import { parseCallback } from './campaign.sender.js';
+import { MARKETING_STOPPED, parseCallback } from './campaign.sender.js';
 import { audienceProvider } from './providers/audience.js';
 
 const clip = (value, max) => (typeof value === 'string' && value ? value.slice(0, max) : null);
@@ -98,6 +98,7 @@ export async function applyCampaignStatuses(groups) {
             $set: {
               ...set,
               status: R.FAILED,
+              attemptId: null,
               failedAt: at,
               error: {
                 code,
@@ -107,23 +108,22 @@ export async function applyCampaignStatuses(groups) {
             },
           },
         );
-        const signal = code === 131050 ? 'marketing_stopped' : code === 131026 ? 'undeliverable' : null;
-        if (signal && result.modifiedCount) {
-          await audienceProvider()
-            .recordSignal({
+        if (code === MARKETING_STOPPED) {
+          await audienceProvider
+            .marketingStopped({
               brand: found.recipient.brand,
               phoneHash: found.recipient.phoneHash,
-              signal,
-              source: `campaign:${found.recipient.campaign}`,
+              campaignId: found.recipient.campaign,
+              waMessageId: found.waMessageId,
               at,
             })
-            .catch((error) => logger.warn({ err: error }, 'Could not pass the WhatsApp signal on'));
+            .catch((error) => logger.error({ err: error }, 'WhatsApp marketing opt-out not saved'));
         }
       } else {
         const stamp = { sent: 'sentAt', delivered: 'deliveredAt', read: 'readAt' }[kind];
         result = await WhatsAppCampaignRecipient.updateOne(
           { _id: found.recipient._id, status: { $in: lowerThan(kind) } },
-          { $set: { ...set, status: kind, [stamp]: at } },
+          { $set: { ...set, status: kind, [stamp]: at, attemptId: null, error: null } },
         );
         // Read implies delivered and sent; fill the times a skipped tick left empty.
         if (kind !== 'sent') {

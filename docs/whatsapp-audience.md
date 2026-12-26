@@ -27,7 +27,8 @@ nobody else gets them until an admin grants them in Roles (no automatic grant).
 | `audience.suppression.manage` | Record consent (opt-in with evidence, opt-out) and manage the do-not-contact list |
 | `audience.contact.reveal` | Reveal one full phone number at a time (logged; without `lead.phone.view` it uses the same daily limit as lead and customer reveals) |
 
-Fixing a campaign audience (snapshot) also needs `whatsapp.manage`.
+Fixing a campaign audience (snapshot) needs `campaign.create`. A snapshot can be read by whoever made it
+and by people who see the whole audience.
 
 **Scope.** Contacts follow the same rules as leads, using the person's latest lead for the brand:
 own / team / region / all, IVR-desk leads only for people who use the desk, and after the fresh start
@@ -101,8 +102,12 @@ out (`opted_out`), not a mobile (`not_whatsapp`), no opt-in (`no_consent`).
   by a do-not-contact import. Lifting suppression needs a note and doesn't opt anyone in.
 - Every change is an `AudienceConsentEvent` (append-only: updates are refused by the model) and an
   audit log entry. The contact window shows the history.
-- `optOutByPhone()` in `consent.service.js` is ready for a WhatsApp "STOP" reply, but is **not wired
-  to the webhook** yet (the WhatsApp inbox owns that code).
+- **STOP:** a WhatsApp message that is only a request to stop (`opt-out.keywords.js`) opts the person out
+  of that brand at once, from the webhook, with the message as evidence; once per message id. A
+  sentence that merely contains the word doesn't. WhatsApp's own "stop promotions" (131050) does the
+  same. These two sources (`whatsapp_stop`, `whatsapp_preference`) are the system's; staff can't pick
+  them. A STOP wins over an opt-in being saved at the same moment, and START never opts anyone in.
+  More in [whatsapp-marketing.md](whatsapp-marketing.md#opting-out).
 
 ## Segments
 
@@ -174,7 +179,10 @@ A count or preview that takes more than 8 s stops with `QUERY_TOO_SLOW`.
 5. A known number keeps its lead / customer details; the file's name, city and state are only used
    where the CRM has none. New contacts start **Unknown** for consent, existing consent is never
    changed (except opting everyone out in a do-not-contact import). **No leads are created.**
-6. When it's done, the numbers kept on the import rows are wiped. The **error report** (CSV) lists
+6. **Kept columns** (optional, up to 10): other columns, such as a coupon code, for personalising a
+   campaign. They are encrypted and deleted after 30 days. A colleague's import can be used in a
+   campaign only by all-scope roles.
+7. When it's done, the numbers kept on the import rows are wiped. The **error report** (CSV) lists
    every row not imported or imported with warnings, with masked numbers.
 
 ## Tags
@@ -196,7 +204,7 @@ identified by `contactId` (AudienceContact), `leadId` and `customerId`, with the
 | `GET /campaign/segments/:id` | | `{ segment }` with live counts for the caller, conditions and labels |
 | `POST /campaign/preview` | `{ brand, segmentIds[], excludeSegmentIds[] }` | `{ counts: { matched, duplicates, perSegment[], excludedBySegment, optedOut, noConsent, suppressed, notWhatsApp, recipients } }` |
 | `POST /campaign/resolve` | `{ brand, segmentIds[], excludeSegmentIds[], after?, limit? (≤1000) }` | `{ recipients: [{ contactId, leadId, customerId, phone (masked) }], nextCursor }` eligible only, by contact id |
-| `POST /campaign/snapshots` (+ `whatsapp.manage`) | `{ brand, segmentIds[], excludeSegmentIds[], campaignRef? }` | `{ snapshot: { id, brand, campaignRef, segments, excludeSegments, definition, counts, createdBy, createdAt } }` |
+| `POST /campaign/snapshots` (+ `campaign.create`) | `{ brand, segmentIds[], excludeSegmentIds[], campaignRef? }` | `{ snapshot: { id, brand, campaignRef, segments, excludeSegments, definition, counts, createdBy, createdAt } }` |
 | `GET /campaign/snapshots/:id` | | `{ snapshot }` |
 | `GET /campaign/snapshots/:id/recipients?after=&limit=` | position cursor | `{ recipients: [{ recipientId, position, contactId, leadId, customerId, phone (masked) }], nextCursor }` |
 | `GET /campaign/snapshots/:id/recheck?after=&limit=` | | `{ recipients: [{ …, sendable, reason }], summary: { sendable, skipped, reasons }, nextCursor }` |
@@ -268,7 +276,7 @@ count towards the shared daily reveal limit (`audit/reveal-limit.js`).
 
 ## Performance
 
-`node scripts/audience-perf.js [leads]` seeds synthetic data in a throwaway in-memory MongoDB (never a
+`node scripts/whatsapp-perf.js [leads] [recipients]` seeds synthetic data in a throwaway in-memory MongoDB (never a
 real one) and times the main operations. With 100,000 leads (≈102,000 contacts, 20,000 customers,
 30,000 orders, 10,000 chats) on a laptop: full build ≈ 30 s (daily, in the background), catch-up
 after 2,000 lead changes ≈ 0.5 s, overview ≈ 0.4–0.6 s, contacts pages 10–140 ms, segment previews
@@ -321,7 +329,7 @@ script's header comment.
   timed counts), `audience.access.js` (scope), `audience.serializer.js`, `audience.service.js`,
   `segment.service.js`, `tag.service.js`, `consent.service.js`, `import.service.js`,
   `campaign-audience.service.js`, `audience.validation.js`, `audience.routes.js`.
-- `backend/tests/whatsapp-audience.test.js`, `backend/scripts/audience-perf.js` (100,000-contact
+- `backend/tests/whatsapp-audience.test.js`, `backend/scripts/whatsapp-perf.js` (100,000-contact
   timing), `backend/scripts/audience-sandbox.js` (local demo API, in-memory).
 - `frontend/src/api/audience.js` (queries and mutations, own `['audience', …]` keys).
 - `frontend/src/pages/whatsapp/audience/`: `AudiencePage.jsx` (tabs), `OverviewTab.jsx`,
@@ -331,6 +339,9 @@ script's header comment.
 
 ## Changes
 
+- 2026-12-26: joined with Campaigns: STOP and WhatsApp's own opt-out, kept import columns, snapshots
+  with imports, `campaign.create` for snapshots, the page title matches the menu, larger import
+  requests (3 MB). The benchmark is now `whatsapp-perf.js`.
 - 2026-12-26: first version (branch `feature/whatsapp-audience`): contacts from leads, customers,
   orders and chats; dashboard; segments (static and dynamic, AND/OR builder); tags; CSV/Excel
   imports; consent and do-not-contact; the Campaigns contract; permissions and audit.

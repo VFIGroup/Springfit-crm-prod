@@ -216,6 +216,8 @@ const pendingStatusSchema = new mongoose.Schema(
       ),
       default: null,
     },
+    // The status's "pricing" (what Meta says it charges for), so an early tick doesn't lose it.
+    pricing: { type: mongoose.Schema.Types.Mixed, default: null },
     expiresAt: { type: Date, required: true },
   },
   { timestamps: true },

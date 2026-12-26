@@ -251,6 +251,12 @@ messageSchema.index(
   { waMessageId: 1 },
   { unique: true, partialFilterExpression: { waMessageId: { $type: 'string' } } },
 );
+// Looking a message up by its WhatsApp id (every tick webhook). MongoDB can't use the unique index
+// above for that: it doesn't take "= 'wamid…'" as proof of "is a string".
+messageSchema.index(
+  { waMessageId: 1 },
+  { name: 'waMessageId_lookup', partialFilterExpression: { waMessageId: { $gt: '' } } },
+);
 messageSchema.index({ conversation: 1, at: -1, _id: -1 });
 messageSchema.index(
   { sendKey: 1 },

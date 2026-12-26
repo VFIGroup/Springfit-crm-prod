@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { useAudienceConfig, useRefreshAudience } from '../../../api/audience'
 import { useAuth } from '../../../auth/useAuth'
 import { RefreshIcon } from '../../../components/icons'
@@ -25,9 +26,14 @@ const TABS = [
 ]
 
 function Tabs({ tabs, value, onChange }) {
+  const list = useRef(null)
+  // On a phone the open tab can be off to the side (a link to Imports): bring it into view.
+  useEffect(() => {
+    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [value])
   return (
     // Scrolls sideways on a phone instead of widening the page.
-    <div role="tablist" aria-label="Audience" className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-control border border-line bg-surface p-1 shadow-xs scrollbar-thin">
+    <div ref={list} role="tablist" aria-label="Audience" className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-control border border-line bg-surface p-1 shadow-xs scrollbar-thin">
       {tabs.map((tab) => (
         <button
           key={tab.key}
@@ -83,7 +89,7 @@ export function AudiencePage() {
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
-        title="Audience"
+        title="Audience & Segments"
         eyebrow="WhatsApp · contacts, segments and consent for campaigns"
         actions={
           <>

@@ -116,8 +116,24 @@ async function download(path, filename, toast) {
   }
 }
 
-/** File → columns → check (rows sent in chunks, checked on the server) → import. */
-function ImportWizard({ config, initialBrand, onDone }) {
+/** The columns not matched to one of our fields, by name: [{ index, name }]. */
+function otherColumns(header, mapping, maxName) {
+  const used = new Set(Object.values(mapping).filter((index) => index !== undefined && index !== null && index !== ''))
+  const seen = new Set()
+  return header.flatMap((cell, index) => {
+    const name = String(cell ?? '').trim().slice(0, maxName)
+    if (!name || used.has(index) || seen.has(name)) return []
+    seen.add(name)
+    return [{ index, name }]
+  })
+}
+
+/**
+ * File → columns → check (rows sent in chunks, checked on the server) → import. `onDone(import)`
+ * gets the finished import, or nothing when it was cancelled. `fixedBrand`: from a campaign, whose
+ * brand it is.
+ */
+export function ImportWizard({ config, initialBrand, fixedBrand = false, onDone }) {
   const { can } = useAuth()
   const toast = useToast()
   const fileInput = useRef(null)
@@ -128,6 +144,7 @@ function ImportWizard({ config, initialBrand, onDone }) {
   const [sheetIndex, setSheetIndex] = useState(0)
   const [mapping, setMapping] = useState({})
   const [headerIndex, setHeaderIndex] = useState(0)
+  const [kept, setKept] = useState([])
   const [tags, setTags] = useState([])
   const [segment, setSegment] = useState('')
   const [consent, setConsent] = useState('none')
@@ -146,6 +163,9 @@ function ImportWizard({ config, initialBrand, onDone }) {
   const brandTags = (config?.tags ?? []).filter((tag) => tag.brand === brand && !tag.archived)
   const sheet = file?.sheets[sheetIndex]
   const rows = sheet ? rowsFrom(sheet.rows, headerIndex, mapping) : []
+  const maxColumns = config?.limits?.importColumns ?? 10
+  const others = sheet ? otherColumns(sheet.rows[headerIndex] ?? [], mapping, 60) : []
+  const columns = others.filter((column) => kept.includes(column.name)).slice(0, maxColumns)
 
   async function pick(event) {
     const chosen = event.target.files?.[0]
@@ -172,7 +192,16 @@ function ImportWizard({ config, initialBrand, onDone }) {
     const header = findHeaderRow(rowsOfSheet, FIELDS)
     setSheetIndex(index)
     setHeaderIndex(header)
+    setKept([])
     setMapping(guessMapping(rowsOfSheet[header] ?? [], FIELDS))
+  }
+
+  /** A row's kept columns: { name: value }. */
+  function valuesOf(row) {
+    const cells = sheet.rows[row.rowNumber - 1] ?? []
+    return Object.fromEntries(
+      columns.map(({ name, index }) => [name, String(cells[index] ?? '').trim().slice(0, 2000)]).filter(([, value]) => value),
+    )
   }
 
   async function check() {
@@ -188,11 +217,13 @@ function ImportWizard({ config, initialBrand, onDone }) {
         totalRows: rows.length,
         defaultCountry: country,
         fields: Object.keys(mapping).filter((key) => mapping[key] !== undefined),
+        columns: columns.map((column) => column.name),
         options: { tags, ...(segment ? { segment } : {}), consent },
       })
       setImportId(created.id)
       for (let start = 0; start < rows.length; start += chunk) {
-        await sendImportRows(created.id, rows.slice(start, start + chunk))
+        const part = rows.slice(start, start + chunk)
+        await sendImportRows(created.id, columns.length ? part.map((row) => ({ ...row, columns: valuesOf(row) })) : part)
         setSent(Math.min(rows.length, start + chunk))
       }
       await job.refetch()
@@ -243,7 +274,7 @@ function ImportWizard({ config, initialBrand, onDone }) {
         <div className="flex flex-col gap-5">
           <div className="grid gap-4 md:grid-cols-3">
             <FormField id="import-brand" label="Brand" hint="Every row goes to this brand">
-              <Select id="import-brand" value={brand} onChange={(event) => { setBrand(event.target.value); setTags([]); setSegment('') }} data-autofocus>
+              <Select id="import-brand" value={brand} disabled={fixedBrand} onChange={(event) => { setBrand(event.target.value); setTags([]); setSegment('') }} data-autofocus>
                 <option value="">Pick a brand</option>
                 {(config?.brands ?? []).map((item) => (
                   <option key={item.key} value={item.key}>{item.label}</option>
@@ -315,7 +346,7 @@ function ImportWizard({ config, initialBrand, onDone }) {
           </div>
 
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={onDone}>Cancel</Button>
+            <Button variant="secondary" onClick={() => onDone()}>Cancel</Button>
             <Button disabled={!brand || !file} onClick={() => setStep(1)}>Next: columns</Button>
           </div>
         </div>
@@ -336,6 +367,25 @@ function ImportWizard({ config, initialBrand, onDone }) {
             Column names are on row {headerIndex + 1}. Match them to our fields: only the mobile number is needed. {number(rows.length)} rows with values.
           </p>
           <ColumnMapper fields={FIELDS} header={sheet.rows[headerIndex] ?? []} sample={sheet.rows[headerIndex + 1]} mapping={mapping} onChange={setMapping} />
+          {others.length > 0 && consent !== 'opt_out' && (
+            <fieldset className="flex flex-col gap-2 rounded-xl border border-line-soft p-4">
+              <legend className="px-1 text-[0.8125rem] font-semibold text-ink-2">Keep other columns for a campaign (optional)</legend>
+              <p className="text-[0.8125rem] text-muted">
+                A campaign to this file can use them in its message, such as a coupon code or a visit date. Up to {maxColumns}, stored encrypted and deleted after {config?.limits?.importColumnDays ?? 30} days.
+              </p>
+              <div className="flex flex-wrap gap-x-5 gap-y-2">
+                {others.map(({ name }) => {
+                  const on = columns.some((column) => column.name === name)
+                  return (
+                    <label key={name} className="flex cursor-pointer items-center gap-2 text-[0.84375rem]">
+                      <Checkbox checked={on} disabled={!on && columns.length >= maxColumns} onChange={() => setKept(on ? kept.filter((item) => item !== name) : [...columns.map((column) => column.name), name])} />
+                      <span className="max-w-48 truncate" title={name}>{name}</span>
+                    </label>
+                  )
+                })}
+              </div>
+            </fieldset>
+          )}
           {mapped && (
             <div className="overflow-auto rounded-xl border border-line-soft scrollbar-thin">
               <table aria-label="First rows" className="w-full border-separate border-spacing-0 text-left text-[0.8125rem]">
@@ -430,7 +480,7 @@ function ImportWizard({ config, initialBrand, onDone }) {
             <Button variant="ghost" onClick={() => download(`/imports/${importId}/report.csv`, 'audience-import-report.csv', toast)}>
               <DownloadIcon size={17} /> Row report
             </Button>
-            <Button onClick={onDone} disabled={!finished}>Done</Button>
+            <Button onClick={() => onDone(status === 'completed' ? job.data.import : undefined)} disabled={!finished}>Done</Button>
           </div>
         </div>
       )}

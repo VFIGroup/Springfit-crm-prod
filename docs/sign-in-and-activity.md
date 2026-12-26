@@ -225,6 +225,12 @@ several collections. Each collection is read up to the cursor, merged by time, t
 
 ## Changes
 
+- **2026-12-26**: Several tabs.
+  - Tabs take turns refreshing the sign-in (`navigator.locks` in `frontend/src/lib/api.js`). Before,
+    tabs that reloaded together sent the same refresh token, which the server takes for theft, and
+    everyone was signed out. The server's check is unchanged.
+  - Live updates close when a page is left and reopen on Back (`useEventStream.js`). Before, pages the
+    browser kept in memory held their connections, and the next page could hang.
 - **2026-12-22**: Failed sign-ins are counted per email address (10 per 5 minutes), not per IP:
   the whole office shares one public IP, so 10 wrong passwords from anyone locked everyone out for
   15 minutes on the launch day. A roomy cap of 500 failed sign-ins per 15 minutes per IP stays.

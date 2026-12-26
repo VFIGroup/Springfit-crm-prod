@@ -5,11 +5,12 @@
  *
  * - Only templates the CRM sent: messages copied from another app (ConvertWay) are left out.
  * - Sent = every template the CRM tried; Delivered includes Read; Failed = refused or undelivered.
- * - Costs: estimated (stored with each message when sent) and recorded (from Meta's pricing on
- *   the status webhooks: billable and category, at the rate card). Meta's invoice is the truth.
+ * - Costs, both calculated: estimated (stored with each message when sent) and `recorded` (the
+ *   messages Meta's status webhooks reported as billable, times the rate). Meta reports no amounts,
+ *   so neither is what was billed: Meta's invoice is.
  */
 import { LEAD_BRANDS } from '#constants/leads.js';
-import { recordedCost } from './template-pricing.js';
+import { loadTemplateRates, recordedCost } from './template-pricing.js';
 import { WhatsAppConversation, WhatsAppMessage } from './whatsapp.model.js';
 
 const brandLabel = (key) => LEAD_BRANDS.find((brand) => brand.key === key)?.label ?? key;
@@ -52,12 +53,12 @@ async function matchFor({ brand, template, origin }, { start, end }) {
   return match;
 }
 
-function costOf(groups) {
+function costOf(groups, rates) {
   // groups: [{ billable, category, count }] from Meta's pricing.
   let amount = 0;
   let reported = 0;
   for (const group of groups) {
-    const cost = recordedCost({ billable: group.billable, category: group.category });
+    const cost = recordedCost({ billable: group.billable, category: group.category }, rates);
     if (cost === null) continue;
     amount += cost * group.count;
     reported += group.count;
@@ -161,7 +162,8 @@ export async function templateAnalytics(filters = {}) {
     category: group._id.category,
     count: group.count,
   }));
-  const recorded = costOf(allPricing);
+  const rates = await loadTemplateRates();
+  const recorded = costOf(allPricing, rates);
 
   // Fill the days without messages, so the chart's days are evenly spaced.
   const byDay = new Map(result.days.map((day) => [day._id, day]));
@@ -202,7 +204,7 @@ export async function templateAnalytics(filters = {}) {
       unreported: totals.sent - totals.failed - recorded.reported,
     },
     templates: result.templates.map((item) => {
-      const cost = costOf(pricingFor(item._id.name, item._id.language));
+      const cost = costOf(pricingFor(item._id.name, item._id.language), rates);
       return {
         name: item._id.name,
         language: item._id.language,
@@ -256,7 +258,7 @@ export async function templateAnalyticsCsv(filters = {}) {
       'Delivered %',
       'Read %',
       'Estimated cost (INR)',
-      'Recorded cost (INR)',
+      'Billable per Meta x rate (INR)',
       'Last sent',
     ],
     ...report.templates.map((item) => [

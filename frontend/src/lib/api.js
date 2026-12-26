@@ -4,7 +4,8 @@
  * - The access token lives only in memory (never localStorage). The refresh token is an
  *   httpOnly cookie the browser sends automatically to /auth/*.
  * - If a call fails because the access token expired, it refreshes once and retries.
- *   Simultaneous refreshes share one request (the server treats a reused refresh token as theft).
+ *   Simultaneous refreshes share one request, and other tabs wait their turn (the server treats a
+ *   reused refresh token as theft).
  * - Errors are thrown as ApiError with the server's message, code and per-field details.
  *
  *   const { data } = await api.get('/users', { query: { page: 2 } })
@@ -87,9 +88,18 @@ async function send(path, { method = 'GET', body, query, signal, raw = false, he
   return payload
 }
 
+/**
+ * One refresh at a time across all tabs. They share the refresh cookie, and every refresh replaces
+ * it: two tabs refreshing at the same moment would both send the old one, which the server takes for
+ * a stolen token and ends the session. With the lock, the second tab waits and sends the new cookie.
+ * (Browsers without Web Locks, or a page not on https, refresh as before.)
+ */
+const oneTabAtATime = (refresh) =>
+  globalThis.navigator?.locks ? navigator.locks.request('vfi-session-refresh', refresh) : refresh()
+
 /** Gets a fresh access token using the refresh cookie. Returns { user, permissions, accessToken }. */
 export function refreshSession() {
-  refreshInFlight ??= send('/auth/refresh', { method: 'POST' })
+  refreshInFlight ??= oneTabAtATime(() => send('/auth/refresh', { method: 'POST' }))
     .then((payload) => {
       accessToken = payload.data.accessToken
       return payload.data

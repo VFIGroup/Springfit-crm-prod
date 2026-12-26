@@ -223,6 +223,9 @@ router.get('/imports/:id/report.csv', can(P.AUDIENCE_IMPORT), validate(s.importI
 router.get('/campaign/segments', validate(s.campaignSegments), async (req, res) => {
   sendSuccess(res, { data: await campaign.listCampaignSegments(req.user, req.query) });
 });
+router.get('/campaign/imports', validate(s.campaignSegments), async (req, res) => {
+  sendSuccess(res, { data: await campaign.listCampaignImports(req.user, req.query) });
+});
 router.get('/campaign/segments/:id', validate(s.segment), async (req, res) => {
   sendSuccess(res, { data: await segments.getSegment(req.user, req.params.id) });
 });
@@ -232,7 +235,7 @@ router.post('/campaign/preview', validate(s.campaignAudience), async (req, res) 
 router.post('/campaign/resolve', validate(s.campaignResolve), async (req, res) => {
   sendSuccess(res, { data: await campaign.resolveRecipients(req.user, req.body) });
 });
-router.post('/campaign/snapshots', can(P.WHATSAPP_MANAGE), validate(s.createSnapshot), async (req, res) => {
+router.post('/campaign/snapshots', can(P.CAMPAIGN_CREATE), validate(s.createSnapshot), async (req, res) => {
   const data = await campaign.createSnapshot(req.user, req.body, info(req));
   sendSuccess(res, { statusCode: 201, message: 'Campaign audience fixed', data });
 });

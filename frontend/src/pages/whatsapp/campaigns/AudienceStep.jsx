@@ -1,5 +1,12 @@
-import { useMemo, useRef, useState } from 'react'
-import { useAudienceLeadSearch, useAudienceSegments, useImportAudience, usePreviewAudience, useUpdateCampaign } from '../../../api/campaigns'
+import { useMemo, useState } from 'react'
+import { useAudienceConfig } from '../../../api/audience'
+import {
+  useAudienceLeadSearch,
+  useAudienceSegments,
+  useCampaignImports,
+  usePreviewAudience,
+  useUpdateCampaign,
+} from '../../../api/campaigns'
 import { useAssignees } from '../../../api/leads'
 import { useAuth } from '../../../auth/useAuth'
 import { SearchField } from '../../../components/SearchField'
@@ -18,10 +25,11 @@ import { P } from '../../../constants/permissions'
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue'
 import { cn } from '../../../lib/cn'
 import { focusRing } from '../../../lib/styles'
+import { ImportWizard } from '../audience/ImportsTab'
 import { StepFooter } from './CampaignBits'
-import { formatCount, formatDateTime, formatInr } from './campaignFormat'
+import { formatCount, formatInr, formatShortDate } from './campaignFormat'
 
-const EMPTY = { leadFilters: null, leadIds: [], segmentIds: [], importIds: [] }
+const EMPTY = { leadFilters: null, leadIds: [], segmentIds: [], excludeSegmentIds: [], importIds: [] }
 
 function fromCampaign(selection) {
   if (!selection) return EMPTY
@@ -40,6 +48,7 @@ function fromCampaign(selection) {
       : null,
     leadIds: (selection.leadIds ?? []).map(String),
     segmentIds: selection.segmentIds ?? [],
+    excludeSegmentIds: selection.excludeSegmentIds ?? [],
     importIds: selection.importIds ?? [],
   }
 }
@@ -63,6 +72,7 @@ function toBody(selection) {
       : null,
     leadIds: selection.leadIds,
     segmentIds: selection.segmentIds,
+    excludeSegmentIds: selection.excludeSegmentIds,
     importIds: selection.importIds,
   }
 }
@@ -114,7 +124,6 @@ function LeadFilters({ filters, meta, onChange, brandLabel }) {
   const canPickPeople = can(P.LEAD_ASSIGN)
   const assignees = useAssignees('', { enabled: canPickPeople })
   const people = assignees.data?.users ?? []
-  const stateSupported = meta.sources.audience.capabilities.leadFilters.includes('state')
   const set = (changes) => onChange({ ...filters, ...changes })
   const chosen = people.filter((p) => filters.assignedTo.includes(p.id))
   return (
@@ -123,8 +132,8 @@ function LeadFilters({ filters, meta, onChange, brandLabel }) {
         <FormField id="aud-city" label="City">
           <Input id="aud-city" maxLength={60} placeholder="Any city" value={filters.city} onChange={(e) => set({ city: e.target.value })} />
         </FormField>
-        <FormField id="aud-state" label="State" hint={stateSupported ? undefined : 'Comes with the Audience & Segments module.'}>
-          <Input id="aud-state" maxLength={60} placeholder={stateSupported ? 'Any state' : 'Not available yet'} disabled={!stateSupported} value={filters.state} onChange={(e) => set({ state: e.target.value })} {...(!stateSupported && { 'aria-describedby': 'aud-state-hint' })} />
+        <FormField id="aud-state" label="State">
+          <Input id="aud-state" maxLength={60} placeholder="Any state" value={filters.state} onChange={(e) => set({ state: e.target.value })} />
         </FormField>
         <FormField id="aud-from" label="Enquired from">
           <Input id="aud-from" type="date" max={filters.to || undefined} value={filters.from} onChange={(e) => set({ from: e.target.value })} />
@@ -209,78 +218,97 @@ function LeadPicker({ campaignId, picked, names, onAdd, onRemove }) {
   )
 }
 
-function FileImport({ campaign, meta, imports, onImported, onRemove, importIds }) {
-  const toast = useToast()
-  const upload = useImportAudience(campaign.id)
-  const input = useRef(null)
-  const [file, setFile] = useState(null)
-  const [consent, setConsent] = useState(false)
-  const caps = meta.sources.audience.capabilities.imports
-  const send = async () => {
-    if (!file) return
-    try {
-      const result = await upload.mutateAsync({ file, consentConfirmed: consent })
-      onImported({ ...result, consentConfirmed: consent })
-      setFile(null)
-      setConsent(false)
-      if (input.current) input.current.value = ''
-      toast.success(`${formatCount(result.valid)} numbers read from ${result.filename}`)
-    } catch {
-      // shown below
-    }
+const pickedClass = (on) =>
+  cn('flex h-full cursor-pointer items-start gap-2.5 rounded-control border p-3 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent', on ? 'border-accent bg-accent-tint' : 'border-line hover:bg-page')
+
+/** Segments to tick; `other` are the ones picked in the opposite list (send to / leave out). */
+function SegmentPicker({ label, segments, value, other, onChange }) {
+  return (
+    <ul aria-label={label} className="grid max-h-72 gap-2 overflow-y-auto scrollbar-thin sm:grid-cols-2">
+      {segments.map((segment) => {
+        const on = value.includes(segment.id)
+        const taken = other.includes(segment.id)
+        return (
+          <li key={segment.id}>
+            <label className={cn(pickedClass(on), taken && 'cursor-not-allowed opacity-60')}>
+              <Checkbox checked={on} disabled={taken} onChange={() => onChange(on ? value.filter((id) => id !== segment.id) : [...value, segment.id])} className="mt-0.5" />
+              <span className="min-w-0">
+                <span className="block truncate text-[0.875rem] font-semibold text-ink">{segment.name}</span>
+                <span className="text-[0.78125rem] text-muted">
+                  {formatCount(segment.counts.contacts)} people, {formatCount(segment.counts.eligible)} can be messaged · {segment.type === 'dynamic' ? 'updates itself' : 'fixed list'}
+                </span>
+              </span>
+            </label>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function Imports({ campaign, value, onChange, wizard, setWizard }) {
+  const { can } = useAuth()
+  const canImport = can(P.AUDIENCE_VIEW) && can(P.AUDIENCE_IMPORT)
+  const imports = useCampaignImports(campaign.id)
+  const config = useAudienceConfig(undefined, { enabled: canImport })
+  const known = new Set((imports.data ?? []).map((item) => item.id))
+  // Picked earlier, and not among the latest ones any more.
+  const older = value.filter((id) => !known.has(id))
+
+  if (wizard && config.data) {
+    return (
+      <ImportWizard
+        config={config.data}
+        initialBrand={campaign.brand}
+        fixedBrand
+        onDone={(done) => {
+          setWizard(false)
+          if (!done) return
+          imports.refetch()
+          if (done.options.consent !== 'opt_out') onChange([...value, done.id].slice(-10))
+        }}
+      />
+    )
   }
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <input
-          ref={input}
-          type="file"
-          accept={caps.formats.includes('xlsx') ? '.csv,.xlsx,.xls' : '.csv,text/csv'}
-          aria-label="File to import"
-          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          className={cn('max-w-full rounded-control border border-field-line bg-field text-[0.8125rem] file:mr-3 file:h-10 file:cursor-pointer file:border-0 file:bg-accent-tint file:px-4 file:font-semibold file:text-accent-ink', focusRing)}
-        />
-        <Button variant="secondary" onClick={send} disabled={!file} loading={upload.isPending}>
-          <UploadIcon size={18} /> Upload
-        </Button>
-      </div>
-      <p className="text-[0.78125rem] text-muted">
-        {caps.formats.map((f) => f.toUpperCase()).join(', ')} · up to {formatCount(caps.maxRows)} rows and {Math.round(caps.maxBytes / 1024 / 1024)} MB. A column named phone (or mobile, number); name and other columns can fill the blanks in step 4.
-        {!caps.formats.includes('xlsx') && ' Excel files: save as CSV first (Excel arrives with the Audience & Segments module).'}
-      </p>
-      <label className="flex items-start gap-2.5 text-[0.8125rem] text-ink-2">
-        <Checkbox checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5" />
-        <span>
-          The file has a consent column, and everyone marked yes in it agreed to get WhatsApp messages from {campaign.brandLabel}. Without this, only people who have already chatted with {campaign.brandLabel} on WhatsApp are included.
-        </span>
-      </label>
-      {upload.isError && <Alert>{upload.error.message}</Alert>}
-      {importIds.length > 0 && (
-        <ul className="flex flex-col gap-2" aria-label="Imported files">
-          {importIds.map((importId) => {
-            const info = imports[importId]
+      {imports.isPending ? (
+        <Spinner />
+      ) : imports.isError ? (
+        <Alert>{imports.error.message}</Alert>
+      ) : imports.data.length === 0 ? (
+        <p className="text-[0.8125rem] text-muted">No imported files for {campaign.brandLabel} yet.</p>
+      ) : (
+        <ul aria-label="Imported files" className="grid max-h-72 gap-2 overflow-y-auto scrollbar-thin sm:grid-cols-2">
+          {imports.data.map((item) => {
+            const on = value.includes(item.id)
             return (
-              <li key={importId} className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-page px-3 py-2.5 text-[0.8125rem]">
-                <span className="min-w-0">
-                  <span className="font-semibold text-ink">{info?.filename ?? 'Imported file'}</span>
-                  {info ? (
-                    <span className="text-muted">
-                      {' '}· {formatCount(info.valid)} usable of {formatCount(info.rows)} rows
-                      {info.invalid > 0 && ` · ${formatCount(info.invalid)} invalid numbers`}
-                      {info.duplicates > 0 && ` · ${formatCount(info.duplicates)} repeated`}
-                      {info.consentColumn ? ` · consent from “${info.consentColumn}”${info.consentConfirmed === false ? ' (not confirmed)' : ''}` : ' · no consent column'}
-                      {' '}· kept until {formatDateTime(info.expiresAt)}
-                    </span>
-                  ) : (
-                    <span className="text-muted"> · uploaded earlier (files are kept 2 hours; upload again if the count says expired)</span>
-                  )}
-                  {info?.problems?.length > 0 && <span className="block text-peach-ink">{info.problems.slice(0, 3).join(' · ')}</span>}
-                </span>
-                <Button size="sm" variant="ghost" onClick={() => onRemove(importId)}>Remove</Button>
+              <li key={item.id}>
+                <label className={cn(pickedClass(on), !on && value.length >= 10 && 'cursor-not-allowed opacity-60')}>
+                  <Checkbox checked={on} disabled={!on && value.length >= 10} onChange={() => onChange(on ? value.filter((id) => id !== item.id) : [...value, item.id])} className="mt-0.5" />
+                  <span className="min-w-0">
+                    <span className="block truncate text-[0.875rem] font-semibold text-ink">{item.fileName}</span>
+                    <span className="block text-[0.78125rem] text-muted">{formatCount(item.contacts)} people · {formatShortDate(item.importedAt)}</span>
+                    {item.columns.length > 0 && <span className="block text-[0.78125rem] text-muted">Columns: {item.columns.join(', ')} (until {formatShortDate(item.columnsUntil)})</span>}
+                  </span>
+                </label>
               </li>
             )
           })}
         </ul>
+      )}
+      {older.length > 0 && (
+        <p className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-ink-2">
+          {older.length === 1 ? 'And an older import.' : `And ${older.length} older imports.`}
+          <Button size="sm" variant="ghost" onClick={() => onChange(value.filter((id) => known.has(id)))}>Remove</Button>
+        </p>
+      )}
+      {canImport ? (
+        <Button variant="secondary" className="self-start" onClick={() => setWizard(true)} loading={config.isPending} disabled={config.isError}>
+          <UploadIcon size={18} /> Import a CSV or Excel file
+        </Button>
+      ) : (
+        <p className="text-[0.78125rem] text-muted">Someone who may import contacts adds files under WhatsApp → Audience & Segments → Imports.</p>
       )}
     </div>
   )
@@ -318,12 +346,12 @@ function CountResult({ result, meta }) {
           </ul>
         </div>
       )}
-      {result.summary.eligible === 0 && <Alert tone="warning">Nobody in this audience can be sent the campaign. Widen the filters or add people who have agreed to hear from you.</Alert>}
+      {result.summary.eligible === 0 && <Alert tone="warning">Nobody in this audience can be sent the campaign. Widen the choice, or record the consent of people who agreed to hear from you (Audience & Segments).</Alert>}
     </section>
   )
 }
 
-/** Step 3: who gets it. The Audience provider decides consent, opt-outs and duplicates. */
+/** Step 3: who gets it. Audience & Segments decides consent, opt-outs and duplicates. */
 export function AudienceStep({ campaign, meta, onDone, onBack }) {
   const toast = useToast()
   const update = useUpdateCampaign(campaign.id)
@@ -332,13 +360,13 @@ export function AudienceStep({ campaign, meta, onDone, onBack }) {
   const saved = useMemo(() => fromCampaign(campaign.audience.selection), [campaign.audience.selection])
   const [selection, setSelection] = useState(saved)
   const [names, setNames] = useState({})
-  const [imports, setImports] = useState({})
+  // While a file is being imported, only the import's own buttons show: "Continue" would drop it.
+  const [importing, setImporting] = useState(false)
   const [error, setError] = useState('')
   const dirty = JSON.stringify(toBody(selection)) !== JSON.stringify(toBody(saved))
   const empty = isEmpty(selection)
   const result = count.data && !dirty ? count.data : null
   const lastSummary = !dirty && !result && campaign.audience.summary ? { summary: campaign.audience.summary, cost: { available: campaign.cost?.available, estimate: campaign.cost?.estimate } } : null
-  const caps = meta.sources.audience.capabilities
   const set = (changes) => setSelection((s) => ({ ...s, ...changes }))
 
   const saveSelection = async () => {
@@ -364,7 +392,7 @@ export function AudienceStep({ campaign, meta, onDone, onBack }) {
       if (dirty) await update.mutateAsync({ selection: toBody(selection), ...(next && { step: 4 }) })
       else if (next) await update.mutateAsync({ step: 4 })
       if (next) {
-        // Counting also learns the file's columns, which step 4 can use.
+        // Counting also learns the files' columns, which step 4 can use.
         await count.mutateAsync().catch(() => null)
         onDone(4)
       } else toast.success('Draft saved')
@@ -376,87 +404,68 @@ export function AudienceStep({ campaign, meta, onDone, onBack }) {
   return (
     <div className="flex flex-col gap-4">
       <Alert tone="info">
-        Only people who can be messaged are included: they have chatted with {campaign.brandLabel} on WhatsApp, or their consent is confirmed in an uploaded file. Opted-out and blocked numbers, invalid numbers and repeats are always left out, and everyone is checked again just before their message.
-        {meta.sources.audience.mock && ' (Audience & Segments isn’t connected yet: these rules come from a stand-in.)'}
+        Only people who agreed to WhatsApp messages from {campaign.brandLabel} are included. An enquiry, a chat or an imported file is not consent by itself: it is recorded, with proof, in Audience & Segments. Opted-out and do-not-contact numbers and repeats are always left out, and everyone is checked again just before their message.
       </Alert>
 
-      {caps.sources.includes('leads') && (
-        <Section
-          title="Leads that match"
-          description={`${campaign.brandLabel} leads, by city, status, source, executive or date.`}
-          active={Boolean(selection.leadFilters)}
-          aside={<Switch checked={Boolean(selection.leadFilters)} onChange={(on) => set({ leadFilters: on ? { city: '', state: '', status: [], source: [], assignedTo: [], from: '', to: '' } : null })} label="Use leads that match" />}
-        >
-          {selection.leadFilters && <LeadFilters filters={selection.leadFilters} meta={meta} brandLabel={campaign.brandLabel} onChange={(leadFilters) => set({ leadFilters })} />}
+      <Section title="Segments" description="Saved groups of people, from Audience & Segments." active={selection.segmentIds.length > 0} aside={selection.segmentIds.length > 0 && <Pill tone="sky">{selection.segmentIds.length} picked</Pill>}>
+        {segments.isPending ? (
+          <Spinner />
+        ) : segments.isError ? (
+          <Alert>{segments.error.message}</Alert>
+        ) : segments.data.length === 0 ? (
+          <p className="text-[0.8125rem] text-muted">No segments for {campaign.brandLabel} yet. They are made under WhatsApp → Audience & Segments.</p>
+        ) : (
+          <SegmentPicker label="Segments to send to" segments={segments.data} value={selection.segmentIds} other={selection.excludeSegmentIds} onChange={(segmentIds) => set({ segmentIds })} />
+        )}
+      </Section>
+
+      <Section
+        title="Leads that match"
+        description={`${campaign.brandLabel} leads, by city, status, source, executive or date.`}
+        active={Boolean(selection.leadFilters)}
+        aside={<Switch checked={Boolean(selection.leadFilters)} onChange={(on) => set({ leadFilters: on ? { city: '', state: '', status: [], source: [], assignedTo: [], from: '', to: '' } : null })} label="Use leads that match" />}
+      >
+        {selection.leadFilters && <LeadFilters filters={selection.leadFilters} meta={meta} brandLabel={campaign.brandLabel} onChange={(leadFilters) => set({ leadFilters })} />}
+      </Section>
+
+      <Section title="Pick leads" description="Add people one by one." active={selection.leadIds.length > 0} aside={selection.leadIds.length > 0 && <Pill tone="sky">{selection.leadIds.length} picked</Pill>}>
+        <LeadPicker
+          campaignId={campaign.id}
+          picked={selection.leadIds}
+          names={names}
+          onAdd={(lead) => {
+            setNames((n) => ({ ...n, [lead.id]: lead.name || 'No name' }))
+            set({ leadIds: [...selection.leadIds, lead.id].slice(0, 500) })
+          }}
+          onRemove={(id) => set({ leadIds: selection.leadIds.filter((x) => x !== id) })}
+        />
+      </Section>
+
+      <Section title="Imported files" description="People from a spreadsheet, such as an exhibition or a dealer’s list." active={selection.importIds.length > 0} aside={selection.importIds.length > 0 && <Pill tone="sky">{selection.importIds.length} picked</Pill>}>
+        <Imports campaign={campaign} value={selection.importIds} onChange={(importIds) => set({ importIds })} wizard={importing} setWizard={setImporting} />
+      </Section>
+
+      {segments.data?.length > 0 && (
+        <Section title="Leave out" description="People in these segments don’t get it, even if they are in a group above." active={selection.excludeSegmentIds.length > 0} aside={selection.excludeSegmentIds.length > 0 && <Pill tone="peach">{selection.excludeSegmentIds.length} left out</Pill>}>
+          <SegmentPicker label="Segments to leave out" segments={segments.data} value={selection.excludeSegmentIds} other={selection.segmentIds} onChange={(excludeSegmentIds) => set({ excludeSegmentIds })} />
         </Section>
       )}
 
-      {caps.sources.includes('lead_ids') && (
-        <Section title="Pick leads" description="Add people one by one." active={selection.leadIds.length > 0} aside={selection.leadIds.length > 0 && <Pill tone="sky">{selection.leadIds.length} picked</Pill>}>
-          <LeadPicker
-            campaignId={campaign.id}
-            picked={selection.leadIds}
-            names={names}
-            onAdd={(lead) => {
-              setNames((n) => ({ ...n, [lead.id]: lead.name || 'No name' }))
-              set({ leadIds: [...selection.leadIds, lead.id].slice(0, 500) })
-            }}
-            onRemove={(id) => set({ leadIds: selection.leadIds.filter((x) => x !== id) })}
-          />
-        </Section>
-      )}
-
-      {caps.sources.includes('segments') && (
-        <Section title="Saved segments" description="Groups kept by the Audience & Segments module." active={selection.segmentIds.length > 0}>
-          {segments.isPending ? (
-            <Spinner />
-          ) : segments.isError ? (
-            <Alert>{segments.error.message}</Alert>
-          ) : segments.data.length === 0 ? (
-            <p className="text-[0.8125rem] text-muted">No segments yet.</p>
-          ) : (
-            <ul className="grid gap-2 sm:grid-cols-2">
-              {segments.data.map((segment) => (
-                <li key={segment.id}>
-                  <label className={cn('flex cursor-pointer items-start gap-2.5 rounded-control border p-3 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent', selection.segmentIds.includes(segment.id) ? 'border-accent bg-accent-tint' : 'border-line hover:bg-page')}>
-                    <Checkbox checked={selection.segmentIds.includes(segment.id)} onChange={(e) => set({ segmentIds: e.target.checked ? [...selection.segmentIds, segment.id] : selection.segmentIds.filter((x) => x !== segment.id) })} className="mt-0.5" />
-                    <span>
-                      <span className="block text-[0.875rem] font-semibold text-ink">{segment.name}</span>
-                      {segment.description && <span className="text-[0.78125rem] text-muted">{segment.description}</span>}
-                    </span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Section>
-      )}
-
-      {caps.sources.includes('imports') && (
-        <Section title="Upload a list" description="Numbers from a spreadsheet, e.g. an exhibition or a dealer’s list." active={selection.importIds.length > 0}>
-          <FileImport
-            campaign={campaign}
-            meta={meta}
-            imports={imports}
-            importIds={selection.importIds}
-            onImported={(info) => {
-              setImports((m) => ({ ...m, [info.importId]: info }))
-              set({ importIds: [...selection.importIds, info.importId].slice(-10) })
-            }}
-            onRemove={(importId) => set({ importIds: selection.importIds.filter((x) => x !== importId) })}
-          />
-        </Section>
-      )}
-
+      {!importing && (
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="soft" onClick={runCount} loading={count.isPending || update.isPending} disabled={empty}>
           <UsersIcon size={18} /> Count recipients
         </Button>
         {dirty && <span className="text-[0.8125rem] text-muted">Changed: count again to see the new numbers.</span>}
       </div>
+      )}
       {(result || lastSummary) && <CountResult result={result ?? lastSummary} meta={meta} />}
       {error && <Alert>{error}</Alert>}
-      <StepFooter onBack={onBack} onSave={() => save(false)} onNext={() => save(true)} busy={update.isPending} nextDisabled={empty} />
+      {importing ? (
+        <p className="text-[0.8125rem] text-muted">Finish or cancel the import to go on.</p>
+      ) : (
+        <StepFooter onBack={onBack} onSave={() => save(false)} onNext={() => save(true)} busy={update.isPending} nextDisabled={empty} />
+      )}
     </div>
   )
 }

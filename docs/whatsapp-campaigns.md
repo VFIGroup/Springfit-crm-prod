@@ -4,16 +4,17 @@ Broadcasts of an approved WhatsApp template to many customers at once, from each
 WhatsApp number, with approval, scheduling, a budget, live delivery tracking and a report.
 
 It lives inside the WhatsApp section (sidebar: WhatsApp → Campaigns, `/whatsapp/campaigns`). It does
-not own templates or audiences: it reads them from the Templates module and the Audience & Segments
-module through two small interfaces (below), with stand-ins until those are merged.
+not own templates or audiences: it reads them from the Templates and Audience & Segments modules
+through two small files (below). Roles, going live and rollback for all three are in
+[whatsapp-marketing.md](whatsapp-marketing.md).
 
-**Status:** built on branch `feature/whatsapp-campaigns`, not merged or deployed. Sending is
+**Status:** on branch `feature/whatsapp-marketing-integration`, not merged or deployed. Sending is
 **off** by default (`WHATSAPP_CAMPAIGNS_MODE=off`).
 
 ## Who uses it
 
-Five permissions, in the WhatsApp group of Roles. Super Admin and Developer get them on start; every
-other role only when an admin grants them.
+Five permissions, in the WhatsApp group of Roles. Super Admin and Developer get them on start, and
+Admin on a new database; every other role only when an admin grants them.
 
 | Permission         | Lets someone                                                                   |
 | ------------------ | ------------------------------------------------------------------------------ |
@@ -25,8 +26,9 @@ other role only when an admin grants them.
 
 - **Brands:** someone sees and builds campaigns only for the brands in their lead scope (all → every
   brand; region → its teams' brands; team or own → their team's brand).
-- **Leads:** audiences are resolved from the leads the builder can see in Leads. The recipient list
-  shows a lead's name only to viewers who can open that lead; everyone else sees a masked number.
+- **People:** audiences only hold people the builder can see (the lead scope). Files imported by
+  someone else can be used only with an all-brands scope. The recipient list shows a lead's name only
+  to viewers who can open that lead; everyone else sees a masked number.
 - **Four eyes:** by default the person who built or last changed a campaign can't approve it
   (Rates and limits → "Someone else approves").
 - `whatsapp.manage` opens **Rates and limits** (cost per message, throughput, retries, size limit).
@@ -34,16 +36,19 @@ other role only when an admin grants them.
 ## The flow
 
 1. **Details:** name, brand, purpose (Marketing or Utility), notes for the approver.
-2. **Template:** approved templates of that brand and category. Photo, video and document headers
-   need an https link (one file for everyone). Location headers aren't supported yet.
-3. **Audience:** any mix of leads that match filters (city, status, source, sales executive, enquiry
-   dates; state comes with the Audience module), leads picked one by one, saved segments and uploaded
-   CSV lists (with a consent confirmation). "Count recipients" shows who gets it, who is left out and
-   why, and the estimated cost.
-4. **Personalise:** each blank comes from customer name, first name, product, city, sales executive,
-   fixed text or a column of the uploaded file, with a fallback. Anyone still without a value is left
-   out ("Personalisation value missing"), so nobody gets a message with a gap. Previews show the
-   message for real recipients.
+2. **Template:** approved templates of that brand and category, from the brand's own account. Ones the
+   CRM can't send are shown with the reason. Photo, video and PDF headers need a file: one of the
+   brand's files (shared with WhatsApp → Templates) or a new upload. Everyone gets the same file.
+3. **Audience:** any mix of segments, leads that match filters (city, state, status, source, sales
+   executive, enquiry dates), leads picked one by one, and imported files; and segments to **leave
+   out**. A CSV or Excel file can be imported right there (needs `audience.view` and
+   `audience.import`). Only people who **opted in** to WhatsApp from this brand get it, for marketing
+   and utility alike: an enquiry, a chat or a file is not consent. "Count recipients" shows who gets
+   it, who is left out and why, and the estimated cost.
+4. **Personalise:** each blank comes from customer name, first name, product, city, state, sales
+   executive, fixed text or a column kept from an imported file, with a fallback. Anyone still without
+   a value is left out ("Personalisation value missing"), so nobody gets a message with a gap.
+   Previews show the message for real recipients.
 5. **Review:** summary, cost estimate, schedule (Asia/Kolkata) and optional budget, then **Send for
    approval**. This builds the send list (the frozen recipients).
 
@@ -61,9 +66,6 @@ budget, which are confirmed again at launch anyway.
   - `off` (the default) builds and approves, but never sends;
   - `dry_run` runs every step and records results, but nothing reaches Meta;
   - `live` sends.
-- **Stand-in data never sends for real.** Live mode refuses while templates or audiences still come
-  from the stand-ins (below). The exception is `WHATSAPP_CAMPAIGNS_ALLOW_MOCK_SOURCES=true`, which is
-  ignored in production.
 - **Billing:** only brands on their own **independent** Messaging account can send campaigns. A brand
   on legacy (partner or Kaleyra) billing is refused. Nothing ever falls back to the legacy profile.
 - **Snapshot at launch:** the number, Messaging account, template account and profile fingerprint
@@ -73,11 +75,10 @@ budget, which are confirmed again at launch anyway.
   - the mode;
   - the brand's profile;
   - the number's sending status (`send-status.js`: payment, account, quality);
-  - the template still approved, not paused and on the brand's own template account;
-  - the budget.
-
-  Then, for each person, consent and opt-outs again through the Audience provider
-  (`checkEligibility`). A STOP after approval means that person is skipped.
+  - the template: still approved, unchanged since the approval, and on the brand's own account.
+- **Before every message**, after waiting for its turn: consent, opt-out and do-not-contact are read
+  again. Then one atomic update checks that the campaign is still running, that this worker still
+  holds it, and that the budget has room, and reserves the message's cost.
 - **Never twice:** one recipient per number per campaign (unique index). Each batch is claimed with
   its own attempt id, and results only count for that attempt.
 - **Ambiguous sends:** a timeout or a bare 5xx means Meta may have sent the message. That person
@@ -92,8 +93,11 @@ budget, which are confirmed again at launch anyway.
   - a template refusal pauses it;
   - "Failures in a row" pauses it;
   - a template that is gone or moved to another account fails it.
-- **Restart-safe:** campaigns are leased (60 s) by one worker. After a crash, people left "sending"
-  become Unconfirmed (never resent) and the rest continue.
+- **Restart-safe:** campaigns are leased (60 s) by one worker, renewed before every message. After a
+  crash, people whose message had not begun go back in the queue; those whose call to Meta had begun
+  become Unconfirmed (never resent).
+- **Several processes:** the rate limit is a slot per sending number in the database, shared by every
+  campaign and process.
 - **Chats aren't flooded:** a campaign message shows in the person's chat (with its campaign id), but
   doesn't move the chat to the top or count as unread. A reply works like any other chat: it becomes
   a lead if the person had none.
@@ -111,7 +115,9 @@ The CRM never assumes Meta's prices.
 - **Estimated** = recipients × rate (the rate is frozen at launch).
 - **Spent** = messages Meta accepted × rate; the budget cap counts this, with Unconfirmed counted as
   spent.
-- **Recorded** = messages Meta's delivery webhooks marked `billable` × the frozen rate.
+- **Calculated from delivery reports** (`recorded` in the API) = messages Meta's delivery webhooks
+  marked `billable` × the frozen rate. Meta reports no amounts, so this is our sum, never its bill.
+  Messages charged as another category than the template's are counted and shown.
 - Meta's invoice is the final word: the screens say so.
 
 ## Results
@@ -139,106 +145,39 @@ The existing WhatsApp webhook (`integration/whatsapp/whatsapp.webhook.js`) passe
 - A status is matched by message id, or by the callback data when the send timed out.
 - It counts only when it comes from the campaign's own number (brand isolation).
 - Statuses only move forward (sent → delivered → read).
-- Failures keep Meta's code and title. 131050 ("stopped marketing") and 131026 (undeliverable) are
-  passed to the Audience provider (`recordSignal`).
+- Failures keep Meta's code and title. 131050 ("stopped marketing") is recorded as an opt-out in the
+  Audience module; 131026 (undeliverable) is not.
 
-## Integration contract: templates
+## Templates
 
-`modules/whatsapp/campaign/providers/templates.js`. The Templates module (branch
-`feature/whatsapp-templates`) owns templates; campaigns only read approved ones.
+`providers/templates.js` reads the Templates library (`WhatsAppTemplate`), refreshing it when needed.
+A template is offered when it belongs to the brand **and** to the account the brand sends from, is
+approved, is in the campaign's category, and the CRM can send it (`template-compat.js`). The campaign
+keeps a copy; if the template changes at WhatsApp afterwards, the campaign stops (`template_changed`).
+Header files are the Templates module's (`template-media.js`), uploaded to WhatsApp for the sending
+number and reused.
 
-```
-TemplateProvider { id, mock, listApproved(brand), getTemplate(brand, id) }
-CampaignTemplate { id, provider, brand, accountId, name, language, category, status,
-                   parameterFormat, header: { format, text, example } | null, body, footer,
-                   buttons: [{ type, text, url, phone, dynamic }],
-                   variables: [{ part: 'header'|'body'|'button-<i>', key, example }] }
-```
+## Audience
 
-- **The library:** used as soon as `mongoose.models.WhatsAppTemplate` is registered (the Templates
-  branch's model). It needs `brand`, `accountId`, `status`, `category`, `header`, `body`, `footer`,
-  `buttons[]`, and `variables[]` or text to read them from.
-- **Fixtures:** 5 made-up templates per brand (`fx-<brand>-1..5`) outside production while the
-  library is missing. They are marked "Sample" in the wizard.
-- **Nothing in production** without the library.
-- Campaigns check `accountId` against the brand profile's `templateAccountId`. The Templates branch
-  must keep that field.
+`providers/audience.js` translates between a campaign and `audience/campaign-audience.service.js`:
 
-## Integration contract: audience
+- `resolve(actor, { brand, purpose, selection, limit })`: counts, exclusion reasons and eligible people,
+  each number once, in the actor's scope. On **Send for approval** it also stores an audience snapshot,
+  which can't be changed.
+- `checkEligibility(...)`: the last check, right before each message.
+- `recordSignal(...)`: "stopped marketing" from Meta becomes an opt-out.
+- Selection: `{ leadFilters: { city, state, status[], source[], assignedTo[], from, to } | null, leadIds[],
+  segmentIds[], excludeSegmentIds[], importIds[] }`.
 
-`modules/whatsapp/campaign/providers/audience.js`. The Audience & Segments module (branch
-`feature/whatsapp-audience`) owns contacts, segments, imports, tags, consent and suppression.
-Campaigns keep only their own frozen send list (number hash, encrypted number, values). They have no
-contact database and no consent records of their own.
-
-```
-capabilities()                      -> { sources, leadFilters, imports: { formats, maxRows, maxBytes } }
-listSegments(actor, { brand })      -> [{ id, name, description }]
-searchLeads(actor, { brand, q, limit }) -> [{ id, name, phoneMasked, city, status }]
-importFile(actor, { brand, filename, mimeType, buffer, consentConfirmed })
-                                    -> { importId, filename, rows, valid, invalid, duplicates, columns,
-                                         consentColumn, expiresAt, problems }
-resolve(actor, { brand, purpose, selection, limit })
-                                    -> { total, recipients: AudienceRecipient[], excluded: { reason: n }, columns }
-checkEligibility({ brand, purpose, recipients })   -> Map<phoneHash, { eligible, reason }>
-recordSignal({ brand, phoneHash, signal, source, at })   signal: marketing_stopped | undeliverable
-
-AudienceRecipient { phone (E.164), phoneHash, lead, contactRef, origin, consent,
-                    attributes: { name, firstName, city, product, executive }, columns }
-Selection { leadFilters: { city, state, status[], source[], assignedTo[], from, to } | null,
-            leadIds[], segmentIds[], importIds[] }
-```
-
-- **What the provider must do:** respect the actor's lead scope, return only the brand's people, and
-  dedupe by `phoneHash`. Exclusion reasons use the keys in `EXCLUSION_REASONS`
-  (`campaign.model.js`). Campaigns add `missing_variable` and `wrong_brand`, and never trust the
-  provider's brand blindly.
-- **The stand-in** (`mockAudienceProvider`):
-  - leads only (no state filter);
-  - two made-up segments;
-  - CSV only, parsed in memory and kept 2 hours;
-  - consent means the person chatted with the brand on WhatsApp, or the uploader confirmed the
-    file's consent column;
-  - suppression is held in memory.
-
-  The UI reads `capabilities()`, so Excel and the state filter appear once the real provider says it
-  supports them.
-- **To switch:** `setAudienceProvider(provider)` at start-up, or replace `audienceProvider()`.
-
-## Shared files (merge points with the other WhatsApp branches)
-
-Small, additive changes; expect conflicts in the same lists the Templates and Audience branches touch:
-
-- `backend/src/constants/permissions.js`: the five `campaign.*` permissions in the WhatsApp group.
-- `backend/src/constants/pages.js`: "WhatsApp campaigns" (Orbi's page list; a test keeps it in step
-  with the sidebar).
-- `backend/src/modules/audit/audit-log.model.js`: `whatsapp.campaign_*` actions.
-- `backend/src/config/env.js`: `WHATSAPP_CAMPAIGNS_MODE`, `WHATSAPP_CAMPAIGNS_ALLOW_MOCK_SOURCES`.
-- `backend/src/modules/whatsapp/whatsapp.model.js`: a message's `campaign` id.
-- `backend/src/modules/whatsapp/whatsapp.service.js`: `recordCampaignMessage()`, `chatIsReadOnly()`,
-  `campaign` in the message DTO.
-- `backend/src/modules/integration/whatsapp/whatsapp.webhook.js`: statuses passed to campaigns.
-- `backend/src/routes.js`: `/whatsapp/campaigns` mounted before `/whatsapp`.
-- `backend/src/server.js`: start and stop the campaign engine.
-- `frontend/src/constants/permissions.js`, `frontend/src/constants/navigation.js` (WhatsApp section:
-  Campaigns after Chats; the Templates branch adds Templates there too), `frontend/src/App.jsx`
-  (four lazy routes).
-- Not changed: the Templates module, ConvertWay, sending profiles, payment settings.
+Campaigns keep only the frozen send list (number hash, encrypted number and values).
 
 ## Setup
 
 ```
 WHATSAPP_CAMPAIGNS_MODE=off          # off | dry_run | live
-WHATSAPP_CAMPAIGNS_ALLOW_MOCK_SOURCES=false   # never true in production (ignored there)
 ```
 
-Before going live:
-
-1. Merge the Templates and Audience modules.
-2. Grant the `campaign.*` permissions to the right roles.
-3. Enter checked rates in Rates and limits.
-4. Run a `dry_run` campaign.
-5. Set `live`.
+The steps to go live are in [whatsapp-marketing.md](whatsapp-marketing.md#going-live).
 
 Brands need an independent profile (`WHATSAPP_SENDING_MODES`, `WHATSAPP_MESSAGING_ACCOUNTS`,
 `WHATSAPP_OUTBOUND_NUMBERS`, see `docs/whatsapp.md` → "Sending profiles").
@@ -249,14 +188,16 @@ Mounted at `/api/v1/whatsapp/campaigns`, every response `Cache-Control: no-store
 
 | Method and path                                  | Permission          | What                                            |
 | ------------------------------------------------ | ------------------- | ----------------------------------------------- |
-| `GET /meta`                                      | view or create      | brands, mode, sources, labels, rates            |
+| `GET /meta`                                      | view or create      | brands, mode, labels, header file rules, rates  |
 | `GET /settings`, `PATCH /settings`               | view / manage       | rates and limits (`whatsapp.manage` to change)  |
 | `GET /templates?brand&purpose`                   | create              | approved templates                              |
+| `GET /media?brand&kind`, `POST /media?brand`     | create              | the brand's header files; add one (raw bytes)   |
+| `GET /media/:mediaId/link?brand`                 | view                | a short-lived link to show the file             |
 | `GET /`, `POST /`                                | view / create       | list with totals; new draft                     |
 | `GET /:id`, `PATCH /:id`, `DELETE /:id`          | view / create       | detail; edit a draft; discard a draft           |
 | `POST /:id/duplicate`                            | create              | copy to a new draft                             |
 | `GET /:id/audience/segments`, `/audience/leads`  | create              | segments; lead search                           |
-| `POST /:id/audience/imports`                     | create              | raw file, `X-Filename`, `X-Consent-Confirmed`   |
+| `GET /:id/audience/imports`                      | create              | files imported for the brand, with kept columns |
 | `POST /:id/audience/preview`                     | create              | counts, exclusions, samples, cost               |
 | `POST /:id/submit`                               | create              | build the send list, ask for approval           |
 | `POST /:id/approval`                             | approve             | `{ decision: approve or reject, note }`         |
@@ -289,40 +230,20 @@ Mounted at `/api/v1/whatsapp/campaigns`, every response `Cache-Control: no-store
 
   The API hooks are in `frontend/src/api/campaigns.js`.
 
-## Sandbox (local browser testing)
+## Sandbox
 
-`node backend/scripts/campaign-sandbox.js` starts:
-
-- an in-memory MongoDB;
-- made-up staff, about 580 leads and 7 campaigns in every state;
-- a fake Meta that answers sends and posts delivery webhooks back to the sandbox.
-
-Any request to a host other than this computer is refused, and the script won't start next to a
-`backend/.env`. To get the frontend, run in `frontend/`:
-
-```
-API_PROXY_TARGET=http://localhost:5291 npx vite --port 5290 --strictPort
-```
-
-Sign in with the password the script prints:
-
-- `admin@demo.test`
-- `maya@demo.test` (builds)
-- `arjun@demo.test` (approves)
-- `neha@demo.test` (launches)
-- `ravi@demo.test` (Serta only)
-
-The rates there are made up.
+See [whatsapp-marketing.md](whatsapp-marketing.md#sandbox).
 
 ## Tests
 
-`backend/tests/whatsapp-campaigns.test.js` (23 tests, Meta faked, no network). They cover:
+`backend/tests/whatsapp-campaigns.test.js` (23 tests on the real Templates and Audience modules, Meta faked, no
+network; `whatsapp-marketing.test.js` covers the modules together). They cover:
 
 - permissions per step, and brand and lead isolation;
 - the whole flow with exclusions, approval, send, ticks and export;
 - counting before personalisation;
 - re-approval after edits;
-- the legacy-billing, stand-in-data and off guards, and dry run;
+- the legacy-billing and off guards, and dry run;
 - once-only sending under concurrency;
 - timeout → Unconfirmed → reconciled;
 - rate-limit retry, and permanent against authorization failures;
@@ -334,22 +255,26 @@ The rates there are made up.
 - consent rechecked at send time;
 - read-only chats, and ticks from another number;
 - a reply to a broadcast becoming a lead;
-- 10,000 recipients (about 3 s to build the list, about 60 s to send in the test).
+- 10,000 recipients (about 7 s to import and freeze, 35 s to send in the test).
 
 ## Limitations
 
-- The stand-in audience has no state filter and no Excel, and keeps imports and suppressions in
-  memory (gone on restart). The Audience module replaces it.
-- The rate limit is per server process. With more than one server, set messages per second for all
-  of them together.
-- Location headers aren't supported. A media header uses one link for everyone (no per-person
-  files).
+- Location headers aren't supported. A media header uses one file for everyone.
 - Sales executive filters use the Leads → Assign list, so builders without `lead.assign` don't see
   that filter.
-- The recorded cost depends on Meta's `pricing` block in webhooks. Meta's invoice is the final word.
+- Columns kept from an imported file are deleted after 30 days; a campaign keeps the values it froze.
+- The calculated cost depends on Meta's `pricing` block in webhooks. Meta's invoice is the final word.
 
 ## Changes
 
+- **2026-12-26**: Joined with the real Templates and Audience modules (branch
+  `feature/whatsapp-marketing-integration`).
+  - Stand-ins, their setting and the campaign's own CSV upload are gone; header files replace links.
+  - Consent before every message; `template_changed`; segments to leave out; state filter; imports
+    inside the wizard.
+  - Rate limit, budget reservation and leases in the database; safer crash recovery.
+  - The list says "Waiting for approval", "Approved" or "Changes asked" instead of "Draft"; the header
+    picture shows on the campaign; an open import hides the step's own buttons.
 - **2026-12-26**: First version on branch `feature/whatsapp-campaigns` (not merged, not deployed).
   - Campaigns page, five-step wizard, approval, launch, pause, resume, cancel, results and report.
   - Background engine with leases, batches, rate limit, budget cap, safe retries and restart recovery.

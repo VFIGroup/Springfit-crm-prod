@@ -7,7 +7,10 @@
  *                              send list the engine works through (restart-safe, idempotent).
  *                              It is NOT an audience or contact database: audiences, contacts,
  *                              consent and suppression belong to the Audience module, reached
- *                              through campaign/providers/audience.js.
+ *                              through campaign/providers/audience.js. It names each person by their
+ *                              audience contact; the phone number is looked up when sending.
+ *   WhatsAppSendSlot           one per sending number: when its next campaign message may go, so
+ *                              the rate limit holds across campaigns and across processes.
  *   WhatsAppCampaignSettings   one document: configurable rates (never hard-coded Meta prices),
  *                              throughput, approval rule.
  */
@@ -42,7 +45,7 @@ export const APPROVAL_STATUSES = Object.freeze({
 /**
  * One recipient's state.
  *   pending    waiting to be sent (also a confirmed transient failure waiting for its retry)
- *   sending    claimed by the engine; the call to Meta is (or was) under way
+ *   sending    claimed by the engine; with `sendingAt` the call to Meta is (or was) under way
  *   sent       Meta accepted it (has a wamid)
  *   delivered, read: from the status webhook (only move forward)
  *   failed     Meta refused it or reported it failed; never retried
@@ -71,17 +74,17 @@ export const RECIPIENT_RANK = Object.freeze({ unknown: 0, sending: 0, sent: 1, d
 
 /** Why a person isn't in the send list, or wasn't sent to (the Audience contract's reasons + ours). */
 export const EXCLUSION_REASONS = Object.freeze({
-  invalid_phone: 'Phone number not valid',
-  duplicate: 'Duplicate number',
+  invalid_phone: 'Not a WhatsApp mobile number',
+  duplicate: 'In the audience more than once',
+  excluded_segment: 'In an excluded segment',
   opted_out: 'Opted out',
-  blocked: 'Blocked',
+  blocked: 'On the do-not-contact list',
   no_consent: 'No WhatsApp consent recorded',
-  marketing_stopped: 'Stopped marketing messages on WhatsApp',
-  wrong_brand: 'Belongs to another brand',
   not_visible: 'Outside your lead access',
   missing_variable: 'Personalisation value missing',
+  invalid_variable: 'Personalisation value not allowed by WhatsApp',
   read_only_chat: 'Chat handled by another app',
-  import_expired: 'Imported file expired',
+  removed: 'No longer in the audience',
   over_limit: 'Over the campaign size limit',
   other: 'Not eligible',
 });
@@ -93,6 +96,7 @@ export const VARIABLE_SOURCES = Object.freeze([
   'first_name',
   'product',
   'city',
+  'state',
   'executive',
   'static',
   'column',
@@ -101,18 +105,19 @@ export const VARIABLE_SOURCES = Object.freeze([
 const templateSnapshotSchema = new mongoose.Schema(
   {
     id: { type: String, maxlength: 64, required: true },
-    provider: { type: String, maxlength: 20, required: true },
+    metaId: { type: String, maxlength: 32, default: null },
     accountId: { type: String, maxlength: 32, default: null },
     name: { type: String, maxlength: 512, required: true },
     language: { type: String, maxlength: 15, required: true },
     category: { type: String, maxlength: 30, required: true },
     parameterFormat: { type: String, maxlength: 20, default: null },
+    // Meta's own parts of the template, as approved: the message is built from these.
+    components: { type: mongoose.Schema.Types.Mixed, default: [] },
     header: {
       type: new mongoose.Schema(
         {
           format: { type: String, maxlength: 20, required: true },
           text: { type: String, maxlength: 200, default: null },
-          example: { type: String, maxlength: 2000, default: null },
         },
         { _id: false },
       ),
@@ -141,7 +146,10 @@ const templateSnapshotSchema = new mongoose.Schema(
           {
             part: { type: String, maxlength: 20, required: true },
             key: { type: String, maxlength: 60, required: true },
-            example: { type: String, maxlength: 1000, default: null },
+            // text, url (a link's ending) or coupon
+            kind: { type: String, maxlength: 20, default: 'text' },
+            label: { type: String, maxlength: 300, default: null },
+            example: { type: String, maxlength: 2000, default: null },
           },
           { _id: false },
         ),
@@ -185,11 +193,12 @@ const campaignSchema = new mongoose.Schema(
 
     template: { type: templateSnapshotSchema, default: null },
     mappings: { type: [mappingSchema], default: [] },
-    // Photo, video or document header: one https link for every recipient.
+    // Photo, video or document header: one of the brand's header files (WhatsApp → Templates).
     headerMedia: {
       type: new mongoose.Schema(
         {
-          link: { type: String, maxlength: 2000, required: true },
+          mediaId: { type: ObjectId, ref: 'WhatsAppTemplateMedia', required: true },
+          kind: { type: String, maxlength: 20, required: true },
           filename: { type: String, maxlength: 200, default: null },
         },
         { _id: false },
@@ -198,15 +207,18 @@ const campaignSchema = new mongoose.Schema(
     },
 
     audience: {
-      // What was chosen (sources and filters), as given to the Audience provider. No phones.
+      // What was chosen (sources and filters), as given to the Audience module. No phones.
       selection: { type: mongoose.Schema.Types.Mixed, default: null },
-      provider: { type: String, maxlength: 20, default: null },
+      // The Audience module's snapshot the send list was built from (immutable).
+      snapshot: { type: ObjectId, ref: 'AudienceSnapshot', default: null },
       // Counts from the last preview or freeze: { total, eligible, excluded: { reason: n } }.
       summary: { type: mongoose.Schema.Types.Mixed, default: null },
       // When the send list (recipients) was built, by whom, and its size.
       frozenAt: { type: Date, default: null },
       frozenBy: { type: ObjectId, ref: 'User', default: null },
       frozenVersion: { type: Number, default: null },
+      // Set while the list is being built (one submit at a time).
+      freezingAt: { type: Date, default: null },
       recipients: { type: Number, default: 0 },
       // Columns of imported files (for personalisation); never their values.
       columns: { type: [String], default: [] },
@@ -236,6 +248,9 @@ const campaignSchema = new mongoose.Schema(
       rateUpdatedAt: { type: Date, default: null },
       estimate: { type: Number, default: null },
       budgetCap: { type: Number, min: 0, default: null },
+      // Messages the budget is committed to: sent, unknown, and the one going out now. Raised before
+      // each send (only while it fits the cap), lowered when Meta refuses the message.
+      reserved: { type: Number, min: 0, default: 0 },
       // Launched knowing no estimate could be made.
       acknowledgedUnknown: { type: Boolean, default: false },
     },
@@ -269,7 +284,7 @@ const campaignSchema = new mongoose.Schema(
 
     // The engine's exclusive lease on this campaign (one worker sends for it at a time).
     lock: {
-      owner: { type: String, maxlength: 80, default: null },
+      owner: { type: String, maxlength: 160, default: null },
       until: { type: Date, default: null },
     },
     // Failures in a row (any kind); too many pauses the campaign.
@@ -291,14 +306,13 @@ const recipientSchema = new mongoose.Schema(
   {
     campaign: { type: ObjectId, ref: 'WhatsAppCampaign', required: true },
     brand: { type: String, enum: LEAD_BRAND_KEYS, required: true },
+    // The Audience module's contact, and what identifies them here. The number itself isn't kept.
+    contact: { type: ObjectId, ref: 'AudienceContact', required: true },
     phoneHash: { type: String, required: true },
-    phoneEnc: { type: String, required: true },
     phoneMasked: { type: String, required: true },
-    // The CRM lead (when the person is one) and the Audience module's contact id (when given).
+    // The CRM lead, when the person is one.
     lead: { type: ObjectId, ref: 'Lead', default: null },
-    contactRef: { type: String, maxlength: 64, default: null },
-    // Which audience source they came from, and the consent the Audience module reported.
-    origin: { type: String, maxlength: 20, default: null },
+    // Where their consent came from, when the list was fixed.
     consent: { type: String, maxlength: 40, default: null },
     // The personalisation values (encrypted JSON: { "body.1": "Asha", … }).
     valuesEnc: { type: String, required: true },
@@ -309,6 +323,8 @@ const recipientSchema = new mongoose.Schema(
     // The engine's claim: one attempt id per try, so a stale worker can't overwrite a result.
     attemptId: { type: String, maxlength: 64, default: null },
     claimedAt: { type: Date, default: null },
+    // Set right before the call to Meta. Claimed without it, nothing went out.
+    sendingAt: { type: Date, default: null },
 
     waMessageId: { type: String, maxlength: 256, default: null },
     sentAt: { type: Date, default: null },
@@ -340,10 +356,26 @@ const recipientSchema = new mongoose.Schema(
 // The duplicate-send guard: one row per number per campaign, whatever the audience gave.
 recipientSchema.index({ campaign: 1, phoneHash: 1 }, { unique: true });
 recipientSchema.index({ campaign: 1, status: 1, nextAttemptAt: 1 });
-recipientSchema.index({ waMessageId: 1 }, { sparse: true });
-recipientSchema.index({ lead: 1 }, { sparse: true });
+// ($gt '' and not $type string: MongoDB only uses a partial index for lookups it can prove match.)
+recipientSchema.index({ attemptId: 1 }, { partialFilterExpression: { attemptId: { $gt: '' } } });
+recipientSchema.index({ waMessageId: 1 }, { partialFilterExpression: { waMessageId: { $gt: '' } } });
 
 export const WhatsAppCampaignRecipient = mongoose.model('WhatsAppCampaignRecipient', recipientSchema);
+
+/** When each sending number may send its next campaign message (campaign.engine.js). */
+const sendSlotSchema = new mongoose.Schema(
+  {
+    // The phone number id.
+    _id: { type: String, maxlength: 32 },
+    nextAt: { type: Date, default: null },
+    // The last slot given out, and the database's clock when it was (waits don't depend on this
+    // server's clock).
+    grantedAt: { type: Date, default: null },
+    askedAt: { type: Date, default: null },
+  },
+  { timestamps: false, versionKey: false },
+);
+export const WhatsAppSendSlot = mongoose.model('WhatsAppSendSlot', sendSlotSchema);
 
 const rateSchema = new mongoose.Schema(
   {

@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { LEAD_BRANDS, LEAD_LIMITS, LEAD_SOURCES } from '#constants/leads.js';
+import { marketingBlock, optOutFromMessage } from '#modules/audience/consent.service.js';
 import { compactCampaign } from '#modules/integration/form-answers.js';
 import { ingestInboundLead } from '#modules/integration/inbound-lead.service.js';
 import { MetaGraphError } from '#modules/integration/meta/meta.graph.js';
@@ -374,6 +375,9 @@ export async function receiveMessage({ phoneNumberId, brand, phone, profileName,
   const at = Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000) : new Date();
   const parsed = parseIncoming(message);
   const phoneHash = phoneHashFor(phone);
+  // STOP: opted out of the brand's marketing. The webhook did this already; this makes sure of it
+  // (once per message). Everything else about the message goes on as usual.
+  const optedOut = await optOutFromMessage({ brand, e164: phone, message, at });
 
   // A reaction changes the message it's on, like in WhatsApp; it is not a message of its own.
   if (parsed.type === 'reaction') return receiveReaction({ phoneNumberId, phoneHash, message, at });
@@ -474,8 +478,8 @@ export async function receiveMessage({ phoneNumberId, brand, phone, profileName,
   }
   publishChat(updated);
   // The AI assistant (if on for this brand) answers or suggests a reply, a few seconds later.
-  // Never for a standby copy: another app owns that chat.
-  if (!standby) assistant.onIncomingMessage(conversation._id);
+  // Never for a standby copy: another app owns that chat. Nor to a bare STOP: it needs no answer.
+  if (!standby && !optedOut) assistant.onIncomingMessage(conversation._id);
   return { lead: lead._id, outcome };
 }
 
@@ -696,21 +700,24 @@ async function receiveReaction({ phoneNumberId, phoneHash, message, at }) {
  * statuses come in, the latest one Meta sends is kept.
  */
 async function recordPricing(waMessageId, pricing) {
-  if (!pricing || typeof pricing !== 'object') return;
-  const text = (value, max) => (typeof value === 'string' && value ? value.slice(0, max) : null);
+  const kept = pricingOf(pricing);
+  if (!kept) return;
   await WhatsAppMessage.updateOne(
     { waMessageId, direction: 'out', origin: { $ne: 'other_app' } },
-    {
-      $set: {
-        pricing: {
-          billable: typeof pricing.billable === 'boolean' ? pricing.billable : null,
-          category: text(pricing.category, 40),
-          model: text(pricing.pricing_model, 20),
-          type: text(pricing.type, 40),
-        },
-      },
-    },
+    { $set: { pricing: kept } },
   );
+}
+
+/** What is kept of a status's "pricing", or null. */
+function pricingOf(pricing) {
+  if (!pricing || typeof pricing !== 'object') return null;
+  const text = (value, max) => (typeof value === 'string' && value ? value.slice(0, max) : null);
+  return {
+    billable: typeof pricing.billable === 'boolean' ? pricing.billable : null,
+    category: text(pricing.category, 40),
+    model: text(pricing.pricing_model ?? pricing.model, 20),
+    type: text(pricing.type, 40),
+  };
 }
 
 /** One webhook status -> the change it makes to our stored message, or null to ignore it. */
@@ -794,6 +801,7 @@ export async function applyStatuses(statuses) {
           waMessageId,
           status: change.status,
           error: change.set.error ?? null,
+          pricing: pricingOf(update.pricing),
           expiresAt: new Date(Date.now() + PENDING_STATUS_MS),
         },
       },
@@ -817,6 +825,7 @@ async function applyPendingStatuses(waMessageId) {
       errors: item.error ? [{ code: item.error.code, title: item.error.title }] : [],
     });
     if (change && (await applyStatusChange(waMessageId, change))) applied += 1;
+    await recordPricing(waMessageId, item.pricing);
   }
   await WhatsAppPendingStatus.deleteMany({ waMessageId });
   return applied;
@@ -1376,6 +1385,7 @@ export async function recordCampaignMessage({
   waMessageId,
   text,
   template,
+  media = null,
   messagingAccountId = null,
   campaignId,
 }) {
@@ -1386,8 +1396,18 @@ export async function recordCampaignMessage({
     waMessageId,
     direction: 'out',
     type: 'template',
-    contentEnc: encryptJson({ text }),
-    template,
+    contentEnc: encryptJson({ text, ...(media?.filename && { filename: media.filename }) }),
+    media: media
+      ? {
+          waMediaId: media.waMediaId,
+          key: media.key,
+          mimeType: media.mimeType,
+          size: media.size,
+          problem: null,
+        }
+      : null,
+    // The same record as a template sent from a chat, so Templates → Analytics counts it too.
+    template: { ...template, origin: 'campaign', campaignId: String(campaignId) },
     status: MESSAGE_STATUSES.PENDING,
     sentBy: null,
     campaign: campaignId,
@@ -1764,6 +1784,19 @@ export async function sendTemplate(actor, leadId, { name, language, params = {} 
       `This template isn't in ${brandLabel(target.lead.brand)}'s template account (it may not be approved yet).`,
       { code: 'WHATSAPP_TEMPLATE' },
     );
+
+  if (template.category === 'MARKETING') {
+    const optedOut = await marketingBlock({
+      brand: target.lead.brand,
+      phoneHash: target.lead.phoneHash,
+    });
+    if (optedOut) {
+      throw ApiError.conflict(optedOut.message, {
+        code: 'WHATSAPP_OPTED_OUT',
+        details: { reason: optedOut.reason },
+      });
+    }
+  }
 
   const values = {};
   const missing = [];

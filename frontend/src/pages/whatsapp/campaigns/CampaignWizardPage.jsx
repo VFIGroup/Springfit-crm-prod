@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   useCampaign,
+  useCampaignMedia,
   useCampaignMeta,
   useCampaignTemplates,
   useCreateCampaign,
   useSubmitCampaign,
+  useUploadCampaignMedia,
   useUpdateCampaign,
 } from '../../../api/campaigns'
 import { PageHeader } from '../../../components/PageHeader'
@@ -24,9 +26,10 @@ import { Textarea } from '../../../components/ui/Textarea'
 import { cn } from '../../../lib/cn'
 import { fieldA11y, formErrorsFrom } from '../../../lib/forms'
 import { focusRing } from '../../../lib/styles'
+import { HeaderFilePicker } from '../HeaderFilePicker'
 import { AudienceStep } from './AudienceStep'
 import { ServerModeBanner, StepFooter, TemplatePreview } from './CampaignBits'
-import { formatCount, formatInr, HEADER_LABELS, kolkataLocal, PURPOSE_LABELS } from './campaignFormat'
+import { formatCount, formatInr, HEADER_LABELS, kolkataLocal, PURPOSE_LABELS, variableLabel } from './campaignFormat'
 import { VariablesStep } from './VariablesStep'
 
 const STEPS = [
@@ -39,9 +42,14 @@ const STEPS = [
 const MEDIA = new Set(['IMAGE', 'VIDEO', 'DOCUMENT'])
 
 function Stepper({ step, reached, onStep }) {
+  const list = useRef(null)
+  // On a phone not every step fits: keep the open one in view.
+  useEffect(() => {
+    list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [step])
   return (
     <nav aria-label="Campaign steps">
-      <ol className="flex gap-1 overflow-x-auto rounded-control border border-line bg-surface p-1 shadow-xs scrollbar-thin">
+      <ol ref={list} className="flex gap-1 overflow-x-auto rounded-control border border-line bg-surface p-1 shadow-xs scrollbar-thin">
         {STEPS.map(({ n, label }) => {
           const current = n === step
           const done = n < reached && !current
@@ -197,38 +205,55 @@ function TemplateCard({ template, selected, onSelect }) {
         {template.header && <Pill size="sm" tone="sky">{HEADER_LABELS[template.header.format]}</Pill>}
         <Pill size="sm" tone={variables ? 'lavender' : 'neutral'}>{variables ? `${variables} blank${variables > 1 ? 's' : ''}` : 'No blanks'}</Pill>
         {template.buttons?.length > 0 && <Pill size="sm" tone="neutral">{template.buttons.length} button{template.buttons.length > 1 ? 's' : ''}</Pill>}
-        {template.provider === 'fixtures' && <Pill size="sm" tone="sun">Sample</Pill>}
-        {!template.supported && <Pill size="sm" tone="rose">Not supported yet</Pill>}
+        {!template.supported && <Pill size="sm" tone="rose">Can’t be sent from the CRM</Pill>}
       </span>
+      {!template.supported && template.problems?.[0] && <span className="pl-7 text-[0.78125rem] text-muted">{template.problems[0]}</span>}
     </label>
   )
 }
 
-function TemplateStep({ campaign, onDone, onBack, onPreview }) {
+function HeaderFile({ campaign, meta, format, media, onChoose }) {
+  const files = useCampaignMedia(campaign.brand, format)
+  const upload = useUploadCampaignMedia(campaign.brand)
+  return (
+    <div className="rounded-control border border-line p-4">
+      <HeaderFilePicker
+        media={{ format, ...meta.headerMedia[format] }}
+        files={files}
+        upload={upload}
+        mediaId={media?.mediaId}
+        onChoose={(file) => onChoose({ mediaId: file.id, kind: format, filename: file.filename })}
+      />
+      <p className="mt-2 text-[0.78125rem] text-muted">The same file goes to everyone.</p>
+    </div>
+  )
+}
+
+function TemplateStep({ campaign, meta, onDone, onBack, onPreview }) {
   const toast = useToast()
   const templates = useCampaignTemplates(campaign.brand, campaign.purpose)
   const update = useUpdateCampaign(campaign.id)
   const [chosen, setChosen] = useState(campaign.template?.id ?? '')
-  const [media, setMedia] = useState({ link: campaign.headerMedia?.link ?? '', filename: campaign.headerMedia?.filename ?? '' })
+  const [media, setMedia] = useState(campaign.headerMedia ?? null)
   const [error, setError] = useState('')
   const template = templates.data?.find((t) => t.id === chosen) ?? (campaign.template?.id === chosen ? campaign.template : null)
   const format = template?.header?.format
   const needsMedia = MEDIA.has(format)
-  const mediaInvalid = needsMedia && media.link && !/^https:\/\/\S+$/i.test(media.link.trim())
+  // A file picked for another kind of header (photo, then a document template) doesn't count.
+  const file = needsMedia && media && (!media.kind || media.kind === format) ? media : null
 
   useEffect(() => {
-    onPreview({ template, headerMedia: needsMedia && media.link ? { link: media.link } : null })
-  }, [template, needsMedia, media.link, onPreview])
+    onPreview({ template, headerMedia: file })
+  }, [template, file, onPreview])
 
   const save = async (next) => {
     setError('')
     if (next && !template) return setError('Choose a template.')
-    if (next && needsMedia && !media.link.trim()) return setError(`Give an https link to the ${HEADER_LABELS[format].toLowerCase()} shown at the top of the message.`)
-    if (mediaInvalid) return setError('The link must start with https://')
+    if (next && needsMedia && !file) return setError(`Choose the ${HEADER_LABELS[format].toLowerCase()} shown at the top of the message.`)
     try {
       await update.mutateAsync({
         ...(chosen !== (campaign.template?.id ?? '') && { templateId: chosen || null }),
-        ...(needsMedia && { headerMedia: media.link.trim() ? { link: media.link.trim(), filename: media.filename.trim() || null } : null }),
+        ...(needsMedia && { headerMedia: file ? { mediaId: file.mediaId } : null }),
         ...(next && { step: 3 }),
       })
       if (next) onDone(3)
@@ -248,26 +273,15 @@ function TemplateStep({ campaign, onDone, onBack, onPreview }) {
       ) : templates.isError ? (
         <EmptyState icon={AlertIcon} tone="rose" title="Can’t load templates" description={templates.error.message} action={<Button variant="secondary" onClick={() => templates.refetch()}>Try again</Button>} />
       ) : templates.data.length === 0 ? (
-        <EmptyState icon={NoteIcon} title={`No approved ${PURPOSE_LABELS[campaign.purpose].toLowerCase()} templates`} description={`Templates are created and sent to WhatsApp for approval in WhatsApp → Templates. Once one for ${campaign.brandLabel} is approved, it shows here.`} />
+        <EmptyState icon={NoteIcon} title={`No approved ${PURPOSE_LABELS[campaign.purpose].toLowerCase()} templates`} description={`Templates are written and sent to WhatsApp for approval in WhatsApp → Templates. Once one for ${campaign.brandLabel} is approved, it shows here.`} />
       ) : (
         <div role="radiogroup" aria-label="Templates" className="grid gap-3 md:grid-cols-2">
           {templates.data.map((t) => (
-            <TemplateCard key={t.id} template={t} selected={chosen === t.id} onSelect={() => setChosen(t.id)} />
+            <TemplateCard key={t.id} template={t} selected={chosen === t.id} onSelect={() => { setChosen(t.id); setError('') }} />
           ))}
         </div>
       )}
-      {needsMedia && (
-        <div className="grid gap-3 rounded-control border border-line p-4 sm:grid-cols-[2fr_1fr]">
-          <FormField id="cmp-media" label={`${HEADER_LABELS[format]} link`} error={mediaInvalid ? 'Use an https link' : undefined} hint="A public https link WhatsApp can download. The same file goes to everyone.">
-            <Input id="cmp-media" type="url" inputMode="url" placeholder="https://…" value={media.link} onChange={(e) => setMedia({ ...media, link: e.target.value })} {...fieldA11y('cmp-media', mediaInvalid, { hasHint: true })} />
-          </FormField>
-          {format === 'DOCUMENT' && (
-            <FormField id="cmp-media-name" label="File name shown">
-              <Input id="cmp-media-name" maxLength={200} placeholder="Catalogue.pdf" value={media.filename} onChange={(e) => setMedia({ ...media, filename: e.target.value })} />
-            </FormField>
-          )}
-        </div>
-      )}
+      {needsMedia && <HeaderFile key={format} campaign={campaign} meta={meta} format={format} media={file} onChoose={(picked) => { setMedia(picked); setError('') }} />}
       {chosen && campaign.template && chosen !== campaign.template.id && campaign.mappings?.length > 0 && (
         <Alert tone="info">Changing the template clears the personalisation you set up for the old one.</Alert>
       )}
@@ -378,7 +392,7 @@ function ReviewStep({ campaign, meta, onBack, onStep }) {
                 const m = campaign.mappings.find((x) => x.part === v.part && x.key === v.key)
                 return (
                   <li key={`${v.part}.${v.key}`}>
-                    <span className="text-muted">{`${v.part === 'body' ? 'Body' : v.part === 'header' ? 'Header' : 'Button'} {{${v.key}}}`}:</span>{' '}
+                    <span className="text-muted">{variableLabel(v)}:</span>{' '}
                     {m ? (m.source === 'static' ? `“${m.value}”` : m.source === 'column' ? `column “${m.column}”` : sourceLabel[m.source]) : <span className="text-rose-ink">not set</span>}
                     {m?.fallback && <span className="text-muted"> (else “{m.fallback}”)</span>}
                   </li>
@@ -445,7 +459,7 @@ function ReviewStep({ campaign, meta, onBack, onStep }) {
 
 // ---- The page ----
 
-function PreviewPanel({ campaign, preview, meta }) {
+function PreviewPanel({ campaign, preview }) {
   const template = preview?.template ?? campaign?.template
   const summary = campaign?.audience?.summary
   return (
@@ -453,7 +467,7 @@ function PreviewPanel({ campaign, preview, meta }) {
       <Card className="gap-3 p-4">
         <h2 className="text-[0.875rem] font-bold text-ink">What customers see</h2>
         {template ? (
-          <TemplatePreview template={template} values={preview?.values} headerMedia={preview?.headerMedia ?? campaign?.headerMedia} />
+          <TemplatePreview template={template} brand={campaign?.brand} values={preview?.values} headerMedia={preview?.headerMedia ?? campaign?.headerMedia} />
         ) : (
           <div className="grid h-48 place-items-center rounded-section bg-chat-wall text-center text-[0.8125rem] text-bubble-meta">Choose a template to see the message</div>
         )}
@@ -466,8 +480,7 @@ function PreviewPanel({ campaign, preview, meta }) {
           <p><span className="text-muted">Brand:</span> {campaign.brandLabel}</p>
           <p><span className="text-muted">Purpose:</span> {PURPOSE_LABELS[campaign.purpose]}</p>
           <p><span className="text-muted">Recipients:</span> {summary ? formatCount(summary.eligible) : 'not counted yet'}</p>
-          <p><span className="text-muted">Estimated cost:</span> {campaign.cost?.available ? formatInr(campaign.cost.estimate) ?? '–' : 'no rate set'}</p>
-          {meta?.sources?.templates?.mock && <p className="text-sun-ink">Sample templates (Templates module not connected)</p>}
+          <p><span className="text-muted">Estimated cost:</span> {!campaign.cost?.available ? 'no rate set' : summary ? formatInr(campaign.cost.estimate) ?? '–' : 'not counted yet'}</p>
         </Card>
       )}
     </aside>
@@ -530,12 +543,12 @@ export function CampaignWizardPage() {
         <Card className="min-w-0 gap-5 p-5 sm:p-6">
           <h2 className="text-[1.0625rem] font-bold text-ink">{STEPS[step - 1].n}. {STEPS[step - 1].label}</h2>
           {step === 1 && <DetailsStep key={data?.id ?? 'new'} campaign={data} meta={meta.data} onDone={goTo} />}
-          {step === 2 && data && <TemplateStep campaign={data} onDone={goTo} onBack={() => goTo(1)} onPreview={setPreview} />}
+          {step === 2 && data && <TemplateStep campaign={data} meta={meta.data} onDone={goTo} onBack={() => goTo(1)} onPreview={setPreview} />}
           {step === 3 && data && <AudienceStep campaign={data} meta={meta.data} onDone={goTo} onBack={() => goTo(2)} />}
           {step === 4 && data && <VariablesStep campaign={data} meta={meta.data} onDone={goTo} onBack={() => goTo(3)} onPreview={setPreview} />}
           {step === 5 && data && <ReviewStep campaign={data} meta={meta.data} onBack={() => goTo(4)} onStep={goTo} />}
         </Card>
-        <PreviewPanel campaign={data} preview={preview} meta={meta.data} />
+        <PreviewPanel campaign={data} preview={preview} />
       </div>
     </div>
   )

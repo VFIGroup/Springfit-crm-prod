@@ -323,7 +323,14 @@ async function syncBatch(hashes) {
     }
   }
   if (writes.length) await AudienceContact.bulkWrite(writes, { ordered: false });
-  if (removals.length) await AudienceContact.deleteMany({ _id: { $in: removals } });
+  // Never one that opted out (or was put on the do-not-contact list) since it was read above.
+  if (removals.length) {
+    await AudienceContact.deleteMany({
+      _id: { $in: removals },
+      'consent.at': null,
+      'suppression.active': { $ne: true },
+    });
+  }
   return { written: writes.length, removed: removals.length };
 }
 
@@ -485,7 +492,7 @@ let timer = null;
 let running = null;
 
 /** One run of the job: catch up (or rebuild once a day), then recount segments when due. */
-export async function runAudienceJob({ recount } = {}) {
+export async function runAudienceJob({ recount, cleanUp } = {}) {
   if (running) return running;
   running = (async () => {
     try {
@@ -495,6 +502,7 @@ export async function runAudienceJob({ recount } = {}) {
       const counted = state.countedAt ? Date.now() - new Date(state.countedAt).getTime() : Infinity;
       if (recount && counted > RECOUNT_EVERY_MS) {
         await recount();
+        await cleanUp?.();
         await AudienceSyncState.updateOne({ key: STATE_KEY }, { $set: { countedAt: new Date() } });
       }
       return result;
@@ -512,9 +520,9 @@ export async function runAudienceJob({ recount } = {}) {
   return running;
 }
 
-export function startAudienceSync({ recount } = {}) {
+export function startAudienceSync({ recount, cleanUp } = {}) {
   if (timer) return;
-  const tick = () => runAudienceJob({ recount });
+  const tick = () => runAudienceJob({ recount, cleanUp });
   setTimeout(tick, 15_000).unref();
   timer = setInterval(tick, RUN_EVERY_MS);
   timer.unref();

@@ -21,6 +21,7 @@ import { andFilters, audienceScopeFilter } from './audience.access.js';
 import {
   AUDIENCE_LIMITS,
   CONSENT_SOURCES,
+  SYSTEM_CONSENT_SOURCES,
   CONSENT_STATUS_INFO,
   CONSENT_STATUSES,
   CONTACT_ORIGINS,
@@ -67,6 +68,8 @@ export async function audienceConfig(actor, { brand }) {
     operators: OPERATORS,
     consentStatuses: CONSENT_STATUS_INFO,
     consentSources: CONSENT_SOURCES,
+    // Only shown in the history: set by the CRM itself (a STOP message).
+    systemConsentSources: SYSTEM_CONSENT_SOURCES,
     suppressionReasons: SUPPRESSION_REASONS,
     origins: CONTACT_ORIGINS,
     engagement: WA_ENGAGEMENT,
@@ -80,6 +83,8 @@ export async function audienceConfig(actor, { brand }) {
       bulkIds: AUDIENCE_LIMITS.bulkIds,
       importChunk: AUDIENCE_LIMITS.importChunk,
       importRows: AUDIENCE_LIMITS.importRows,
+      importColumns: AUDIENCE_LIMITS.importColumns,
+      importColumnDays: AUDIENCE_LIMITS.importColumnDays,
       resubscribeEvidence: AUDIENCE_LIMITS.resubscribeEvidence,
       suppressionPaste: AUDIENCE_LIMITS.suppressionPaste,
       exportRows: config.leads.exportMaxRows,

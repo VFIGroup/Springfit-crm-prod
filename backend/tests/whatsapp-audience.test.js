@@ -452,13 +452,13 @@ describe('Permissions', () => {
     );
     assert.equal(
       (
-        await admin.api.post(`${BASE}/campaign/snapshots`, {
+        await marketing.api.post(`${BASE}/campaign/snapshots`, {
           brand: 'springfit',
           segmentIds: [String(contact._id)],
         })
       ).status,
       403,
-      'fixing a campaign audience needs whatsapp.manage',
+      'fixing a campaign audience needs campaign.create',
     );
     assert.equal((await noManage.api.get(`${BASE}/campaign/segments?brand=springfit`)).status, 200);
   });
@@ -1127,18 +1127,22 @@ describe('Campaigns contract', () => {
       /can't be changed/,
     );
 
+    // Only its maker, or someone who sees every contact, can read it.
+    const others = await marketing.api.get(`${BASE}/campaign/snapshots/${snap.id}/recipients`);
+    assert.equal(others.status, 404);
+
     // Someone opts out after the snapshot.
-    const recipients = (await admin.api.get(`${BASE}/campaign/snapshots/${snap.id}/recipients`)).body.data
-      .recipients;
+    const recipients = (await superAdmin.api.get(`${BASE}/campaign/snapshots/${snap.id}/recipients`)).body
+      .data.recipients;
     await admin.api.post(`${BASE}/contacts/consent`, {
       contactIds: [recipients[0].contactId],
       status: 'opted_out',
       source: 'customer_request',
     });
-    const recheck = await admin.api.get(`${BASE}/campaign/snapshots/${snap.id}/recheck`);
+    const recheck = await superAdmin.api.get(`${BASE}/campaign/snapshots/${snap.id}/recheck`);
     assert.equal(recheck.body.data.summary.sendable, 4);
     assert.equal(recheck.body.data.summary.reasons.opted_out, 1);
-    const summary = await admin.api.get(`${BASE}/campaign/snapshots/${snap.id}/summary`);
+    const summary = await superAdmin.api.get(`${BASE}/campaign/snapshots/${snap.id}/summary`);
     assert.equal(summary.body.data.sendable, 4);
     assert.equal(summary.body.data.recipients, 5, 'the snapshot itself never changes');
 

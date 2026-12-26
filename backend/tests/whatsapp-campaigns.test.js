@@ -1,6 +1,6 @@
 /**
  * WhatsApp campaigns (modules/whatsapp/campaign): permissions and brand isolation, the wizard's
- * steps, the audience through the (mock) Audience provider, approval, launch guards, the engine
+ * steps, the audience through the real Audience module and Templates library, approval, launch guards, the engine
  * (batches, retries, ambiguous timeouts, restart recovery, pause/resume/cancel, scheduling,
  * budget, consent recheck, concurrency), delivery tracking from webhooks, export, and a 10,000
  * recipient run. Meta is faked (no network); every id, number and secret here is made up.
@@ -34,7 +34,11 @@ let WhatsAppMessage;
 let WhatsAppCampaign;
 let WhatsAppCampaignRecipient;
 let engine;
-let mockAudience;
+let refreshBrandTemplates;
+let syncPhones;
+let AudienceContact;
+let optOutByPhone;
+let cleared; // every collection a test starts without
 let resetSettingsCache;
 let phoneFields;
 let nameKeysFor;
@@ -71,12 +75,53 @@ async function fakeGraph(input, init = {}) {
     if (answer) return json(answer.status, answer.body);
     return json(200, { messaging_product: 'whatsapp', messages: [{ id: `wamid.cmp.${++outCounter}` }] });
   }
-  if (edge === 'message_templates') return json(200, { data: [] });
+  if (edge === 'message_templates') return json(200, { data: metaTemplates[id] ?? [] });
+  if (edge === 'media') return json(200, { id: `media-up-${graphCalls.length}` });
   if (!edge && url.searchParams.get('fields') === 'health_status') {
     return json(200, { health_status: { can_send_message: 'AVAILABLE', entities: [] }, id });
   }
   return json(400, { error: { message: 'Unsupported request', code: 100 } });
 }
+
+/** Templates as Meta lists them, per account (made up). */
+const t = (id, name, category, components, extra = {}) => ({
+  id,
+  name,
+  language: 'en',
+  category,
+  status: 'APPROVED',
+  quality_score: { score: 'GREEN' },
+  components,
+  ...extra,
+});
+const body = (text, ...examples) => ({ type: 'BODY', text, example: { body_text: [examples] } });
+const followUp = (id) =>
+  t(id, 'order_follow_up', 'UTILITY', [body('Hi {{1}}, a quick update about {{2}}.', 'Asha', 'your order')]);
+let metaTemplates;
+const startTemplates = () => ({
+  [DURFI_ACCOUNT]: [
+    t('101', 'festive_offer', 'MARKETING', [
+      { type: 'HEADER', format: 'IMAGE', example: { header_handle: ['https://demo.test/sample.jpg'] } },
+      body('Hi {{1}}, our festive sale is on! Offers on {{2}} this week.', 'Asha', 'mattresses'),
+      { type: 'FOOTER', text: 'Reply STOP to opt out' },
+      {
+        type: 'BUTTONS',
+        buttons: [
+          {
+            type: 'URL',
+            text: 'See offers',
+            url: 'https://demo.test/{{1}}',
+            example: ['https://demo.test/festive'],
+          },
+        ],
+      },
+    ]),
+    followUp('102'),
+    t('103', 'waiting_offer', 'MARKETING', [body('Hello {{1}}', 'Asha')], { status: 'PENDING' }),
+    t('104', 'plain_offer', 'MARKETING', [{ type: 'BODY', text: 'Our sale is on. Reply STOP to opt out.' }]),
+  ],
+  [SERTA_ACCOUNT]: [followUp('201')],
+});
 
 const sends = () => graphCalls.filter((call) => call.edge === 'messages' && call.body?.type === 'template');
 const metaError = (status, code, extra = {}) => ({
@@ -123,6 +168,7 @@ async function makeLead({
   number = DURFI,
   assignedTo = null,
   status = 'new',
+  consent = 'opted_in',
 } = {}) {
   const fields = phoneFields(phone);
   const lead = await Lead.create({
@@ -149,7 +195,54 @@ async function makeLead({
       lastMessageAt: new Date(Date.now() - 3 * 86_400_000),
     });
   }
-  return { lead, phone };
+  await syncPhones([fields.phoneHash]);
+  if (consent) {
+    await AudienceContact.updateOne(
+      { brand, phoneHash: fields.phoneHash },
+      { $set: { consent: { status: consent, source: 'staff', at: new Date(), evidence: 'Test' } } },
+    );
+  }
+  return { lead, phone, phoneHash: fields.phoneHash };
+}
+
+/** A CSV import through the real Audience import, by someone who may; answers its id. */
+async function importPeople(rows, { brand = 'durfi', by = admin, consent = false, columns = [] } = {}) {
+  const created = await by.api.post('/whatsapp/audience/imports', {
+    brand,
+    fileName: 'contacts.csv',
+    totalRows: rows.length,
+    fields: ['phone', 'name', 'city'],
+    columns,
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.data.import.id;
+  for (let i = 0; i < rows.length; i += 500) {
+    const res = await by.api.post(`/whatsapp/audience/imports/${id}/rows`, {
+      rows: rows.slice(i, i + 500).map((row, n) => ({ rowNumber: i + n + 2, ...row })),
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+  }
+  const commit = await by.api.post(`/whatsapp/audience/imports/${id}/commit`);
+  assert.equal(commit.status, 200, JSON.stringify(commit.body));
+  if (consent) {
+    await AudienceContact.updateMany(
+      { brand, imports: id },
+      { $set: { consent: { status: 'opted_in', source: 'website_form', at: new Date(), evidence: 'Test' } } },
+    );
+  }
+  return id;
+}
+
+/** A small JPEG for the festive template's header, through the campaign's own upload. */
+async function headerFile(who = builder, brand = 'durfi') {
+  const res = await request(server.app)
+    .post(`${API}/whatsapp/campaigns/media?brand=${brand}`)
+    .set('Authorization', `Bearer ${who.accessToken}`)
+    .set('Content-Type', 'image/jpeg')
+    .set('X-Filename', 'festive.jpg')
+    .send(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)]));
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  return res.body.data.item.id;
 }
 
 let admin;
@@ -165,8 +258,9 @@ async function roleWith(slug, permissions, scope = 'all') {
   return slug;
 }
 
-const UTILITY_TEMPLATE = 'fx-durfi-5'; // durfi_order_follow_up: body {{1}} {{2}}
-const MARKETING_TEMPLATE = 'fx-durfi-1'; // durfi_festive_offer: image header, {{1}} {{2}}, link button
+// The library's ids (new for every test).
+let UTILITY_TEMPLATE; // order_follow_up: body {{1}} {{2}}
+let MARKETING_TEMPLATE; // festive_offer: image header, {{1}} {{2}}, link button
 
 /** A Durfi campaign ready to launch (built, submitted, approved). */
 async function approvedCampaign({
@@ -192,7 +286,7 @@ async function approvedCampaign({
         ];
   const patched = await builder.api.patch(`/whatsapp/campaigns/${id}`, {
     templateId: template,
-    ...(template === MARKETING_TEMPLATE && { headerMedia: { link: 'https://demo.test/media/festive.jpg' } }),
+    ...(template === MARKETING_TEMPLATE && { headerMedia: { mediaId: await headerFile() } }),
     selection: { leadIds: leads.map((item) => String(item.lead._id)) },
     ...extra,
   });
@@ -239,7 +333,6 @@ before(async () => {
       WHATSAPP_OUTBOUND_NUMBERS: `durfi=${DURFI},serta=${SERTA}`,
       WHATSAPP_MESSAGING_ACCOUNTS: `durfi=${DURFI_ACCOUNT},serta=${SERTA_ACCOUNT}`,
       WHATSAPP_CAMPAIGNS_MODE: 'live',
-      WHATSAPP_CAMPAIGNS_ALLOW_MOCK_SOURCES: 'true',
     },
   });
   ({ config } = await import('#config/env.js'));
@@ -249,16 +342,26 @@ before(async () => {
   ({ WhatsAppCampaign, WhatsAppCampaignRecipient } =
     await import('#modules/whatsapp/campaign/campaign.model.js'));
   engine = await import('#modules/whatsapp/campaign/campaign.engine.js');
-  ({ mockAudience } = await import('#modules/whatsapp/campaign/providers/audience.js'));
+  ({ refreshBrandTemplates } = await import('#modules/whatsapp/template-library.js'));
+  ({ syncPhones } = await import('#modules/audience/audience.sync.js'));
+  ({ optOutByPhone } = await import('#modules/audience/consent.service.js'));
+  const audienceModels = await import('#modules/audience/audience.model.js');
+  ({ AudienceContact } = audienceModels);
+  const templateModels = await import('#modules/whatsapp/template.model.js');
+  const campaignModels = await import('#modules/whatsapp/campaign/campaign.model.js');
   ({ resetSettingsCache } = await import('#modules/whatsapp/campaign/campaign.settings.js'));
   ({ phoneFields, nameKeysFor } = await import('#utils/contact.js'));
   ({ processInboundLeadsSoon } = await import('#modules/integration/inbound-lead.worker.js'));
   ({ InboundLead } = await import('#modules/integration/inbound-lead.model.js'));
-  await Promise.all(
-    [Lead, WhatsAppConversation, WhatsAppMessage, WhatsAppCampaign, WhatsAppCampaignRecipient].map((m) =>
-      m.init(),
+  cleared = [
+    Lead,
+    WhatsAppConversation,
+    WhatsAppMessage,
+    ...[audienceModels, templateModels, campaignModels].flatMap((module) =>
+      Object.values(module).filter((item) => item?.modelName),
     ),
-  );
+  ];
+  await Promise.all(cleared.map((model) => model.init()));
   mock.method(globalThis, 'fetch', fakeGraph);
 
   const region = await server.createRegion('North');
@@ -284,22 +387,22 @@ before(async () => {
 beforeEach(async () => {
   graphCalls = [];
   sendAnswers = [];
-  mockAudience.reset();
-  engine.resetCampaignEngine();
+  metaTemplates = startTemplates();
   resetSettingsCache();
   config.whatsapp.campaigns.mode = 'live';
-  config.whatsapp.campaigns.allowMockSources = true;
-  await Promise.all(
-    [Lead, WhatsAppConversation, WhatsAppMessage, WhatsAppCampaign, WhatsAppCampaignRecipient].map((m) =>
-      m.deleteMany({}),
-    ),
-  );
+  // The driver's own delete: some of these collections refuse changes through Mongoose on purpose.
+  await Promise.all(cleared.map((model) => model.collection.deleteMany({})));
   const { WhatsAppCampaignSettings } = await import('#modules/whatsapp/campaign/campaign.model.js');
-  await WhatsAppCampaignSettings.deleteMany({});
   await WhatsAppCampaignSettings.create({ key: 'default', batchSize: 50, messagesPerSecond: 1000 });
   const { WhatsAppNumberStatus, WhatsAppBrandSending } =
     await import('#modules/whatsapp/send-status.model.js');
   await Promise.all([WhatsAppNumberStatus.deleteMany({}), WhatsAppBrandSending.deleteMany({})]);
+  await Promise.all([refreshBrandTemplates('durfi'), refreshBrandTemplates('serta')]);
+  const { WhatsAppTemplate } = await import('#modules/whatsapp/template.model.js');
+  const idOf = async (name) => String((await WhatsAppTemplate.findOne({ brand: 'durfi', name }).lean())._id);
+  UTILITY_TEMPLATE = await idOf('order_follow_up');
+  MARKETING_TEMPLATE = await idOf('festive_offer');
+  graphCalls = [];
 });
 
 after(async () => {
@@ -387,9 +490,9 @@ describe('WhatsApp campaigns: building, approval and launch', () => {
       await makeLead({ name: 'Ravi Kumar' }),
       await makeLead({ name: 'Meera Shah' }),
     ];
-    const noChat = await makeLead({ name: 'Nita Rao', chat: false });
-    const optedOut = await makeLead({ name: 'Om Prakash' });
-    mockAudience.suppress('durfi', optedOut.phone, 'opted_out');
+    // Nobody is opted in by enquiring, chatting or being imported.
+    const noConsent = await makeLead({ name: 'Nita Rao', consent: null });
+    const optedOut = await makeLead({ name: 'Om Prakash', consent: 'opted_out' });
     await makeLead({ brand: 'serta', number: SERTA, name: 'Serta Person' });
 
     const created = await builder.api.post('/whatsapp/campaigns', {
@@ -415,47 +518,35 @@ describe('WhatsApp campaigns: building, approval and launch', () => {
     const wrong = await builder.api.patch(`/whatsapp/campaigns/${id}`, { templateId: UTILITY_TEMPLATE });
     assert.equal(wrong.body.code, 'CAMPAIGN_TEMPLATE_CATEGORY');
 
-    // Step 3: leads by filter plus a CSV import.
-    await builder.api.patch(`/whatsapp/campaigns/${id}`, {
-      templateId: MARKETING_TEMPLATE,
-      selection: { leadFilters: { city: 'pune' } },
-    });
-    const csv = [
-      'Name,Phone,City,Consent',
-      `Asha Again,${consented[0].phone},Pune,yes`, // also a lead: deduplicated
-      'Bad Number,12345,Pune,yes',
-      'New Person,+919811199991,Mumbai,yes',
-      'No Consent,+919811199992,Mumbai,no',
-    ].join('\n');
-    const upload = await request(server.app)
-      .post(`${API}/whatsapp/campaigns/${id}/audience/imports`)
-      .set('Authorization', `Bearer ${builder.accessToken}`)
-      .set('Content-Type', 'text/csv')
-      .set('X-Filename', 'contacts.csv')
-      .set('X-Consent-Confirmed', 'true')
-      .send(Buffer.from(csv));
-    assert.equal(upload.status, 201, JSON.stringify(upload.body));
-    const imported = upload.body.data.import;
-    assert.equal(imported.valid, 3);
-    assert.equal(imported.invalid, 1);
-    assert.deepEqual(imported.columns, ['Name', 'City', 'Consent']);
-    // Excel is the Audience module's job: the mock says so plainly.
-    const xlsx = await request(server.app)
-      .post(`${API}/whatsapp/campaigns/${id}/audience/imports`)
-      .set('Authorization', `Bearer ${builder.accessToken}`)
-      .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-      .set('X-Filename', 'contacts.xlsx')
-      .send(Buffer.from('PK'));
-    assert.equal(xlsx.body.code, 'AUDIENCE_FORMAT');
+    // Step 3: leads by filter plus a CSV import (the Audience module's).
+    const importId = await importPeople(
+      [
+        { phone: consented[0].phone, name: 'Asha Again', city: 'Pune' }, // also a lead: once only
+        { phone: '12345', name: 'Bad Number' },
+        { phone: '+919811199991', name: 'New Person', city: 'Mumbai' },
+        { phone: '+919811199992', name: 'No Consent', city: 'Mumbai' },
+      ],
+      {},
+    );
+    await AudienceContact.updateOne(
+      { brand: 'durfi', phoneHash: phoneFields('+919811199991').phoneHash },
+      { $set: { consent: { status: 'opted_in', source: 'website_form', at: new Date(), evidence: 'Form' } } },
+    );
+    const imports = await builder.api.get(`/whatsapp/campaigns/${id}/audience/imports`);
+    assert.equal(imports.status, 200, JSON.stringify(imports.body));
 
     await builder.api.patch(`/whatsapp/campaigns/${id}`, {
-      selection: { leadFilters: { city: 'pune' }, importIds: [imported.importId] },
+      selection: { leadFilters: { city: 'pune' }, importIds: [importId] },
     });
+    // No template yet: said as such.
+    const noTemplate = await builder.api.post(`/whatsapp/campaigns/${id}/submit`);
+    assert.equal(noTemplate.body.code, 'CAMPAIGN_INCOMPLETE');
+    await builder.api.patch(`/whatsapp/campaigns/${id}`, { templateId: MARKETING_TEMPLATE });
     // Step 4: an unresolved variable blocks submitting.
     const incomplete = await builder.api.post(`/whatsapp/campaigns/${id}/submit`);
     assert.equal(incomplete.body.code, 'CAMPAIGN_INCOMPLETE');
     await builder.api.patch(`/whatsapp/campaigns/${id}`, {
-      headerMedia: { link: 'https://demo.test/media/festive.jpg' },
+      headerMedia: { mediaId: await headerFile() },
       mappings: [
         { part: 'body', key: '1', source: 'customer_name' },
         { part: 'body', key: '2', source: 'static', value: 'mattresses' },
@@ -465,14 +556,14 @@ describe('WhatsApp campaigns: building, approval and launch', () => {
     const preview = await builder.api.post(`/whatsapp/campaigns/${id}/audience/preview`);
     assert.equal(preview.status, 200, JSON.stringify(preview.body));
     const { summary, samples, cost } = preview.body.data;
-    // 3 consented leads + 1 new consented import; excluded: no chat, opted out, the dup, the no-consent row.
+    // 3 consented leads + 1 consented import; not: 2 without consent, 1 opted out, 1 repeat.
     assert.equal(summary.eligible, 4);
     assert.equal(summary.excluded.no_consent, 2);
     assert.equal(summary.excluded.opted_out, 1);
     assert.equal(summary.excluded.duplicate, 1);
     assert.ok(samples[0].text.startsWith('Hi Asha Verma, our festive sale is on!'));
     assert.equal(cost.available, false); // no rate configured yet: said honestly
-    assert.equal(noChat.lead.brand, 'durfi');
+    assert.equal(noConsent.lead.brand, 'durfi');
 
     // Submit freezes the send list; the builder can't approve (no permission) and the
     // four-eyes rule stops an admin approving their own campaign.
@@ -529,12 +620,12 @@ describe('WhatsApp campaigns: building, approval and launch', () => {
       assert.equal(call.id, DURFI);
       assert.equal(call.token, DURFI_TOKEN);
       assert.equal(call.body.messaging_account_id, DURFI_ACCOUNT);
-      assert.equal(call.body.template.name, 'durfi_festive_offer');
+      assert.equal(call.body.template.name, 'festive_offer');
       assert.match(call.body.biz_opaque_callback_data, /^vfi-campaign:[a-f\d]{24}:[a-f\d]{24}$/);
       const [header, body, button] = call.body.template.components;
       assert.deepEqual(header, {
         type: 'header',
-        parameters: [{ type: 'image', image: { link: 'https://demo.test/media/festive.jpg' } }],
+        parameters: [{ type: 'image', image: { id: header.parameters[0].image.id } }],
       });
       assert.equal(body.parameters[1].text, 'mattresses');
       assert.deepEqual(button, {
@@ -544,7 +635,9 @@ describe('WhatsApp campaigns: building, approval and launch', () => {
         parameters: [{ type: 'text', text: 'festive' }],
       });
     }
-    assert.equal(calls[0].body.template.components[1].parameters[0].text, 'Asha Verma');
+    // The header file went to WhatsApp once, not once per person.
+    assert.equal(graphCalls.filter((call) => call.edge === 'media').length, 1);
+    assert.ok(calls.some((call) => call.body.template.components[1].parameters[0].text === 'Asha Verma'));
     assert.equal((await campaignDoc(campaign)).status, 'completed');
 
     // Ticks from the webhook, with Meta's pricing block.
@@ -585,7 +678,9 @@ describe('WhatsApp campaigns: building, approval and launch', () => {
     assert.equal(detail.cost.recorded, 1.8);
     assert.equal(detail.failures[0].code, 131050);
     // 131050 is passed to the Audience module (it owns suppression).
-    assert.equal(mockAudience.signals()[0].signal, 'marketing_stopped');
+    const stopped = await AudienceContact.findById(recipients[2].contact).lean();
+    assert.equal(stopped.consent.status, 'opted_out');
+    assert.equal(stopped.consent.source, 'whatsapp_preference');
     // The read tick filled the delivered time it skipped.
     const second = await WhatsAppCampaignRecipient.findById(recipients[1]._id).lean();
     assert.ok(second.deliveredAt && second.readAt && second.status === 'read');
@@ -668,12 +763,8 @@ describe('WhatsApp campaigns: building, approval and launch', () => {
     assert.equal(gate.reason, 'not_independent');
   });
 
-  it('refuses to send live while templates or audiences are still mocks (outside tests)', async () => {
+  it('refuses to launch while sending is off on the server (the default)', async () => {
     const campaign = await approvedCampaign({ leads: [await makeLead()] });
-    config.whatsapp.campaigns.allowMockSources = false;
-    const res = await launch(campaign, { acknowledgeUnknownCost: true });
-    assert.equal(res.body.code, 'CAMPAIGN_CANNOT_SEND');
-    assert.equal(res.body.details.reason, 'mock_sources');
     config.whatsapp.campaigns.mode = 'off';
     const off = await launch(campaign, { acknowledgeUnknownCost: true });
     assert.equal(off.body.details.reason, 'sending_off');
@@ -776,7 +867,9 @@ describe('WhatsApp campaigns: the engine', () => {
     // The number is now refused: resuming is refused until it is fixed.
     const resume = await launcher.api.post(`/whatsapp/campaigns/${campaign.id}/resume`, {});
     assert.equal(resume.body.code, 'CAMPAIGN_CANNOT_SEND');
-    assert.equal(mockAudience.signals()[0].signal, 'undeliverable');
+    // "Undeliverable" is about today, not about consent: it never opts anyone out.
+    const contact = await AudienceContact.findById(recipients[0].contact).lean();
+    assert.equal(contact.consent.status, 'opted_in');
   });
 
   it('a template refusal pauses the campaign', async () => {
@@ -797,7 +890,7 @@ describe('WhatsApp campaigns: the engine', () => {
     const [first] = await recipientsOf(campaign);
     await WhatsAppCampaignRecipient.updateOne(
       { _id: first._id },
-      { $set: { status: 'sending', attemptId: 'dead-worker', attempts: 1 } },
+      { $set: { status: 'sending', attemptId: 'dead-worker', attempts: 1, sendingAt: new Date() } },
     );
     await WhatsAppCampaign.updateOne(
       { _id: campaign.id },
@@ -911,7 +1004,7 @@ describe('WhatsApp campaigns: the engine', () => {
   it('checks consent again just before sending (opted out after approval)', async () => {
     const leads = [await makeLead(), await makeLead()];
     const campaign = await approvedCampaign({ leads });
-    mockAudience.suppress('durfi', leads[1].phone, 'opted_out');
+    await optOutByPhone({ brand: 'durfi', e164: leads[1].phone, source: 'whatsapp_stop', evidence: 'STOP' });
     await launch(campaign, { acknowledgeUnknownCost: true });
     await runEngine();
     const recipients = await recipientsOf(campaign);
@@ -946,19 +1039,14 @@ describe('WhatsApp campaigns: the engine', () => {
     });
     const id = created.body.data.campaign.id;
     const phone = '+919811177777';
-    const upload = await request(server.app)
-      .post(`${API}/whatsapp/campaigns/${id}/audience/imports`)
-      .set('Authorization', `Bearer ${builder.accessToken}`)
-      .set('Content-Type', 'text/csv')
-      .set('X-Consent-Confirmed', 'true')
-      .send(Buffer.from(`Name,Phone,Consent\nKiran Das,${phone},yes\n`));
+    const importId = await importPeople([{ phone, name: 'Kiran Das' }], { consent: true });
     await builder.api.patch(`/whatsapp/campaigns/${id}`, {
       templateId: UTILITY_TEMPLATE,
-      selection: { importIds: [upload.body.data.import.importId] },
+      selection: { importIds: [importId] },
     });
     await builder.api.patch(`/whatsapp/campaigns/${id}`, {
       mappings: [
-        { part: 'body', key: '1', source: 'column', column: 'Name' },
+        { part: 'body', key: '1', source: 'customer_name' },
         { part: 'body', key: '2', source: 'static', value: 'your order' },
       ],
     });
@@ -1021,10 +1109,12 @@ describe('WhatsApp campaigns: 10,000 recipients', () => {
         { $set: { batchSize: 500, messagesPerSecond: 1000 } },
       );
       resetSettingsCache();
-      const rows = ['Name,Phone,City,Consent'];
-      for (let i = 0; i < 10_000; i += 1) rows.push(`Person ${i},+9198${String(20_000_000 + i)},Delhi,yes`);
-      for (let i = 0; i < 200; i += 1) rows.push(`Again ${i},+9198${String(20_000_000 + i)},Delhi,yes`);
-      for (let i = 0; i < 50; i += 1) rows.push(`Broken ${i},12-${i},Delhi,yes`);
+      const rows = [];
+      const phoneOf = (i) => `+9198${String(20_000_000 + i)}`;
+      for (let i = 0; i < 10_000; i += 1)
+        rows.push({ phone: phoneOf(i), name: `Person ${i}`, columns: { Slot: `slot ${i % 7}` } });
+      for (let i = 0; i < 200; i += 1) rows.push({ phone: phoneOf(i), name: `Again ${i}` });
+      for (let i = 0; i < 50; i += 1) rows.push({ phone: `12-${i}`, name: `Broken ${i}` });
       const created = await builder.api.post('/whatsapp/campaigns', {
         name: 'Big broadcast',
         brand: 'durfi',
@@ -1032,24 +1122,21 @@ describe('WhatsApp campaigns: 10,000 recipients', () => {
       });
       const id = created.body.data.campaign.id;
       const started = Date.now();
-      const upload = await request(server.app)
-        .post(`${API}/whatsapp/campaigns/${id}/audience/imports`)
-        .set('Authorization', `Bearer ${builder.accessToken}`)
-        .set('Content-Type', 'text/csv')
-        .set('X-Consent-Confirmed', 'true')
-        .send(Buffer.from(rows.join('\n')));
-      assert.equal(upload.status, 201, JSON.stringify(upload.body));
-      assert.equal(upload.body.data.import.valid, 10_000);
-      assert.equal(upload.body.data.import.duplicates, 200);
-      assert.equal(upload.body.data.import.invalid, 50);
+      const importId = await importPeople(rows, { consent: true, columns: ['Slot'] });
+      const { counts } = (await admin.api.get(`/whatsapp/audience/imports/${importId}`)).body.data.import;
+      assert.equal(
+        await AudienceContact.countDocuments({ imports: importId }),
+        10_000,
+        JSON.stringify(counts),
+      );
       await builder.api.patch(`/whatsapp/campaigns/${id}`, {
         templateId: UTILITY_TEMPLATE,
-        selection: { importIds: [upload.body.data.import.importId] },
+        selection: { importIds: [importId] },
       });
       await builder.api.patch(`/whatsapp/campaigns/${id}`, {
         mappings: [
           { part: 'body', key: '1', source: 'first_name' },
-          { part: 'body', key: '2', source: 'column', column: 'City' },
+          { part: 'body', key: '2', source: 'column', column: 'Slot' },
         ],
       });
       const submitted = await builder.api.post(`/whatsapp/campaigns/${id}/submit`);

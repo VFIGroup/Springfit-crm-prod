@@ -1,25 +1,45 @@
 /**
- * Performance check for WhatsApp → Audience on synthetic data, in a throwaway in-memory MongoDB.
+ * Performance check for WhatsApp marketing (audience and a campaign) on synthetic data, in a
+ * throwaway in-memory MongoDB with a fake Meta: nothing leaves this computer.
  * It never connects to a real database: MONGODB_URI is ignored and overwritten.
  *
- *   node scripts/audience-perf.js            100,000 leads (default)
- *   node scripts/audience-perf.js 250000     any number
+ *   node scripts/whatsapp-perf.js              100,000 leads, a campaign to 10,000 (default)
+ *   node scripts/whatsapp-perf.js 250000 5000  any numbers
  *
  * Seeds leads (5 brands, cities, statuses, sources, campaigns, owners), customers with orders and
  * WhatsApp chats, all with made-up numbers; then times the full build, an incremental catch-up,
- * the dashboard, the contacts list, segment counts and previews, and a campaign snapshot.
+ * the dashboard, the contacts list, segment counts and previews, and a campaign snapshot. Then a
+ * campaign through the API: build, approve, send as fast as it can (counting the database operations
+ * each message needs), its delivery webhooks, and what every new collection takes in storage.
  */
+import { createHmac } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 
 const LEADS = Number(process.argv[2] ?? 100_000);
+const RECIPIENTS = Number(process.argv[3] ?? 10_000);
+const APP_SECRET = 'perf-only-app-secret';
+const NUMBER = '1110001110001';
+const ACCOUNT = '1770007770007';
 const mongod = await MongoMemoryServer.create();
 Object.assign(process.env, {
   NODE_ENV: 'test',
   MONGODB_URI: mongod.getUri(),
   JWT_ACCESS_SECRET: 'perf-only-secret-that-is-long-enough-1234567890',
   LEAD_DATA_KEY: Buffer.alloc(32, 9).toString('base64'),
-  LOG_LEVEL: 'warn',
+  LOG_LEVEL: 'error',
+  META_APP_SECRET: APP_SECRET,
+  META_VERIFY_TOKEN: 'perf-meta-verify-token-123',
+  WHATSAPP_VERIFY_TOKEN: 'perf-whatsapp-verify-123',
+  WHATSAPP_ACCESS_TOKEN: 'perf-main-token-000000',
+  WHATSAPP_NUMBER_BRANDS: `${NUMBER}=springfit`,
+  WHATSAPP_WABA_ID: '9990009990009',
+  WHATSAPP_SENDING_MODES: 'springfit=independent',
+  WHATSAPP_OUTBOUND_NUMBERS: `springfit=${NUMBER}`,
+  WHATSAPP_MESSAGING_ACCOUNTS: `springfit=${ACCOUNT}`,
+  WHATSAPP_BRAND_TOKENS: 'springfit=perf-springfit-token-0000',
+  WHATSAPP_BRAND_APP_SECRETS: `springfit=${APP_SECRET}`,
+  WHATSAPP_CAMPAIGNS_MODE: 'live', // to the fake Meta below
 });
 
 const { connectDatabase, disconnectDatabase } = await import('#config/database.js');
@@ -352,10 +372,225 @@ await time('Static segment: add every Serta contact (updateMany)', () =>
     .catch((error) => console.log(error.message)),
 );
 
+// ---- A campaign through the API ----
+
+const realFetch = globalThis.fetch;
+const json = (body) =>
+  new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+let sent = 0;
+globalThis.fetch = async (input, init = {}) => {
+  const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+  if (url.hostname === '127.0.0.1') return realFetch(input, init);
+  if (url.hostname !== 'graph.facebook.com') throw new Error(`Refused: ${url.hostname}`);
+  if (url.pathname.endsWith('/messages')) return json({ messages: [{ id: `wamid.perf.${(sent += 1)}` }] });
+  if (url.pathname.endsWith('/message_templates')) {
+    return json({
+      data: [
+        {
+          id: '501',
+          name: 'perf_offer',
+          language: 'en',
+          category: 'MARKETING',
+          status: 'APPROVED',
+          components: [
+            {
+              type: 'BODY',
+              text: 'Hi {{1}}, there is an offer for you this week. Reply STOP to opt out.',
+              example: { body_text: [['Asha']] },
+            },
+          ],
+        },
+      ],
+    });
+  }
+  return json({ health_status: { can_send_message: 'AVAILABLE', entities: [] }, id: NUMBER });
+};
+
+const { createApp } = await import('../src/app.js');
+const { ensureDefaultRoles } = await import('#modules/role/role.service.js');
+const { Role } = await import('#modules/role/role.model.js');
+const { syncBrandTemplates } = await import('#modules/whatsapp/template-library.js');
+const { runCampaignEngineOnce } = await import('#modules/whatsapp/campaign/campaign.engine.js');
+await ensureDefaultRoles();
+await syncBrandTemplates('springfit');
+const listener = await new Promise((resolve) => {
+  const server = createApp().listen(0, '127.0.0.1', () => resolve(server));
+});
+const base = `http://127.0.0.1:${listener.address().port}/api/v1`;
+const role = await Role.findOne({ slug: 'super-admin' });
+async function person(email) {
+  await User.create({ name: 'Perf Person', email, password: 'Perf-Only-Pass-1', role: role._id });
+  const call = async (method, path, body, token) => {
+    const res = await realFetch(`${base}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
+      body: body && JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${data.message}`);
+    return data.data;
+  };
+  const { accessToken } = await call('POST', '/auth/login', { email, password: 'Perf-Only-Pass-1' });
+  return (method, path, body) => call(method, path, body, accessToken);
+}
+const builder = await person('builder@demo.test');
+const approver = await person('approver@demo.test');
+// Everyone asked for gets the message: a static segment of that many opted-in people.
+const chosen = await models.AudienceContact.find({ brand: 'springfit', whatsappCapable: true })
+  .select('_id')
+  .limit(RECIPIENTS)
+  .lean();
+const list = await models.AudienceSegment.create({
+  brand: 'springfit',
+  name: 'Perf list',
+  nameKey: 'perf list',
+  type: 'static',
+});
+await models.AudienceContact.updateMany(
+  { _id: { $in: chosen.map((doc) => doc._id) } },
+  {
+    $set: { 'consent.status': 'opted_in', 'consent.at': new Date(), 'suppression.active': false },
+    $addToSet: { staticSegments: list._id },
+  },
+);
+
+const db = mongoose.connection.db;
+const operations = async () => {
+  const { opcounters } = await db.admin().serverStatus();
+  return ['insert', 'query', 'update', 'delete', 'getmore', 'command'].reduce(
+    (sum, key) => sum + Number(opcounters[key]),
+    0,
+  );
+};
+const cpu = () => Object.values(process.cpuUsage()).reduce((a, b) => a + b, 0) / 1e6;
+async function phase(label, count, fn) {
+  const before = { ops: await operations(), cpu: cpu(), at: performance.now() };
+  const value = await time(label, fn);
+  const seconds = (performance.now() - before.at) / 1000;
+  const ops = (await operations()) - before.ops;
+  console.log(
+    `  → ${Math.round(count / seconds)}/s, ${(ops / count).toFixed(1)} database operations each, ` +
+      `${Math.round((cpu() - before.cpu) * 1000) / count} ms of CPU each, rss ${Math.round(process.memoryUsage().rss / 1e6)} MB`,
+  );
+  return value;
+}
+
+await builder('PATCH', '/whatsapp/campaigns/settings', {
+  rates: { MARKETING: { inr: 1, note: 'made up' } },
+  messagesPerSecond: 1000,
+  batchSize: 100,
+});
+const { campaign: draft } = await builder('POST', '/whatsapp/campaigns', {
+  name: 'Perf campaign',
+  brand: 'springfit',
+  purpose: 'marketing',
+});
+const { templates } = await builder('GET', '/whatsapp/campaigns/templates?brand=springfit&purpose=marketing');
+await builder('PATCH', `/whatsapp/campaigns/${draft.id}`, {
+  templateId: templates[0].id,
+  selection: { segmentIds: [String(list._id)] },
+});
+await builder('PATCH', `/whatsapp/campaigns/${draft.id}`, {
+  mappings: [{ part: 'body', key: '1', source: 'first_name', fallback: 'there' }],
+});
+await phase(`Campaign: count ${RECIPIENTS} recipients`, RECIPIENTS, () =>
+  builder('POST', `/whatsapp/campaigns/${draft.id}/audience/preview`),
+);
+const { campaign: submitted } = await phase('Campaign: freeze the send list', RECIPIENTS, () =>
+  builder('POST', `/whatsapp/campaigns/${draft.id}/submit`),
+);
+await approver('POST', `/whatsapp/campaigns/${draft.id}/approval`, { decision: 'approve' });
+await approver('POST', `/whatsapp/campaigns/${draft.id}/launch`, {
+  confirm: true,
+  expectedRecipients: submitted.audience.recipients,
+});
+await phase('Campaign: send (fake Meta, no rate limit)', RECIPIENTS, () =>
+  runCampaignEngineOnce({ sliceMs: 600_000 }),
+);
+const post = (id, status) => {
+  const body = JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        changes: [
+          {
+            field: 'messages',
+            value: {
+              messaging_product: 'whatsapp',
+              metadata: { phone_number_id: NUMBER },
+              statuses: [
+                {
+                  id,
+                  status,
+                  timestamp: String(Math.floor(Date.now() / 1000)),
+                  ...(status !== 'read' && { pricing: { billable: true, category: 'marketing' } }),
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const signature = createHmac('sha256', APP_SECRET).update(body).digest('hex');
+  return realFetch(`${base}/webhooks/whatsapp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': `sha256=${signature}` },
+    body,
+  });
+};
+const reports = Math.min(RECIPIENTS, 3000);
+await phase(`Delivery reports: ${reports} delivered + read, one webhook each`, reports * 2, async () => {
+  let next = 0;
+  const worker = async () => {
+    for (;;) {
+      const i = (next += 1);
+      if (i > reports * 2) return;
+      const id = `wamid.perf.${i <= reports ? i : i - reports}`;
+      const res = await post(id, i <= reports ? 'delivered' : 'read');
+      if (res.status !== 200) throw new Error(`webhook: ${res.status}`);
+    }
+  };
+  await Promise.all(Array.from({ length: 10 }, worker));
+});
+const { campaign: finished } = await time('Campaign page (stats and funnel)', () =>
+  builder('GET', `/whatsapp/campaigns/${draft.id}`),
+);
+const { stats } = finished;
+console.log(
+  `  → ${finished.status}: ${stats.sent} sent, ${stats.delivered} delivered, ${stats.read} read, ${sent} calls to Meta`,
+);
+
+// ---- Storage ----
+
+await db.admin().command({ fsync: 1 });
+const kb = (bytes) => Math.round(bytes / 1024);
+const storage = [];
+for (const { name } of await db.listCollections().toArray()) {
+  const [{ storageStats }] = await db
+    .collection(name)
+    .aggregate([{ $collStats: { storageStats: {} } }])
+    .toArray();
+  if (!storageStats.count) continue;
+  storage.push({
+    collection: name,
+    documents: storageStats.count,
+    'data KB': kb(storageStats.size),
+    'on disk KB': kb(storageStats.storageSize),
+    'indexes KB': kb(storageStats.totalIndexSize),
+    'bytes each (disk + indexes)': Math.round(
+      (storageStats.storageSize + storageStats.totalIndexSize) / storageStats.count,
+    ),
+  });
+}
+console.table(storage.sort((a, b) => b['on disk KB'] - a['on disk KB']));
+
 const memory = process.memoryUsage();
 console.log(
   `\nNode heap used: ${Math.round(memory.heapUsed / 1e6)} MB (rss ${Math.round(memory.rss / 1e6)} MB)`,
 );
+listener.close();
 await disconnectDatabase();
 await mongod.stop();
 console.log(JSON.stringify({ leads: LEADS, contacts: contactCount, results }, null, 2));
+process.exit(0);

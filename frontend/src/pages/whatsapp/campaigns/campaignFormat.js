@@ -38,7 +38,6 @@ export const STOP_REASONS = {
   budget_reached: 'Budget used up',
   sending_blocked: 'WhatsApp won’t send from this number right now',
   sending_off: 'Sending is off on this server',
-  mock_sources: 'Sample (mock) data sources',
   profile_changed: 'The brand’s sending settings changed',
   not_independent: 'The brand isn’t on its own Messaging account',
   config_invalid: 'The brand’s WhatsApp settings are incomplete',
@@ -46,6 +45,8 @@ export const STOP_REASONS = {
   template_paused: 'WhatsApp paused the template',
   template_unavailable: 'The template is no longer approved',
   template_account: 'The template belongs to another account',
+  template_changed: 'The template was edited at WhatsApp',
+  media_problem: 'The header file couldn’t be used',
   too_many_failures: 'Too many failures in a row',
 }
 
@@ -93,7 +94,7 @@ export const variableId = (variable) => `${variable.part}.${variable.key}`
 export function variableLabel(variable) {
   if (variable.part === 'header') return `Header {{${variable.key}}}`
   if (variable.part === 'body') return `Body {{${variable.key}}}`
-  return `Button ${Number(variable.part.split('-')[1]) + 1} link`
+  return `Button ${Number(variable.part.split('-')[1]) + 1} ${variable.key === 'coupon' ? 'coupon code' : 'link'}`
 }
 
 /** Fills a template text with values ({ 'body.1': 'Asha' }), leaving unknown blanks visible. */

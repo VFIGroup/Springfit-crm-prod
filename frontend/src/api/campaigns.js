@@ -11,6 +11,8 @@ const keys = {
   recipients: (id, filters) => ['whatsapp-campaigns', 'recipients', id, filters],
   templates: (brand, purpose) => ['whatsapp-campaigns', 'templates', brand, purpose],
   segments: (id) => ['whatsapp-campaigns', 'segments', id],
+  imports: (id) => ['whatsapp-campaigns', 'imports', id],
+  media: (brand, kind) => ['whatsapp-campaigns', 'media', brand, kind],
   leads: (id, q) => ['whatsapp-campaigns', 'leads', id, q],
 }
 const LIVE_MS = 5_000
@@ -126,19 +128,44 @@ export function useDuplicateCampaign() {
   return useCampaignMutation((id) => api.post(`${BASE}/${id}/duplicate`).then((res) => res.data.campaign))
 }
 
-/** A CSV (or Excel, once the Audience module reads it) for the audience: raw bytes. */
-export function useImportAudience(id) {
-  return useMutation({
-    mutationFn: ({ file, consentConfirmed }) =>
-      api
-        .post(`${BASE}/${id}/audience/imports`, file, {
-          headers: {
-            'X-Filename': encodeURIComponent(file.name),
-            'X-Consent-Confirmed': consentConfirmed ? 'true' : 'false',
-          },
-        })
-        .then((res) => res.data.import),
+/** Finished imports (WhatsApp → Audience & Segments → Imports) this campaign can be sent to. */
+export function useCampaignImports(id) {
+  return useQuery({
+    queryKey: keys.imports(id),
+    queryFn: ({ signal }) => api.get(`${BASE}/${id}/audience/imports`, { signal }).then((res) => res.data.imports),
+    enabled: Boolean(id),
   })
+}
+
+/** The brand's files for a photo, video or document header. */
+export function useCampaignMedia(brand, kind) {
+  return useQuery({
+    queryKey: keys.media(brand, kind),
+    queryFn: ({ signal }) => api.get(`${BASE}/media`, { query: { brand, kind }, signal }).then((res) => res.data.items),
+    enabled: Boolean(brand && kind),
+  })
+}
+
+export function useUploadCampaignMedia(brand) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (file) =>
+      api
+        .post(`${BASE}/media`, file, { query: { brand }, headers: { 'X-Filename': encodeURIComponent(file.name ?? '') } })
+        .then((res) => res.data.item),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['whatsapp-campaigns', 'media', brand] }),
+  })
+}
+
+/** A short-lived link to show a header picture. Null while it loads, or for a file that isn't one. */
+export function useCampaignMediaLink(brand, mediaId, { enabled = true } = {}) {
+  const link = useQuery({
+    queryKey: ['whatsapp-campaigns', 'media-link', brand, mediaId],
+    queryFn: ({ signal }) => api.get(`${BASE}/media/${mediaId}/link`, { query: { brand }, signal }).then((res) => res.data),
+    enabled: enabled && Boolean(brand && mediaId),
+    staleTime: 5 * 60_000,
+  })
+  return link.data?.url ?? null
 }
 
 export function usePreviewAudience(id) {

@@ -507,7 +507,7 @@ Nothing is created, edited, submitted, moved or deleted at Meta from here.
 ## AI assistant (WhatsApp → AI assistant)
 
 An AI (Claude or OpenAI, chosen in the settings) that chats with customers on WhatsApp. It is set up
-by **developers**: permission `ai.manage`, in the sidebar's **Developer → AI assistant**.
+by **developers**: permission `ai.manage`, in the sidebar's **WhatsApp → AI assistant**.
 - **Developer** is a built-in role: everything Super Admin has, plus the developer tools
   (`DEVELOPER_PERMISSIONS`). Super Admin has everything except those, so other Super Admins don't
   see the developer pages.
@@ -827,6 +827,10 @@ now gap, one read per brand at a time, and the poll order.
 
 ## Changes
 
+- **2026-12-26**: **Templates, Audience and Campaigns on one branch**
+  (`feature/whatsapp-marketing-integration`, not merged or deployed). STOP opts out of marketing in the
+  webhook; the AI never answers it. AI assistant moved into the WhatsApp section. Roles, going live and
+  rollback: [whatsapp-marketing.md](whatsapp-marketing.md).
 - **2026-12-26**: **Template editor and analytics** (same branch, not deployed): write templates,
   submit them to Meta for review, edit, duplicate and delete them, and template analytics with
   costs and failure reasons. Details in [whatsapp-templates.md](whatsapp-templates.md).

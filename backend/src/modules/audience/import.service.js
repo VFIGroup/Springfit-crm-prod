@@ -26,6 +26,7 @@ import { logger } from '#config/logger.js';
 import { hasPermission } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
 import { phoneFields } from '#utils/contact.js';
+import { encryptField } from '#utils/field-encryption.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
 import { normalizePhone } from '#utils/phone.js';
 import {
@@ -79,6 +80,8 @@ function toImportDTO(doc) {
     totalRows: doc.totalRows,
     defaultCountry: doc.defaultCountry,
     fields: doc.fields ?? [],
+    columns: doc.columns ?? [],
+    columnsUntil: doc.columnsUntil ?? null,
     options: {
       tags: (doc.options?.tags ?? []).map(String),
       segment: idOf(doc.options?.segment),
@@ -148,6 +151,7 @@ export async function createImport(actor, body, requestInfo) {
     totalRows: body.totalRows,
     defaultCountry: body.defaultCountry ?? config.leads.defaultPhoneCountry,
     fields: body.fields ?? [],
+    columns: [...new Set(body.columns ?? [])],
     options: { tags: tagIds, segment: options.segment ?? null, consent: options.consent ?? 'none' },
     createdBy: actor.id,
   });
@@ -181,7 +185,7 @@ function cleanText(value, max, warnings, label) {
 }
 
 /** Checks one mapped row. Returns the row record to store (without match / duplicate status). */
-function checkRow(row, { defaultCountry, tagMap }) {
+function checkRow(row, { defaultCountry, tagMap, columns = [] }) {
   const problems = [];
   const warnings = [];
   const rawPhone = String(row.phone ?? '').trim();
@@ -203,6 +207,11 @@ function checkRow(row, { defaultCountry, tagMap }) {
       else warnings.push(`Unknown tag “${tagName}” (create it under Tags first)`);
     }
   }
+  const kept = {};
+  for (const column of columns) {
+    const value = cleanText(row.columns?.[column], LIMITS.importColumnValue, warnings, column);
+    if (value) kept[column] = value;
+  }
   const capable = e164 ? isMobileNumber(e164) : false;
   if (e164 && !capable) warnings.push('Not a mobile number: it can’t get WhatsApp messages');
   const fields = e164 ? phoneFields(e164) : null;
@@ -216,6 +225,7 @@ function checkRow(row, { defaultCountry, tagMap }) {
     phoneEnc: problems.length ? null : (fields?.phoneEnc ?? null),
     whatsappCapable: capable,
     data: problems.length ? null : { name, city, state, tagNames: [...new Set(tagNames)] },
+    columnsEnc: problems.length || !Object.keys(kept).length ? null : encryptField(JSON.stringify(kept)),
   };
 }
 
@@ -293,7 +303,7 @@ export async function addRows(actor, importId, rows) {
   const tagMap = await tagsByName(doc.brand);
   const checked = rows.map((row) => ({
     import: doc._id,
-    ...checkRow(row, { defaultCountry: doc.defaultCountry, tagMap }),
+    ...checkRow(row, { defaultCountry: doc.defaultCountry, tagMap, columns: doc.columns ?? [] }),
   }));
 
   // A number twice in this chunk: the later rows are duplicates.
@@ -306,6 +316,7 @@ export async function addRows(actor, importId, rows) {
         problems: [`Same number as row ${firstRowFor.get(row.phoneHash)}`],
         phoneEnc: null,
         data: null,
+        columnsEnc: null,
       });
     } else firstRowFor.set(row.phoneHash, row.rowNumber);
   }
@@ -326,6 +337,7 @@ export async function addRows(actor, importId, rows) {
         problems: [`Same number as row ${first}`],
         phoneEnc: null,
         data: null,
+        columnsEnc: null,
       });
     }
   }
@@ -369,12 +381,77 @@ export async function listImports(actor, query) {
   return { imports: docs.map(toImportDTO), pagination: paginationMeta(query, total) };
 }
 
-/** Wipes the numbers and details kept on an import's rows (after it's done or cancelled). */
-async function wipeRows(importId) {
+/**
+ * Wipes the numbers and details kept on an import's rows (after it's done or cancelled). The
+ * columns kept for campaigns stay for their 30 days unless `columns` is true.
+ */
+async function wipeRows(importId, { columns = false } = {}) {
   await AudienceImportRow.updateMany(
-    { import: importId, $or: [{ phoneEnc: { $ne: null } }, { data: { $ne: null } }] },
-    { $set: { phoneEnc: null, data: null } },
+    {
+      import: importId,
+      $or: [
+        { phoneEnc: { $ne: null } },
+        { data: { $ne: null } },
+        ...(columns ? [{ columnsEnc: { $ne: null } }] : []),
+      ],
+    },
+    { $set: { phoneEnc: null, data: null, ...(columns && { columnsEnc: null }) } },
   );
+}
+
+const ABANDONED_MS = 7 * 24 * 60 * 60 * 1000;
+const STUCK_MS = 30 * 60 * 1000;
+
+/**
+ * Housekeeping, run by the audience job: wipes kept columns whose 30 days are over, cancels files
+ * that were checked but never imported (7 days), and ends imports a server restart cut off (they
+ * can simply be run again: people already in are matched, not added twice).
+ */
+export async function cleanUpImports(now = new Date()) {
+  const S = IMPORT_STATUSES;
+  const [expired, abandoned, stuck] = await Promise.all([
+    AudienceImport.find({ columnsUntil: { $lte: now } })
+      .select('_id')
+      .limit(100)
+      .lean(),
+    AudienceImport.find({
+      status: S.CHECKING,
+      updatedAt: { $lte: new Date(now.getTime() - ABANDONED_MS) },
+    })
+      .select('_id')
+      .limit(100)
+      .lean(),
+    AudienceImport.find({ status: S.IMPORTING, updatedAt: { $lte: new Date(now.getTime() - STUCK_MS) } })
+      .select('_id')
+      .limit(100)
+      .lean(),
+  ]);
+  for (const { _id } of expired) {
+    await wipeRows(_id, { columns: true });
+    // The names stay (which columns the file had); the date going marks them wiped.
+    await AudienceImport.updateOne({ _id }, { $set: { columnsUntil: null } });
+  }
+  for (const { _id } of abandoned) {
+    await AudienceImport.updateOne(
+      { _id, status: S.CHECKING },
+      { $set: { status: S.CANCELLED, completedAt: now, error: 'Not imported within 7 days' } },
+    );
+    await wipeRows(_id, { columns: true });
+  }
+  for (const { _id } of stuck) {
+    await AudienceImport.updateOne(
+      { _id, status: S.IMPORTING },
+      {
+        $set: {
+          status: S.FAILED,
+          completedAt: now,
+          error: 'The server restarted during the import. Import the file again.',
+        },
+      },
+    );
+    await wipeRows(_id, { columns: true });
+  }
+  return { expired: expired.length, abandoned: abandoned.length, stuck: stuck.length };
 }
 
 export async function cancelImport(actor, importId, requestInfo) {
@@ -387,7 +464,7 @@ export async function cancelImport(actor, importId, requestInfo) {
   doc.status = IMPORT_STATUSES.CANCELLED;
   doc.completedAt = new Date();
   await doc.save();
-  await wipeRows(doc._id);
+  await wipeRows(doc._id, { columns: true });
   await recordAudit({
     actor,
     action: AUDIT_ACTIONS.AUDIENCE_IMPORT,
@@ -449,7 +526,7 @@ async function processImport(importId, actor, requestInfo) {
             ...(row.data?.tagNames ?? []).map((key) => idOf(tagMap.get(key))).filter(Boolean),
           ]),
         ];
-        const addToSet = { origins: 'import' };
+        const addToSet = { origins: 'import', imports: importId };
         if (tags.length) addToSet.tags = { $each: tags.map(oid) };
         if (segment) addToSet.staticSegments = segment;
         return {
@@ -518,7 +595,15 @@ async function processImport(importId, actor, requestInfo) {
     }
     await AudienceImport.updateOne(
       { _id: importId },
-      { $set: { status: IMPORT_STATUSES.COMPLETED, completedAt: new Date() } },
+      {
+        $set: {
+          status: IMPORT_STATUSES.COMPLETED,
+          completedAt: new Date(),
+          ...(doc.columns?.length && {
+            columnsUntil: new Date(Date.now() + LIMITS.importColumnDays * 24 * 60 * 60 * 1000),
+          }),
+        },
+      },
     );
     if (segment) {
       const saved = await AudienceSegment.findById(segment).lean();
@@ -535,6 +620,7 @@ async function processImport(importId, actor, requestInfo) {
         },
       },
     );
+    await wipeRows(importId, { columns: true });
     throw error;
   } finally {
     await wipeRows(importId);

@@ -137,7 +137,8 @@ export function ContactDrawer({ contactId, onClose, config, tags }) {
   const [dialog, setDialog] = useState(null)
   const labels = labelsFrom(config)
   const data = contact.data
-  const sourceLabel = (key) => config?.consentSources?.find((item) => item.key === key)?.label ?? key
+  const sourceLabel = (key) =>
+    [...(config?.consentSources ?? []), ...(config?.systemConsentSources ?? [])].find((item) => item.key === key)?.label ?? key
   const reasonLabel = (key) => config?.suppressionReasons?.find((item) => item.key === key)?.label ?? key
 
   return (

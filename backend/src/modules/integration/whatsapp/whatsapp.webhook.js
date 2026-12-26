@@ -31,9 +31,15 @@
  *     Developer allows them again.
  * The app isn't subscribed to either field today (2026-12-23); this is in case it is.
  *
+ * A message that is nothing but "STOP" (or another opt-out word) opts the customer out of marketing
+ * for that brand right here, before the queue gets to it, so a campaign that is sending now skips
+ * them. The message still goes through the queue like any other: the lead, the chat and staff
+ * replies are unaffected. This also holds for a standby copy (whether or not the copy is kept).
+ *
  * Anything not added (a username, a standby copy not kept, an unknown field, an event without
  * ids) is counted per day, number and reason (WhatsAppUnhandledEvent): never who or what.
  */
+import { optOutFromMessage } from '#modules/audience/consent.service.js';
 import { applyCampaignStatuses } from '#modules/whatsapp/campaign/campaign.tracking.js';
 import { timingSafeEqual } from 'node:crypto';
 import { config } from '#config/env.js';
@@ -77,6 +83,26 @@ const timeOf = (timestamp) => {
   const seconds = Number(timestamp);
   return Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000) : new Date();
 };
+
+/**
+ * STOP: opted out at once. A problem here never loses the message: the queue worker does the same
+ * check again when it adds the message to the chat (once per message id). Returns 1 or 0.
+ */
+async function optOutNow(phoneNumberId, message, log) {
+  const brand = brandForNumber(phoneNumberId);
+  const phone = customerPhone(message.from);
+  if (!brand || !phone) return 0;
+  try {
+    const result = await optOutFromMessage({ brand, e164: phone, message, at: timeOf(message.timestamp) });
+    return result?.changed ? 1 : 0;
+  } catch (error) {
+    log.error(
+      { err: error, phoneNumberId },
+      'WhatsApp opt-out not saved from the webhook (tried again soon)',
+    );
+    return 0;
+  }
+}
 
 /** Only what the CRM keeps of an echo (the send request another app made). */
 function echoRecord(echo) {
@@ -134,6 +160,7 @@ export async function recordWhatsAppWebhook(payload, log = logger) {
 
   let held = 0;
   let routing = 0;
+  let optedOut = 0;
   for (const entry of list(payload.entry)) {
     const accountId = /^\d{1,32}$/.test(String(entry.id ?? '')) ? String(entry.id) : null;
     for (const change of list(entry.changes)) {
@@ -152,10 +179,11 @@ export async function recordWhatsAppWebhook(payload, log = logger) {
         await recordRoutingSignal(sign.phoneNumberId, sign.source);
         const counts =
           change.field === 'standby'
-            ? await recordStandby(change.value, sign.phoneNumberId, accountId)
+            ? await recordStandby(change.value, sign.phoneNumberId, accountId, log)
             : await recordHandover(change.value, sign.phoneNumberId);
         received += counts.received ?? 0;
         queued += counts.queued ?? 0;
+        optedOut += counts.optedOut ?? 0;
         log.info(
           { field: change.field, source: sign.source, phoneNumberId: sign.phoneNumberId, ...counts },
           'WhatsApp conversation routing event',
@@ -195,6 +223,7 @@ export async function recordWhatsAppWebhook(payload, log = logger) {
       const names = new Map(
         list(value.contacts).map((contact) => [String(contact.wa_id), contact.profile?.name]),
       );
+      const ours = account !== 'mismatch' && account !== 'conflict';
       let usernames = 0;
       for (const message of list(value.messages)) {
         if (typeof message.id !== 'string' || !message.id) {
@@ -218,6 +247,7 @@ export async function recordWhatsAppWebhook(payload, log = logger) {
           ),
         });
         if (isNew) queued += 1;
+        if (ours) optedOut += await optOutNow(phoneNumberId, message, log);
       }
       await recordUnhandled(phoneNumberId, UNHANDLED_REASONS.USERNAME_ONLY, 'messages', usernames);
     }
@@ -232,7 +262,7 @@ export async function recordWhatsAppWebhook(payload, log = logger) {
   }
   if (received > 0 || statuses.length > 0 || held > 0 || routing > 0) {
     log.info(
-      { received, queued, statuses: statuses.length, applied, held, routing },
+      { received, queued, statuses: statuses.length, applied, held, routing, optedOut },
       'WhatsApp webhook received',
     );
   }
@@ -246,10 +276,19 @@ export async function recordWhatsAppWebhook(payload, log = logger) {
  * makes an existing chat read-only. Ticks go to the other app's messages only. Returns counts for
  * the log (no numbers, no text).
  */
-async function recordStandby(value, phoneNumberId, accountId) {
+async function recordStandby(value, phoneNumberId, accountId, log = logger) {
   const standby = isObject(value.standby) ? value.standby : {};
   const keep = standbyLeadsAllowed(brandForNumber(phoneNumberId));
-  const counts = { kept: keep, received: 0, queued: 0, echoes: 0, ticks: 0, notKept: 0, readOnly: 0 };
+  const counts = {
+    kept: keep,
+    received: 0,
+    queued: 0,
+    echoes: 0,
+    ticks: 0,
+    notKept: 0,
+    readOnly: 0,
+    optedOut: 0,
+  };
   const unhandled = { usernames: 0, echoesNoPhone: 0, messagesNotKept: 0, echoesNotKept: 0, malformed: 0 };
   const names = new Map(
     list(standby.contacts).map((contact) => [String(contact.wa_id), contact.profile?.name]),
@@ -260,6 +299,7 @@ async function recordStandby(value, phoneNumberId, accountId) {
       continue;
     }
     const phone = customerPhone(message.from);
+    counts.optedOut += await optOutNow(phoneNumberId, message, log);
     if (!keep) {
       // Not stored. Another app owns this chat: one the CRM has becomes read-only.
       unhandled.messagesNotKept += 1;

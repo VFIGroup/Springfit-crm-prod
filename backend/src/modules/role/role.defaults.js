@@ -65,6 +65,18 @@ export const AUDIENCE_PERMISSIONS = Object.freeze([
   P.AUDIENCE_CONTACT_REVEAL,
 ]);
 
+/**
+ * WhatsApp → Campaigns. Admin gets them on a new database only, like the audience permissions, so
+ * all three WhatsApp marketing modules follow one rule (docs/whatsapp-marketing.md → "Roles").
+ */
+export const CAMPAIGN_PERMISSIONS = Object.freeze([
+  P.CAMPAIGN_VIEW,
+  P.CAMPAIGN_CREATE,
+  P.CAMPAIGN_APPROVE,
+  P.CAMPAIGN_LAUNCH,
+  P.CAMPAIGN_CANCEL,
+]);
+
 /** CCEs work tickets and claims as well as leads. */
 const SERVICE_WORKER = Object.freeze([P.CUSTOMER_VIEW, P.SERVICE_WORK]);
 
@@ -128,6 +140,7 @@ export const DEFAULT_ROLES = Object.freeze([
       P.WHATSAPP_TEMPLATES,
       ...ACCOUNT_MANAGEMENT,
       ...AUDIENCE_PERMISSIONS,
+      ...CAMPAIGN_PERMISSIONS,
     ],
   },
   SERVICE_MANAGER_ROLE,

@@ -29,6 +29,15 @@ export const CONSENT_SOURCES = Object.freeze([
   { key: 'staff', label: 'Staff decision' },
 ]);
 export const CONSENT_SOURCE_KEYS = Object.freeze(CONSENT_SOURCES.map((source) => source.key));
+/** Set by the CRM itself, never chosen by a person (opt-out.service.js). */
+export const SYSTEM_CONSENT_SOURCES = Object.freeze([
+  { key: 'whatsapp_stop', label: 'Customer sent STOP on WhatsApp' },
+  { key: 'whatsapp_preference', label: 'Customer turned off marketing messages in WhatsApp' },
+]);
+export const ALL_CONSENT_SOURCE_KEYS = Object.freeze([
+  ...CONSENT_SOURCE_KEYS,
+  ...SYSTEM_CONSENT_SOURCES.map((source) => source.key),
+]);
 
 /** Why a number is on the do-not-contact list. */
 export const SUPPRESSION_REASONS = Object.freeze([
@@ -79,6 +88,11 @@ export const AUDIENCE_LIMITS = Object.freeze({
   // Imports: rows per request, per file.
   importChunk: 500,
   importRows: 50_000,
+  // Extra columns of a file kept (encrypted) to personalise campaigns, and for how long.
+  importColumns: 10,
+  importColumnName: 60,
+  importColumnValue: 300,
+  importColumnDays: 30,
   pageSize: 100,
   segmentsPerBrand: 500,
   tagsPerBrand: 200,
@@ -91,6 +105,8 @@ export const AUDIENCE_LIMITS = Object.freeze({
   resubscribeEvidence: 15,
   suppressionPaste: 1000,
   snapshotSegments: 20,
+  snapshotLeads: 500,
+  snapshotImports: 10,
   snapshotRecipients: 500_000,
 });
 

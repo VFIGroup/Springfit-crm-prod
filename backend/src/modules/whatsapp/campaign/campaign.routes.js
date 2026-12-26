@@ -5,15 +5,17 @@
  */
 import express, { Router } from 'express';
 import { z } from 'zod';
-import { LEAD_BRAND_KEYS, LEAD_SOURCES, LEAD_STATUSES } from '#constants/leads.js';
+import { LEAD_BRAND_KEYS } from '#constants/leads.js';
 import { PERMISSIONS as P } from '#constants/permissions.js';
 import { authenticate } from '#middlewares/authenticate.js';
 import { requireAnyPermission, requirePermission } from '#middlewares/authorize.js';
 import { validate } from '#middlewares/validate.js';
+import { audienceSelection } from '#modules/audience/audience.validation.js';
 import { sendSuccess } from '#utils/api-response.js';
 import { getRequestInfo as requestInfo } from '#utils/request.js';
 import { idParams, objectId, paginationQuery } from '#utils/validation.js';
 import { CAMPAIGN_PURPOSE_KEYS, CAMPAIGN_STATUS_KEYS, VARIABLE_SOURCES } from './campaign.model.js';
+import { MAX_MEDIA_BYTES, MEDIA_TYPES } from '../template-media.js';
 import * as service from './campaign.service.js';
 import { loadSettings, settingsDTO, updateSettings } from './campaign.settings.js';
 
@@ -31,32 +33,9 @@ const date = z
   .or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/));
 const money = z.number().min(0).max(10_000_000).nullable();
 
-const selection = z
-  .object({
-    leadFilters: z
-      .object({
-        city: text(60).optional(),
-        state: text(60).optional(),
-        status: z
-          .array(z.enum(Object.values(LEAD_STATUSES)))
-          .max(20)
-          .optional(),
-        source: z
-          .array(z.enum(Object.values(LEAD_SOURCES)))
-          .max(20)
-          .optional(),
-        assignedTo: z.array(objectId('Sales executive')).max(50).optional(),
-        from: date.optional(),
-        to: date.optional(),
-      })
-      .strict()
-      .nullable()
-      .optional(),
-    leadIds: z.array(objectId('Lead')).max(500).optional(),
-    segmentIds: z.array(text(64)).max(20).optional(),
-    importIds: z.array(z.string().uuid()).max(10).optional(),
-  })
-  .strict();
+// The same choices as the Audience module's own campaign endpoints.
+const selection = z.object(audienceSelection).strict();
+const mediaKind = z.enum(['IMAGE', 'VIDEO', 'DOCUMENT']);
 
 const schedule = z
   .object({
@@ -116,15 +95,7 @@ const schemas = {
           .max(40)
           .optional(),
         headerMedia: z
-          .object({
-            link: z
-              .string()
-              .trim()
-              .url()
-              .max(2000)
-              .regex(/^https:\/\//i, 'Use an https link'),
-            filename: text(200).nullable().optional(),
-          })
+          .object({ mediaId: objectId('File') })
           .strict()
           .nullable()
           .optional(),
@@ -137,6 +108,12 @@ const schemas = {
   },
   templates: {
     query: z.object({ brand: z.enum(LEAD_BRAND_KEYS), purpose: z.enum(CAMPAIGN_PURPOSE_KEYS).optional() }),
+  },
+  media: { query: z.object({ brand: z.enum(LEAD_BRAND_KEYS), kind: mediaKind.optional() }) },
+  mediaUpload: { query: z.object({ brand: z.enum(LEAD_BRAND_KEYS) }) },
+  mediaLink: {
+    params: z.object({ mediaId: objectId('File') }),
+    query: z.object({ brand: z.enum(LEAD_BRAND_KEYS) }),
   },
   leadSearch: { params: id, query: z.object({ q: text(100).default('') }) },
   approval: {
@@ -222,6 +199,43 @@ router.get('/templates', create, validate(schemas.templates), async (req, res) =
   sendSuccess(res, { data: { templates: await service.listCampaignTemplates(req.user, req.query) } });
 });
 
+// The brand's header files (shared with WhatsApp → Templates): list, look at, add.
+router.get('/media', create, validate(schemas.media), async (req, res) => {
+  sendSuccess(res, { data: { items: await service.listCampaignMedia(req.user, req.query) } });
+});
+// Whoever may see a campaign (an approver) sees its header picture.
+router.get('/media/:mediaId/link', view, validate(schemas.mediaLink), async (req, res) => {
+  sendSuccess(res, { data: await service.campaignMediaLink(req.user, req.params.mediaId, req.query) });
+});
+// Raw bytes with the file's own Content-Type; its name URI-encoded in X-Filename.
+router.post(
+  '/media',
+  create,
+  validate(schemas.mediaUpload),
+  express.raw({ type: MEDIA_TYPES, limit: MAX_MEDIA_BYTES }),
+  async (req, res) => {
+    let filename = '';
+    try {
+      filename = decodeURIComponent(String(req.get('x-filename') ?? '')).slice(0, 200);
+    } catch {
+      // a name we can't read: the file gets a plain one
+    }
+    const item = await service.uploadCampaignMedia(
+      req.user,
+      {
+        brand: req.query.brand,
+        buffer: req.body,
+        mimeType: String(req.get('content-type') ?? '')
+          .split(';')[0]
+          .trim(),
+        filename,
+      },
+      requestInfo(req),
+    );
+    sendSuccess(res, { statusCode: 201, message: 'File added', data: { item } });
+  },
+);
+
 // ---- Campaigns ----
 router.get('/', view, validate(schemas.list), async (req, res) => {
   sendSuccess(res, { data: await service.listCampaigns(req.user, req.query) });
@@ -246,45 +260,16 @@ router.post('/:id/duplicate', create, validate({ params: id }), async (req, res)
   sendSuccess(res, { statusCode: 201, message: 'Copied to a new draft', data: { campaign } });
 });
 
-// ---- Audience (through the Audience provider) ----
+// ---- Audience (WhatsApp → Audience & Segments) ----
 router.get('/:id/audience/segments', create, validate({ params: id }), async (req, res) => {
   sendSuccess(res, { data: { segments: await service.audienceSegments(req.user, req.params.id) } });
 });
 router.get('/:id/audience/leads', create, validate(schemas.leadSearch), async (req, res) => {
   sendSuccess(res, { data: { leads: await service.audienceLeadSearch(req.user, req.params.id, req.query) } });
 });
-// A file: raw bytes with its own Content-Type; its name URI-encoded in X-Filename. X-Consent-
-// Confirmed: "true" when the uploader confirms the consent column is true.
-router.post(
-  '/:id/audience/imports',
-  create,
-  validate({ params: id }),
-  express.raw({
-    type: [
-      'text/csv',
-      'text/plain',
-      'application/vnd.ms-excel',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'application/octet-stream',
-    ],
-    limit: 5 * 1024 * 1024,
-  }),
-  async (req, res) => {
-    let filename = 'upload.csv';
-    try {
-      filename = decodeURIComponent(String(req.get('x-filename') ?? 'upload.csv')).slice(0, 200);
-    } catch {
-      // keep the default
-    }
-    const result = await service.audienceImport(req.user, req.params.id, {
-      buffer: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0),
-      filename,
-      mimeType: String(req.get('content-type') ?? '').split(';')[0],
-      consentConfirmed: req.get('x-consent-confirmed') === 'true',
-    });
-    sendSuccess(res, { statusCode: 201, message: 'File read', data: { import: result } });
-  },
-);
+router.get('/:id/audience/imports', create, validate({ params: id }), async (req, res) => {
+  sendSuccess(res, { data: { imports: await service.audienceImports(req.user, req.params.id) } });
+});
 router.post('/:id/audience/preview', create, validate({ params: id }), async (req, res) => {
   sendSuccess(res, { data: await service.previewAudience(req.user, req.params.id) });
 });

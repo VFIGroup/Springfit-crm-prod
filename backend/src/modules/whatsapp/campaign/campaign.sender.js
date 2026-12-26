@@ -16,12 +16,13 @@
  */
 import { logger } from '#config/logger.js';
 import { MetaGraphError } from '#modules/integration/meta/meta.graph.js';
-import { decryptField } from '#utils/field-encryption.js';
+import { decryptField, encryptField } from '#utils/field-encryption.js';
 import { classifyFailure, recordSendAccepted, recordSendFailure, sendingContext } from '../send-status.js';
 import * as graph from '../whatsapp.graph.js';
+import { templateMediaFor, whatsappMediaIdFor } from '../template-media.js';
 import { chatIsReadOnly, recordCampaignMessage } from '../whatsapp.service.js';
 import { RECIPIENT_STATUSES as R } from './campaign.model.js';
-import { buildComponents, renderText } from './campaign.variables.js';
+import { componentsFor, needsHeaderMedia, renderText } from './campaign.variables.js';
 
 /** Meta echoes this back on every status webhook of the message (biz_opaque_callback_data). */
 export const callbackFor = (campaignId, recipientId) => `vfi-campaign:${campaignId}:${recipientId}`;
@@ -33,6 +34,8 @@ export function parseCallback(value) {
 // Refusals Meta documents as "try again later" (the message was not accepted).
 const TRANSIENT_CODES = new Set([2, 131016]);
 const PAIR_RATE_LIMIT = 131056;
+/** "The recipient has chosen to stop marketing messages". */
+export const MARKETING_STOPPED = 131050;
 
 function outcomeOf(error, kind) {
   if (kind === 'network') return 'unknown';
@@ -73,10 +76,43 @@ const errorRecord = (error, kind) => {
 };
 
 /**
- * @returns {Promise<{ outcome, waMessageId?, error?, stop?, retryAfterMs?, slowDown?, signal? }>}
+ * The header file as a WhatsApp media id for the campaign's number (uploaded once, then reused):
+ * { media } or, when there is no usable file, { stop }.
+ */
+export async function headerMediaFor(campaign) {
+  if (!needsHeaderMedia(campaign.template) || campaign.dryRun) return { media: null };
+  try {
+    const file = await templateMediaFor(campaign.headerMedia?.mediaId, campaign.brand);
+    const context = await sendingContext(campaign.sending.phoneNumberId, 'template');
+    const waMediaId = await whatsappMediaIdFor(file, context);
+    return {
+      media: {
+        waMediaId,
+        filename: file.filename,
+        key: file.key,
+        mimeType: file.mimeType,
+        size: file.size,
+      },
+    };
+  } catch (error) {
+    logger.warn({ err: error, campaignId: String(campaign._id) }, 'Campaign header file not ready');
+    return {
+      stop: {
+        reason: 'media_problem',
+        message: `The header file could not be given to WhatsApp (${String(error.message).slice(0, 200)}). Nothing more was sent. Check the file, then resume.`,
+      },
+    };
+  }
+}
+
+/**
+ * @param {object} campaign
+ * @param {object} recipient
+ * @param {{ phone: string, media: object|null }} to  the number (E.164) and headerMediaFor()'s file
+ * @returns {Promise<{ outcome, waMessageId?, error?, stop?, retryAfterMs?, slowDown?, marketingStopped? }>}
  *   `stop` before anything reached Meta (blocked gate) leaves the recipient untouched.
  */
-export async function sendToRecipient(campaign, recipient) {
+export async function sendToRecipient(campaign, recipient, { phone, media = null }) {
   const values = JSON.parse(decryptField(recipient.valuesEnc));
   const text = renderText(campaign.template, values);
 
@@ -111,7 +147,7 @@ export async function sendToRecipient(campaign, recipient) {
     };
   }
 
-  const components = buildComponents(campaign.template, values, campaign.headerMedia);
+  const components = componentsFor(campaign.template, values, media);
   const payload = {
     type: 'template',
     template: {
@@ -124,7 +160,7 @@ export async function sendToRecipient(campaign, recipient) {
 
   let waMessageId;
   try {
-    waMessageId = await graph.sendMessage(context, decryptField(recipient.phoneEnc), payload);
+    waMessageId = await graph.sendMessage(context, phone, payload);
   } catch (error) {
     const kind = await recordSendFailure(context, 'template', error).catch((failure) => {
       logger.error({ err: failure }, 'Could not record the campaign send failure');
@@ -138,9 +174,8 @@ export async function sendToRecipient(campaign, recipient) {
       stop: stopFor(kind, error),
       slowDown: kind === 'rate_limit',
       retryAfterMs: code === PAIR_RATE_LIMIT ? 10 * 60_000 : 30_000,
-      // Told by WhatsApp that this person doesn't take marketing messages / isn't reachable:
-      // passed on to the Audience module, which owns suppression.
-      signal: code === 131050 ? 'marketing_stopped' : code === 131026 ? 'undeliverable' : null,
+      // They turned marketing messages off in WhatsApp: an opt-out (the Audience module keeps it).
+      marketingStopped: code === MARKETING_STOPPED,
     };
   }
 
@@ -152,11 +187,18 @@ export async function sendToRecipient(campaign, recipient) {
     phoneNumberId: context.phoneNumberId,
     brand: campaign.brand,
     phoneHash: recipient.phoneHash,
-    phoneEnc: recipient.phoneEnc,
+    phoneEnc: encryptField(phone),
     leadId: recipient.lead,
     waMessageId,
     text,
-    template: { name: campaign.template.name, language: campaign.template.language },
+    template: {
+      name: campaign.template.name,
+      language: campaign.template.language,
+      metaId: campaign.template.metaId,
+      category: campaign.template.category,
+      estimate: Number.isFinite(campaign.cost?.rate) ? campaign.cost.rate : null,
+    },
+    media,
     messagingAccountId: context.messagingAccountId,
     campaignId: campaign._id,
   }).catch((failure) => logger.error({ err: failure }, 'Could not keep the campaign message on the chat'));

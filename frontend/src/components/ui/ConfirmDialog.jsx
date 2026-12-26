@@ -16,6 +16,7 @@ export function ConfirmDialog({
   onConfirm,
   title,
   confirmLabel = 'Confirm',
+  cancelLabel = 'Cancel',
   tone = 'primary',
   busy = false,
   error,
@@ -31,7 +32,7 @@ export function ConfirmDialog({
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={busy}>
-            Cancel
+            {cancelLabel}
           </Button>
           <Button variant={tone === 'danger' ? 'danger' : 'primary'} onClick={onConfirm} loading={busy}>
             {confirmLabel}

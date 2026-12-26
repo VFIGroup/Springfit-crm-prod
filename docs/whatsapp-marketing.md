@@ -1,0 +1,274 @@
+# WhatsApp marketing: how the modules work together, and going live
+
+Templates, Audience & Segments and Campaigns are three modules with their own docs. This one covers
+what spans them: the menu, who does what, opt-outs, the safeguards, the database, and the steps to
+put it live or take it back.
+
+- [whatsapp-templates.md](whatsapp-templates.md): the template library, editor, sending from a chat.
+- [whatsapp-audience.md](whatsapp-audience.md): contacts, consent, segments, tags, imports.
+- [whatsapp-campaigns.md](whatsapp-campaigns.md): campaigns, approval, the sending engine, results.
+- [whatsapp.md](whatsapp.md): chats, sending profiles and billing, AI assistant.
+
+**Status:** integrated on branch `feature/whatsapp-marketing-integration` (2026-12-26). Not merged
+into `main`, not deployed. Campaign sending is off (`WHATSAPP_CAMPAIGNS_MODE=off`).
+
+## The menu
+
+One **WhatsApp** section: Chats, Templates, Campaigns, Audience & Segments, AI assistant (which has
+the Sending tab). Each page has its own permission. People with none of the marketing pages (sales
+executives) keep the single **WhatsApp** item under Sales; nobody sees both.
+
+## How the pieces connect
+
+| Step | Owned by | Campaigns uses |
+| --- | --- | --- |
+| Template text, Meta's approval, header files | Templates | `providers/templates.js`: approved templates of the brand, read from the account the brand sends from |
+| Who a person is, consent, do-not-contact, segments, imported files | Audience | `providers/audience.js` → `campaign-audience.service.js` |
+| Which number, account and credentials | Sending profiles (`sending-profile.js`, `send-status.js`) | `sendGate()` before every batch |
+| Chats and leads | WhatsApp inbox | a campaign message is added to the person's chat; a reply works as always |
+
+Campaigns has no contact, consent or template records of its own. It keeps a copy of the approved
+template and a frozen send list per campaign. There are no stand-ins: if a module has nothing to
+offer, the campaign can't be built.
+
+## Opting out
+
+- A message that is only "STOP" (or one of the phrases in `opt-out.keywords.js`, English and Hindi)
+  opts the person out **of that brand**, in the webhook itself, before the message is queued. The
+  record keeps the words, the time and WhatsApp's message id. It also works on copies of chats that
+  ConvertWay owns (standby).
+- WhatsApp's own "stop promotions" (error 131050) is recorded as an opt-out too. An undeliverable
+  number (131026) is not.
+- Consent is read again right before **each** message, after waiting for the rate limit. So a STOP
+  counts for campaigns that are scheduled, paused, queued or sending.
+- Nothing a customer writes opts them back in. Staff can, with a source and at least 15 characters of
+  evidence, after a typed confirmation. An import never does.
+- The lead, the chat, staff replies and utility templates go on as before. Marketing templates sent
+  by hand from a chat are refused (`WHATSAPP_OPTED_OUT`).
+
+## Roles
+
+Nothing is granted automatically on the live database. Super Admin and Developer get every permission
+at the next start. On a **new** database, Admin also gets all of them, and Marketing gets
+`audience.view`.
+
+**Recommended roles** (to be made or changed by hand in Admin → Roles):
+
+| Permission | Marketing Executive | Marketing Manager | Campaign Operations | Admin | Brand Marketing (scope: team) | Sales, CCE, IVR, field |
+| --- | :-: | :-: | :-: | :-: | :-: | :-: |
+| `lead.view` | ✓ | ✓ | ✓ | ✓ | ✓ | as now |
+| `whatsapp.templates` (write and submit) | | ✓ | | ✓ | | |
+| `whatsapp.manage` (all chats, rates and limits) | | ✓ | | ✓ | | |
+| `audience.view` | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| `audience.segment.create`, `.edit` | ✓ | ✓ | | ✓ | ✓ | |
+| `audience.segment.archive` | | ✓ | | ✓ | | |
+| `audience.import`, `audience.tag.manage` | ✓ | ✓ | | ✓ | ✓ | |
+| `audience.suppression.manage` (consent, do-not-contact) | | ✓ | | ✓ | | |
+| `audience.export` | | | | ✓ | | |
+| `audience.contact.reveal` | | | | ✓ | | |
+| `campaign.view` | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| `campaign.create` | ✓ | | | | ✓ | |
+| `campaign.approve` | | ✓ | | ✓ | | |
+| `campaign.launch` | | | ✓ | | | |
+| `campaign.cancel` | | ✓ | ✓ | ✓ | | |
+
+- **Build, approve and launch sit with three different people.** The server also refuses an approval
+  by whoever built or last changed the campaign, Super Admin included (Rates and limits → "Someone
+  else approves").
+- **`whatsapp.manage` is wide:** it opens every brand's chats. Give it only to people who may read them.
+- **Brand limits come from the role's scope and the person's team:** a person with team scope in a
+  Serta team sees only Serta campaigns, segments and contacts.
+- `campaign.create` works without the Audience permissions (segments and files are only listed), but
+  importing inside the wizard needs `audience.view` and `audience.import`.
+- Whoever may record consent should not be the one who builds campaigns, so nobody can opt people in
+  just to reach them.
+
+## Safeguards
+
+| Safeguard | Where |
+| --- | --- |
+| Sending profiles, independent billing lock, denied numbers, number and account mappings | unchanged files `sending-profile.js`, `send-status.js` |
+| Independent brands only; no fallback to another account or brand | `sendGate()`; test "sends each of the five brands from its own number, account and token" |
+| Campaigns off until switched on | `WHATSAPP_CAMPAIGNS_MODE`, default `off` |
+| AI off by default, never answers a STOP | `modules/whatsapp/ai` unchanged; the inbox skips the AI for opt-out words |
+| One message per person per campaign | unique index `campaign + phoneHash`; claims with an attempt id |
+| Unconfirmed sends are never repeated | status `unknown`, settled only by Meta's report |
+| Budget holds with several workers, retries and crashes | the message's cost is reserved in the same atomic update that checks the lease and the campaign's status |
+| One rate per number, whatever the number of processes | `whatsappsendslots`, on the database's clock |
+| Costs are never presented as Meta's bill | Meta reports *billable* and a category, not an amount. The screens say "Calculated from delivery reports" |
+
+## Database
+
+### New collections and indexes
+
+19 new collections (`_id` index not listed):
+
+| Collection | Indexes |
+| --- | --- |
+| `audiencecontacts` | brand+phoneHash (unique), phoneHash, 16 more for lists, filters and scope |
+| `audienceconsentevents` | contact+at, waMessageId (unique), brand+at |
+| `audiencetags` | brand+nameKey (unique) |
+| `audiencesegments` | brand+nameKey (unique), brand+status+updatedAt, status+updatedAt |
+| `audienceimports` | brand+createdAt, createdAt |
+| `audienceimportrows` | import+rowNumber (unique), import+phoneHash (unique), import+status+rowNumber, import+contact |
+| `audiencesnapshots` | brand+createdAt, campaignRef |
+| `audiencesnapshotrecipients` | snapshot+position (unique), snapshot+contact (unique) |
+| `audiencesyncstates` | key (unique) |
+| `whatsapptemplates` | accountId+metaId (unique), brand+status+name |
+| `whatsapptemplatesyncs` | brand (unique) |
+| `whatsapptemplatemedias` | brand+removedAt+createdAt, brand+sha256 |
+| `whatsapptemplatedrafts` | brand+status+updatedAt |
+| `whatsapptemplateevents` | brand+metaId+at, draft+at, accountId+action+at |
+| `whatsapptemplatesendkeys` | key (unique) |
+| `whatsappcampaigns` | brand+createdAt, status+schedule.at, status+lock.until |
+| `whatsappcampaignrecipients` | campaign+phoneHash (unique), campaign+status+nextAttemptAt, attemptId, waMessageId |
+| `whatsappsendslots` | none |
+| `whatsappcampaignsettings` | key (unique) |
+
+New indexes on existing collections: `leads` (phoneHash; updatedAt+_id), `customers`, `orders` and
+`whatsappconversations` (updatedAt+_id), and three on `whatsappmessages` (templates and campaigns).
+All are built in the background on the first start. No existing document is changed or moved.
+
+### Storage
+
+Measured with `node scripts/whatsapp-perf.js` (100,000 leads, a campaign to 10,000), compressed data
+plus indexes, freshly written. **Plan with double**, as real data and indexes are less tidy.
+
+| What | Each | Example |
+| --- | --- | --- |
+| Audience contact | about 0.5 KB | 100,000 people: 52 MB |
+| Campaign recipient (send list, snapshot and chat message together) | about 0.75 KB | 10,000 people: 7 MB; ten such campaigns a month: 70 MB a month |
+| Templates, segments, tags, settings | a few KB each | under 2 MB |
+
+### MongoDB Atlas: is the free tier enough?
+
+**Not for campaigns.** The live cluster's size and tier were not looked at; this compares measurements
+with [Atlas's published limits](https://www.mongodb.com/pricing).
+
+- **Operations are the problem.** The free tier allows about 100 a second. Each campaign message needs
+  18, and each delivery report 8 (up to three per message). At the default 5 messages a second that is
+  about 90 for sending plus up to 120 for reports: twice the limit, while staff use the CRM too.
+- **Storage** is 512 MB, a hard stop. It would fit at first, then fill up at the rates above.
+- **No backups** on the free tier.
+
+The library, audience and drafting work on the free tier with a small audience. Before switching
+campaigns on, use a dedicated tier (M10 or larger). If a small test has to run on the free tier, set
+1 message a second or less.
+
+## Server
+
+- **Processes:** one, as now (`instances: 1`). Leases, slots and the budget are in the database, so a
+  second process would not send twice, but the CRM's rate limits and role cache are in memory: keep one.
+- **Background jobs** added to the server process (each once; none runs while another round of it is
+  running):
+
+  | Job | Every | Does |
+  | --- | --- | --- |
+  | Template sync | 15 minutes | reads each brand's templates from Meta (read only) |
+  | Audience sync | 1 minute; full rebuild once a day; segment counts every 15 minutes | contacts follow leads, customers, orders, chats |
+  | Campaign engine | 2 seconds | starts due campaigns, sends running ones. Does nothing while the mode is `off` |
+
+- **CPU:** about 2 ms per message and 0.8 ms per delivery report: a 10,000-person campaign costs about
+  45 seconds of one core in total.
+- **Memory:** the daily rebuild touches 470 MB with 100,000 leads (it needs about 230 MB; Node cleans up
+  late). `max_memory_restart` is now `800M`, or pm2 could restart the API in the middle of a campaign.
+- **Speed** at 100,000 contacts, on a laptop with a local database: full rebuild 15 s, counting a
+  10,000-person audience 0.24 s, freezing it 0.9 s, sending 396 a second with no limit set (fake
+  Meta). Expect less with the database on Atlas; the limit you set is far lower anyway.
+
+## Going live
+
+### New settings
+
+| `backend/.env` | Default | Meaning |
+| --- | --- | --- |
+| `WHATSAPP_CAMPAIGNS_MODE` | `off` | `off`, `dry_run` or `live` |
+| `WHATSAPP_TEMPLATE_RATES` | Meta's India rate card | ₹ per message, for estimates of templates sent from chats |
+
+No other setting is new. The existing profile settings (`WHATSAPP_SENDING_MODES`,
+`WHATSAPP_OUTBOUND_NUMBERS`, `WHATSAPP_MESSAGING_ACCOUNTS`, brand tokens and secrets, denied numbers)
+stay exactly as they are. `WHATSAPP_APP_IDS` must have a brand's app id before that brand can submit
+templates with a picture, video or PDF header.
+
+**nginx:** the live site file allows 1 MB per upload, which refuses most header files. Copy the two new
+`location` blocks (WhatsApp header files, audience imports) from `deploy/nginx/vfi-crm.conf` into
+`/etc/nginx/sites-available/vfi-crm` **inside the HTTPS server block**, then
+`sudo nginx -t && sudo systemctl reload nginx`. `deploy.sh` does not touch nginx.
+
+**Recommended there too:** HTTP/2 on the 443 listener. Every open CRM tab holds two live connections
+and a browser allows six per site on HTTP/1.1, so a third tab can stall.
+
+### Steps
+
+1. **Back up** the database (an encrypted `mongodump`, checked by restoring it somewhere else), and keep
+   a copy of `backend/.env`. Note the running commit: `git -C /srv/vfi-crm rev-parse --short HEAD`.
+2. Leave `WHATSAPP_CAMPAIGNS_MODE` unset (off). Deploy. There is no migration script: collections and
+   indexes are made on start.
+3. Check: `/health`; a test chat reply on one brand; an incoming message becomes a lead; WhatsApp → AI
+   assistant → Sending shows the five brands unchanged; Templates lists each brand's own templates;
+   Audience finishes its first build.
+4. Update nginx. Then make the roles above by hand.
+5. Record consent for the people who really gave it. Everyone starts as Unknown, so the first campaign
+   reaches nobody until this is done.
+6. Enter checked rates (Campaigns → Rates and limits). Keep 5 messages a second.
+7. Set `dry_run`, restart, and run one campaign through every step.
+8. After an explicit go-ahead: `live`, one brand, a handful of staff numbers, a small budget. Compare
+   Meta's report and bill with the campaign's page before anything larger.
+
+### Taking it back
+
+- **Stop sending at once:** Pause on the campaign, or `WHATSAPP_CAMPAIGNS_MODE=off` and restart (running
+  campaigns pause; chats, leads and staff replies carry on).
+- **One brand misbehaves:** `<brand>=disabled` in `WHATSAPP_SENDING_MODES`. Never `legacy`. Incoming
+  messages still arrive.
+- **Back to the old code:** `bash /srv/vfi-crm/deploy/deploy.sh <the noted commit>`. The old code ignores
+  the new collections, fields and indexes, so nothing has to be undone in the database.
+  - The billing locks (`whatsappbrandsendings`), number statuses and all profile settings are read by
+    both versions and are not changed by this release, so independent sending stays independent.
+  - **The old code doesn't know about STOP.** Opt-outs already saved stay in the database, but new ones
+    aren't recorded until the new code is back. It can't send campaigns either.
+  - Leave the new collections in place: `audienceconsentevents` is the proof of consent and opt-outs.
+- Restore the backup only if data was damaged; it would lose every lead since it was taken.
+
+## Sandbox
+
+`node backend/scripts/whatsapp-sandbox.js [leads]` starts everything on this computer: an in-memory
+database, made-up people in the roles above, the five brands with made-up ids, templates, segments, an
+import, and campaigns in every state. A fake Meta approves submitted templates after 8 seconds and
+answers with delivery reports and a few STOP replies. Requests to any other host are refused, and it
+won't start next to a `backend/.env`.
+
+```
+node backend/scripts/whatsapp-sandbox.js            # API on :5291
+cd frontend && API_PROXY_TARGET=http://localhost:5291 npx vite --port 5290 --strictPort --host 127.0.0.1
+```
+
+Open `http://127.0.0.1:5290` rather than `localhost`: cookies ignore the port, so two CRMs on
+`localhost` sign each other out. The script prints the sign-ins. `SANDBOX_ENV=test` turns the API's rate
+limits off, for scripts that open many pages.
+
+`node backend/scripts/whatsapp-perf.js [leads] [recipients]` is the benchmark behind the numbers above.
+
+## Tests
+
+`backend/tests/whatsapp-marketing.test.js` (20 tests on the real modules, Meta faked): template →
+approval → import → segments → campaign → approval by someone else → schedule → ticks → analytics; all
+five brands; STOP before, during and between sends; no re-subscribing; one rate per number; the budget
+with several workers, timeouts and a dead worker; crash recovery; costs only from Meta's reports.
+
+## Changes
+
+- **2026-12-26**: Templates, Audience and Campaigns merged on one branch.
+  - Campaigns uses the real modules; the stand-ins and `WHATSAPP_CAMPAIGNS_ALLOW_MOCK_SOURCES` are gone.
+  - STOP opts out at once; consent is read before every message.
+  - Rate limit, budget and leases moved to the database (safe with several workers).
+  - One WhatsApp section in the menu, with AI assistant in it. Admin gets the campaign permissions on a
+    new database, as it already did for templates and the audience.
+  - Costs are labelled as our calculation, not Meta's bill.
+  - Orbi's CRM help has a section each for templates, the audience and campaigns.
+  - Fixed on the way:
+    - several tabs reloading together no longer end the session, and pages no longer hang after a few
+      full page loads (see [sign-in-and-activity.md](sign-in-and-activity.md));
+    - imports of 500 rows with columns were refused by the API (10 KB limit) and header files by nginx;
+    - the campaign page didn't show its header picture;
+    - the wizard's Continue silently dropped an import that was still open.

@@ -389,9 +389,6 @@ const envSchema = z
     // off (default): campaigns can be drafted and approved, never sent. dry_run: everything runs
     // except the call to Meta (nothing is sent or charged). live: sends for real.
     WHATSAPP_CAMPAIGNS_MODE: z.enum(['off', 'dry_run', 'live']).default('off'),
-    // Tests and the local sandbox only: let live mode run on the mock template/audience sources.
-    // Refused in production.
-    WHATSAPP_CAMPAIGNS_ALLOW_MOCK_SOURCES: booleanString,
 
     // ---- AI assistant for WhatsApp (WhatsApp → AI assistant). Each provider is optional; the
     // models of a provider without a key can't be chosen. Keys never go in the database.
@@ -758,7 +755,6 @@ export const config = Object.freeze({
     templateRates: env.WHATSAPP_TEMPLATE_RATES ?? '',
     campaigns: {
       mode: env.WHATSAPP_CAMPAIGNS_MODE,
-      allowMockSources: env.NODE_ENV !== 'production' && env.WHATSAPP_CAMPAIGNS_ALLOW_MOCK_SOURCES,
     },
   },
 

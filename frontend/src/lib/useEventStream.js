@@ -91,13 +91,28 @@ export function useEventStream(path, onEvent, { enabled = true } = {}) {
       scheduleReconnect(0)
     }
 
+    // Leaving the page (another address, not a click inside the CRM): the browser may keep it frozen
+    // for Back, with this connection still open. A few of those use up the six connections a browser
+    // allows per site on HTTP/1.1, and the next page hangs. So close it, and open it again on Back.
+    function onPageHide() {
+      clearTimeout(retryTimer)
+      controller?.abort()
+    }
+    function onPageShow(event) {
+      if (event.persisted) scheduleReconnect(0)
+    }
+
     connect()
     window.addEventListener('online', onOnline)
+    window.addEventListener('pagehide', onPageHide)
+    window.addEventListener('pageshow', onPageShow)
     return () => {
       stopped = true
       clearTimeout(retryTimer)
       controller?.abort()
       window.removeEventListener('online', onOnline)
+      window.removeEventListener('pagehide', onPageHide)
+      window.removeEventListener('pageshow', onPageShow)
     }
   }, [path, enabled])
 }

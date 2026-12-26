@@ -22,11 +22,12 @@ export const audienceKeys = {
 
 const data = (res) => res.data
 
-export function useAudienceConfig(brand) {
+export function useAudienceConfig(brand, { enabled = true } = {}) {
   return useQuery({
     queryKey: audienceKeys.config(brand),
     queryFn: ({ signal }) => api.get(`${BASE}/config`, { query: { brand }, signal }).then(data),
     staleTime: 5 * 60_000,
+    enabled,
   })
 }
 

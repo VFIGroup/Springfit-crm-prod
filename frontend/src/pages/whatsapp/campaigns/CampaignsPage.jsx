@@ -54,10 +54,12 @@ function whenOf(campaign) {
 function costOf(campaign) {
   const cost = campaign.cost
   if (!cost) return { main: '–' }
-  // Recorded once Meta has billed something; before that (scheduled, just started) the estimate.
+  // Our own sums either way, never what Meta billed (it reports no amounts): from its delivery
+  // reports once there are some, before that the estimate.
   if (cost.recorded !== null && cost.recorded !== undefined && (cost.recorded > 0 || campaign.status === 'completed')) {
-    return { main: formatInr(cost.recorded), sub: 'recorded' }
+    return { main: formatInr(cost.recorded), sub: 'from delivery reports' }
   }
+  if (!campaign.audience?.summary && !campaign.stats.recipients) return { main: '–', sub: 'not counted yet' }
   if (cost.estimate !== null && cost.estimate !== undefined) return { main: formatInr(cost.estimate), sub: 'estimated' }
   return { main: 'Not estimated', sub: 'no rate set', muted: true }
 }
@@ -137,10 +139,10 @@ export function CampaignsPage() {
           title="Recipients × the rate set for the template’s category. Meta’s invoice is the final word."
         />
         <KpiTile
-          label="Recorded cost"
+          label="Calculated cost"
           value={totals && formatInr(totals.cost.recorded)}
-          sub="Meta’s billable flag × rate"
-          title="Messages Meta marked billable in delivery updates, at the rate frozen at launch."
+          sub="Billable messages × rate"
+          title="Messages Meta reported as billable × your rate at launch. A calculation, not Meta’s bill: Meta sends no amounts."
         />
       </section>
 
@@ -209,7 +211,7 @@ export function CampaignsPage() {
                         <Link to={`/whatsapp/campaigns/${campaign.id}`} className={cn('flex flex-col gap-1.5 rounded-xl px-3 py-3 hover:bg-page', focusRing)}>
                           <span className="flex items-start justify-between gap-3">
                             <span className="min-w-0 font-semibold text-ink">{campaign.name}</span>
-                            <CampaignStatusPill status={campaign.status} />
+                            <CampaignStatusPill status={campaign.status} approval={campaign.approval} />
                           </span>
                           <span className="text-[0.8125rem] text-muted">
                             {campaign.brandLabel} · {PURPOSE_LABELS[campaign.purpose]} · {when.label} {formatShortDate(when.at)}
@@ -261,7 +263,7 @@ export function CampaignsPage() {
                               </span>
                             </Link>
                           </td>
-                          <td className={cell}><CampaignStatusPill status={campaign.status} /></td>
+                          <td className={cell}><CampaignStatusPill status={campaign.status} approval={campaign.approval} /></td>
                           <td className={cn(cell, 'text-right tabular-nums')}>{formatCount(campaign.stats.recipients || campaign.audience.summary?.eligible)}</td>
                           {campaign.launched?.at ? (
                             <>

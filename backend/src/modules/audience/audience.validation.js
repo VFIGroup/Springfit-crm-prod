@@ -3,7 +3,7 @@
  * with a bounded size); segment.compiler.js checks every field, operator and value.
  */
 import { z } from 'zod';
-import { LEAD_BRAND_KEYS } from '#constants/leads.js';
+import { LEAD_BRAND_KEYS, LEAD_SOURCES, LEAD_STATUSES } from '#constants/leads.js';
 import { objectId, paginationQuery } from '#utils/validation.js';
 import {
   AUDIENCE_LIMITS as LIMITS,
@@ -33,6 +33,40 @@ const conditions = z
   .refine((value) => JSON.stringify(value).length <= 20_000, 'These conditions are too large');
 
 const params = z.object({ id: id('Id') });
+
+const day = z
+  .string()
+  .datetime({ offset: true })
+  .or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/));
+/** Who a campaign goes to: any mix of sources, minus excluded segments (also used by Campaigns). */
+export const audienceSelection = {
+  segmentIds: z.array(id('Segment')).max(LIMITS.snapshotSegments).default([]),
+  excludeSegmentIds: z.array(id('Segment')).max(LIMITS.snapshotSegments).default([]),
+  leadFilters: z
+    .object({
+      city: text(80).optional(),
+      state: text(80).optional(),
+      status: z
+        .array(z.enum(Object.values(LEAD_STATUSES)))
+        .max(20)
+        .optional(),
+      source: z
+        .array(z.enum(Object.values(LEAD_SOURCES)))
+        .max(20)
+        .optional(),
+      assignedTo: z.array(id('Sales executive')).max(50).optional(),
+      from: day.optional(),
+      to: day.optional(),
+    })
+    .strict()
+    .nullable()
+    .optional(),
+  leadIds: z.array(id('Lead')).max(LIMITS.snapshotLeads).default([]),
+  importIds: z.array(id('Import')).max(LIMITS.snapshotImports).default([]),
+};
+const someone = (body) =>
+  Boolean(body.segmentIds.length || body.leadFilters || body.leadIds.length || body.importIds.length);
+const SOMEONE = { message: 'Pick at least one segment, lead filter, lead or import', path: ['segmentIds'] };
 const pageQuery = {
   page: paginationQuery.page,
   limit: z.coerce.number().int().min(1).max(LIMITS.pageSize).default(25),
@@ -234,6 +268,11 @@ export const schemas = {
           .array(z.enum(IMPORT_FIELDS.map((field) => field.key)))
           .max(IMPORT_FIELDS.length)
           .default([]),
+        // Other columns to keep (encrypted, 30 days) for personalising campaigns.
+        columns: z
+          .array(name('The column name', LIMITS.importColumnName))
+          .max(LIMITS.importColumns)
+          .default([]),
         options: z
           .object({
             tags: z.array(id('Tag')).max(10).default([]),
@@ -259,6 +298,7 @@ export const schemas = {
                 city: z.string().max(500).optional(),
                 state: z.string().max(500).optional(),
                 tags: z.string().max(500).optional(),
+                columns: z.record(z.string().max(100), z.string().max(2000)).optional(),
               })
               .strict(),
           )
@@ -273,31 +313,31 @@ export const schemas = {
     body: z
       .object({
         brand,
-        segmentIds: ids('Segment', LIMITS.snapshotSegments),
-        excludeSegmentIds: z.array(id('Segment')).max(LIMITS.snapshotSegments).default([]),
+        ...audienceSelection,
       })
-      .strict(),
+      .strict()
+      .refine(someone, SOMEONE),
   },
   campaignResolve: {
     body: z
       .object({
         brand,
-        segmentIds: ids('Segment', LIMITS.snapshotSegments),
-        excludeSegmentIds: z.array(id('Segment')).max(LIMITS.snapshotSegments).default([]),
+        ...audienceSelection,
         after: id('Cursor').optional(),
         limit: z.number().int().min(1).max(1000).default(500),
       })
-      .strict(),
+      .strict()
+      .refine(someone, SOMEONE),
   },
   createSnapshot: {
     body: z
       .object({
         brand,
-        segmentIds: ids('Segment', LIMITS.snapshotSegments),
-        excludeSegmentIds: z.array(id('Segment')).max(LIMITS.snapshotSegments).default([]),
+        ...audienceSelection,
         campaignRef: text(100).optional(),
       })
-      .strict(),
+      .strict()
+      .refine(someone, SOMEONE),
   },
   snapshot: { params },
   snapshotPage: {

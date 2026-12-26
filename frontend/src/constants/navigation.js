@@ -43,11 +43,15 @@ import {
  * `hidden`: not in the menu for now (the page still opens from links, e.g. the dashboard).
  * `feature`: only once that feature is set up on the server (e.g. 'whatsapp': a number is connected).
  * `notFor`: hidden for people with ANY of these permissions (they get the item somewhere else).
+ * `needs`: also needs this one permission, whichever of `permissions` they have.
  * `count` names a number from useNavCounts() (api/leads.js); numbers that don't exist yet aren't shown:
  *   'pill'  -> shown as a highlighted "24 new" badge (`suffix` and `tone` change the word and colour)
  *   'plain' -> shown as a quiet number
  *   'status' -> a short word (e.g. "Off", "Live") in a matching colour
  */
+// Anyone with a page in the WhatsApp section gets their chats there too, so there is one WhatsApp entry.
+const WHATSAPP_SECTION = ['whatsapp.manage', 'whatsapp.templates', 'campaign.view', 'audience.view', 'ai.manage']
+
 // Messages and Notifications are in the top bar (components/AppHeader.jsx), not in this menu.
 export const NAV_SECTIONS = [
   {
@@ -74,13 +78,13 @@ export const NAV_SECTIONS = [
         permissions: ['ivr.desk.manage', 'ivr.desk.work'],
         count: { key: 'ivrCallBacks', style: 'pill', suffix: 'missed', tone: 'rose' },
       },
-      // Sales people: one item for their chats. People who run WhatsApp get the WhatsApp section below.
+      // Sales people: one item for their chats. People with campaigns, templates or audiences get the WhatsApp section below.
       {
         label: 'WhatsApp',
         path: '/whatsapp',
         icon: ChatIcon,
         permissions: ['lead.view'],
-        notFor: ['whatsapp.manage'],
+        notFor: WHATSAPP_SECTION,
         feature: 'whatsapp',
         count: { key: 'whatsappUnread', style: 'pill', suffix: 'unread', tone: 'mint' },
       },
@@ -101,12 +105,11 @@ export const NAV_SECTIONS = [
         hidden: true,
       },
       { label: 'Stores', path: '/stores', icon: StoreIcon, permissions: ['lead.view'], hidden: true },
-      { label: 'Campaigns', path: '/campaigns', icon: MegaphoneIcon, permissions: ['report.view'], hidden: true },
       { label: 'Reports', path: '/reports', icon: ChartIcon, permissions: ['report.view'], hidden: true },
     ],
   },
   {
-    // Running WhatsApp. New pages (automated messages, broadcasts, templates) go here.
+    // Everything about running WhatsApp (docs/whatsapp.md): each page has its own permission.
     id: 'whatsapp',
     title: 'WhatsApp',
     items: [
@@ -114,7 +117,8 @@ export const NAV_SECTIONS = [
         label: 'Chats',
         path: '/whatsapp',
         icon: ChatIcon,
-        permissions: ['whatsapp.manage'],
+        permissions: WHATSAPP_SECTION,
+        needs: 'lead.view',
         feature: 'whatsapp',
         end: true,
         count: { key: 'whatsappUnread', style: 'pill', suffix: 'unread', tone: 'mint' },
@@ -135,6 +139,8 @@ export const NAV_SECTIONS = [
       },
       // Contacts, segments, tags and consent for campaigns. Shown without a connected number too.
       { label: 'Audience & Segments', path: '/whatsapp/audience', icon: UsersIcon, permissions: ['audience.view'] },
+      // The AI per brand, its costs, and how each brand sends (Developers).
+      { label: 'AI assistant', path: '/whatsapp/ai', icon: SparkleIcon, permissions: ['ai.manage'] },
     ],
   },
   {
@@ -197,7 +203,6 @@ export const NAV_SECTIONS = [
     id: 'developer',
     title: 'Developer',
     items: [
-      { label: 'AI assistant', path: '/whatsapp/ai', icon: SparkleIcon, permissions: ['ai.manage'] },
       { label: 'Fresh start', path: '/developer/fresh-start', icon: RefreshIcon, permissions: ['lead.fresh_start'] },
       { label: 'Emails', path: '/developer/emails', icon: MailIcon, permissions: ['welcome.send'] },
       {

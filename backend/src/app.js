@@ -28,6 +28,8 @@ const LARGER_JSON_BODIES = [
   // A chat message can be 3,000 characters, up to 4 bytes each.
   { prefix: `${API_PREFIX}/chat`, limit: '32kb' },
   { prefix: `${API_PREFIX}/visits/my-day/pings`, limit: '64kb' },
+  // Audience imports: 500 rows a request, each with up to 10 kept columns.
+  { prefix: `${API_PREFIX}/whatsapp/audience/imports`, limit: '3mb' },
   // Customer and product spreadsheets arrive in chunks (IMPORT_CHUNK_ROWS rows of customers).
   { prefix: `${API_PREFIX}/customers/import`, limit: '1mb' },
   { prefix: `${API_PREFIX}/products/import`, limit: '1mb' },

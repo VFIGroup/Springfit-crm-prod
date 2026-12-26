@@ -16,6 +16,7 @@
  *   same key never sends twice.
  */
 import { LEAD_BRANDS } from '#constants/leads.js';
+import { marketingBlock } from '#modules/audience/consent.service.js';
 import { findLeadInScope } from '#modules/lead/lead.access.js';
 import { ApiError } from '#utils/api-error.js';
 import { sendingBlock, sendingContext } from './send-status.js';
@@ -30,7 +31,7 @@ import {
 import { resolveSlots, sourceValues } from './template-fields.js';
 import { refreshBrandTemplates } from './template-library.js';
 import { templateMediaFor, whatsappMediaIdFor } from './template-media.js';
-import { estimateTemplateCost } from './template-pricing.js';
+import { estimateTemplateCost, loadTemplateRates } from './template-pricing.js';
 import { WhatsAppTemplate, WhatsAppTemplateSendKey, WhatsAppTemplateSync } from './template.model.js';
 import {
   deliverMessage,
@@ -149,6 +150,11 @@ async function prepareFor(target, actor, { template, values = {}, mediaId = null
   const filled = Object.fromEntries(slots.map((slot) => [slot.slot, slot.value]));
   problems.push(...checkValues(analysis, filled, media && { mimeType: media.mimeType, size: media.size }));
 
+  // Marketing never goes to someone who opted out or is on the do-not-contact list.
+  if (row.category === 'MARKETING') {
+    const optedOut = await marketingBlock({ brand: lead.brand, phoneHash: lead.phoneHash });
+    if (optedOut) problems.push({ slot: null, code: 'opted_out', message: optedOut.message });
+  }
   const block = await sendingBlock(target.phoneNumberId, 'template');
   if (block) problems.push({ slot: null, code: 'blocked', message: block.message });
   const windowOpen = isWindowOpen(target.conversation);
@@ -180,7 +186,7 @@ async function prepareFor(target, actor, { template, values = {}, mediaId = null
       problems,
       canSend: problems.length === 0,
       windowOpen,
-      estimate: estimateTemplateCost(row.category, { windowOpen }),
+      estimate: estimateTemplateCost(row.category, { windowOpen, rates: await loadTemplateRates() }),
     },
   };
 }
@@ -228,6 +234,8 @@ async function sendFor(target, actor, input = {}) {
   try {
     prepared = await prepareFor(target, actor, input);
     if (!prepared.public.canSend) {
+      const optedOut = prepared.public.problems.find((problem) => problem.code === 'opted_out');
+      if (optedOut) throw ApiError.conflict(optedOut.message, { code: 'WHATSAPP_OPTED_OUT' });
       const blocked = prepared.public.problems.find((problem) => problem.code === 'blocked');
       throw blocked
         ? ApiError.conflict(blocked.message, { code: 'WHATSAPP_SEND_BLOCKED' })

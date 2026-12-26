@@ -3,30 +3,45 @@
  * campaign goes to, without sending anything itself. Contract: docs/whatsapp-audience.md
  * ("Campaigns integration").
  *
- *   previewAudience     counts for a choice of segments: matched, duplicates across segments,
- *                       excluded (by segment, opted out, no consent, do-not-contact, not WhatsApp)
+ * A choice of people (`selection`) is a union of any of:
+ *   segmentIds        active segments of the brand
+ *   leadFilters       { city, state, status[], source[], assignedTo[], from, to } on the latest lead
+ *   leadIds           picked leads (only those the person may see)
+ *   importIds         finished CSV / Excel imports of the brand
+ * minus everyone in excludeSegmentIds. Each person counts once.
+ *
+ *   previewAudience     counts: matched, duplicates across the sources, excluded (by segment, opted
+ *                       out, no consent, do-not-contact, not WhatsApp, not visible)
  *   resolveRecipients   the eligible contacts, page by page (ids and masked numbers only)
  *   createSnapshot      fixes the audience: brings the audience up to date with the CRM, works out
  *                       every dynamic segment again, de-duplicates, and stores the recipients
- *                       (immutable). Requires whatsapp.manage.
+ *                       (immutable). Requires campaign.create.
  *   recheckSnapshot     the recipients' eligibility now (consent and do-not-contact may change after
  *                       the snapshot), for the campaign screen
+ *   openAudience, eligiblePeople, snapshotPeople
+ *                       server-side only: the people with their personalisation details, in batches
  *   sendableRecipients  server-side only: an async generator for the sender, re-checking consent and
  *                       do-not-contact per batch, yielding the phone number to send to
  *   checkSendable       server-side only: the last check right before one message goes out
  *
  * Phone numbers never leave the server through these: APIs carry contact, lead and customer ids
- * and masked numbers. Everything is limited to the caller's scope and to one brand.
+ * and masked numbers. Everything is limited to the caller's scope and to one brand; a snapshot is
+ * readable by whoever made it and by people who see the whole audience.
  */
 import mongoose from 'mongoose';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { recordAudit } from '#modules/audit/audit.service.js';
 import { Customer } from '#modules/customer/customer.model.js';
+import { leadScopeFilter } from '#modules/lead/lead.access.js';
 import { Lead } from '#modules/lead/lead.model.js';
+import { User } from '#modules/user/user.model.js';
 import { WhatsAppConversation } from '#modules/whatsapp/whatsapp.model.js';
 import { ApiError } from '#utils/api-error.js';
+import { endOfIstDay, isDay, startOfIstDay } from '#utils/days.js';
 import { decryptField } from '#utils/field-encryption.js';
-import { andFilters, audienceScopeFilter } from './audience.access.js';
+import { SCOPES } from '#constants/scopes.js';
+import { effectiveScope } from '#utils/access-control.js';
+import { andFilters, audienceScopeFilter, seesWholeAudience } from './audience.access.js';
 import {
   AUDIENCE_LIMITS as LIMITS,
   CONSENT_STATUSES,
@@ -35,9 +50,12 @@ import {
 } from './audience.constants.js';
 import {
   AudienceContact,
+  AudienceImport,
+  AudienceImportRow,
   AudienceSegment,
   AudienceSnapshot,
   AudienceSnapshotRecipient,
+  IMPORT_STATUSES,
 } from './audience.model.js';
 import {
   eligibleFilter,
@@ -47,7 +65,7 @@ import {
   slowQuery,
   timedCount,
 } from './audience.query.js';
-import { catchUp } from './audience.sync.js';
+import { catchUp, syncPhones, textKey } from './audience.sync.js';
 import { recountSegment } from './segment.service.js';
 
 const idOf = (value) => (value ? String(value._id ?? value) : null);
@@ -74,26 +92,118 @@ async function loadSegments(brand, ids, label) {
   return unique.map((id) => segments.find((segment) => String(segment._id) === id));
 }
 
-/** The filters for a choice of segments, fixed at one moment. */
-async function audienceFilters(actor, { brand, segmentIds, excludeSegmentIds = [] }) {
-  if (!segmentIds?.length) throw ApiError.badRequest('Pick at least one segment', { code: 'NO_SEGMENTS' });
-  const include = await loadSegments(brand, segmentIds, 'chosen');
+/** Other people's files only for all-scope roles (who is reached is limited to what they see anyway). */
+const ownImports = (actor) => (effectiveScope(actor) === SCOPES.ALL ? {} : { createdBy: actor.id });
+
+async function loadImports(actor, brand, ids) {
+  const unique = [...new Set(ids.map(String))];
+  if (unique.length > LIMITS.snapshotImports) {
+    throw ApiError.badRequest(`Use at most ${LIMITS.snapshotImports} imports`, { code: 'TOO_MANY_IMPORTS' });
+  }
+  const imports = await AudienceImport.find({ _id: { $in: unique }, brand, ...ownImports(actor) }).lean();
+  if (imports.length !== unique.length) throw ApiError.notFound('A chosen import was not found');
+  for (const item of imports) {
+    if (item.status !== IMPORT_STATUSES.COMPLETED) {
+      throw ApiError.badRequest(`“${item.fileName}” hasn’t finished importing`, { code: 'IMPORT_NOT_READY' });
+    }
+    if (item.options?.consent === 'opt_out') {
+      throw ApiError.badRequest(`“${item.fileName}” is a do-not-contact list`, { code: 'IMPORT_OPT_OUT' });
+    }
+  }
+  return unique.map((id) => imports.find((item) => String(item._id) === id));
+}
+
+const dayStart = (value) => (isDay(value) ? startOfIstDay(value) : new Date(value));
+const dayEnd = (value) => (isDay(value) ? endOfIstDay(value) : new Date(value));
+
+/** People whose latest lead matches (city and state compare without case or extra spaces). */
+function leadFilter(filters) {
+  const query = { lead: { $ne: null } };
+  if (filters.city?.trim()) query.cityKey = textKey(filters.city);
+  if (filters.state?.trim()) query.stateKey = textKey(filters.state);
+  if (filters.status?.length) query.leadStatus = { $in: filters.status };
+  if (filters.source?.length) query.leadSource = { $in: filters.source };
+  if (filters.assignedTo?.length) query.assignedTo = { $in: filters.assignedTo.map(oid) };
+  if (filters.from || filters.to) {
+    query.leadCreatedAt = {
+      ...(filters.from && { $gte: dayStart(filters.from) }),
+      ...(filters.to && { $lte: dayEnd(filters.to) }),
+    };
+  }
+  return query;
+}
+
+/** Picked leads -> the people they are, as this person may see them. */
+async function pickedLeads(actor, brand, ids) {
+  const unique = [...new Set(ids.map(String))];
+  if (unique.length > LIMITS.snapshotLeads) {
+    throw ApiError.badRequest(`Pick at most ${LIMITS.snapshotLeads} leads`, { code: 'TOO_MANY_LEADS' });
+  }
+  const leads = await Lead.find(andFilters({ _id: { $in: unique.map(oid) }, brand }, leadScopeFilter(actor)))
+    .select('phoneHash')
+    .lean();
+  const hashes = [...new Set(leads.map((lead) => lead.phoneHash))];
+  // A lead added a moment ago may not be in the audience yet.
+  if (hashes.length) await syncPhones(hashes);
+  const filter = { phoneHash: { $in: hashes } };
+  const people = hashes.length
+    ? await AudienceContact.countDocuments(andFilters({ brand }, filter, audienceScopeFilter(actor)))
+    : 0;
+  return {
+    filter,
+    picked: unique.length,
+    duplicates: leads.length - hashes.length,
+    notVisible: unique.length - leads.length + (hashes.length - people),
+  };
+}
+
+/** The filters for a choice of people, fixed at one moment. */
+export async function openAudience(actor, body) {
+  const { brand, segmentIds = [], excludeSegmentIds = [], leadIds = [], importIds = [] } = body;
+  const leadFilters = body.leadFilters ?? null;
+  if (!segmentIds.length && !leadFilters && !leadIds.length && !importIds.length) {
+    throw ApiError.badRequest('Choose who to include first', { code: 'NO_SEGMENTS' });
+  }
+  const include = segmentIds.length ? await loadSegments(brand, segmentIds, 'chosen') : [];
   const exclude = excludeSegmentIds.length ? await loadSegments(brand, excludeSegmentIds, 'excluded') : [];
+  const imports = importIds.length ? await loadImports(actor, brand, importIds) : [];
+  const picked = leadIds.length ? await pickedLeads(actor, brand, leadIds) : null;
   const now = new Date();
   const scope = audienceScopeFilter(actor);
-  const each = include.map((segment) => andFilters(segmentMatchFilter(segment, { now }), scope));
-  const union = andFilters({ brand }, scope, {
-    $or: include.map((segment) => segmentMatchFilter(segment, { now })),
-  });
+  const segmentFilters = include.map((segment) => segmentMatchFilter(segment, { now }));
+  const sources = [
+    ...segmentFilters,
+    ...(leadFilters ? [leadFilter(leadFilters)] : []),
+    ...(picked ? [picked.filter] : []),
+    ...imports.map((item) => ({ imports: item._id })),
+  ];
+  const each = sources.map((source) => andFilters({ brand }, source, scope));
+  const union = andFilters({ brand }, scope, { $or: sources });
   const excluded = exclude.length
     ? { $or: exclude.map((segment) => segmentMatchFilter(segment, { now })) }
     : null;
   const candidates = excluded ? andFilters(union, { $nor: [excluded] }) : union;
-  return { include, exclude, each, union, excluded, candidates };
+  return {
+    brand,
+    include,
+    exclude,
+    imports,
+    leadFilters,
+    picked,
+    each,
+    union,
+    excluded,
+    candidates,
+    columns: [...new Set(imports.flatMap((item) => liveColumns(item)))],
+  };
 }
 
-/** Who a choice of segments reaches, and who is left out (and why). */
-async function breakdown(filters) {
+/** The kept extra columns of an import (none once their 30 days are over). */
+const liveColumns = (item) =>
+  item.columnsUntil && new Date(item.columnsUntil) > new Date() ? (item.columns ?? []) : [];
+
+/** Who a choice of people reaches, and who is left out (and why). */
+export async function breakdown(filters) {
   const { each, union, excluded, candidates } = filters;
   const [matched, perSegment, excludedBySegment, reasons] = await Promise.all([
     timedCount(union),
@@ -126,7 +236,9 @@ async function breakdown(filters) {
   const by = Object.fromEntries(reasons.map((row) => [row._id, row.count]));
   return {
     matched,
-    duplicates: perSegment.reduce((sum, count) => sum + count, 0) - matched,
+    duplicates:
+      perSegment.reduce((sum, count) => sum + count, 0) - matched + (filters.picked?.duplicates ?? 0),
+    notVisible: filters.picked?.notVisible ?? 0,
     perSegment: filters.include.map((segment, index) => ({
       id: idOf(segment),
       name: segment.name,
@@ -162,13 +274,36 @@ export async function listCampaignSegments(actor, { brand }) {
 }
 
 export async function previewAudience(actor, body) {
-  const filters = await audienceFilters(actor, body);
-  return { brand: body.brand, counts: await breakdown(filters) };
+  const filters = await openAudience(actor, body);
+  return { brand: body.brand, counts: await breakdown(filters), columns: filters.columns };
 }
 
-/** Eligible contacts for a choice of segments, ordered by id: { recipients, nextCursor }. */
+/** Finished imports of a brand a campaign can be sent to (never a do-not-contact list). */
+export async function listCampaignImports(actor, { brand, limit = 30 }) {
+  const imports = await AudienceImport.find({
+    brand,
+    status: IMPORT_STATUSES.COMPLETED,
+    'options.consent': { $ne: 'opt_out' },
+    ...ownImports(actor),
+  })
+    .sort({ createdAt: -1 })
+    .limit(limit)
+    .lean();
+  return {
+    imports: imports.map((item) => ({
+      id: idOf(item),
+      fileName: item.fileName,
+      contacts: item.counts?.imported ?? 0,
+      columns: liveColumns(item),
+      columnsUntil: liveColumns(item).length ? item.columnsUntil : null,
+      importedAt: item.completedAt ?? item.createdAt,
+    })),
+  };
+}
+
+/** Eligible contacts for a choice of people, ordered by id: { recipients, nextCursor }. */
 export async function resolveRecipients(actor, body) {
-  const filters = await audienceFilters(actor, body);
+  const filters = await openAudience(actor, body);
   const page = andFilters(
     filters.candidates,
     eligibleFilter(),
@@ -200,6 +335,7 @@ function snapshotDTO(snapshot) {
     campaignRef: snapshot.campaignRef ?? null,
     segments: (snapshot.segments ?? []).map(String),
     excludeSegments: (snapshot.excludeSegments ?? []).map(String),
+    imports: (snapshot.imports ?? []).map(String),
     definition: snapshot.definition,
     counts: snapshot.counts,
     createdBy: idOf(snapshot.createdBy),
@@ -213,9 +349,11 @@ function snapshotDTO(snapshot) {
  */
 export async function createSnapshot(actor, body, requestInfo) {
   await catchUp();
-  const filters = await audienceFilters(actor, body);
+  const filters = await openAudience(actor, body);
   const counts = await breakdown(filters);
-  if (counts.recipients > LIMITS.snapshotRecipients) {
+  // A campaign's own size limit leaves the rest out (counted); ours refuses.
+  const max = body.maxRecipients ?? null;
+  if (Math.min(counts.recipients, max ?? Infinity) > LIMITS.snapshotRecipients) {
     throw ApiError.badRequest(
       `That is ${counts.recipients} recipients; a campaign can reach at most ${LIMITS.snapshotRecipients}`,
       { code: 'AUDIENCE_TOO_LARGE' },
@@ -242,6 +380,7 @@ export async function createSnapshot(actor, body, requestInfo) {
     const cursor = AudienceContact.find(andFilters(filters.candidates, eligibleFilter()))
       .sort({ _id: 1 })
       .select('lead customer phoneHash phoneMasked')
+      .limit(max ?? 0)
       .lean()
       .cursor({ batchSize: 1000 });
     for await (const contact of cursor) {
@@ -263,13 +402,21 @@ export async function createSnapshot(actor, body, requestInfo) {
       brand: body.brand,
       segments: filters.include.map((segment) => segment._id),
       excludeSegments: filters.exclude.map((segment) => segment._id),
+      imports: filters.imports.map((item) => item._id),
       definition: {
         include: filters.include.map(describe),
         exclude: filters.exclude.map(describe),
+        leadFilters: filters.leadFilters,
+        pickedLeads: filters.picked?.picked ?? 0,
+        imports: filters.imports.map((item) => ({ id: idOf(item), fileName: item.fileName })),
         scope: actor.scope,
       },
       campaignRef: body.campaignRef ?? null,
-      counts: { ...counts, recipients: position },
+      counts: {
+        ...counts,
+        overLimit: Math.max(0, counts.recipients - position),
+        recipients: position,
+      },
       createdBy: actor.id,
       createdAt: new Date(),
     });
@@ -287,6 +434,7 @@ export async function createSnapshot(actor, body, requestInfo) {
       brand: body.brand,
       segments: filters.include.map((segment) => segment.name),
       excluded: filters.exclude.map((segment) => segment.name),
+      imports: filters.imports.map((item) => item.fileName),
       recipients: position,
       campaignRef: body.campaignRef ?? null,
     },
@@ -301,14 +449,31 @@ async function findSnapshot(id) {
   return snapshot;
 }
 
-export async function getSnapshot(actor, id, { counts } = {}) {
+/** A snapshot for a person: their own, or any when they see the whole audience. Else 404. */
+async function snapshotFor(actor, id) {
   const snapshot = await findSnapshot(id);
+  if (String(snapshot.createdBy) !== String(actor.id) && !seesWholeAudience(actor)) {
+    throw ApiError.notFound('Campaign audience not found');
+  }
+  return snapshot;
+}
+
+/**
+ * A draft campaign was submitted again or thrown away: the list of people it had fixed is not
+ * needed any more (what was chosen and the counts stay). Never for a launched campaign.
+ */
+export async function forgetSnapshotRecipients(id) {
+  if (id) await AudienceSnapshotRecipient.deleteMany({ snapshot: id });
+}
+
+export async function getSnapshot(actor, id, { counts } = {}) {
+  const snapshot = await snapshotFor(actor, id);
   return { snapshot: { ...snapshotDTO(snapshot), perSegment: counts?.perSegment ?? undefined } };
 }
 
 /** A page of a snapshot's recipients, by position. */
 export async function snapshotRecipients(actor, id, { after = 0, limit = 500 }) {
-  const snapshot = await findSnapshot(id);
+  const snapshot = await snapshotFor(actor, id);
   const recipients = await AudienceSnapshotRecipient.find({
     snapshot: snapshot._id,
     position: { $gt: after },
@@ -333,7 +498,7 @@ export async function snapshotRecipients(actor, id, { after = 0, limit = 500 }) 
 
 /** Recipients with their eligibility as of now: who would be skipped if the campaign sent today. */
 export async function recheckSnapshot(actor, id, { after = 0, limit = 500 }) {
-  const snapshot = await findSnapshot(id);
+  const snapshot = await snapshotFor(actor, id);
   const page = await AudienceSnapshotRecipient.find({ snapshot: snapshot._id, position: { $gt: after } })
     .sort({ position: 1 })
     .limit(limit + 1)
@@ -366,7 +531,7 @@ export async function recheckSnapshot(actor, id, { after = 0, limit = 500 }) {
 
 /** Whole-snapshot version of recheckSnapshot's summary (how many would be sent now). */
 export async function recheckSummary(actor, id) {
-  const snapshot = await findSnapshot(id);
+  const snapshot = await snapshotFor(actor, id);
   const rows = await AudienceSnapshotRecipient.aggregate([
     { $match: { snapshot: snapshot._id } },
     {
@@ -397,6 +562,113 @@ export async function recheckSummary(actor, id) {
 }
 
 // ---- Server-side only (never exposed over HTTP) ---------------------------------------------------
+
+const PERSON_FIELDS =
+  'brand phoneHash phoneMasked lead customer name city state interest assignedTo consent.source';
+
+/** Contacts -> what a campaign personalises with. `cache` keeps the executives' names. */
+async function toPeople(contacts, importIds, cache) {
+  const missing = [
+    ...new Set(contacts.map((contact) => idOf(contact.assignedTo)).filter((id) => id && !cache.has(id))),
+  ];
+  if (missing.length) {
+    const users = await User.find({ _id: { $in: missing } })
+      .select('name')
+      .lean();
+    for (const id of missing) cache.set(id, '');
+    for (const user of users) cache.set(String(user._id), user.name);
+  }
+  const columns = new Map();
+  if (importIds.length) {
+    const rows = await AudienceImportRow.find({
+      import: { $in: importIds },
+      contact: { $in: contacts.map((contact) => contact._id) },
+      outcome: 'imported',
+      columnsEnc: { $ne: null },
+    })
+      .select('contact columnsEnc')
+      .sort({ _id: 1 })
+      .lean();
+    for (const row of rows) {
+      const key = String(row.contact);
+      try {
+        columns.set(key, { ...columns.get(key), ...JSON.parse(decryptField(row.columnsEnc)) });
+      } catch {
+        // Unreadable: as if the file had no value for them.
+      }
+    }
+  }
+  return contacts.map((contact) => ({
+    contactId: idOf(contact),
+    brand: contact.brand,
+    phoneHash: contact.phoneHash,
+    phoneMasked: contact.phoneMasked,
+    leadId: idOf(contact.lead),
+    customerId: idOf(contact.customer),
+    consent: contact.consent?.source ?? 'opted_in',
+    attributes: {
+      name: contact.name ?? '',
+      firstName: (contact.name ?? '').trim().split(/\s+/)[0] ?? '',
+      city: contact.city ?? '',
+      state: contact.state ?? '',
+      product: contact.interest ?? '',
+      executive: contact.assignedTo ? (cache.get(idOf(contact.assignedTo)) ?? '') : '',
+    },
+    columns: columns.get(idOf(contact)) ?? {},
+  }));
+}
+
+/** Everyone eligible for an opened audience, in batches of people (see toPeople), by contact id. */
+export async function* eligiblePeople(filters, { batchSize = 1000, limit = Infinity } = {}) {
+  const cache = new Map();
+  const importIds = filters.imports.map((item) => item._id);
+  let after = null;
+  let left = limit;
+  while (left > 0) {
+    const contacts = await AudienceContact.find(
+      andFilters(filters.candidates, eligibleFilter(), after ? { _id: { $gt: after } } : {}),
+    )
+      .sort({ _id: 1 })
+      .limit(Math.min(batchSize, left))
+      .select(PERSON_FIELDS)
+      .lean();
+    if (!contacts.length) return;
+    after = contacts.at(-1)._id;
+    left -= contacts.length;
+    yield toPeople(contacts, importIds, cache);
+  }
+}
+
+/** Everyone in a snapshot, in batches of people, with their details as they are now. */
+export async function* snapshotPeople(snapshotId, { batchSize = 1000 } = {}) {
+  const snapshot = await findSnapshot(snapshotId);
+  const cache = new Map();
+  let position = 0;
+  for (;;) {
+    const recipients = await AudienceSnapshotRecipient.find({
+      snapshot: snapshot._id,
+      position: { $gt: position },
+    })
+      .sort({ position: 1 })
+      .limit(batchSize)
+      .lean();
+    if (!recipients.length) return;
+    position = recipients.at(-1).position;
+    const contacts = await AudienceContact.find({ _id: { $in: recipients.map((item) => item.contact) } })
+      .sort({ _id: 1 })
+      .select(PERSON_FIELDS)
+      .lean();
+    yield toPeople(contacts, snapshot.imports ?? [], cache);
+  }
+}
+
+/** The numbers to send to for these contacts: Map<contactId, E.164>. */
+export async function phonesForContacts(contactIds) {
+  const contacts = await AudienceContact.find({ _id: { $in: contactIds } })
+    .select('phoneHash phoneEnc lead customer conversation')
+    .lean();
+  return phonesFor(contacts);
+}
 
 /** The full number to send to, from wherever the CRM keeps it (lead, customer, chat, the contact). */
 export async function phonesFor(contacts) {
@@ -483,12 +755,17 @@ export async function* sendableRecipients(snapshotId, { batchSize = 200, after =
   }
 }
 
-/** The last check before one message goes out: { sendable, reason }. */
-export async function checkSendable(contactId) {
+/**
+ * The last check before one message goes out: { sendable, reason }. With `phoneHash` and `brand`,
+ * the contact must still be that number of that brand.
+ */
+export async function checkSendable(contactId, { phoneHash, brand } = {}) {
   const contact = await AudienceContact.findById(contactId)
-    .select('whatsappCapable consent suppression')
+    .select('brand phoneHash whatsappCapable consent suppression')
     .lean();
-  if (!contact) return { sendable: false, reason: 'removed' };
+  if (!contact || (phoneHash && contact.phoneHash !== phoneHash) || (brand && contact.brand !== brand)) {
+    return { sendable: false, reason: 'removed' };
+  }
   const reason = exclusionReason(contact);
   return { sendable: !reason, reason };
 }

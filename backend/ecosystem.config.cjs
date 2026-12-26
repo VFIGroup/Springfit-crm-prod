@@ -19,7 +19,9 @@ module.exports = {
       instances: 1,
       exec_mode: 'fork',
       env: { NODE_ENV: 'production' },
-      max_memory_restart: '500M',
+      // The daily audience rebuild (WhatsApp → Audience) can touch 470 MB with 100,000 leads; at 500M
+      // that could restart the API in the middle of a campaign. The server has 2 GB.
+      max_memory_restart: '800M',
       // Longer than the app's own 10 s graceful shutdown, so in-flight requests can finish.
       kill_timeout: 12_000,
       restart_delay: 3_000,

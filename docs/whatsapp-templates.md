@@ -439,6 +439,9 @@ No tokens, Meta URLs or raw answers are stored.
 
 ## Changes
 
+- **2026-12-26**: Joined with Campaigns and Audience: campaigns use the library and the brand's header
+  files; analytics counts campaign messages once; the cost from delivery reports is labelled as our
+  calculation; marketing templates are refused for people who opted out (`WHATSAPP_OPTED_OUT`).
 - **2026-12-26**: **Template editor and analytics, stages 3 and 4** (branch
   `feature/whatsapp-templates`, not deployed).
   - The editor: new templates and drafts in all three categories and 17 languages, text and file
