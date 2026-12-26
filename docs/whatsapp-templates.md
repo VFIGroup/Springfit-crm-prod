@@ -19,7 +19,7 @@ Built on the branch `feature/whatsapp-templates` (not deployed).
 | Who | Can |
 | --- | --- |
 | Anyone who can update a lead (`lead.update`) | Send an approved template to that lead from its chat, pick or upload the header file for that lead's brand |
-| `whatsapp.manage` | See WhatsApp → Templates (the library) |
+| `whatsapp.manage` | See WhatsApp → Templates (the library, read-only without `whatsapp.templates`) |
 | `whatsapp.templates` (new) | Write, submit, edit, duplicate and delete templates, map blanks to CRM fields, manage each brand's header files, see analytics |
 
 Super Admin and Developer get `whatsapp.templates` automatically. Admin gets it by default on a
@@ -246,6 +246,84 @@ Rules for callers:
   `WhatsAppMessage` (`template.campaignId`, `template.automationId`, `status`, `error`,
   `pricing`).
 
+## Writing templates (the editor)
+
+WhatsApp → Templates → **New template**, or **Edit** / **Duplicate** on a library template. Needs
+`whatsapp.templates`.
+
+### What it supports
+
+- **Categories:** Marketing, Utility and Authentication. **Languages:** English (en, en_US,
+  en_GB), Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Tamil, Telugu, Urdu,
+  Arabic, French, German and Spanish.
+- **Header:** none, text (one blank at most), or an image, video or document. A file header needs a
+  sample file from the brand's header files. It goes to Meta through the app's upload, so the app
+  must be known (`WHATSAPP_APP_IDS` per brand, else the login app).
+- **Body, footer and buttons.** Blanks are numbered (`{{1}}`) or named (`{{first_name}}`), one style
+  per template. **Add blank** puts in the next one.
+- **Buttons:** quick replies, links (fixed or ending in a blank), a call button and a coupon code.
+- **Samples:** each blank needs a sample value for Meta's reviewer.
+- **Authentication:** Meta's fixed text with the security advice and the code's expiry
+  (1–90 minutes), and a copy-code button. No header, and no own body text.
+- **Live preview:** the phone preview updates as you type, with or without the samples.
+
+### Meta's rules, checked as you type
+
+The server checks the draft while you type (`POST /templates/drafts/check`), and once more on submit:
+
+- name: lowercase letters, numbers and `_`, at most 512 (a name already used is refused on submit);
+- body: at most 1,024 characters; header text at most 60 characters; footer at most 60, no blanks;
+- blanks: numbered from 1 with none missing, one style, not at the very start or end of the body,
+  not side by side, and each with a short, one-line sample;
+- buttons: at most 10; at most 2 links, 1 call button and 1 coupon code (marketing only); text at
+  most 25 characters; quick replies kept together; https links; a coupon of at most 15 letters and
+  numbers;
+- file headers: a file of the right kind for the brand;
+- warnings (allowed): a utility template that sounds like an offer, and a blank-heavy body.
+
+Problems show under their field once it was touched, or all of them after **Submit**.
+
+### Drafts, submit and status
+
+- **Save draft** keeps it in the CRM (status `draft`). Nothing goes to Meta.
+- **Submit to Meta** (after a confirmation) sends it once:
+  1. the draft is checked again;
+  2. the brand must be on and have its template account; a switched-off brand sends nothing;
+  3. Meta's limits are kept: 100 new templates an hour per account; an approved template can be
+     edited once a day and 10 times in 30 days;
+  4. a name already in the library, or submitted in the last hour, is refused;
+  5. the draft is claimed (`submitting`), so two presses send one request;
+  6. one request to Meta. **No retry.**
+- **Afterwards:** `submitted`, and the template appears in the library as pending. Its status
+  (approved, rejected with Meta's reason, paused, disabled) comes from the library's regular reads.
+  If Meta refuses, the draft is `failed` with Meta's reason, and can be fixed and sent again.
+- **Edit** a library template: Meta lets you change the content only; the name and language stay,
+  and an approved template keeps its category. Only approved, rejected and paused templates can be
+  edited.
+- **Duplicate** makes a new draft `<name>_copy` from a library template or a draft.
+- **Delete** a library template: type its name to confirm. It is removed at Meta and from the
+  library, can't be undone, and Meta keeps the name blocked for 30 days. Drafts can be deleted until
+  they are submitted.
+- **History** (each template and draft): created, saved, submitted, refused, edited, deleted, blanks
+  mapped and each status change. Every action is also in Activity logs.
+
+## Template analytics
+
+WhatsApp → Templates → **Analytics**. Needs `whatsapp.templates`.
+
+- **Counts** templates sent by the CRM (chats, campaigns, automations), not by ConvertWay: sent,
+  delivered, read and failed, with delivery rate (delivered ÷ sent) and read rate
+  (read ÷ delivered).
+- **Filters:** brand (or all brands), period (7, 30 or 90 days, or your own dates, up to 400 days)
+  and origin.
+- **Per day:** a bar chart of templates sent.
+- **Per template:** sent, delivered, read, failed and both costs.
+- **Costs:** the **estimate** (the rate card at sending) next to the **recorded** cost (Meta's
+  pricing from status webhooks), and how many messages Meta hasn't priced yet. Meta's invoice is
+  final. Meta's own template analytics are **not** turned on.
+- **Failure reasons:** Meta's error codes and messages, most frequent first.
+- **Export CSV:** the same numbers, one row per template (safe for spreadsheets).
+
 ## API
 
 Leads (`lead.view` to list, `lead.update` to prepare, send and handle files; the lead must be in the
@@ -267,6 +345,21 @@ Template managers (`whatsapp.templates`):
   `DELETE /whatsapp/templates/media/:mediaId?brand=`.
 - `PUT /whatsapp/templates/library/:templateId/mapping` `{ mapping: { [slot]: sourceKey } }`.
 - `GET /whatsapp/template-fields`: the CRM sources a blank can be mapped to.
+- `GET /whatsapp/templates/editor`: languages, categories and Meta's limits.
+- `GET /whatsapp/templates/drafts?brand=&status=`, `POST /whatsapp/templates/drafts` (a new draft),
+  `POST /whatsapp/templates/drafts/check` (Meta's rules for unsaved fields).
+- `GET|PUT|DELETE /whatsapp/templates/drafts/:draftId`; `PUT` takes the fields, not the brand.
+- `POST /whatsapp/templates/drafts/:draftId/submit`, `POST …/duplicate`, `GET …/history`.
+- `POST /whatsapp/templates/library/:templateId/edit` (a draft to edit it), `POST …/duplicate`,
+  `GET …/history`, `DELETE /whatsapp/templates/library/:templateId` `{ confirmName }`.
+- `GET /whatsapp/templates/analytics?brand=&from=&to=&origin=&template=` (no `brand` for every
+  brand) and `GET /whatsapp/templates/analytics/export` (CSV).
+
+Errors from the editor: `WHATSAPP_TEMPLATE_INVALID` (400, the problems listed),
+`WHATSAPP_BRAND_OFF`, `WHATSAPP_TEMPLATE_ACCOUNT`, `WHATSAPP_TEMPLATE_APP`,
+`WHATSAPP_TEMPLATE_NAME_TAKEN` (409), `WHATSAPP_TEMPLATE_RATE`, `WHATSAPP_TEMPLATE_EDIT_LIMIT`
+(429), `WHATSAPP_TEMPLATE_META` (502, Meta refused; nothing retried), `WHATSAPP_CONFIRM` (400, the
+typed name didn't match).
 
 All answers are `Cache-Control: no-store`. Uploads and mapping changes are in Activity logs.
 
@@ -278,7 +371,8 @@ All answers are `Cache-Control: no-store`. Uploads and mapping changes are in Ac
 | Send keys: key, state (sending, sent, failed), message | `whatsapptemplatesendkeys` |
 | A template's mapping of blanks to CRM fields, and what can't be sent | `whatsapptemplates` (`variableMap`, `crmSendable`, `sendProblems`, `components`) |
 | Per message: template Meta ID, category, origin, campaign or automation ID, estimate, send key, Meta's pricing | `whatsappmessages` |
-| A template's history: mapping changes, status changes seen at each read | `whatsapptemplateevents` |
+| Drafts: brand, name, language, category, blank style, header (with its sample file), body, footer, buttons, samples, sign-in code settings, status (draft, submitting, submitted, failed), Meta's reason, the template it edits | `whatsapptemplatedrafts` |
+| A template's history: created, saved, submitted, refused, edited, deleted, mapping changes, status changes seen at each read | `whatsapptemplateevents` |
 
 No tokens, Meta URLs or raw answers are stored.
 
@@ -290,8 +384,14 @@ No tokens, Meta URLs or raw answers are stored.
 - `template-fields.js`: CRM sources, guesses and filling the blanks.
 - `template-media.js`: header files (checks, storage, per-number WhatsApp upload).
 - `template-pricing.js`: estimates and recorded costs.
+- `template-editor.js`: Meta's rules, drafts, submit, edit, duplicate, delete and history.
+- `template-analytics.js`: the analytics and the CSV.
 - `template.routes.js`: the routes above.
 - `frontend/src/pages/whatsapp/TemplateSendDialog.jsx`: the chat's "Send a template".
+- `frontend/src/pages/whatsapp/TemplateEditorPage.jsx`: the editor.
+- `TemplateActions.jsx`: edit, duplicate, blanks from CRM, history and delete in the library, and
+  the Drafts list.
+- `TemplateAnalytics.jsx`: the Analytics view.
 - `frontend/src/components/whatsapp/TemplatePreview.jsx`: the phone preview, shared by the library,
   the send window and the editor.
 
@@ -320,8 +420,36 @@ No tokens, Meta URLs or raw answers are stored.
   - Campaigns and Automations through `sendTemplateToLead`;
   - file sniffing and cost estimates.
 
+- `backend/tests/whatsapp-template-editor.test.js` (Meta faked):
+  - Meta's rules: names, lengths, blanks, samples, buttons, authentication;
+  - what goes to Meta for numbered and named blanks, file headers and authentication;
+  - who can write, submit and delete;
+  - drafts: create, save, check, delete, only while not submitted;
+  - submit once, also when two presses arrive together; a name already used;
+  - Meta refusing: the draft is failed with the reason, nothing retried;
+  - 100 an hour;
+  - a file header's sample through the brand's app;
+  - edit (name and language kept, edit limits), duplicate and delete with a typed name;
+  - a switched-off brand submits nothing.
+- `backend/tests/whatsapp-template-analytics.test.js`:
+  - counts and rates per template, ConvertWay left out, brand isolation;
+  - estimated and recorded costs; failure reasons;
+  - periods and filters; who can see it;
+  - the CSV export (safe for spreadsheets).
+
 ## Changes
 
+- **2026-12-26**: **Template editor and analytics, stages 3 and 4** (branch
+  `feature/whatsapp-templates`, not deployed).
+  - The editor: new templates and drafts in all three categories and 17 languages, text and file
+    headers, buttons, numbered or named blanks with samples, authentication templates, the live
+    preview, Meta's rules checked as you type.
+  - Submit to Meta (once, no retry), status and Meta's reasons from the library's reads.
+  - Edit, duplicate and delete (typed name) library templates; the history of each template.
+  - Template analytics with costs, failure reasons and CSV export.
+  - WhatsApp → Templates opens with `whatsapp.manage` or `whatsapp.templates`.
+  - Fixed during testing: saving an already-saved draft failed, so every edit failed; a "fill in"
+    message stayed on screen right after typing in the send window.
 - **2026-12-26**: **Sending templates, stage 2** (branch `feature/whatsapp-templates`, not deployed).
   - The chat's new **Send a template**:
     - image, video and document headers;

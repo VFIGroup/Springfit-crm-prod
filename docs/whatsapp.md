@@ -825,6 +825,9 @@ now gap, one read per brand at a time, and the poll order.
 
 ## Changes
 
+- **2026-12-26**: **Template editor and analytics** (same branch, not deployed): write templates,
+  submit them to Meta for review, edit, duplicate and delete them, and template analytics with
+  costs and failure reasons. Details in [whatsapp-templates.md](whatsapp-templates.md).
 - **2026-12-26**: **Sending templates** (same branch, not deployed): header files, dynamic links,
   coupon codes, CRM values, checks, confirmation, one send per key, and the Template service for
   Campaigns and Automations. Details in [whatsapp-templates.md](whatsapp-templates.md).

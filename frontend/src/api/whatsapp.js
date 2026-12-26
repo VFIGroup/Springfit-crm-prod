@@ -432,3 +432,146 @@ export function useRefreshTemplates() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: templateLibraryKey }),
   })
 }
+
+// ---- Template editor (whatsapp.templates) ----
+
+const draftsKey = ['whatsapp-template-drafts']
+
+export function useTemplateEditorOptions() {
+  return useQuery({
+    queryKey: ['whatsapp-template-editor'],
+    queryFn: ({ signal }) => api.get('/whatsapp/templates/editor', { signal }).then((res) => res.data),
+    staleTime: 60 * 60_000,
+  })
+}
+
+export function useTemplateDrafts(brand, status) {
+  return useQuery({
+    queryKey: [...draftsKey, brand, status],
+    queryFn: ({ signal }) =>
+      api.get('/whatsapp/templates/drafts', { query: { brand, status }, signal }).then((res) => res.data.drafts),
+    enabled: Boolean(brand),
+  })
+}
+
+export function useTemplateDraft(draftId) {
+  return useQuery({
+    queryKey: [...draftsKey, 'one', draftId],
+    queryFn: ({ signal }) => api.get(`/whatsapp/templates/drafts/${draftId}`, { signal }).then((res) => res.data.draft),
+    enabled: Boolean(draftId),
+  })
+}
+
+/** Meta's rules for the fields as typed (nothing is saved). */
+export function useCheckTemplateDraft(fields, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: ['whatsapp-template-check', fields],
+    queryFn: ({ signal }) => api.post('/whatsapp/templates/drafts/check', fields, { signal }).then((res) => res.data),
+    placeholderData: keepPreviousData,
+    enabled: enabled && Boolean(fields?.brand),
+  })
+}
+
+function useTemplateMutation(fn) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: fn,
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: draftsKey })
+      queryClient.invalidateQueries({ queryKey: templateLibraryKey })
+    },
+  })
+}
+
+export const useSaveTemplateDraft = () =>
+  useTemplateMutation(({ id, ...fields }) =>
+    (id ? api.put(`/whatsapp/templates/drafts/${id}`, fields) : api.post('/whatsapp/templates/drafts', fields)).then(
+      (res) => res.data.draft,
+    ),
+  )
+export const useSubmitTemplateDraft = () =>
+  useTemplateMutation((id) => api.post(`/whatsapp/templates/drafts/${id}/submit`).then((res) => res.data.draft))
+export const useDeleteTemplateDraft = () =>
+  useTemplateMutation((id) => api.delete(`/whatsapp/templates/drafts/${id}`).then((res) => res.data))
+export const useDuplicateTemplate = () =>
+  useTemplateMutation(({ templateId, draftId, name }) =>
+    api
+      .post(
+        templateId ? `/whatsapp/templates/library/${templateId}/duplicate` : `/whatsapp/templates/drafts/${draftId}/duplicate`,
+        name ? { name } : {},
+      )
+      .then((res) => res.data.draft),
+  )
+export const useEditTemplate = () =>
+  useTemplateMutation((templateId) =>
+    api.post(`/whatsapp/templates/library/${templateId}/edit`).then((res) => res.data.draft),
+  )
+export const useDeleteTemplate = () =>
+  useTemplateMutation(({ templateId, confirmName }) =>
+    api.delete(`/whatsapp/templates/library/${templateId}`, { body: { confirmName } }).then((res) => res.data),
+  )
+export const useSaveTemplateMapping = () =>
+  useTemplateMutation(({ templateId, mapping }) =>
+    api.put(`/whatsapp/templates/library/${templateId}/mapping`, { mapping }).then((res) => res.data.variableMap),
+  )
+
+export function useTemplateHistory({ templateId, draftId }) {
+  return useQuery({
+    queryKey: ['whatsapp-template-history', templateId, draftId],
+    queryFn: ({ signal }) =>
+      api
+        .get(templateId ? `/whatsapp/templates/library/${templateId}/history` : `/whatsapp/templates/drafts/${draftId}/history`, {
+          signal,
+        })
+        .then((res) => res.data.events),
+  })
+}
+
+export function useTemplateFields() {
+  return useQuery({
+    queryKey: ['whatsapp-template-fields'],
+    queryFn: ({ signal }) => api.get('/whatsapp/template-fields', { signal }).then((res) => res.data.fields),
+    staleTime: 60 * 60_000,
+  })
+}
+
+/** A brand's header files (template managers), for samples in the editor. */
+export function useBrandTemplateMedia(brand, kind) {
+  return useQuery({
+    queryKey: ['whatsapp', 'brand-template-media', brand, kind],
+    queryFn: ({ signal }) =>
+      api.get('/whatsapp/templates/media', { query: { brand, kind }, signal }).then((res) => res.data.items),
+    enabled: Boolean(brand && kind),
+  })
+}
+
+export function useUploadBrandTemplateMedia(brand) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (file) =>
+      api
+        .post('/whatsapp/templates/media', file, {
+          query: { brand },
+          headers: { 'X-Filename': encodeURIComponent(file.name ?? '') },
+        })
+        .then((res) => res.data.item),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['whatsapp', 'brand-template-media', brand] }),
+  })
+}
+
+// ---- Template analytics (whatsapp.templates) ----
+
+export function useTemplateAnalytics(filters) {
+  return useQuery({
+    queryKey: ['whatsapp-template-analytics', filters],
+    queryFn: ({ signal }) => api.get('/whatsapp/templates/analytics', { query: filters, signal }).then((res) => res.data),
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** The report as a CSV file: { blob, filename }. */
+export async function downloadTemplateAnalytics(filters) {
+  const response = await api.stream('/whatsapp/templates/analytics/export', { query: filters })
+  const match = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')
+  return { blob: await response.blob(), filename: match?.[1] ?? 'whatsapp-templates.csv' }
+}

@@ -5,6 +5,8 @@
  * - Sending (lead access, like a chat reply): the lead's brand's templates, prepare, send, and
  *   the brand's header files.
  * - Managing (whatsapp.templates): header files of any brand, which CRM field fills each blank.
+ * - The editor (whatsapp.templates): drafts, Meta's rules, submit, edit, duplicate, delete, history.
+ * - Analytics (whatsapp.templates): sent, delivered, read, failed, costs, failure reasons, CSV.
  */
 import express, { Router } from 'express';
 import { z } from 'zod';
@@ -20,6 +22,8 @@ import { sendSuccess } from '#utils/api-response.js';
 import { getRequestInfo as requestInfo } from '#utils/request.js';
 import { objectId } from '#utils/validation.js';
 import { VARIABLE_SOURCES, VARIABLE_SOURCE_KEYS } from './template-fields.js';
+import * as analytics from './template-analytics.js';
+import * as editor from './template-editor.js';
 import * as library from './template-library.js';
 import * as media from './template-media.js';
 import * as send from './template-send.js';
@@ -90,6 +94,84 @@ const schemas = {
       .object({ mapping: z.record(z.string().max(80), z.enum(VARIABLE_SOURCE_KEYS).or(z.literal(''))) })
       .strict(),
   },
+};
+
+// The editor's fields. Lengths are generous here: Meta's own limits are checked by
+// template-editor.js validateDraft and reported per field.
+const draftButton = z
+  .object({
+    type: z.enum(['QUICK_REPLY', 'URL', 'PHONE_NUMBER', 'COPY_CODE']),
+    text: z.string().max(40).default(''),
+    url: z.string().trim().max(2000).nullish(),
+    example: z.string().trim().max(2000).nullish(),
+    phone: z.string().trim().max(25).nullish(),
+  })
+  .strict();
+const draftFields = {
+  name: z.string().max(512).optional(),
+  language: z.string().max(15).optional(),
+  category: z.enum(['MARKETING', 'UTILITY', 'AUTHENTICATION']).optional(),
+  parameterFormat: z.enum(['POSITIONAL', 'NAMED']).optional(),
+  header: z
+    .object({
+      format: z.enum(['NONE', 'TEXT', 'IMAGE', 'VIDEO', 'DOCUMENT']),
+      text: z.string().max(200).default(''),
+      media: objectId('File').nullish(),
+    })
+    .strict()
+    .optional(),
+  body: z.string().max(2000).optional(),
+  footer: z.string().max(200).optional(),
+  buttons: z.array(draftButton).max(12).optional(),
+  samples: z.record(z.string().max(80), z.string().max(400)).optional(),
+  auth: z
+    .object({
+      securityRecommendation: z.boolean().default(true),
+      codeExpirationMinutes: z.number().int().min(1).max(90).nullish(),
+      buttonText: z.string().max(25).default(''),
+    })
+    .strict()
+    .optional(),
+};
+const draftParams = z.object({ draftId: objectId('Draft') });
+const templateParams = z.object({ templateId: objectId('Template') });
+schemas.drafts = {
+  query: z.object({
+    brand: z.enum(LEAD_BRAND_KEYS),
+    status: z.enum(['open', 'draft', 'failed', 'submitted']).optional(),
+  }),
+};
+schemas.newDraft = { body: z.object({ brand: z.enum(LEAD_BRAND_KEYS), ...draftFields }).strict() };
+schemas.checkDraft = {
+  body: z
+    .object({ brand: z.enum(LEAD_BRAND_KEYS), editOf: z.string().max(32).nullish(), ...draftFields })
+    .strict(),
+};
+schemas.draft = { params: draftParams };
+schemas.saveDraft = { params: draftParams, body: z.object(draftFields).strict() };
+schemas.template = { params: templateParams };
+schemas.duplicate = {
+  params: templateParams,
+  body: z.object({ name: z.string().trim().max(512).optional() }).strict(),
+};
+schemas.duplicateDraft = {
+  params: draftParams,
+  body: z.object({ name: z.string().trim().max(512).optional() }).strict(),
+};
+schemas.deleteTemplate = {
+  params: templateParams,
+  body: z.object({ confirmName: z.string().max(512) }).strict(),
+};
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+schemas.analytics = {
+  query: z.object({
+    brand: z.enum(LEAD_BRAND_KEYS).optional(),
+    from: day.optional(),
+    to: day.optional(),
+    template: z.string().trim().max(512).optional(),
+    origin: z.enum(send.SEND_ORIGINS).optional(),
+  }),
 };
 
 const rawMedia = express.raw({ type: media.MEDIA_TYPES, limit: media.MAX_MEDIA_BYTES });
@@ -225,6 +307,123 @@ router.put(
     sendSuccess(res, {
       message: 'Saved',
       data: await library.setVariableMap(req.user, req.params.templateId, req.body.mapping, requestInfo(req)),
+    });
+  },
+);
+
+// ---- Analytics (whatsapp.templates) ----
+
+router.get('/templates/analytics', ...canManage, validate(schemas.analytics), async (req, res) => {
+  sendSuccess(res, { data: await analytics.templateAnalytics(req.query) });
+});
+router.get('/templates/analytics/export', ...canManage, validate(schemas.analytics), async (req, res) => {
+  const { filename, csv } = await analytics.templateAnalyticsCsv(req.query);
+  res.set('Content-Type', 'text/csv; charset=utf-8');
+  res.set('Content-Disposition', `attachment; filename="${filename}"`);
+  res.send(csv);
+});
+
+// ---- The editor (whatsapp.templates) ----
+
+router.get('/templates/editor', ...canManage, (_req, res) => {
+  sendSuccess(res, { data: editor.editorOptions() });
+});
+router.get('/templates/drafts', ...canManage, validate(schemas.drafts), async (req, res) => {
+  sendSuccess(res, { data: { drafts: await editor.listDrafts(req.query) } });
+});
+router.post('/templates/drafts', ...canManage, validate(schemas.newDraft), async (req, res) => {
+  sendSuccess(res, {
+    statusCode: 201,
+    message: 'Saved',
+    data: { draft: await editor.createDraft(req.user, req.body, requestInfo(req)) },
+  });
+});
+// Meta's rules for what is typed, without saving (the editor's live checks).
+router.post('/templates/drafts/check', ...canManage, validate(schemas.checkDraft), async (req, res) => {
+  sendSuccess(res, { data: await editor.checkDraft(req.body) });
+});
+router.get('/templates/drafts/:draftId', ...canManage, validate(schemas.draft), async (req, res) => {
+  sendSuccess(res, { data: { draft: await editor.getDraft(req.params.draftId) } });
+});
+router.put('/templates/drafts/:draftId', ...canManage, validate(schemas.saveDraft), async (req, res) => {
+  sendSuccess(res, {
+    message: 'Saved',
+    data: { draft: await editor.updateDraft(req.user, req.params.draftId, req.body, requestInfo(req)) },
+  });
+});
+router.delete('/templates/drafts/:draftId', ...canManage, validate(schemas.draft), async (req, res) => {
+  await editor.deleteDraft(req.user, req.params.draftId, requestInfo(req));
+  sendSuccess(res, { message: 'Deleted' });
+});
+router.post('/templates/drafts/:draftId/submit', ...canManage, validate(schemas.draft), async (req, res) => {
+  sendSuccess(res, {
+    message: 'Sent to Meta for review',
+    data: { draft: await editor.submitDraft(req.user, req.params.draftId, requestInfo(req)) },
+  });
+});
+router.post(
+  '/templates/drafts/:draftId/duplicate',
+  ...canManage,
+  validate(schemas.duplicateDraft),
+  async (req, res) => {
+    sendSuccess(res, {
+      statusCode: 201,
+      data: {
+        draft: await editor.duplicate(
+          req.user,
+          { draftId: req.params.draftId, name: req.body.name },
+          requestInfo(req),
+        ),
+      },
+    });
+  },
+);
+router.get('/templates/drafts/:draftId/history', ...canManage, validate(schemas.draft), async (req, res) => {
+  sendSuccess(res, { data: { events: await editor.templateHistory({ draftId: req.params.draftId }) } });
+});
+router.post(
+  '/templates/library/:templateId/duplicate',
+  ...canManage,
+  validate(schemas.duplicate),
+  async (req, res) => {
+    sendSuccess(res, {
+      statusCode: 201,
+      data: {
+        draft: await editor.duplicate(
+          req.user,
+          { templateId: req.params.templateId, name: req.body.name },
+          requestInfo(req),
+        ),
+      },
+    });
+  },
+);
+router.post(
+  '/templates/library/:templateId/edit',
+  ...canManage,
+  validate(schemas.template),
+  async (req, res) => {
+    sendSuccess(res, {
+      data: { draft: await editor.draftForEdit(req.user, req.params.templateId, requestInfo(req)) },
+    });
+  },
+);
+router.delete(
+  '/templates/library/:templateId',
+  ...canManage,
+  validate(schemas.deleteTemplate),
+  async (req, res) => {
+    await editor.deleteLibraryTemplate(req.user, req.params.templateId, req.body, requestInfo(req));
+    sendSuccess(res, { message: 'Deleted at Meta' });
+  },
+);
+router.get(
+  '/templates/library/:templateId/history',
+  ...canManage,
+  validate(schemas.template),
+  async (req, res) => {
+    sendSuccess(res, {
+      data: { events: await editor.templateHistory({ templateId: req.params.templateId }) },
     });
   },
 );

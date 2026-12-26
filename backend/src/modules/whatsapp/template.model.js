@@ -160,7 +160,8 @@ mediaSchema.index({ brand: 1, sha256: 1 });
 
 export const WhatsAppTemplateMedia = mongoose.model('WhatsAppTemplateMedia', mediaSchema);
 
-export const DRAFT_STATUSES = Object.freeze(['draft', 'submitted', 'failed']);
+// submitting: claimed by one submit (two presses never send it twice).
+export const DRAFT_STATUSES = Object.freeze(['draft', 'submitting', 'submitted', 'failed']);
 
 const draftButtonSchema = new mongoose.Schema(
   {
@@ -199,6 +200,18 @@ const draftSchema = new mongoose.Schema(
     body: { type: String, maxlength: 2000, default: '' },
     footer: { type: String, maxlength: 200, default: '' },
     buttons: { type: [draftButtonSchema], default: [] },
+    // Authentication templates: Meta writes the text; these are the only choices.
+    auth: {
+      type: new mongoose.Schema(
+        {
+          securityRecommendation: { type: Boolean, default: true },
+          codeExpirationMinutes: { type: Number, min: 1, max: 90, default: null },
+          buttonText: { type: String, maxlength: 25, default: '' },
+        },
+        { _id: false },
+      ),
+      default: () => ({}),
+    },
     // Sample values for review: { "header:1": "…", "body:customer_name": "…" }.
     samples: { type: mongoose.Schema.Types.Mixed, default: {} },
     status: { type: String, enum: DRAFT_STATUSES, default: 'draft' },

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRefreshTemplates, useTemplateLibrary } from '../../api/whatsapp'
-import { AlertIcon, NoteIcon, RefreshIcon, SearchIcon } from '../../components/icons'
+import { useAuth } from '../../auth/useAuth'
+import { AlertIcon, NoteIcon, PlusIcon, RefreshIcon, SearchIcon } from '../../components/icons'
 import { PageHeader } from '../../components/PageHeader'
 import { BUTTON_LABELS, CATEGORY_LABELS, CATEGORY_TONES, MEDIA_LABELS } from '../../components/whatsapp/template-labels'
 import { TemplatePreview } from '../../components/whatsapp/TemplatePreview'
@@ -14,13 +15,18 @@ import { Dialog } from '../../components/ui/Dialog'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Pill } from '../../components/ui/Pill'
 import { Select } from '../../components/ui/Select'
+import { ButtonLink } from '../../components/ui/ButtonLink'
 import { Skeleton } from '../../components/ui/Skeleton'
+import { P } from '../../constants/permissions'
 import { useUrlParams } from '../../hooks/useUrlParams'
 import { cn } from '../../lib/cn'
 import { formatDateTime, formatRelativeTime } from '../../lib/format'
 import { focusRing } from '../../lib/styles'
+import { TemplateActions, TemplateDrafts } from './TemplateActions'
+import { TemplateAnalytics } from './TemplateAnalytics'
 
-// WhatsApp → Templates: each brand's message templates, read from Meta every 15 minutes (read-only).
+// WhatsApp → Templates: each brand's message templates, read from Meta every 15 minutes; for
+// people with whatsapp.templates also drafts, the editor's actions and analytics.
 
 const STATUS_GROUPS = [
   { key: 'approved', label: 'Approved', tone: 'mint' },
@@ -63,7 +69,7 @@ function Detail({ label, children }) {
   )
 }
 
-function TemplateDetails({ template }) {
+function TemplateDetails({ template, canManage, onDeleted }) {
   const [showSamples, setShowSamples] = useState(true)
   const status = STATUS_INFO[template.statusGroup] ?? STATUS_INFO.other
   const quality = QUALITY[template.quality] ?? QUALITY.UNKNOWN
@@ -75,6 +81,7 @@ function TemplateDetails({ template }) {
         <Pill tone={status.tone}>{status.label}</Pill>
         {template.category && <Pill tone={CATEGORY_TONES[template.category] ?? 'neutral'}>{CATEGORY_LABELS[template.category] ?? template.category}</Pill>}
       </div>
+      {canManage && <TemplateActions template={template} onDeleted={onDeleted} />}
       {template.statusGroup === 'rejected' && (
         <Alert tone="error">
           Meta rejected this template{template.rejectedReason ? `: ${REJECTED_REASONS[template.rejectedReason] ?? template.rejectedReason}` : '.'}
@@ -110,7 +117,7 @@ function TemplateDetails({ template }) {
         </Detail>
         <Detail label="Sendable from chats">
           {!template.crmSendable
-            ? 'Not yet (media header or special button)'
+            ? `No: ${template.sendProblems?.[0] ?? 'the CRM can’t send this kind of template'}`
             : (SENDABLE_BY_STATUS[template.statusGroup] ?? 'No')}
         </Detail>
         <Detail label="Meta template ID">
@@ -273,12 +280,44 @@ function useWide() {
   return wide
 }
 
+const VIEWS = [
+  { key: 'library', label: 'Library' },
+  { key: 'drafts', label: 'Drafts' },
+  { key: 'analytics', label: 'Analytics' },
+]
+
+function ViewSwitch({ value, onChange }) {
+  return (
+    <div role="tablist" aria-label="Templates views" className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-control border border-line bg-surface p-1 shadow-xs">
+      {VIEWS.map((view) => (
+        <button
+          key={view.key}
+          type="button"
+          role="tab"
+          aria-selected={value === view.key}
+          onClick={() => onChange(view.key)}
+          className={cn(
+            'flex h-9 flex-none cursor-pointer items-center rounded-[10px] px-4 text-[0.84375rem] font-semibold whitespace-nowrap transition-colors',
+            focusRing,
+            value === view.key ? 'bg-accent text-white' : 'text-ink-3 hover:text-ink',
+          )}
+        >
+          {view.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function WhatsAppTemplatesPage() {
   const toast = useToast()
+  const { can } = useAuth()
+  const canManage = can(P.WHATSAPP_TEMPLATES)
   const wide = useWide()
   const [params, setParams] = useUrlParams()
   const [search, setSearch] = useState(params.get('q') ?? '')
   const brand = params.get('brand') ?? ''
+  const view = canManage && VIEWS.some((item) => item.key === params.get('view')) ? params.get('view') : 'library'
   const filters = {
     brand: brand || undefined,
     status: params.get('status') || undefined,
@@ -387,14 +426,27 @@ export function WhatsAppTemplatesPage() {
       <PageHeader
         eyebrow="WhatsApp"
         title="Templates"
-        badge={<Pill tone="neutral" size="sm">Read-only</Pill>}
+        badge={canManage ? null : <Pill tone="neutral" size="sm">Read-only</Pill>}
+        actions={
+          canManage && (
+            <ButtonLink to={`/whatsapp/templates/new${activeBrand ? `?brand=${activeBrand.brand}` : ''}`}>
+              <PlusIcon className="size-4" aria-hidden="true" />
+              New template
+            </ButtonLink>
+          )
+        }
       />
       <p className="-mt-2 max-w-3xl text-[0.875rem] text-muted">
-        Each brand’s WhatsApp message templates, read from its own WhatsApp account. Approved templates without a media
-        header or special button can be sent from a chat with “Send a template”.
+        Each brand’s WhatsApp message templates, read from its own WhatsApp account. Approved templates can be sent from
+        a chat with “Send a template”.
       </p>
 
       {brands.length > 0 && <BrandTabs brands={brands} value={activeBrand?.brand} onChange={(key) => { setSelectedId(null); setParams({ brand: key }) }} />}
+      {canManage && <ViewSwitch value={view} onChange={(key) => setParams({ view: key === 'library' ? '' : key })} />}
+      {view === 'drafts' && activeBrand && <TemplateDrafts key={activeBrand.brand} brand={activeBrand.brand} brandLabel={activeBrand.label} />}
+      {view === 'analytics' && activeBrand && <TemplateAnalytics brand={activeBrand.brand} brandLabel={activeBrand.label} />}
+      {view === 'library' && (
+      <>
       <SyncBar brand={activeBrand} refreshing={refresh.isPending} onRefresh={onRefresh} syncEveryMinutes={library.data?.syncEveryMinutes ?? 15} />
 
       <div className="flex flex-wrap items-end gap-2.5">
@@ -444,7 +496,7 @@ export function WhatsAppTemplatesPage() {
           <aside aria-label="Template preview" className="min-w-0">
             <Card className="sticky top-0 p-5">
               {selected ? (
-                <TemplateDetails key={selected.id} template={selected} />
+                <TemplateDetails key={selected.id} template={selected} canManage={canManage} onDeleted={() => setSelectedId(null)} />
               ) : (
                 <p className="text-[0.875rem] text-muted">Pick a template to preview it.</p>
               )}
@@ -455,8 +507,10 @@ export function WhatsAppTemplatesPage() {
 
       {!wide && selected && (
         <Dialog open onClose={() => setSelectedId(null)} title="Template preview">
-          <TemplateDetails key={selected.id} template={selected} />
+          <TemplateDetails key={selected.id} template={selected} canManage={canManage} onDeleted={() => setSelectedId(null)} />
         </Dialog>
+      )}
+      </>
       )}
     </div>
   )

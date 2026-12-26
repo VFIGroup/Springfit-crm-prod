@@ -123,7 +123,7 @@ export const NAV_SECTIONS = [
         label: 'Templates',
         path: '/whatsapp/templates',
         icon: NoteIcon,
-        permissions: ['whatsapp.manage'],
+        permissions: ['whatsapp.manage', 'whatsapp.templates'],
         feature: 'whatsapp',
       },
     ],

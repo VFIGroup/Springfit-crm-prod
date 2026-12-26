@@ -265,8 +265,13 @@ export function TemplateSendDialog({ leadId, onClose }) {
   const [touched, setTouched] = useState({})
   const [tried, setTried] = useState(false)
   // "Missing" shows once a field was changed, or after "Review and send"; other problems at once.
+  // While a typed value hasn't been checked yet, its old "missing" would be wrong: hide it.
+  const stale = (slot) => typing && String(overrides[slot] ?? '').trim() !== ''
   const problemFor = (slot) =>
-    data?.problems.find((problem) => problem.slot === slot && (problem.code !== 'missing' || tried || touched[slot]))
+    data?.problems.find(
+      (problem) =>
+        problem.slot === slot && (problem.code !== 'missing' || ((tried || touched[slot]) && !stale(slot))),
+    )
   const missing = data?.problems.filter((problem) => problem.code === 'missing').length ?? 0
   const general = data?.problems.filter((problem) => !problem.slot || problem.slot === 'header' || problem.slot === 'body') ?? []
 

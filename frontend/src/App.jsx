@@ -30,6 +30,7 @@ import { HelpContentPage } from './pages/developer/HelpContentPage'
 import { EmailsPage } from './pages/developer/EmailsPage'
 import { HelpPage } from './pages/help/HelpPage'
 import { WhatsAppInboxPage } from './pages/whatsapp/WhatsAppInboxPage'
+import { TemplateEditorPage } from './pages/whatsapp/TemplateEditorPage'
 import { WhatsAppTemplatesPage } from './pages/whatsapp/WhatsAppTemplatesPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotificationsPage } from './pages/notifications/NotificationsPage'
@@ -153,7 +154,9 @@ function App() {
         <Route path="/messages" element={<OpenRoute><MessagesPage /></OpenRoute>} />
         <Route path="/messages/:id" element={<OpenRoute><MessagesPage /></OpenRoute>} />
         <Route path="/whatsapp" element={<RequirePermission anyOf={[P.LEAD_VIEW]}><WhatsAppInboxPage /></RequirePermission>} />
-        <Route path="/whatsapp/templates" element={<RequirePermission anyOf={[P.WHATSAPP_MANAGE]}><WhatsAppTemplatesPage /></RequirePermission>} />
+        <Route path="/whatsapp/templates" element={<RequirePermission anyOf={[P.WHATSAPP_MANAGE, P.WHATSAPP_TEMPLATES]}><WhatsAppTemplatesPage /></RequirePermission>} />
+        <Route path="/whatsapp/templates/new" element={<RequirePermission anyOf={[P.WHATSAPP_TEMPLATES]}><TemplateEditorPage /></RequirePermission>} />
+        <Route path="/whatsapp/templates/drafts/:draftId" element={<RequirePermission anyOf={[P.WHATSAPP_TEMPLATES]}><TemplateEditorPage /></RequirePermission>} />
         <Route path="/whatsapp/ai" element={<RequirePermission anyOf={[P.AI_MANAGE]}><WhatsAppAiPage /></RequirePermission>} />
         <Route path="/developer/fresh-start" element={<RequirePermission anyOf={[P.LEAD_FRESH_START]}><FreshStartPage /></RequirePermission>} />
         <Route path="/developer/emails" element={<RequirePermission anyOf={[P.WELCOME_SEND]}><EmailsPage /></RequirePermission>} />

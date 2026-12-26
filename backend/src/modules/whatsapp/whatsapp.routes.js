@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { LEAD_BRAND_KEYS } from '#constants/leads.js';
 import { PERMISSIONS } from '#constants/permissions.js';
 import { authenticate } from '#middlewares/authenticate.js';
-import { requirePermission } from '#middlewares/authorize.js';
+import { requireAnyPermission, requirePermission } from '#middlewares/authorize.js';
 import * as sending from './send-status.js';
 import { getRequestInfo as requestInfo } from '#utils/request.js';
 import { validate } from '#middlewares/validate.js';
@@ -289,7 +289,8 @@ router.delete('/ai/credit/:id', ...ai, validate(schemas.aiCreditId), async (req,
 // keep the chat's "Send a template" below (lead access), which lists the lead's brand's approved ones.
 const templateManager = [
   authenticate,
-  requirePermission(PERMISSIONS.WHATSAPP_MANAGE),
+  // People who run WhatsApp, or who write templates (whatsapp.templates).
+  requireAnyPermission(PERMISSIONS.WHATSAPP_MANAGE, PERMISSIONS.WHATSAPP_TEMPLATES),
   (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
