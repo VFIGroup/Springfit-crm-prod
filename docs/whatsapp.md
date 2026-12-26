@@ -12,6 +12,8 @@ Built in stages:
    campaigns and opt-out.
 4. Moving each brand's number off Convertway, one at a time.
 
+Broadcasts are in their own doc: `docs/whatsapp-campaigns.md` (WhatsApp → Campaigns).
+
 ## Who uses it
 
 - **Sales people** see the chats of the leads they can see (same scope as the Leads tab). They read
@@ -841,6 +843,10 @@ now gap, one read per brand at a time, and the poll order.
   - `whatsapp.manage` only; Admin gets it by default on a new database. The chat's "Send a
     template" is unchanged.
 
+- **2026-12-26**: **WhatsApp → Campaigns** (branch `feature/whatsapp-campaigns`, not merged or
+  deployed). See `docs/whatsapp-campaigns.md`. Here: a message keeps its `campaign` id, campaign
+  messages don't move a chat to the top or count as unread, and the webhook passes status updates to
+  campaigns after its own handling.
 - **2026-12-23**: **No payment method no longer blocks customer-service replies** (same branch, not
   deployed).
   - Before this, a health BLOCKED with 141006 blocked every send, including the free service

@@ -5,6 +5,7 @@ import { startSendStatus, stopSendStatus } from '#modules/whatsapp/send-status.j
 import { startTemplateSync, stopTemplateSync } from '#modules/whatsapp/template-library.js';
 import { startAudienceSync, stopAudienceSync } from '#modules/audience/audience.sync.js';
 import { recountAllSegments } from '#modules/audience/segment.service.js';
+import { startCampaignEngine, stopCampaignEngine } from '#modules/whatsapp/campaign/campaign.engine.js';
 import { connectDatabase, disconnectDatabase } from '#config/database.js';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
@@ -81,6 +82,8 @@ async function start() {
   startTemplateSync();
   // WhatsApp → Audience: contacts follow leads, customers, orders and chats (every minute).
   startAudienceSync({ recount: recountAllSegments });
+  // WhatsApp campaigns: sends running ones in the background (nothing while WHATSAPP_CAMPAIGNS_MODE=off).
+  startCampaignEngine();
   // Reads Google Ads lead form submissions every few minutes (once connected).
   if (startGoogleAdsReader()) {
     const { customerIds, pollIntervalMs } = config.google.ads;
@@ -168,6 +171,7 @@ async function start() {
         stopSendStatus();
         stopTemplateSync();
         stopAudienceSync();
+        await stopCampaignEngine();
         stopShopifySync();
         await stopShopifyWorker();
         await stopped;

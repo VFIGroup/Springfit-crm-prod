@@ -67,6 +67,14 @@ export const AUDIT_ACTIONS = Object.freeze({
   AUDIENCE_SUPPRESSION_UPDATE: 'audience.suppression_update',
   AUDIENCE_CONTACT_REVEAL: 'audience.contact_reveal',
   AUDIENCE_SNAPSHOT_CREATE: 'audience.snapshot_create',
+  // WhatsApp → Campaigns: drafts, approvals, launches, pause/resume/cancel, exports, settings
+  WHATSAPP_CAMPAIGN_CREATE: 'whatsapp.campaign_create',
+  WHATSAPP_CAMPAIGN_UPDATE: 'whatsapp.campaign_update',
+  WHATSAPP_CAMPAIGN_APPROVAL: 'whatsapp.campaign_approval',
+  WHATSAPP_CAMPAIGN_LAUNCH: 'whatsapp.campaign_launch',
+  WHATSAPP_CAMPAIGN_CONTROL: 'whatsapp.campaign_control',
+  WHATSAPP_CAMPAIGN_EXPORT: 'whatsapp.campaign_export',
+  WHATSAPP_CAMPAIGN_SETTINGS: 'whatsapp.campaign_settings',
 
   // Account management
   CUSTOMER_CONTACT_REVEAL: 'customer.contact_reveal',

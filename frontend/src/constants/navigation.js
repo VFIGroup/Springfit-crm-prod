@@ -126,8 +126,15 @@ export const NAV_SECTIONS = [
         permissions: ['whatsapp.manage', 'whatsapp.templates'],
         feature: 'whatsapp',
       },
+      {
+        label: 'Campaigns',
+        path: '/whatsapp/campaigns',
+        icon: MegaphoneIcon,
+        permissions: ['campaign.view'],
+        feature: 'whatsapp',
+      },
       // Contacts, segments, tags and consent for campaigns. Shown without a connected number too.
-      { label: 'Audience', path: '/whatsapp/audience', icon: UsersIcon, permissions: ['audience.view'] },
+      { label: 'Audience & Segments', path: '/whatsapp/audience', icon: UsersIcon, permissions: ['audience.view'] },
     ],
   },
   {

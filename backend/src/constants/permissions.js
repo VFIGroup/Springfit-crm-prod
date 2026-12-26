@@ -41,6 +41,13 @@ export const PERMISSIONS = Object.freeze({
   AUDIENCE_TAG_MANAGE: 'audience.tag.manage',
   AUDIENCE_SUPPRESSION_MANAGE: 'audience.suppression.manage',
   AUDIENCE_CONTACT_REVEAL: 'audience.contact.reveal',
+  // WhatsApp → Campaigns (broadcasts). Each step is its own permission, so no one person has to
+  // be able to build, approve and send a broadcast (see docs/whatsapp-campaigns.md).
+  CAMPAIGN_VIEW: 'campaign.view',
+  CAMPAIGN_CREATE: 'campaign.create',
+  CAMPAIGN_APPROVE: 'campaign.approve',
+  CAMPAIGN_LAUNCH: 'campaign.launch',
+  CAMPAIGN_CANCEL: 'campaign.cancel',
 
   // Field visits to dealers (limited by scope)
   VISIT_FIELD: 'visit.field',
@@ -199,6 +206,28 @@ export const PERMISSION_GROUPS = Object.freeze([
         key: PERMISSIONS.AUDIENCE_CONTACT_REVEAL,
         description: 'Reveal one audience contact’s phone number at a time (logged, shares the daily limit)',
       },
+    ],
+  },
+  {
+    group: 'WhatsApp campaigns',
+    permissions: [
+      {
+        key: PERMISSIONS.CAMPAIGN_VIEW,
+        description: 'See WhatsApp campaigns of their brands, their results and reports (phones masked)',
+      },
+      {
+        key: PERMISSIONS.CAMPAIGN_CREATE,
+        description: 'Build campaign drafts: template, audience from leads they can see, personalisation',
+      },
+      {
+        key: PERMISSIONS.CAMPAIGN_APPROVE,
+        description: 'Approve or reject a campaign before it can be sent (not their own, by default)',
+      },
+      {
+        key: PERMISSIONS.CAMPAIGN_LAUNCH,
+        description: 'Send an approved campaign now or schedule it, and pause or resume it',
+      },
+      { key: PERMISSIONS.CAMPAIGN_CANCEL, description: 'Cancel a scheduled, running or paused campaign' },
     ],
   },
   {

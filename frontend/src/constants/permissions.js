@@ -21,6 +21,12 @@ export const P = Object.freeze({
   AUDIENCE_TAG_MANAGE: 'audience.tag.manage',
   AUDIENCE_SUPPRESSION_MANAGE: 'audience.suppression.manage',
   AUDIENCE_CONTACT_REVEAL: 'audience.contact.reveal',
+  // WhatsApp → Campaigns: see / build / approve / launch (and pause, resume) / cancel
+  CAMPAIGN_VIEW: 'campaign.view',
+  CAMPAIGN_CREATE: 'campaign.create',
+  CAMPAIGN_APPROVE: 'campaign.approve',
+  CAMPAIGN_LAUNCH: 'campaign.launch',
+  CAMPAIGN_CANCEL: 'campaign.cancel',
   AI_MANAGE: 'ai.manage',
   LEAD_FRESH_START: 'lead.fresh_start',
   LEAD_OLD_VIEW: 'lead.old.view',

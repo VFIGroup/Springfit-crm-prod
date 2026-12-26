@@ -20,6 +20,8 @@ Each larger module has a doc in `docs/`. Read it before changing that module, an
   Template service for Campaigns and Automations, the editor, analytics.
 - `docs/whatsapp-audience.md`: WhatsApp → Audience & Segments: contacts, segments, tags, imports,
   consent and do-not-contact, and the audience contract for Campaigns.
+- `docs/whatsapp-campaigns.md`: WhatsApp → Campaigns: broadcasts with approval, scheduling, budget,
+  the sending engine, delivery tracking and reports; template and audience contracts.
 - `docs/chat.md`: Messages, the staff chat: direct chats and groups, reactions, files, live delivery,
   the AI writing helper.
 - `docs/orbi.md`: Orbi, the AI helper on every page: data questions with charts, people, message
