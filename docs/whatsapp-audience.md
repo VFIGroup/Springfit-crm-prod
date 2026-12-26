@@ -297,6 +297,54 @@ identified by `contactId` (AudienceContact), `leadId` and `customerId`, with the
 - Not here (Campaigns owns it): sending, templates, scheduling, rate limits, delivery tracking,
   marking a recipient as sent.
 
+## Consent for automations
+
+The contract for the WhatsApp Automations module (abandoned-cart reminders, promotional follow-ups,
+re-engagement, and any other marketing message the CRM sends without a person pressing Send). One
+server-side module, no HTTP: `#modules/audience/marketing-consent.js`. It uses the same rule as
+campaigns (`checkSendable`) and staff marketing templates (`marketingBlock`), so all three always
+agree. Tests: `backend/tests/whatsapp-consent-automation.test.js`.
+
+| Export | What it does |
+| --- | --- |
+| `sendMarketingWithConsent({ brand, e164 \| phoneHash, purpose, ref?, send })` | Checks consent right now, calls your `send()` only if allowed, handles a 131050 refusal. Returns `{ status: 'sent', result, consent }`, `{ status: 'skipped', reason, message }` or `{ status: 'opted_out', reason: 'opted_out', error }`. Any other send error is thrown unchanged. |
+| `checkMarketingConsent({ brand, e164 \| phoneHash })` | `{ allowed, reason, message, contactId, consent, checkedAt }`. `consent` is `{ status, source, givenAt, wordingVersion, reference, optedOutAt }` or null. Reads the database on every call (no cache). |
+| `handleMarketingRefusal({ brand, e164 \| phoneHash, code, waMessageId?, ref? })` | For a failure reported later (a status webhook): 131050 opts the person out, once per `waMessageId`, and returns true. Any other code returns false and changes nothing. |
+| `MARKETING_PURPOSES` | `abandoned_cart`, `promotional_follow_up`, `re_engagement`, `other_marketing`. |
+| `MARKETING_BLOCK_REASONS` | `suppressed` (do-not-contact list), `opted_out`, `no_consent`, `invalid_number`. |
+
+Rules Automations must keep:
+
+1. **Check at send time, not only when planning.** Every automated marketing message goes through
+   `sendMarketingWithConsent` (or `checkMarketingConsent` in the same job, immediately before the
+   send). A check when the flow starts or a step is queued may skip people early, but it never
+   replaces the send-time check: a STOP can arrive between a cart being abandoned and the reminder.
+2. **These purposes are always marketing**, whatever category the template has: abandoned cart,
+   promotional follow-up, re-engagement (Meta also treats cart reminders as marketing). A utility
+   template doesn't make a promotional message transactional.
+3. **Not for transactional messages or replies.** Order, delivery and warranty updates, sign-in codes
+   and replies inside a customer-service chat don't need marketing consent and don't call this. They
+   must not carry offers.
+4. **Per brand.** Consent for one brand never covers another brand, even for the same number.
+5. **Each step of a sequence checks again.** After `opted_out` or `suppressed`, end the sequence for
+   that person. After `no_consent`, skip the marketing step and don't retry it (the person's consent
+   only changes through the Audience module).
+6. **131050**: a send that fails at once is handled by `sendMarketingWithConsent` (attach the
+   WhatsApp message id to the error as `error.waMessageId` when you have one). A failure reported
+   later by a status webhook is handled by the existing chat status handling when the message is
+   stored as a `WhatsAppMessage`; otherwise call `handleMarketingRefusal` with the `waMessageId`.
+   Never retry a 131050. Other codes (131049, 130472, 131026, 130403, 131066) are delivery problems:
+   follow your own retry rules, and consent stays as it is.
+7. **Automations never write consent.** No `recordOptIn`, no `setConsent`, no consent requests of
+   their own. Consent comes only from the person: a WhatsApp "Yes", a website or Meta form tick, or an
+   approved import, all owned by this module. Automatic consent requests stay in the Audience module
+   (off by default).
+8. **No phone numbers in logs or stored results.** Keep `contactId`, `reason` and `ref` (e.g.
+   `automation:<flowId>:<stepId>`); `ref` is saved with an opt-out so the history shows where it came
+   from.
+9. Not covered here (Automations owns it): its own on/off switch (off by default), quiet hours,
+   frequency caps, the 24-hour window and template choice, and delivery tracking.
+
 ## API
 
 Everything under `/api/v1/whatsapp/audience` (`audience.view`, never cached):
@@ -418,9 +466,9 @@ opt-out file and an opt-in file waiting for Arjun.
   `segment.service.js`, `tag.service.js`, `consent.service.js`, `import.service.js`, consent
   collection: `consent.model.js`, `consent-wording.service.js`, `consent-prompt.service.js`,
   `consent-capture.service.js`, `consent-import.service.js`, `consent-report.service.js`,
-  `opt-out.signals.js`, `opt-out.keywords.js`,
+  `opt-out.signals.js`, `opt-out.keywords.js`, `marketing-consent.js` (for Automations),
   `campaign-audience.service.js`, `audience.validation.js`, `audience.routes.js`.
-- `backend/tests/whatsapp-audience.test.js`, `whatsapp-consent.test.js`, `backend/scripts/whatsapp-perf.js` (100,000-contact
+- `backend/tests/whatsapp-audience.test.js`, `whatsapp-consent.test.js`, `whatsapp-consent-automation.test.js`, `backend/scripts/whatsapp-perf.js` (100,000-contact
   timing), `backend/scripts/audience-sandbox.js` (local demo API, in-memory).
 - `frontend/src/api/audience.js` (queries and mutations, own `['audience', …]` keys).
 - `frontend/src/pages/whatsapp/audience/`: `AudiencePage.jsx` (tabs), `OverviewTab.jsx`,
@@ -430,6 +478,10 @@ opt-out file and an opt-in file waiting for Arjun.
   `ConsentRequestDialog.jsx` (used by `WhatsAppChat.jsx`), `audienceBits.jsx`, `audienceFormat.js`, `routes.js` (lazy chunk).
 
 ## Changes
+
+- 2026-12-27: consent for automations: `marketing-consent.js` (check right before each automated
+  marketing message, send only with valid consent, 131050 handled the same as chats and campaigns)
+  and its contract ("Consent for automations"). No shared files edited.
 
 - 2026-12-26: consent management (branch `feature/whatsapp-consent`): valid consent only from a
   WhatsApp "Yes", a website or Meta form tick with known wording, or an approved evidence-checked
