@@ -16,6 +16,8 @@ Each larger module has a doc in `docs/`. Read it before changing that module, an
   devices.
 - `docs/whatsapp.md`: WhatsApp chats (Cloud API): chats becoming leads, the inbox, replies,
   templates (replaces Convertway).
+- `docs/whatsapp-campaigns.md`: WhatsApp → Campaigns: broadcasts with approval, scheduling, budget,
+  the sending engine, delivery tracking and reports; template and audience contracts.
 - `docs/chat.md`: Messages, the staff chat: direct chats and groups, reactions, files, live delivery,
   the AI writing helper.
 - `docs/orbi.md`: Orbi, the AI helper on every page: data questions with charts, people, message
