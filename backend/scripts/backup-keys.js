@@ -11,6 +11,7 @@
  * "recovery" and "test" print the public half, which goes in backend/.env (it is not a secret).
  * The files are ordinary age files: the `age` tool opens them too.
  */
+import { spawnSync } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
@@ -30,24 +31,27 @@ const need = (name) => {
   return flags[name];
 };
 
-/** Questions share one reader, so piped answers aren't lost. What is typed isn't shown. */
+/**
+ * Questions share one reader, so piped answers aren't lost. What is typed isn't shown: that is
+ * switched off before the first question appears, and back on when the command ends.
+ */
 const reader = createInterface({ input: process.stdin, terminal: false });
 const lines = reader[Symbol.asyncIterator]();
+const showTyping = (mode) => {
+  if (process.stdin.isTTY) spawnSync('stty', [mode], { stdio: ['inherit', 'ignore', 'ignore'] });
+};
 async function askHidden(question) {
+  showTyping('-echo');
   process.stderr.write(question);
-  if (process.stdin.isTTY) {
-    const { spawnSync } = await import('node:child_process');
-    const echo = (mode) => spawnSync('stty', [mode], { stdio: ['inherit', 'ignore', 'ignore'] });
-    echo('-echo');
-    try {
-      return (await lines.next()).value ?? '';
-    } finally {
-      echo('echo');
-      process.stderr.write('\n');
-    }
-  }
-  return (await lines.next()).value ?? '';
+  const { value } = await lines.next();
+  if (process.stdin.isTTY) process.stderr.write('\n');
+  return value ?? '';
 }
+// Ctrl+C at a question must not leave a terminal that hides what is typed.
+process.on('SIGINT', () => {
+  showTyping('echo');
+  process.exit(130);
+});
 
 async function newKey() {
   const identity = await generateX25519Identity();
@@ -115,5 +119,6 @@ try {
   console.error(`\n✖ ${error.message}\n`);
   process.exitCode = 1;
 } finally {
+  showTyping('echo');
   reader.close();
 }
