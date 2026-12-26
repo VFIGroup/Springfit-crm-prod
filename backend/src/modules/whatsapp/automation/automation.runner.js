@@ -26,6 +26,7 @@ import {
   WhatsAppAutomationSend,
 } from './automation.model.js';
 import {
+  ENDS_JOURNEY,
   conditionValues,
   loadSubject,
   orderedAgain,
@@ -174,6 +175,14 @@ async function autoPause(automation, reason) {
     logger.warn({ automationId: String(automation._id), reason }, 'Automation paused by the engine');
 }
 
+/** Opted out or on the do-not-contact list: the rest of the sequence is dropped for this person. */
+function endsJourney(run, reason) {
+  if (!ENDS_JOURNEY.includes(reason)) return false;
+  run.status = RUN_STATUSES.CANCELLED;
+  run.endReason = reason;
+  return true;
+}
+
 async function frequencyBlock({ automation, run, recipient, settings, now }) {
   const base = { brand: automation.brand, phoneHash: recipient.phoneHash, dryRun: run.dryRun };
   const counted = run.dryRun ? [...SENT_LIKE, SEND_STATUSES.DRY_RUN] : SENT_LIKE;
@@ -310,7 +319,7 @@ async function runSend({ automation, run, step, subject, settings, now, dryRun }
       detail: prepared.message ?? SKIP_REASONS[prepared.skip],
     });
     run.dueAt = null;
-    return 'next';
+    return endsJourney(run, prepared.skip) ? 'end' : 'next';
   }
 
   if (!dryRun && !(await takeSendSlot(settings.messagesPerMinute))) {
@@ -414,7 +423,7 @@ async function runSend({ automation, run, step, subject, settings, now, dryRun }
         detail: SKIP_REASONS[result.skipReason],
       });
       run.dueAt = null;
-      return 'next';
+      return endsJourney(run, result.skipReason) ? 'end' : 'next';
     case 'not_attempted':
       // The sending gate said no before Meta: nothing went. Release the claim and wait.
       await WhatsAppAutomationSend.updateOne(

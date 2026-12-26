@@ -7,6 +7,8 @@
  * and statuses only move forward (sent → delivered → read). A failure keeps Meta's code; Meta's
  * "pricing" block says whether it was billable.
  */
+import { handleMarketingRefusal } from '#modules/audience/marketing-consent.js';
+import { logger } from '#config/logger.js';
 import { SEND_STATUSES, WhatsAppAutomationSend } from './automation.model.js';
 import { parseCallback } from './automation.sender.js';
 
@@ -49,6 +51,18 @@ export async function applyAutomationStatuses(groups) {
         };
       }
       await WhatsAppAutomationSend.updateOne({ _id: send._id }, { $set: set });
+      // Meta reporting later that they turned marketing off (131050): an opt-out, once per message id
+      // (the Audience module's dedupe; the chat's own status handling may record the same one).
+      if (next === 'failed' && set.error.code === 131050 && send.brand && send.phoneHash) {
+        await handleMarketingRefusal({
+          brand: send.brand,
+          phoneHash: send.phoneHash,
+          code: 131050,
+          waMessageId: send.waMessageId ?? waMessageId,
+          ref: `automation:${send.automation}`,
+          at,
+        }).catch((error) => logger.error({ err: error }, 'Automation opt-out (late refusal) not saved'));
+      }
       applied += 1;
     }
   }

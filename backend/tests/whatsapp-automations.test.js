@@ -856,6 +856,66 @@ describe('WhatsApp automations: consent, limits and quiet hours', () => {
     assert.equal(sends.find((item) => item.status === 'skipped').skipReason, 'suppressed');
   });
 
+  it('marketing: consent is checked again at send time; an opt-out ends the sequence, a late 131050 opts out', async () => {
+    const offer = (id) => send(id, TPL.comeback_offer, { 'body:1': { source: 'lead.first_name' } });
+    const automation = await activeAutomation({
+      trigger: 'lead_created',
+      name: 'Hello sequence',
+      steps: [offer('s1'), { id: 'w1', type: 'wait', wait: { amount: 1, unit: 'days' } }, offer('s2')],
+    });
+    const { phoneHash } = await makeLead({ consent: 'opted_in' });
+    await tick();
+    assert.equal(templateSends().length, 1);
+    const [run] = await runsOf(automation);
+    assert.equal(run.status, 'waiting');
+
+    // They send STOP before the second message: it isn't sent and the rest of the journey ends.
+    await models.AudienceContact.updateOne(
+      { brand: 'durfi', phoneHash },
+      { $set: { 'consent.status': 'opted_out', 'consent.optedOutAt': new Date() } },
+    );
+    await models.WhatsAppAutomationRun.updateOne({ _id: run._id }, { $set: { nextAt: new Date() } });
+    await tick();
+    assert.equal(templateSends().length, 1);
+    const ended = (await runsOf(automation))[0];
+    assert.equal(ended.status, 'cancelled');
+    assert.equal(ended.endReason, 'opted_out');
+
+    // The send-time check itself (in the same job as the Meta call): no consent, nothing reaches Meta.
+    const sender = await import('#modules/whatsapp/automation/automation.sender.js');
+    const calls = graphCalls.length;
+    const result = await sender.deliverSend({
+      automation: { _id: automation.id, brand: 'durfi' },
+      run: {},
+      prepared: { category: 'MARKETING', recipient: { phoneHash } },
+      sendId: '0'.repeat(24),
+      dryRun: false,
+    });
+    assert.deepEqual(result, { outcome: 'skipped', skipReason: 'opted_out' });
+    assert.equal(graphCalls.length, calls);
+
+    // Meta reporting later that someone turned marketing off (131050) records an opt-out.
+    const second = await makeLead({ consent: 'opted_in' });
+    await tick();
+    const sent = (await sendsOf(automation)).find((item) => item.phoneHash === second.phoneHash);
+    assert.equal(sent.status, 'sent');
+    await webhook(
+      statusWebhook([
+        {
+          id: sent.waMessageId,
+          status: 'failed',
+          timestamp: String(Math.floor(Date.now() / 1000)),
+          errors: [{ code: 131050, title: 'User has stopped marketing messages' }],
+        },
+      ]),
+    );
+    const contact = await models.AudienceContact.findOne({
+      brand: 'durfi',
+      phoneHash: second.phoneHash,
+    }).lean();
+    assert.equal(contact.consent.status, 'opted_out');
+  });
+
   it('frequency limits and cooldowns skip; quiet hours wait (India time)', async () => {
     await setSettings({ maxPerContactPerDay: 1 });
     const automation = await activeAutomation({ frequency: { cooldownHours: 24 } });

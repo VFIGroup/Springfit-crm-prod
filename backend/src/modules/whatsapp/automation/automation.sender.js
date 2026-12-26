@@ -15,7 +15,7 @@
  * Messaging account must match the brand's independent lock.
  */
 import { logger } from '#config/logger.js';
-import { optOutFromRefusal } from '#modules/audience/opt-out.signals.js';
+import { handleMarketingRefusal } from '#modules/audience/marketing-consent.js';
 import { MetaGraphError } from '#modules/integration/meta/meta.graph.js';
 import { decryptField } from '#utils/field-encryption.js';
 import { classifyFailure, recordSendAccepted, recordSendFailure, sendingContext } from '../send-status.js';
@@ -40,7 +40,7 @@ import {
   recordAutomationMessage,
   templateSourceForBrand,
 } from '../whatsapp.service.js';
-import { eligibility, templateSources } from './automation.context.js';
+import { eligibility, marketingSkip, templateSources } from './automation.context.js';
 import { triggerInfo } from './automation.triggers.js';
 
 /** Meta echoes this back on every status webhook of the message (biz_opaque_callback_data). */
@@ -222,6 +222,11 @@ export async function deliverSend({ automation, run, prepared, sendId, dryRun })
   if (await chatIsReadOnly(phoneNumberId, prepared.recipient.phoneHash)) {
     return { outcome: 'skipped', skipReason: 'read_only_chat' };
   }
+  // Consent again, in this job, just before the send (a STOP may have arrived since it was planned).
+  if (prepared.category === 'MARKETING') {
+    const blocked = await marketingSkip({ brand: automation.brand, phoneHash: prepared.recipient.phoneHash });
+    if (blocked) return { outcome: 'skipped', skipReason: blocked };
+  }
   if (dryRun) {
     // Nothing leaves the CRM: no Meta call, no chat message, no number status change.
     return { outcome: 'dry_run', phoneNumberId, messagingAccountId: profile.messagingAccountId };
@@ -279,10 +284,11 @@ export async function deliverSend({ automation, run, prepared, sendId, dryRun })
     const outcome = outcomeOf(error, kind);
     if (Number(error.code) === 131050) {
       // They stopped marketing messages in WhatsApp: an opt-out (kept by the Audience module).
-      await optOutFromRefusal({
+      await handleMarketingRefusal({
         brand: automation.brand,
         phoneHash: prepared.recipient.phoneHash,
         code: error.code,
+        ref: `automation:${automation._id}`,
       }).catch((failure) => logger.error({ err: failure }, 'Automation opt-out (refused send) not saved'));
     }
     let stop = null;

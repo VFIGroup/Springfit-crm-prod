@@ -6,10 +6,10 @@
  *
  * Everything is read fresh from the CRM each time; nothing from the trigger is trusted later.
  * Consent and the do-not-contact list are the Audience module's (consent.service.js
- * marketingBlock, audience.query.js): automations keep no consent records of their own.
+ * marketing-consent.js): automations keep no consent records of their own.
  */
 import { LEAD_BRANDS } from '#constants/leads.js';
-import { marketingBlock } from '#modules/audience/consent.service.js';
+import { checkMarketingConsent } from '#modules/audience/marketing-consent.js';
 import { AudienceContact } from '#modules/audience/audience.model.js';
 import { Customer } from '#modules/customer/customer.model.js';
 import { Order } from '#modules/customer/order.model.js';
@@ -150,7 +150,10 @@ export async function conditionValues(subject, run, field) {
   const recipient = recipientOf(subject);
   if (field === 'contact.marketing_consent') {
     if (!recipient) return { [field]: false };
-    return { [field]: !(await marketingBlock({ brand: recipient.brand, phoneHash: recipient.phoneHash })) };
+    return {
+      [field]: (await checkMarketingConsent({ brand: recipient.brand, phoneHash: recipient.phoneHash }))
+        .allowed,
+    };
   }
   if (field === 'contact.replied') {
     return {
@@ -199,7 +202,7 @@ export async function conditionValues(subject, run, field) {
 /**
  * May this brand send a template of this category to this number now? Null when it may, else a
  * skip reason. The do-not-contact list blocks everything; marketing also needs valid consent and
- * no opt-out (consent.service.js marketingBlock, the same rule as campaigns and staff sends).
+ * no opt-out (marketing-consent.js, the same rule as campaigns and staff sends).
  * Utility messages still go to people who stopped marketing (they asked for order updates).
  */
 export async function eligibility({ brand, phoneHash, category }) {
@@ -209,12 +212,23 @@ export async function eligibility({ brand, phoneHash, category }) {
     .lean();
   if (contact?.suppression?.active) return 'suppressed';
   if (contact && contact.whatsappCapable === false) return 'not_whatsapp';
-  if (String(category).toUpperCase() === 'MARKETING') {
-    const blocked = await marketingBlock({ brand, phoneHash });
-    if (blocked) return blocked.reason;
-  }
+  if (String(category).toUpperCase() === 'MARKETING') return marketingSkip({ brand, phoneHash });
   return null;
 }
+
+/**
+ * The Audience module's consent interface (marketing-consent.js, docs/whatsapp-audience.md →
+ * "Consent for automations"), read fresh on every call. Null when marketing may go out now, else the
+ * skip reason (suppressed, opted_out, no_consent, no_phone).
+ */
+export async function marketingSkip({ brand, phoneHash }) {
+  const check = await checkMarketingConsent({ brand, phoneHash });
+  if (check.allowed) return null;
+  return check.reason === 'invalid_number' ? 'no_phone' : check.reason;
+}
+
+/** After these a sequence ends for the person (consent contract rule 5); no_consent only skips. */
+export const ENDS_JOURNEY = Object.freeze(['opted_out', 'suppressed']);
 
 /**
  * Does the trigger still apply when a message is due? Null when it does, else why not. E.g. a

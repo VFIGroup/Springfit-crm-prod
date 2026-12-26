@@ -113,10 +113,12 @@ In this order; a failed check skips that message with a reason shown in Failures
    sent late.
 3. **Quiet hours** (India time, per automation): waits until they end.
 4. **Do-not-contact list and not-WhatsApp numbers**: never sent, any category.
-5. **Marketing consent** (marketing templates only): the Audience consent service
-   (`marketingBlock`), the same rules as Campaigns: opted out, STOP, no valid consent or suppressed
-   all skip. Utility order updates still reach people who opted out of marketing (not the
-   do-not-contact list).
+5. **Marketing consent** (marketing templates only): the Audience module's consent interface
+   (`#modules/audience/marketing-consent.js`, contract in docs/whatsapp-audience.md → "Consent for
+   automations"), the same rule as Campaigns. Checked when the step is reached and **again in the
+   same job right before the Meta call**. Opted out or on the do-not-contact list ends the rest of
+   the journey; no valid consent skips that message. Automations never write consent. Utility order
+   updates still reach people who opted out of marketing (not the do-not-contact list).
 6. **Frequency**: "don't repeat within" per automation, plus per person per brand caps across every
    automation (default 2 a day, 5 a week). Dry runs count separately.
 7. **Chats ConvertWay owns** (standby, read-only) are skipped.
@@ -145,7 +147,9 @@ In this order; a failed check skips that message with a reason shown in Failures
 - **ConvertWay overlap.** Live needs a recorded check per brand and trigger (Settings → "ConvertWay
   checked", with how it was checked). Chats ConvertWay owns are always skipped. ConvertWay itself is
   not changed.
-- Opt-out replies (STOP) and Meta's 131050 refusal go through the Audience opt-out code as before.
+- Opt-out replies (STOP) stay with the Audience module. Meta's 131050 ("stopped marketing"), whether
+  the send is refused at once or reported later by a status webhook, opts the person out through
+  `handleMarketingRefusal` (once per message id) and is never retried.
 - Every build, approval, switch, settings change, preview and stopped journey is in Activity logs.
 
 ## Numbers and cost
@@ -223,10 +227,11 @@ won't run next to a `backend/.env`. Then, in `frontend/`:
 
 ## Tests
 
-`backend/tests/whatsapp-automations.test.js` (24 tests): the trigger catalog's honesty, permissions
+`backend/tests/whatsapp-automations.test.js` (25 tests): the trigger catalog's honesty, permissions
 and brand isolation, approval and switching on, orders through the real Shopify order code, webhook
 replay and catch-up, concurrent workers, historical orders, consent and do-not-contact, frequency and
-quiet hours, cancelling what no longer applies, unconfirmed sends never retried, temporary retries,
+quiet hours, consent rechecked at send time, an opt-out ending the sequence, a late 131050,
+cancelling what no longer applies, unconfirmed sends never retried, temporary retries,
 restart recovery, billing locks, ConvertWay, lead triggers, keywords, dry runs, previews, delivery
 tracking and a 10,000-order run.
 
@@ -251,7 +256,7 @@ to `messagesPerMinute` (default 60) anyway.
 ## Changes
 
 - **2026-12-27**: First version on branch `feature/whatsapp-automations` (not merged, not deployed).
-  Built on the consent management branch (6b10b74).
+  Built on the consent management branch (6b10b74) and its interface for Automations (ba67a09).
   - Dashboard, visual builder with branches, approval, dry run and live, journeys, failures,
     preview, history, settings with brand and trigger switches and ConvertWay checks.
   - Engine with persistent journeys, dedupe, restart recovery, no historical enrolment and no
@@ -259,3 +264,5 @@ to `messagesPerMinute` (default 60) anyway.
   - Browser-tested in the sandbox. Fixes from that: the builder starts on a brand with its own
     account; people who can't build don't ask for the template list; a finished journey no longer
     says "Finished" twice.
+  - Consent through the interface for Automations: checked again right before each marketing send,
+    the journey ends after an opt-out or do-not-contact, a late 131050 opts out.
