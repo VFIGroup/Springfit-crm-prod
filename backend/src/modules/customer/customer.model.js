@@ -53,5 +53,7 @@ customerSchema.index({ nameKeys: 1 });
 customerSchema.index({ lastActivityAt: -1 });
 customerSchema.index({ city: 1 });
 customerSchema.index({ brands: 1, lastActivityAt: -1 });
+// WhatsApp → Audience sync: customers changed since the last sync.
+customerSchema.index({ updatedAt: 1, _id: 1 });
 
 export const Customer = mongoose.model('Customer', customerSchema);

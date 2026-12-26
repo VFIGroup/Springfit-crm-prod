@@ -243,5 +243,9 @@ leadSchema.index({ source: 1, handedOverAt: 1, isOpen: 1, assignedTo: 1, lastEnq
 leadSchema.index({ ivrCallCount: 1, source: 1 });
 // My customers: sales, newest first.
 leadSchema.index({ status: 1, 'sale.at': -1 });
+// WhatsApp → Audience (modules/audience/audience.sync.js): every lead of a person (open or closed),
+// and the leads changed since the last sync.
+leadSchema.index({ phoneHash: 1 });
+leadSchema.index({ updatedAt: 1, _id: 1 });
 
 export const Lead = mongoose.model('Lead', leadSchema);

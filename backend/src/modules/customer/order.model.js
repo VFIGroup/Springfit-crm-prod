@@ -54,5 +54,7 @@ orderSchema.index({ customer: 1, placedAt: -1 });
 orderSchema.index({ brand: 1, 'items.skuKey': 1, 'items.state': 1 });
 orderSchema.index({ flags: 1, placedAt: -1 });
 orderSchema.index({ placedAt: -1 });
+// WhatsApp → Audience sync: orders changed since the last sync (purchase counts and totals).
+orderSchema.index({ updatedAt: 1, _id: 1 });
 
 export const Order = mongoose.model('Order', orderSchema);

@@ -2,6 +2,8 @@
  * Entry point: connects to MongoDB, starts the HTTP server, and shuts down cleanly.
  */
 import { startSendStatus, stopSendStatus } from '#modules/whatsapp/send-status.js';
+import { startAudienceSync, stopAudienceSync } from '#modules/audience/audience.sync.js';
+import { recountAllSegments } from '#modules/audience/segment.service.js';
 import { connectDatabase, disconnectDatabase } from '#config/database.js';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
@@ -74,6 +76,8 @@ async function start() {
   startInboundLeadWorker();
   startWhatsAppAi();
   startSendStatus();
+  // WhatsApp → Audience: contacts follow leads, customers, orders and chats (every minute).
+  startAudienceSync({ recount: recountAllSegments });
   // Reads Google Ads lead form submissions every few minutes (once connected).
   if (startGoogleAdsReader()) {
     const { customerIds, pollIntervalMs } = config.google.ads;
@@ -159,6 +163,7 @@ async function start() {
         await stopInboundLeadWorker();
         stopWhatsAppAi();
         stopSendStatus();
+        stopAudienceSync();
         stopShopifySync();
         await stopShopifyWorker();
         await stopped;

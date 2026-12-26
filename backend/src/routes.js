@@ -22,6 +22,7 @@ import { customerEmailsRouter, serviceRouter } from '#modules/service/service.ro
 import { ticketRouter } from '#modules/service/ticket.routes.js';
 import userRoutes from '#modules/user/user.routes.js';
 import { beatPlanRouter, dealerRouter, visitRouter } from '#modules/visit/visit.routes.js';
+import audienceRoutes from '#modules/audience/audience.routes.js';
 import whatsappRoutes from '#modules/whatsapp/whatsapp.routes.js';
 import { sendDiskFile } from '#services/file-storage.js';
 
@@ -39,6 +40,8 @@ router.use('/notifications', notificationRoutes);
 router.use('/transfers', transferRoutes);
 router.use('/distribution', distributionRoutes);
 router.use('/ivr', ivrRoutes);
+// WhatsApp → Audience & Segments (before /whatsapp, whose router requires lead access for everything).
+router.use('/whatsapp/audience', audienceRoutes);
 router.use('/whatsapp', whatsappRoutes);
 router.use('/chat', chatRoutes);
 router.use('/orbi', orbiRoutes);

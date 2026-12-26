@@ -1,0 +1,288 @@
+# WhatsApp → Audience & Segments
+
+Reusable audiences for WhatsApp Campaigns, automations and later marketing: everyone the CRM knows
+for a brand, with tags, WhatsApp consent, a do-not-contact list, saved segments and CSV/Excel imports.
+It sends nothing. Campaigns (another module) picks segments here and gets a fixed, consent-checked
+list of recipients back ([Campaigns integration](#campaigns-integration)).
+
+Page: **WhatsApp → Audience** (`/whatsapp/audience`), with tabs Overview, All contacts, Segments, Tags,
+Imports and Suppression list. The segment builder is at `/whatsapp/audience/segments/new` and
+`/whatsapp/audience/segments/:id`.
+
+## Who uses it
+
+Permissions (Roles → "WhatsApp audience"). Super Admin and Developer get them all automatically.
+On a **new** database Admin gets all of them and Marketing gets `audience.view`. On the live database
+nobody else gets them until an admin grants them in Roles (no automatic grant).
+
+| Permission | Allows |
+| --- | --- |
+| `audience.view` | The page: contacts (phones masked), segments, tags, the suppression list, counts and previews |
+| `audience.segment.create` | Create and duplicate segments |
+| `audience.segment.edit` | Rename, change conditions, add and remove static members |
+| `audience.segment.archive` | Archive and restore segments |
+| `audience.import` | CSV/Excel imports, their reports |
+| `audience.export` | CSV export of contacts (logged first, phones masked, 5 an hour, at most `LEAD_EXPORT_MAX_ROWS` rows) |
+| `audience.tag.manage` | Create, rename, recolour and archive tags; tag and untag contacts |
+| `audience.suppression.manage` | Record consent (opt-in with evidence, opt-out) and manage the do-not-contact list |
+| `audience.contact.reveal` | Reveal one full phone number at a time (logged; without `lead.phone.view` it uses the same daily limit as lead and customer reveals) |
+
+Fixing a campaign audience (snapshot) also needs `whatsapp.manage`.
+
+**Scope.** Contacts follow the same rules as leads, using the person's latest lead for the brand:
+own / team / region / all, IVR-desk leads only for people who use the desk, and after the fresh start
+people without `lead.old.view` only see contacts whose lead belongs to the new start. Contacts with no
+owner, team or region (customers, imports, unassigned leads) are visible to all-scope roles only.
+People with a narrower scope get live counts of what they can see, never the whole brand's numbers.
+
+## Contacts: where they come from
+
+`AudienceContact` holds **one contact per brand + phone number**. It is built by
+`audience.sync.js` from the CRM's own records and is an index over them, not a copy:
+
+- **Leads** for that brand and number. The latest one (an open lead first, then the latest enquiry)
+  gives the status, source, campaign, interest, owner, team, region, city and lead date.
+  `leadCount` says how many leads the person has had for the brand.
+- **The customer** with that number, when they belong to the brand (the customer lists the brand,
+  has an order of the brand, or one of the brand's leads became them). Gives the state, and the
+  name and city when there is no lead.
+- **Orders** (online store, not cancelled) and **sales recorded on leads**: order count, total
+  value, last purchase, and the products bought.
+- **WhatsApp chats** with the brand's number: engagement (has messaged us / only we have messaged /
+  no chat) and the last message from them.
+- **Imports** and **do-not-contact entries** for numbers the CRM didn't know.
+
+The phone number is **not** copied: it stays encrypted on the lead, customer or chat. Only an imported
+or do-not-contact number that no lead, customer or chat has is kept on the contact (`phoneEnc`,
+encrypted), and the sync clears it once one of them does. Every contact carries the masked number
+(`phoneMasked`) and the blind index (`phoneHash`), like leads.
+
+**Keeping up with the CRM.** The server runs the sync every minute: it reads leads, customers,
+orders and chats changed since the last run (by `updatedAt` and `_id`, so a bulk update with one
+timestamp is read in full, never skipped or read forever) and rebuilds the contacts of those numbers.
+Once a day, and on the first start, it rebuilds everything (`rebuildAll`), which also removes
+contacts whose lead was deleted or merged away. **Refresh** on the page runs it at once. Writes that
+bypass Mongoose (`Model.collection.*`) don't touch `updatedAt`; the daily rebuild picks them up.
+
+A contact with a consent decision or a do-not-contact entry is never removed, even when its lead is,
+so an opt-out still holds when the person enquires again.
+
+**Valid for WhatsApp.** `whatsappCapable` is true for valid mobile numbers (libphonenumber type
+MOBILE or FIXED_LINE_OR_MOBILE). Landlines and invalid numbers are never eligible. Whether a number
+is actually registered on WhatsApp can't be known without sending; the Campaigns module should treat
+Meta's "not a WhatsApp user" error as a delivery failure.
+
+## Eligibility
+
+Defined once, in `audience.query.js`:
+
+- **Reachable**: a mobile number, not opted out, not on the do-not-contact list.
+- **Eligible** (for campaigns): reachable **and opted in**. Only eligible contacts are ever resolved,
+  snapshotted or yielded to the sender.
+
+When someone is left out, the first matching reason is used: do-not-contact (`suppressed`), opted
+out (`opted_out`), not a mobile (`not_whatsapp`), no opt-in (`no_consent`).
+
+## Consent and the do-not-contact list
+
+- Everyone starts as **Unknown**. Leads, customers, incoming WhatsApp chats and imports never opt
+  anyone in.
+- **Opting in** needs a source (form, store, call, WhatsApp message…), a purpose and evidence.
+- **Opting out** needs a source. An opt-out can't be turned back into Unknown.
+- **Re-subscribing** someone who opted out needs `confirmResubscribe: true` and at least 15
+  characters of evidence; without it the API answers 409 `RESUBSCRIBE_CONFIRM_NEEDED`, and the page
+  asks for a typed confirmation.
+- The **do-not-contact list** (suppression) is separate from consent: a suppressed contact is never
+  eligible, even when opted in. Numbers can be suppressed by picking contacts, by pasting up to 1,000
+  numbers (for one brand or all five; unknown numbers are kept so the block holds when they arrive), or
+  by a do-not-contact import. Lifting suppression needs a note and doesn't opt anyone in.
+- Every change is an `AudienceConsentEvent` (append-only: updates are refused by the model) and an
+  audit log entry. The contact window shows the history.
+- `optOutByPhone()` in `consent.service.js` is ready for a WhatsApp "STOP" reply, but is **not wired
+  to the webhook** yet (the WhatsApp inbox owns that code).
+
+## Segments
+
+A segment belongs to one brand. Each has a name (unique among the brand's active segments), a
+description, a type, counts (contacts and eligible, for the whole brand, with when they were
+calculated), who made it and when, the last change, and Active / Archived.
+
+- **Static**: members picked in All contacts (or "everyone matching" the list's filters), added in
+  the builder from conditions ("Add matching contacts"), or added by an import. Membership is stored
+  on the contacts (`staticSegments`) and stays until edited. A contact can be in 200 static segments.
+- **Dynamic**: saved conditions, worked out again on every count, preview, contact window and campaign
+  audience, so membership follows the CRM.
+
+Counts are recalculated on save, on **Recalculate**, when a snapshot is made, and every 15 minutes.
+
+### The builder
+
+Groups of rules joined by AND or OR, nested up to 3 levels, at most 25 rules and 100 values per list.
+The live count and the first page of matching contacts update as you type (debounced 400 ms).
+Conditions are checked and normalised by `segment.compiler.js` (only known fields with their own
+operators; text is lower-cased and matched with escaped regular expressions; dates are IST days).
+A count or preview that takes more than 8 s stops with `QUERY_TOO_SLOW`.
+
+### Data behind each filter
+
+| Filter | Stored as | From |
+| --- | --- | --- |
+| City | `cityKey` | Lead city, else customer city, else imported city |
+| State | `stateKey` | Customer state, else imported state |
+| Pincode | `pincode` | Lead, else customer |
+| Lead source | `leadSource` | Latest lead |
+| Campaign source | `campaignKey` | Latest lead's Meta / Google campaign name |
+| Lead status, Lead type | `leadStatus`, `leadType` | Latest lead |
+| Assigned executive, Assigned team | `assignedTo`, `team` | Latest lead |
+| Product interest | `interestKey` | Latest lead's interest (free text) |
+| Lead created | `leadCreatedAt` | Latest lead's `receivedAt` |
+| Last interaction, Days since last interaction | `lastInteractionAt` | Latest of: enquiry, call, lead activity, WhatsApp message, purchase |
+| WhatsApp engagement, Last WhatsApp message from them | `waEngagement`, `waLastInboundAt` | The brand's chats |
+| Has bought, Product bought, Last purchase, Order count, Total purchase value | `orderCount`, `purchasedProducts`, `lastPurchaseAt`, `totalSpent` | Store orders (not cancelled) + sales on leads |
+| Tags | `tags` | Audience tags (this brand's only) |
+| WhatsApp consent | `consent.status` | Audience consent |
+| Known from | `origins` | lead / customer / WhatsApp chat / imported / do-not-contact entry |
+
+**Missing data (not offered as filters):**
+
+- **State for leads**: leads have city and pincode only. State comes from customer records and
+  imports. A pincode → state lookup would fill it for leads.
+- **Product interest** is free text, so it's matched with contains / equals, not a product list.
+- **Customer tags** in the CRM don't exist outside this module: "Tags" are the audience's own.
+- **Message read / reply rates** (true WhatsApp engagement) need per-message analytics from
+  Campaigns; today engagement is only "has messaged us", "only we have messaged" and dates.
+- **Products bought in store** are only known when a sale on a lead or a store order records them
+  (customer imports' purchases become warranties, not orders, and aren't counted).
+- **A customer's second number** (`altPhone`) isn't a separate contact.
+
+## Imports (CSV and Excel)
+
+1. Pick the brand (required), the file (.csv or .xlsx, read in the browser, up to 50,000 rows), the
+   country for numbers without a code, and optionally: tags for everyone, a static segment to add
+   them to, or "this is a do-not-contact list" (needs `audience.suppression.manage`).
+2. Map the columns (mobile number is required; name, city, state and tags are optional). A sample
+   file is on the page (`GET /imports/sample.csv`).
+3. The rows are sent in chunks of 500 and checked: number normalised to E.164 (with the chosen
+   country), invalid rows, duplicates within the file (by number), and how each number is already
+   known (audience contact, lead, customer or new). Cells starting with `=`, `+`, `-` or `@` are cleaned
+   and flagged; nothing in a file is ever evaluated. Unknown tag names are flagged, not created.
+4. The preview shows the counts and every problem row. **Import** then runs in the background with a
+   progress bar.
+5. A known number keeps its lead / customer details; the file's name, city and state are only used
+   where the CRM has none. New contacts start **Unknown** for consent, existing consent is never
+   changed (except opting everyone out in a do-not-contact import). **No leads are created.**
+6. When it's done, the numbers kept on the import rows are wiped. The **error report** (CSV) lists
+   every row not imported or imported with warnings, with masked numbers.
+
+## Tags
+
+Brand-specific (a Springfit tag never goes on a Serta contact), one of the seven palette colours (so
+they follow every theme), 200 per brand, 50 per contact. Rename and recolour any time. Archiving hides
+a tag from pickers and imports but leaves it on contacts and in conditions until removed. Tag one
+contact from its window, or many from All contacts (picked, or everyone matching the filters).
+
+## Campaigns integration
+
+For the WhatsApp Campaigns module. Base: `/api/v1/whatsapp/audience`. All need `audience.view` and
+are limited to the caller's scope and to one brand. **No phone numbers in any response**: contacts are
+identified by `contactId` (AudienceContact), `leadId` and `customerId`, with the masked number.
+
+| Call | Body / query | Returns |
+| --- | --- | --- |
+| `GET /campaign/segments?brand=` | | `{ segments: [{ id, name, description, type, brand, counts: { contacts, eligible }, calculatedAt, updatedAt }] }` (active only) |
+| `GET /campaign/segments/:id` | | `{ segment }` with live counts for the caller, conditions and labels |
+| `POST /campaign/preview` | `{ brand, segmentIds[], excludeSegmentIds[] }` | `{ counts: { matched, duplicates, perSegment[], excludedBySegment, optedOut, noConsent, suppressed, notWhatsApp, recipients } }` |
+| `POST /campaign/resolve` | `{ brand, segmentIds[], excludeSegmentIds[], after?, limit? (≤1000) }` | `{ recipients: [{ contactId, leadId, customerId, phone (masked) }], nextCursor }` eligible only, by contact id |
+| `POST /campaign/snapshots` (+ `whatsapp.manage`) | `{ brand, segmentIds[], excludeSegmentIds[], campaignRef? }` | `{ snapshot: { id, brand, campaignRef, segments, excludeSegments, definition, counts, createdBy, createdAt } }` |
+| `GET /campaign/snapshots/:id` | | `{ snapshot }` |
+| `GET /campaign/snapshots/:id/recipients?after=&limit=` | position cursor | `{ recipients: [{ recipientId, position, contactId, leadId, customerId, phone (masked) }], nextCursor }` |
+| `GET /campaign/snapshots/:id/recheck?after=&limit=` | | `{ recipients: [{ …, sendable, reason }], summary: { sendable, skipped, reasons }, nextCursor }` |
+| `GET /campaign/snapshots/:id/summary` | | `{ recipients, sendable, skipped: { opted_out, suppressed, no_consent, not_whatsapp, removed } }` |
+
+- `matched` is the union of the chosen segments (each person once); `duplicates` is how many
+  memberships were folded away; exclusions apply after the union, then eligibility.
+- **Snapshot**: first brings the audience up to date with the CRM (`catchUp()`), works out every
+  dynamic segment again, de-duplicates, applies exclusions and eligibility, and stores the recipients
+  in a stable order. Snapshots and their recipients can't be changed (the models refuse updates) and
+  keep the segments' definitions as they were. At most 20 segments and 500,000 recipients.
+- **Before sending, recheck.** Consent and do-not-contact may change after the snapshot. In the server,
+  the sender should use (from `#modules/audience/campaign-audience.service.js`):
+  - `sendableRecipients(snapshotId, { batchSize, after })`: an async generator that re-checks
+    consent and do-not-contact batch by batch and yields
+    `{ recipientId, position, contactId, leadId, customerId, brand, phone }` (`phone` is E.164, read
+    from the lead / customer / chat that still holds the contact's number). Never send `phone` to a
+    browser or a log.
+  - `checkSendable(contactId)`: `{ sendable, reason }`, the last check right before one message.
+- Errors: 400 `NO_SEGMENTS`, `TOO_MANY_SEGMENTS`, `SEGMENT_WRONG_BRAND`, `SEGMENT_ARCHIVED`,
+  `AUDIENCE_TOO_LARGE`, `QUERY_TOO_SLOW`; 404 for an unknown segment or snapshot; 403 without the
+  permissions.
+- Not here (Campaigns owns it): sending, templates, scheduling, rate limits, delivery tracking,
+  marking a recipient as sent.
+
+## API
+
+Everything under `/api/v1/whatsapp/audience` (`audience.view`, never cached):
+
+- `GET /config`: fields and operators for the builder, consent statuses and sources, suppression
+  reasons, tag colours, import fields and countries, limits, people / teams / tags for pickers.
+- `GET /overview?brand=`: totals (contacts, WhatsApp-capable, reachable, eligible, opted in / out /
+  unknown, do-not-contact, segments, tags, imports), growth (30 days, last 7 / 30 days, change on the
+  30 before), brands, origins, newest contacts, sync status. `POST /sync`: refresh now.
+- `GET /contacts?brand=&q=&consent=&tag=&origin=&segment=&eligibility=&suppressed=&sort=&dir=&page=&limit=`
+  (`q`: a number finds by phone, text by name; `sort`: lastInteraction, added, name, totalSpent,
+  orderCount). `GET /contacts/:id` (details, tags, static and dynamic segments, consent history).
+  `POST /contacts/:id/reveal`. `POST /contacts/export { filters, reason }`.
+  `POST /contacts/tags { brand, contactIds | filter, add[], remove[] }`.
+  `POST /contacts/consent { contactIds, status, source, purpose, evidence, confirmResubscribe }`.
+- `GET /suppression?brand=&q=&kind=suppressed|opted_out|all`.
+  `POST /suppression { contactIds | brand ('all' too) + phones[] + defaultCountry, reason, note }`.
+  `POST /suppression/lift { contactIds, note }`.
+- `GET /segments?brand=&status=&type=&q=&sort=`, `POST /segments/preview { brand, type, conditions |
+  segmentId, page, limit, sort, dir }`, `POST /segments { brand, name, description, type, conditions |
+  contactIds | filter }`, `GET|PATCH /segments/:id`, `POST /segments/:id/duplicate|archive|restore|recalculate`,
+  `POST /segments/:id/members { action: add|remove, contactIds | filter | conditions }`.
+- `GET /tags?brand=&status=&q=`, `POST /tags`, `PATCH /tags/:id { name, color, description, archived }`.
+- `GET /imports`, `POST /imports`, `GET /imports/:id`, `POST /imports/:id/rows { rows[≤500] }`,
+  `POST /imports/:id/commit`, `POST /imports/:id/cancel`, `GET /imports/:id/report.csv`,
+  `GET /imports/sample.csv`.
+- The Campaigns calls above.
+
+## What's stored
+
+New collections (`modules/audience/audience.model.js`): `audiencecontacts`, `audienceconsentevents`
+(append-only), `audiencetags`, `audiencesegments`, `audienceimports`, `audienceimportrows` (numbers
+wiped after the import), `audiencesnapshots` and `audiencesnapshotrecipients` (immutable),
+`audiencesyncstates`.
+
+New indexes on existing collections, for the sync: leads `{ phoneHash: 1 }` and
+`{ updatedAt: 1, _id: 1 }`; customers, orders and WhatsApp conversations `{ updatedAt: 1, _id: 1 }`.
+They build in the background on the first start after deploy.
+
+New audit actions: `audience.segment_create`, `segment_update`, `segment_archive`, `members_update`,
+`tag_update`, `contact_tags`, `import`, `export`, `consent_update`, `suppression_update`,
+`contact_reveal`, `snapshot_create` (Activity logs → "Data access and exports"). Audience reveals
+count towards the shared daily reveal limit (`audit/reveal-limit.js`).
+
+## Performance
+
+`node scripts/audience-perf.js [leads]` seeds synthetic data in a throwaway in-memory MongoDB (never a
+real one) and times the main operations. With 100,000 leads (≈102,000 contacts, 20,000 customers,
+30,000 orders, 10,000 chats) on a laptop: full build ≈ 30 s (daily, in the background), catch-up
+after 2,000 lead changes ≈ 0.5 s, overview ≈ 0.4–0.6 s, contacts pages 10–140 ms, segment previews
+30–70 ms, campaign preview ≈ 60 ms, snapshot of a whole brand ≈ 0.3–1 s.
+
+## Code
+
+- `backend/src/modules/audience/`: `audience.model.js`, `audience.constants.js` (fields, operators,
+  limits), `audience.sync.js`, `segment.compiler.js`, `audience.query.js` (eligibility, list filters,
+  timed counts), `audience.access.js` (scope), `audience.serializer.js`, `audience.service.js`,
+  `segment.service.js`, `tag.service.js`, `consent.service.js`, `import.service.js`,
+  `campaign-audience.service.js`, `audience.validation.js`, `audience.routes.js`.
+- `backend/tests/whatsapp-audience.test.js`, `backend/scripts/audience-perf.js`.
+- `frontend/src/pages/whatsapp/audience/` and `frontend/src/api/audience.js`.
+
+## Changes
+
+- 2026-12-26: first version (branch `feature/whatsapp-audience`): contacts from leads, customers,
+  orders and chats; dashboard; segments (static and dynamic, AND/OR builder); tags; CSV/Excel
+  imports; consent and do-not-contact; the Campaigns contract; permissions and audit.
