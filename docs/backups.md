@@ -182,3 +182,4 @@ Turn it off: `bash deploy/backup/install.sh --remove`, empty `BACKUP_S3_BUCKET`,
 - **2026-12-26**: Automatic backups: nightly to S3, weekly restore test, alerts, Developer → Backups and
   the recovery guide. Off until a bucket and keys are set. Backups made by hand before
   this are left as they are.
+- **2026-12-26**: `backup-keys -- open` says when a file is missing, before it asks for the passphrase.

@@ -470,6 +470,14 @@ describe('The keys tool', () => {
     assert.equal(existsSync(at('no.txt')), false);
   });
 
+  it('says that a file is missing, instead of blaming the key', async () => {
+    const args = ['open', '--key', at('test.key'), '--in', at('nowhere.age'), '--out', at('no.txt')];
+    const { status, output } = await runKeys(args);
+    assert.equal(status, 1);
+    assert.match(output, /There is no file .*nowhere\.age/);
+    assert.doesNotMatch(output, /Passphrase|does not open/);
+  });
+
   it('refuses a short passphrase, two different ones, and replacing a key', async () => {
     assert.match((await runKeys(['recovery', '--out', at('a.key')], 'short\nshort\n')).output, /At least 14/);
     assert.match(

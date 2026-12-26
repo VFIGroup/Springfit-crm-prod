@@ -13,7 +13,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { access, readFile, rm, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { pipeline } from 'node:stream/promises';
 import { parseArgs } from 'node:util';
@@ -86,6 +86,13 @@ async function test() {
 
 async function open() {
   const [keyFile, from, to] = [need('key'), need('in'), need('out')];
+  // Before asking for a passphrase: a missing file must not look like a wrong key.
+  for (const file of [keyFile, from])
+    await access(file).catch((error) => {
+      throw new Error(
+        error.code === 'ENOENT' ? `There is no file ${file}` : `Can't read ${file} (${error.code})`,
+      );
+    });
   const bytes = await readFile(keyFile);
   let text = bytes.toString('utf8');
   if (text.startsWith('age-encryption.org/')) {
