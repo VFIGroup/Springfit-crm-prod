@@ -44,8 +44,11 @@ People with a narrower scope get live counts of what they can see, never the who
   gives the status, source, campaign, interest, owner, team, region, city and lead date.
   `leadCount` says how many leads the person has had for the brand.
 - **The customer** with that number, when they belong to the brand (the customer lists the brand,
-  has an order of the brand, or one of the brand's leads became them). Gives the state, and the
-  name and city when there is no lead.
+  has an order of the brand, or one of the brand's leads became them). Gives the name when there is
+  no lead. **City and state always come as a pair from one place:** the lead's city, with a state only
+  when the customer (or the import) has the same city ("New Delhi" and "Delhi" match); otherwise the
+  customer's city and state; otherwise the import's. Leads have no state, so a lead in Noida whose
+  customer record says Jaipur, Rajasthan shows "Noida" with no state, never "Noida, Rajasthan".
 - **Orders** (online store, not cancelled) and **sales recorded on leads**: order count, total
   value, last purchase, and the products bought.
 - **WhatsApp chats** with the brand's number: engagement (has messaged us / only we have messaged /
@@ -271,6 +274,46 @@ real one) and times the main operations. With 100,000 leads (≈102,000 contacts
 after 2,000 lead changes ≈ 0.5 s, overview ≈ 0.4–0.6 s, contacts pages 10–140 ms, segment previews
 30–70 ms, campaign preview ≈ 60 ms, snapshot of a whole brand ≈ 0.3–1 s.
 
+## The page
+
+In the menu under **WhatsApp → Audience**, for anyone with `audience.view`. Unlike Chats, it shows
+even before a WhatsApp number is connected. The brand picker and the tab are kept in the address
+(`?brand=&tab=`), so links and Back keep them.
+
+- **Overview**: unique contacts, reachable on WhatsApp, opted in (and eligible), opted out (and on
+  the do-not-contact list), saved segments, contacts added in 30 days against the 30 before; a daily
+  growth chart; the consent split and where contacts come from; contacts per brand; the latest six.
+- **All contacts**: search by name or number, filters (eligibility, consent, known from, and with a
+  brand picked, tag and segment), five sort orders, 25 a page. Ticking rows (or "select all N
+  matching") opens the bulk bar: Tags and Add to segment (one brand only, as tags and segments belong
+  to a brand), Consent and Do not contact (picked rows only, at most 500), and Export (masked, asks
+  why). A row opens the contact panel: lead, purchases, tags, segments (static and dynamic), consent
+  with its full history, Reveal (logged), and a link to the lead.
+- **Segments**: active or archived, by type, search, sort; each row's menu opens, counts again,
+  duplicates, archives or restores (archiving asks first).
+- **Segment builder** (`/segments/new`, `/segments/:id`): name, brand and type (fixed once saved),
+  description. Dynamic segments get the AND/OR builder: groups nest up to 3 levels, 25 conditions,
+  each condition picks a field, an operator and a value of the right kind (text chips, choices,
+  people, teams, tags, numbers, dates, "in the last … days"). The live count (contacts and eligible)
+  and a preview page update 0.4 s after the last change; unfinished conditions are left out of the
+  count and marked, and the server's own checks show under the condition they're about. Clear
+  conditions, Reset (back to saved), Save, Duplicate, Count again, Archive. Static segments show
+  their members (tick to remove) and can add everyone matching conditions once.
+- **Tags**: per brand, with colour, description and contact count; create, edit, archive (contacts
+  keep archived tags), restore.
+- **Imports**: history with status, counts and the row report; **Import contacts** walks through
+  file (brand, country for numbers without a code, "contacts" or "do-not-contact list", optional tags
+  and static segment, sample file) → columns (guessed from the header, first rows shown) → check (rows
+  sent 500 at a time with progress; ready / new / already known / invalid / duplicate counts and the
+  problem rows) → import (confirm, progress, result, report).
+- **Suppression list**: do-not-contact entries and opted-out contacts, search; **Add numbers**
+  (paste up to 1,000, for one brand or every brand, with a reason) and **Lift** (needs a note).
+
+Trying it locally: `node backend/scripts/audience-sandbox.js` starts the API on port 5070 against a
+throwaway in-memory database with made-up leads, customers, orders and chats (it never reads `.env`);
+then `API_PROXY_TARGET=http://localhost:5070 npx vite --port 5190` in `frontend/`. Sign-ins are in the
+script's header comment.
+
 ## Code
 
 - `backend/src/modules/audience/`: `audience.model.js`, `audience.constants.js` (fields, operators,
@@ -278,11 +321,18 @@ after 2,000 lead changes ≈ 0.5 s, overview ≈ 0.4–0.6 s, contacts pages 10�
   timed counts), `audience.access.js` (scope), `audience.serializer.js`, `audience.service.js`,
   `segment.service.js`, `tag.service.js`, `consent.service.js`, `import.service.js`,
   `campaign-audience.service.js`, `audience.validation.js`, `audience.routes.js`.
-- `backend/tests/whatsapp-audience.test.js`, `backend/scripts/audience-perf.js`.
-- `frontend/src/pages/whatsapp/audience/` and `frontend/src/api/audience.js`.
+- `backend/tests/whatsapp-audience.test.js`, `backend/scripts/audience-perf.js` (100,000-contact
+  timing), `backend/scripts/audience-sandbox.js` (local demo API, in-memory).
+- `frontend/src/api/audience.js` (queries and mutations, own `['audience', …]` keys).
+- `frontend/src/pages/whatsapp/audience/`: `AudiencePage.jsx` (tabs), `OverviewTab.jsx`,
+  `ContactsTab.jsx`, `ContactDrawer.jsx`, `ContactDialogs.jsx`, `SegmentsTab.jsx`,
+  `SegmentBuilderPage.jsx`, `ConditionBuilder.jsx`, `conditionTree.js`, `TagsTab.jsx`, `ImportsTab.jsx`,
+  `SuppressionTab.jsx`, `audienceBits.jsx`, `audienceFormat.js`, `routes.js` (lazy chunk).
 
 ## Changes
 
 - 2026-12-26: first version (branch `feature/whatsapp-audience`): contacts from leads, customers,
   orders and chats; dashboard; segments (static and dynamic, AND/OR builder); tags; CSV/Excel
   imports; consent and do-not-contact; the Campaigns contract; permissions and audit.
+- 2026-12-26: the page (Overview, All contacts with the contact panel and bulk actions, Segments and
+  the visual builder, Tags, Imports wizard, Suppression list), the menu item, and the local sandbox; city and state now always come from the same record.

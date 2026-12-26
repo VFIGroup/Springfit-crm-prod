@@ -94,7 +94,8 @@ export const AUDIENCE_LIMITS = Object.freeze({
   snapshotRecipients: 500_000,
 });
 
-const options = (list) => list.map((item) => ({ value: item.key, label: item.label }));
+const options = (list) =>
+  list.map((item) => ({ value: item.key, label: item.label, ...(item.tone ? { tone: item.tone } : {}) }));
 
 /** Operators by field type. "in the last X days" and friends work on dates. */
 export const OPERATORS = Object.freeze({

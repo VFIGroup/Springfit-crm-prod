@@ -62,6 +62,25 @@ export function isMobileNumber(e164) {
 }
 
 const time = (value) => (value ? new Date(value).getTime() : null);
+/**
+ * City and state as one pair from the same place. Leads have a city but no state, so a state is
+ * borrowed from the customer record or the import only when it is about the same city
+ * (otherwise "Noida, Rajasthan" could appear).
+ */
+function placeOf(lead, customer, imported) {
+  // "New Delhi" and "Delhi" count as the same place; "Noida" and "Jaipur" don't.
+  const same = (a, b) => {
+    const [x, y] = [textKey(a), textKey(b)];
+    return Boolean(x && y) && (x.includes(y) || y.includes(x));
+  };
+  if (lead?.city) {
+    const match = [customer, imported].find((source) => same(source?.city, lead.city));
+    return { city: lead.city, state: match?.state || '' };
+  }
+  if (customer?.city || customer?.state) return { city: customer.city || '', state: customer.state || '' };
+  return { city: imported?.city || '', state: imported?.state || '' };
+}
+
 function latest(...values) {
   const times = values.map(time).filter((value) => value !== null);
   return times.length ? new Date(Math.max(...times)) : null;
@@ -153,8 +172,7 @@ function buildContact({ brand, hash, leads, customer, orders, chats, existing, n
   );
 
   const name = lead?.name || customer?.name || imported?.name || chat?.profileName || '';
-  const city = lead?.city || customer?.city || imported?.city || '';
-  const state = customer?.state || imported?.state || '';
+  const { city, state } = placeOf(lead, customer, imported);
   const waLastInboundAt = latest(...chats.map((item) => item.lastInboundAt));
   const waLastMessageAt = latest(...chats.map((item) => item.lastMessageAt));
 

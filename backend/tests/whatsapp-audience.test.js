@@ -213,6 +213,27 @@ describe('Building the audience from the CRM', () => {
     assert.equal(serta.customer, null, 'a Springfit customer is not linked to the Serta contact');
   });
 
+  it('keeps city and state from the same place', async () => {
+    const phone = nextPhone();
+    const lead = await makeLead({ phone, name: 'Moved Person', city: 'Noida' });
+    await makeCustomer({ phone, name: 'Moved Person', city: 'Jaipur', state: 'Rajasthan' });
+    await sync.syncPhones([lead.phoneHash]);
+    const moved = await contactFor(lead);
+    assert.equal(moved.city, 'Noida');
+    assert.equal(moved.state, '', 'a state from another city is not borrowed');
+
+    const other = nextPhone();
+    const customerOnly = await makeCustomer({
+      phone: other,
+      name: 'Only Buyer',
+      city: 'Pune',
+      state: 'Maharashtra',
+    });
+    await sync.syncPhones([customerOnly.phoneHash]);
+    const buyer = await Contact.findOne({ phoneHash: customerOnly.phoneHash }).lean();
+    assert.equal(`${buyer.city}, ${buyer.state}`, 'Pune, Maharashtra');
+  });
+
   it('marks landlines as not WhatsApp-capable', async () => {
     const lead = await makeLead({ phone: '+91 11 2345 6789', name: 'Office Line' });
     await sync.syncPhones([lead.phoneHash]);
