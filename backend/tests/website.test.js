@@ -85,6 +85,64 @@ describe('website leads', () => {
     assert.ok(!JSON.stringify(item.payload).includes('98765'));
   });
 
+  it('records WhatsApp consent only for a ticked box with a wording version the CRM knows', async () => {
+    const { AudienceConsentWording } = await import('#modules/audience/consent.model.js');
+    const { AudienceContact } = await import('#modules/audience/audience.model.js');
+    const text = 'Yes, send me Serta offers and news on WhatsApp. I can reply STOP to opt out at any time.';
+    await AudienceConsentWording.create({
+      brand: 'serta',
+      channel: 'website_form',
+      version: 1,
+      text,
+      status: 'active',
+      createdBy: '000000000000000000000001',
+    });
+    const consentOf = async (phone) => {
+      for (let i = 0; i < 100; i += 1) {
+        processInboundLeadsSoon();
+        const item = await InboundLead.findOne({ status: 'done' }).sort({ _id: -1 }).lean();
+        if (item) {
+          const lead = await Lead.findById(item.lead).lean();
+          if (lead?.phoneMasked?.endsWith(phone.slice(-2))) {
+            const contact = await AudienceContact.findOne({
+              brand: 'serta',
+              phoneHash: lead.phoneHash,
+            }).lean();
+            return contact?.consent ?? null;
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      }
+      throw new Error('no lead');
+    };
+    const withPhone = (phone, consent) =>
+      submission({
+        fields: [
+          { name: 'name', label: 'Name', value: 'Ravi Kumar' },
+          { name: 'phone', label: 'Phone', value: phone },
+        ],
+        consent,
+      });
+
+    await send(withPhone('98111 00011', { whatsapp: true, version: 1, text })).expect(204);
+    const given = await consentOf('9811100011');
+    assert.equal(given.status, 'opted_in');
+    assert.equal(given.source, 'website_form');
+    assert.equal(given.wordingVersion, 1);
+    assert.match(given.reference, /^website:sertaindia.com:test-/);
+
+    await Promise.all([Lead.deleteMany({}), InboundLead.deleteMany({})]);
+    await send(withPhone('98111 00022', { whatsapp: true, version: 1, text: 'Other words' })).expect(204);
+    assert.notEqual((await consentOf('9811100022'))?.status, 'opted_in', 'different words shown');
+    await Promise.all([Lead.deleteMany({}), InboundLead.deleteMany({})]);
+    await send(withPhone('98111 00033', { whatsapp: true, version: 7 })).expect(204);
+    assert.notEqual((await consentOf('9811100033'))?.status, 'opted_in', 'unknown version');
+    await Promise.all([Lead.deleteMany({}), InboundLead.deleteMany({})]);
+    await send(withPhone('98111 00044', { whatsapp: false, version: 1 })).expect(204);
+    assert.notEqual((await consentOf('9811100044'))?.status, 'opted_in', 'not ticked');
+    await AudienceConsentWording.deleteMany({});
+  });
+
   it('stores a submission sent twice only once', async () => {
     const body = submission();
     await send(body).expect(204);

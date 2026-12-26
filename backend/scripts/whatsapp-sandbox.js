@@ -298,6 +298,7 @@ const { AudienceContact } = await import('#modules/audience/audience.model.js');
 const audienceSync = await import('#modules/audience/audience.sync.js');
 const { cleanUpImports } = await import('#modules/audience/import.service.js');
 const { recountAllSegments } = await import('#modules/audience/segment.service.js');
+const { startConsentPrompts } = await import('#modules/audience/consent-prompt.service.js');
 const { syncBrandTemplates, startTemplateSync } = await import('#modules/whatsapp/template-library.js');
 const { startInboundLeadWorker } = await import('#modules/integration/inbound-lead.worker.js');
 const { phoneFields, nameKeysFor } = await import('#utils/contact.js');
@@ -348,7 +349,8 @@ const BUILDER = [
   'campaign.view',
   'campaign.create',
 ];
-await role('sbx-builder', 'Marketing Executive', BUILDER);
+// Maya uploads consent files; Arjun writes the consent wording and approves opt-in files.
+await role('sbx-builder', 'Marketing Executive', [...BUILDER, 'audience.consent.import']);
 await role('sbx-manager', 'Marketing Manager', [
   ...BUILDER.filter((key) => key !== 'campaign.create'),
   'audience.segment.archive',
@@ -357,6 +359,8 @@ await role('sbx-manager', 'Marketing Manager', [
   'whatsapp.manage',
   'campaign.approve',
   'campaign.cancel',
+  'audience.consent.manage',
+  'audience.consent.approve',
 ]);
 await role('sbx-launcher', 'Campaign Operations', [
   'lead.view',
@@ -779,11 +783,65 @@ await submit(as.ravi, serta);
 await approve(serta);
 await launch(serta);
 
+// ---- Consent collection (docs/whatsapp-audience.md, "Collecting consent") ----
+// Wording for Durfi and Serta, an opt-out file applied, and an opt-in file waiting for Arjun.
+for (const [brand, label] of [
+  ['durfi', 'Durfi'],
+  ['serta', 'Serta'],
+]) {
+  await as.arjun('POST', '/whatsapp/audience/consent/wordings', {
+    brand,
+    channel: 'whatsapp_button',
+    text: `Would you like ${label} offers, new arrivals and sale alerts on WhatsApp? You can reply STOP at any time to opt out.`,
+    yesLabel: 'Yes, send offers',
+    noLabel: 'No thanks',
+  });
+}
+await as.arjun('POST', '/whatsapp/audience/consent/wordings', {
+  brand: 'durfi',
+  channel: 'website_form',
+  text: 'Yes, send me Durfi offers and news on WhatsApp. I can reply STOP at any time to opt out.',
+});
+const consentFile = async (kind, origin, rows) => {
+  const { import: file } = await as.maya('POST', '/whatsapp/audience/consent/imports', {
+    kind,
+    brand: 'durfi',
+    origin,
+    fileName: `${origin.toLowerCase().replace(/\W+/g, '-')}-${kind}.csv`,
+    totalRows: rows.length,
+  });
+  await as.maya('POST', `/whatsapp/audience/consent/imports/${file.id}/rows`, {
+    rows: rows.map((row, i) => ({ rowNumber: i + 2, ...row })),
+  });
+  await as.maya('POST', `/whatsapp/audience/consent/imports/${file.id}/submit`);
+};
+const fileDay = new Date(Date.now() - 12 * DAY).toISOString().slice(0, 10);
+await consentFile('opt_out', 'ConvertWay', [
+  { phone: '+919900000101', at: fileDay, note: 'Unsubscribed in ConvertWay' },
+  { phone: '+919900000102', at: fileDay },
+  { phone: 'not a number' },
+]);
+const agreed = 'Yes, send me offers and order updates from Durfi on WhatsApp. Reply STOP anytime.';
+await consentFile('opt_in', 'Shopify checkout', [
+  ...Array.from({ length: 6 }, (_, i) => ({
+    phone: `+9199000002${String(i).padStart(2, '0')}`,
+    at: fileDay,
+    method: 'checkout_checkbox',
+    wording: agreed,
+    preTicked: 'no',
+    reference: `SBX-${1001 + i}`,
+  })),
+  { phone: '+919900000210', at: fileDay, method: 'checkout_checkbox', wording: agreed, preTicked: 'yes' },
+  { phone: '+919900000211', method: 'purchase', wording: 'Thanks for your order', preTicked: 'no' },
+  { phone: '+919900000101', at: fileDay, method: 'checkout_checkbox', wording: agreed, preTicked: 'no' },
+]);
+
 await runCampaignEngineOnce({ sliceMs: 60_000 });
 await recountAllSegments();
 startInboundLeadWorker();
 startTemplateSync();
 audienceSync.startAudienceSync({ recount: recountAllSegments, cleanUp: cleanUpImports });
+startConsentPrompts();
 startCampaignEngine();
 
 console.log(`
@@ -792,7 +850,7 @@ WhatsApp marketing sandbox ready (campaigns: ${MODE}, fake Meta, in-memory datab
   Frontend cd frontend && API_PROXY_TARGET=http://localhost:${PORT} npx vite --port ${PORT - 1} --strictPort
 Sign in with the password in this script (PASSWORD) as:
   admin@demo.test  (Super Admin)      dev@demo.test    (Developer)
-  maya@demo.test   (builds)           arjun@demo.test  (approves, templates, consent)
+  maya@demo.test   (builds, consent files) arjun@demo.test  (approves, templates, consent wording and approvals)
   neha@demo.test   (launches)         ravi@demo.test   (Serta only)
   kiran@demo.test  (sales exec: no marketing pages)
 Stop with Ctrl+C. Everything is forgotten when it stops.

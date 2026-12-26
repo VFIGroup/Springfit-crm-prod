@@ -40,6 +40,7 @@
  * ids) is counted per day, number and reason (WhatsAppUnhandledEvent): never who or what.
  */
 import { optOutFromMessage } from '#modules/audience/consent.service.js';
+import { applyUserPreference } from '#modules/audience/opt-out.signals.js';
 import { applyCampaignStatuses } from '#modules/whatsapp/campaign/campaign.tracking.js';
 import { timingSafeEqual } from 'node:crypto';
 import { config } from '#config/env.js';
@@ -142,6 +143,33 @@ function routingSign(change) {
 }
 
 /**
+ * Field "user_preferences": the person stopped (or resumed) marketing messages from the business in
+ * WhatsApp itself. "stop" opts them out of the brand at once; "resume" is only noted (it is not
+ * consent). Only for our own accounts' numbers. Returns how many opted out.
+ */
+async function recordUserPreferences(value, accountId, log) {
+  const phoneNumberId = String(value.metadata?.phone_number_id ?? '');
+  const brand = /^\d{1,32}$/.test(phoneNumberId) ? brandForNumber(phoneNumberId) : null;
+  if (!brand) {
+    await recordUnhandled(phoneNumberId, UNHANDLED_REASONS.MALFORMED, 'user_preferences');
+    return 0;
+  }
+  const account = checkWebhookAccount(accountId, brand);
+  if (account === 'mismatch' || account === 'conflict') return 0;
+  let optedOut = 0;
+  for (const preference of list(value.user_preferences)) {
+    const phone = customerPhone(preference?.wa_id);
+    if (!phone) continue;
+    try {
+      if ((await applyUserPreference({ brand, e164: phone, preference })) === 'opted_out') optedOut += 1;
+    } catch (error) {
+      log.error({ err: error, phoneNumberId }, 'WhatsApp marketing preference not saved');
+    }
+  }
+  return optedOut;
+}
+
+/**
  * Queues the messages of one webhook call and applies its delivery statuses.
  * Never logs phone numbers or message text.
  *
@@ -188,6 +216,10 @@ export async function recordWhatsAppWebhook(payload, log = logger) {
           { field: change.field, source: sign.source, phoneNumberId: sign.phoneNumberId, ...counts },
           'WhatsApp conversation routing event',
         );
+        continue;
+      }
+      if (change.field === 'user_preferences' && isObject(change.value)) {
+        optedOut += await recordUserPreferences(change.value, accountId, log);
         continue;
       }
       if (change.field !== 'messages' || !isObject(change.value)) {

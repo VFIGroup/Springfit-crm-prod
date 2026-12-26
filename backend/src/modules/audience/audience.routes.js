@@ -7,7 +7,7 @@
 import { Router } from 'express';
 import { PERMISSIONS as P } from '#constants/permissions.js';
 import { authenticate } from '#middlewares/authenticate.js';
-import { requirePermission } from '#middlewares/authorize.js';
+import { requireAnyPermission, requirePermission } from '#middlewares/authorize.js';
 import { exportLimiter } from '#middlewares/rate-limiter.js';
 import { validate } from '#middlewares/validate.js';
 import { sendSuccess } from '#utils/api-response.js';
@@ -15,6 +15,9 @@ import { getRequestInfo as info } from '#utils/request.js';
 import * as audience from './audience.service.js';
 import { runAudienceJob } from './audience.sync.js';
 import * as campaign from './campaign-audience.service.js';
+import * as consentImports from './consent-import.service.js';
+import * as consentReports from './consent-report.service.js';
+import * as wordings from './consent-wording.service.js';
 import * as consent from './consent.service.js';
 import * as imports from './import.service.js';
 import * as segments from './segment.service.js';
@@ -64,7 +67,7 @@ router.post(
   validate(s.consent),
   async (req, res) => {
     sendSuccess(res, {
-      message: 'Consent updated',
+      message: 'Opt-out recorded',
       data: await consent.setConsent(req.user, req.body, info(req)),
     });
   },
@@ -216,6 +219,149 @@ router.get('/imports/:id/report.csv', can(P.AUDIENCE_IMPORT), validate(s.importI
     'Content-Disposition': `attachment; filename="${report.filename}"`,
   });
   res.send(report.csv);
+});
+
+// ---- Consent collection (docs/whatsapp-audience.md, "Collecting consent") --------------------------
+
+const csv = (res, report) => {
+  res.set({
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="${report.filename}"`,
+  });
+  res.send(report.csv);
+};
+
+router.get('/consent/analytics', validate(s.consentAnalytics), async (req, res) => {
+  sendSuccess(res, { data: await consentReports.consentAnalytics(req.user, req.query) });
+});
+router.get('/consent/events', validate(s.consentEvents), async (req, res) => {
+  sendSuccess(res, { data: await consentReports.listConsentEvents(req.user, req.query) });
+});
+router.get(
+  '/consent/events.csv',
+  can(P.AUDIENCE_EXPORT),
+  exportLimiter,
+  validate(s.consentEvents),
+  async (req, res) => {
+    csv(res, await consentReports.exportConsentEvents(req.user, req.query, info(req)));
+  },
+);
+router.get('/consent/prompts', validate(s.consentPrompts), async (req, res) => {
+  sendSuccess(res, { data: await consentReports.listConsentPrompts(req.user, req.query) });
+});
+
+router.get('/consent/wordings', validate(s.wordings), async (req, res) => {
+  sendSuccess(res, { data: await wordings.listWordings(req.query) });
+});
+router.post(
+  '/consent/wordings',
+  can(P.AUDIENCE_CONSENT_MANAGE),
+  validate(s.createWording),
+  async (req, res) => {
+    const data = await wordings.createWording(req.user, req.body, info(req));
+    sendSuccess(res, { statusCode: 201, message: 'Wording saved as a new version', data });
+  },
+);
+router.post(
+  '/consent/wordings/:id/retire',
+  can(P.AUDIENCE_CONSENT_MANAGE),
+  validate(s.wording),
+  async (req, res) => {
+    sendSuccess(res, {
+      message: 'Wording retired',
+      data: await wordings.retireWording(req.user, req.params.id, info(req)),
+    });
+  },
+);
+router.get('/consent/settings', async (_req, res) => {
+  sendSuccess(res, { data: await wordings.listConsentSettings() });
+});
+router.patch(
+  '/consent/settings/:brand',
+  can(P.AUDIENCE_CONSENT_MANAGE),
+  validate(s.consentSettings),
+  async (req, res) => {
+    sendSuccess(res, {
+      message: 'Consent settings saved',
+      data: await wordings.updateConsentSettings(req.user, req.params.brand, req.body, info(req)),
+    });
+  },
+);
+
+router.get('/consent/imports/sample.csv', validate(s.consentSample), (req, res) => {
+  csv(res, {
+    filename: `consent-${req.query.kind === 'opt_out' ? 'opt-out' : 'opt-in'}-sample.csv`,
+    csv: consentImports.consentImportSample(req.query.kind),
+  });
+});
+// The list is for uploaders and approvers alike.
+const canSeeConsentImports = requireAnyPermission(P.AUDIENCE_CONSENT_IMPORT, P.AUDIENCE_CONSENT_APPROVE);
+router.get('/consent/imports', canSeeConsentImports, validate(s.consentImports), async (req, res) => {
+  sendSuccess(res, { data: await consentImports.listConsentImports(req.user, req.query) });
+});
+router.post(
+  '/consent/imports',
+  can(P.AUDIENCE_CONSENT_IMPORT),
+  validate(s.createConsentImport),
+  async (req, res) => {
+    const data = await consentImports.createConsentImport(req.user, req.body, info(req));
+    sendSuccess(res, { statusCode: 201, data });
+  },
+);
+router.get('/consent/imports/:id', canSeeConsentImports, validate(s.consentImport), async (req, res) => {
+  sendSuccess(res, { data: await consentImports.getConsentImport(req.user, req.params.id, req.query) });
+});
+router.post(
+  '/consent/imports/:id/rows',
+  can(P.AUDIENCE_CONSENT_IMPORT),
+  validate(s.consentImportRows),
+  async (req, res) => {
+    sendSuccess(res, { data: await consentImports.addConsentRows(req.user, req.params.id, req.body.rows) });
+  },
+);
+router.post(
+  '/consent/imports/:id/submit',
+  can(P.AUDIENCE_CONSENT_IMPORT),
+  validate(s.wording),
+  async (req, res) => {
+    sendSuccess(res, { data: await consentImports.submitConsentImport(req.user, req.params.id, info(req)) });
+  },
+);
+router.post(
+  '/consent/imports/:id/cancel',
+  can(P.AUDIENCE_CONSENT_IMPORT),
+  validate(s.wording),
+  async (req, res) => {
+    sendSuccess(res, {
+      message: 'Import cancelled',
+      data: await consentImports.cancelConsentImport(req.user, req.params.id, info(req)),
+    });
+  },
+);
+router.post(
+  '/consent/imports/:id/approve',
+  can(P.AUDIENCE_CONSENT_APPROVE),
+  validate(s.approveConsentImport),
+  async (req, res) => {
+    sendSuccess(res, {
+      message: 'Approved and applied',
+      data: await consentImports.approveConsentImport(req.user, req.params.id, req.body, info(req)),
+    });
+  },
+);
+router.post(
+  '/consent/imports/:id/reject',
+  can(P.AUDIENCE_CONSENT_APPROVE),
+  validate(s.rejectConsentImport),
+  async (req, res) => {
+    sendSuccess(res, {
+      message: 'Import rejected',
+      data: await consentImports.rejectConsentImport(req.user, req.params.id, req.body, info(req)),
+    });
+  },
+);
+router.get('/consent/imports/:id/report.csv', canSeeConsentImports, validate(s.wording), async (req, res) => {
+  csv(res, await consentImports.consentImportReport(req.params.id));
 });
 
 // ---- Campaigns contract (docs/whatsapp-audience.md) --------------------------------------------------

@@ -827,6 +827,13 @@ now gap, one read per brand at a time, and the poll order.
 
 ## Changes
 
+- **2026-12-26**: **Marketing consent in chats** (`feature/whatsapp-consent`). Under the composer, "Ask
+  for marketing consent" sends the brand's saved wording with two reply buttons while the chat is open;
+  a "Yes" tap opts the person in to that brand's marketing (docs/whatsapp-audience.md, "Collecting
+  consent"). Marketing templates sent from a chat now need valid consent
+  (`WHATSAPP_NO_MARKETING_CONSENT`); replies and utility templates don't. Error 131050 on any chat
+  message, staff template or standby copy, and Meta's `user_preferences` "stop", opt the person out.
+  Consent-button taps are handled in `receiveMessage`; nothing else in the chat flow changed.
 - **2026-12-26**: **Templates, Audience and Campaigns on one branch**
   (`feature/whatsapp-marketing-integration`, not merged or deployed). STOP opts out of marketing in the
   webhook; the AI never answers it. AI assistant moved into the WhatsApp section. Roles, going live and

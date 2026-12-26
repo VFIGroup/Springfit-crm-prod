@@ -2,16 +2,19 @@
  * WhatsApp marketing consent and the do-not-contact (suppression) list.
  *
  * Rules:
- *   - Everyone starts as Unknown. Leads, customers, WhatsApp chats and imports never opt anyone in.
- *   - Opting in needs a source, a purpose and evidence (what the person agreed to, and how).
- *   - Someone who opted out can only be opted in again on purpose: the request must say
- *     confirmResubscribe, with at least AUDIENCE_LIMITS.resubscribeEvidence characters of evidence.
- *     An opt-out can't be quietly turned back into Unknown either.
+ *   - Everyone starts as Unknown. Leads, purchases, WhatsApp chats and contact imports never opt
+ *     anyone in, and nobody can opt someone in by hand.
+ *   - Opting in (recordOptIn) only comes from the person's own action, with structured evidence
+ *     (channel, exact wording and version, reference id, time): a "Yes" on a WhatsApp consent
+ *     request, a ticked website or Meta lead form box, or an evidence-checked import that someone
+ *     other than the uploader approved.
+ *   - An opt-out (STOP, WhatsApp's own "stop marketing", staff recording a request, an opt-out
+ *     import) wins at once and stays: only the person's own "Yes" on a request sent after it undoes
+ *     it. Forms and imports never do.
  *   - The do-not-contact list is separate from consent: a suppressed number is never eligible, even
  *     when opted in. Lifting suppression doesn't opt anyone in.
- *   - Every change is a record in AudienceConsentEvent (never changed or removed) and in the audit log.
- *   - A customer's own STOP on WhatsApp (optOutByPhone) opts them out at once, for that brand. Nothing
- *     they send opts them back in, and a change staff were saving at that moment never undoes it.
+ *   - Every change, and every signal that changed nothing, is a record in AudienceConsentEvent
+ *     (never changed or removed); changes are also in the audit log.
  */
 import { LEAD_BRAND_KEYS } from '#constants/leads.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
@@ -23,9 +26,9 @@ import { phoneFields } from '#utils/contact.js';
 import { normalizePhone } from '#utils/phone.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
 import { andFilters, audienceScopeFilter } from './audience.access.js';
-import { AUDIENCE_LIMITS as LIMITS, CONSENT_STATUSES } from './audience.constants.js';
+import { AUDIENCE_LIMITS as LIMITS, CONSENT_STATUSES, OPT_IN_SOURCE_KEYS } from './audience.constants.js';
 import { AudienceConsentEvent, AudienceContact } from './audience.model.js';
-import { oid, searchFilter } from './audience.query.js';
+import { exclusionReason, oid, searchFilter } from './audience.query.js';
 import { toContactDTOs } from './audience.serializer.js';
 import { isMobileNumber, syncPhones } from './audience.sync.js';
 import { isOptOutText, replyTextOf } from './opt-out.keywords.js';
@@ -44,77 +47,44 @@ async function scopedContacts(actor, contactIds, select) {
 }
 
 /**
- * Sets WhatsApp consent on picked contacts. Returns { changed, unchanged, stillSuppressed }.
- * Throws 409 RESUBSCRIBE_CONFIRM_NEEDED when an opted-out contact would be opted in without the
- * explicit confirmation.
+ * Records that picked contacts asked to stop WhatsApp marketing (staff can only opt people OUT:
+ * opting in is the person's own action, see recordOptIn). Returns { changed, unchanged }.
  */
 export async function setConsent(actor, body, requestInfo) {
-  const { status, source, purpose = null, evidence = null, confirmResubscribe = false } = body;
+  const { status, source, purpose = null, evidence = null } = body;
+  if (status !== CONSENT_STATUSES.OPTED_OUT) {
+    throw ApiError.badRequest(
+      'Consent can’t be recorded by hand. Ask for it on WhatsApp, or import evidence for approval.',
+      { code: 'MANUAL_OPT_IN_REMOVED' },
+    );
+  }
   const contacts = await scopedContacts(actor, body.contactIds, 'brand consent suppression');
-  let changing = contacts.filter((contact) => (contact.consent?.status ?? 'unknown') !== status);
-  const optedOut = changing.filter((contact) => contact.consent?.status === CONSENT_STATUSES.OPTED_OUT);
-
-  if (status === CONSENT_STATUSES.OPTED_IN) {
-    if (!purpose || !evidence) {
-      throw ApiError.badRequest('Say what they agreed to (purpose) and how you know (evidence)', {
-        code: 'CONSENT_EVIDENCE_REQUIRED',
-      });
-    }
-    if (optedOut.length && (!confirmResubscribe || evidence.length < LIMITS.resubscribeEvidence)) {
-      throw ApiError.conflict(
-        `${optedOut.length} of these contacts opted out. Opting them back in needs their new, clear ` +
-          `agreement: confirm it and describe the evidence (at least ${LIMITS.resubscribeEvidence} characters).`,
-        { code: 'RESUBSCRIBE_CONFIRM_NEEDED', details: { optedOut: optedOut.length } },
-      );
-    }
-  }
-  if (status === CONSENT_STATUSES.UNKNOWN && optedOut.length) {
-    throw ApiError.badRequest('An opt-out stays until the person opts in again', { code: 'OPT_OUT_LOCKED' });
-  }
-
+  const changing = contacts.filter((contact) => contact.consent?.status !== CONSENT_STATUSES.OPTED_OUT);
   const now = new Date();
   if (changing.length) {
-    const set = {
-      'consent.status': status,
-      'consent.source': source,
-      'consent.purpose': purpose,
-      'consent.evidence': evidence,
-      'consent.at': now,
-      'consent.by': actor.id,
-    };
-    if (status === CONSENT_STATUSES.OPTED_OUT) set['consent.optedOutAt'] = now;
-    // Only contacts still as they were read: someone who opted out (a STOP) in between keeps that,
-    // and someone already opted out changes only if no newer opt-out came in.
-    await AudienceContact.bulkWrite(
-      changing.map((contact) => ({
-        updateOne: {
-          filter: {
-            _id: contact._id,
-            ...(status !== CONSENT_STATUSES.OPTED_OUT &&
-              (contact.consent?.status === CONSENT_STATUSES.OPTED_OUT
-                ? { 'consent.at': contact.consent.at ?? null }
-                : { 'consent.status': { $ne: CONSENT_STATUSES.OPTED_OUT } })),
-          },
-          update: { $set: set },
-          timestamps: false,
-        },
-      })),
-      { ordered: false },
-    );
-    const done = new Set(
-      (
-        await AudienceContact.find({
-          _id: { $in: changing.map((contact) => contact._id) },
+    await AudienceContact.updateMany(
+      {
+        _id: { $in: changing.map((contact) => contact._id) },
+        'consent.status': { $ne: CONSENT_STATUSES.OPTED_OUT },
+      },
+      {
+        $set: {
           'consent.status': status,
+          'consent.source': source,
+          'consent.purpose': purpose,
+          'consent.evidence': evidence,
+          'consent.channel': null,
+          'consent.wording': null,
+          'consent.wordingVersion': null,
+          'consent.reference': null,
+          'consent.capturedAt': now,
           'consent.at': now,
-        })
-          .select('_id')
-          .lean()
-      ).map((contact) => String(contact._id)),
+          'consent.by': actor.id,
+          'consent.optedOutAt': now,
+        },
+      },
+      { timestamps: false },
     );
-    changing = changing.filter((contact) => done.has(String(contact._id)));
-  }
-  if (changing.length) {
     await AudienceConsentEvent.insertMany(
       changing.map((contact) => ({
         contact: contact._id,
@@ -125,6 +95,7 @@ export async function setConsent(actor, body, requestInfo) {
         source,
         purpose,
         evidence,
+        capturedAt: now,
         by: actor.id,
         at: now,
       })),
@@ -133,20 +104,197 @@ export async function setConsent(actor, body, requestInfo) {
       actor,
       action: AUDIT_ACTIONS.AUDIENCE_CONSENT_UPDATE,
       target: changing.length === 1 ? { type: 'audience_contact', id: changing[0]._id } : undefined,
-      changes: {
-        to: status,
-        source,
-        contacts: changing.length,
-        resubscribed: status === CONSENT_STATUSES.OPTED_IN ? optedOut.length : 0,
-      },
+      changes: { to: status, source, contacts: changing.length },
       requestInfo,
     });
   }
-  return {
-    changed: changing.length,
-    unchanged: contacts.length - changing.length,
-    stillSuppressed: changing.filter((contact) => contact.suppression?.active).length,
+  return { changed: changing.length, unchanged: contacts.length - changing.length };
+}
+
+const RESUBSCRIBE_SOURCES = new Set(['whatsapp_button']);
+
+/**
+ * The person agreed to WhatsApp marketing from a brand, with structured evidence. The only way
+ * anyone becomes opted in. Rules:
+ *   - an opt-out is final for every source except the person's own "Yes" on a WhatsApp consent
+ *     request sent AFTER the opt-out (`resubscribeBefore` = when that request was sent;
+ *     whatsapp_button only). Forms, imports and older requests never undo it; the attempt is kept
+ *     in the history;
+ *   - written in one step that refuses opted-out contacts, so a STOP arriving at the same moment
+ *     always wins;
+ *   - the do-not-contact list is separate: consent is recorded, the person still isn't messaged.
+ *
+ * @returns {{ outcome: 'opted_in' | 'reconfirmed' | 'kept_opted_out', contactId }}
+ */
+export async function recordOptIn({
+  brand,
+  e164 = null,
+  phoneHash = null,
+  source,
+  channel = source,
+  wording = null,
+  wordingText = null,
+  reference,
+  capturedAt = new Date(),
+  evidence = null,
+  waMessageId = null,
+  ref = null,
+  by = null,
+  resubscribeBefore = null,
+  audit = true,
+}) {
+  if (!OPT_IN_SOURCE_KEYS.includes(source)) throw new Error(`Not an opt-in source: ${source}`);
+  if (!reference) throw new Error('An opt-in needs a reference');
+  const fields = e164 ? phoneFields(e164) : null;
+  const hash = fields?.phoneHash ?? phoneHash;
+  if (waMessageId && (await AudienceConsentEvent.exists({ waMessageId }))) {
+    const known = await AudienceContact.findOne({ brand, phoneHash: hash }).select('_id').lean();
+    return { outcome: 'duplicate', contactId: idOf(known) };
+  }
+  const now = new Date();
+  const text = wordingText ?? wording?.text ?? null;
+  const set = {
+    'consent.status': CONSENT_STATUSES.OPTED_IN,
+    'consent.source': source,
+    'consent.purpose': 'WhatsApp marketing',
+    'consent.evidence': evidence?.slice(0, LIMITS.evidence) ?? null,
+    'consent.channel': channel,
+    'consent.wording': wording?._id ?? null,
+    'consent.wordingVersion': wording?.version ?? null,
+    'consent.reference': String(reference).slice(0, 300),
+    'consent.capturedAt': capturedAt,
+    'consent.at': now,
+    'consent.by': by,
   };
+  // Re-subscribing: only the person's own "Yes" on a request sent after their opt-out.
+  const resubscribe = RESUBSCRIBE_SOURCES.has(source) && resubscribeBefore instanceof Date;
+  const notOptedOut = { 'consent.status': { $ne: CONSENT_STATUSES.OPTED_OUT } };
+  const filter = resubscribe
+    ? { $or: [notOptedOut, { 'consent.optedOutAt': { $lt: resubscribeBefore } }] }
+    : notOptedOut;
+
+  let before = await AudienceContact.findOneAndUpdate(
+    { brand, phoneHash: hash, ...filter },
+    { $set: set },
+    { returnDocument: 'before', timestamps: false },
+  ).lean();
+  let created = false;
+  if (!before && fields) {
+    try {
+      const result = await AudienceContact.updateOne(
+        { brand, phoneHash: hash },
+        {
+          $setOnInsert: {
+            phoneMasked: fields.phoneMasked,
+            phoneEnc: fields.phoneEnc,
+            whatsappCapable: isMobileNumber(e164),
+            firstSeenAt: now,
+            nameSort: '~',
+            ...set,
+          },
+        },
+        { upsert: true },
+      );
+      created = result.upsertedCount === 1;
+    } catch (error) {
+      if (error.code !== DUPLICATE_KEY) throw error;
+      before = await AudienceContact.findOneAndUpdate(
+        { brand, phoneHash: hash, ...filter },
+        { $set: set },
+        { returnDocument: 'before', timestamps: false },
+      ).lean();
+    }
+  }
+  const contact = await AudienceContact.findOne({ brand, phoneHash: hash })
+    .select('_id consent.status')
+    .lean();
+  if (!contact) return { outcome: 'no_contact', contactId: null };
+
+  const applied = Boolean(before) || created;
+  const from = created ? CONSENT_STATUSES.UNKNOWN : (before?.consent?.status ?? CONSENT_STATUSES.OPTED_OUT);
+  const outcome = !applied
+    ? 'kept_opted_out'
+    : from === CONSENT_STATUSES.OPTED_IN
+      ? 'reconfirmed'
+      : 'opted_in';
+  try {
+    await AudienceConsentEvent.create({
+      contact: contact._id,
+      brand,
+      kind: 'consent',
+      from: applied ? from : CONSENT_STATUSES.OPTED_OUT,
+      to: applied ? CONSENT_STATUSES.OPTED_IN : CONSENT_STATUSES.OPTED_OUT,
+      source,
+      purpose: 'WhatsApp marketing',
+      evidence: set['consent.evidence'],
+      channel,
+      wording: wording?._id ?? null,
+      wordingVersion: wording?.version ?? null,
+      wordingText: text,
+      reference: set['consent.reference'],
+      capturedAt,
+      waMessageId,
+      ref,
+      by,
+      outcome: applied
+        ? null
+        : 'opt-in refused: the person opted out (only their own new “Yes” on WhatsApp undoes it)',
+      at: now,
+    });
+  } catch (error) {
+    if (error.code === DUPLICATE_KEY) return { outcome: 'duplicate', contactId: idOf(contact) };
+    throw error;
+  }
+  if (audit) {
+    await recordAudit({
+      actor: null,
+      action: AUDIT_ACTIONS.AUDIENCE_CONSENT_UPDATE,
+      target: { type: 'audience_contact', id: contact._id },
+      changes: {
+        to: applied ? CONSENT_STATUSES.OPTED_IN : CONSENT_STATUSES.OPTED_OUT,
+        source,
+        brand,
+        contacts: 1,
+        outcome,
+      },
+    });
+  }
+  if (created) {
+    await syncPhones([hash]).catch((error) =>
+      logger.warn({ err: error }, 'Opted-in contact not linked to the CRM yet (the next sync does it)'),
+    );
+  }
+  return { outcome, contactId: idOf(contact) };
+}
+
+/**
+ * WhatsApp says the person allows marketing messages again (user_preferences "resume"). That is
+ * not consent to the brand: noted in the history, nothing else changes.
+ */
+export async function recordPreferenceResumed({ brand, e164, key, at = new Date() }) {
+  const contact = await AudienceContact.findOne({ brand, phoneHash: phoneFields(e164).phoneHash })
+    .select('_id consent.status')
+    .lean();
+  if (!contact) return null;
+  const status = contact.consent?.status ?? CONSENT_STATUSES.UNKNOWN;
+  try {
+    await AudienceConsentEvent.create({
+      contact: contact._id,
+      brand,
+      kind: 'consent',
+      from: status,
+      to: status,
+      source: 'whatsapp_preference',
+      evidence: 'WhatsApp: the person resumed marketing messages from this business',
+      outcome: 'not consent: WhatsApp will deliver again, but the person hasn’t agreed to marketing',
+      waMessageId: key,
+      capturedAt: at,
+      at: new Date(),
+    });
+  } catch (error) {
+    if (error.code !== DUPLICATE_KEY) throw error;
+  }
+  return idOf(contact);
 }
 
 /** The numbers in a pasted list or file, normalised: { valid: [{ e164, row }], invalid: [...] }. */
@@ -354,6 +502,12 @@ export async function consentHistory(contactId) {
     source: event.source,
     purpose: event.purpose,
     evidence: event.evidence,
+    channel: event.channel ?? null,
+    wordingVersion: event.wordingVersion ?? null,
+    wordingText: event.wordingText ?? null,
+    reference: event.reference ?? null,
+    capturedAt: event.capturedAt ?? null,
+    outcome: event.outcome ?? null,
     reason: event.reason,
     note: event.note,
     by: event.by ? (names.get(String(event.by)) ?? 'Someone') : 'System',
@@ -377,9 +531,12 @@ export async function optOutByPhone({
   source = 'whatsapp_stop',
   evidence = null,
   waMessageId = null,
+  reference = null,
   ref = null,
   by = null,
   at = new Date(),
+  capturedAt = at,
+  audit = true,
 }) {
   if (waMessageId && (await AudienceConsentEvent.exists({ waMessageId }))) {
     return { changed: false, duplicate: true, contactId: null };
@@ -391,6 +548,11 @@ export async function optOutByPhone({
     'consent.source': source,
     'consent.purpose': null,
     'consent.evidence': evidence?.slice(0, LIMITS.evidence) ?? null,
+    'consent.channel': null,
+    'consent.wording': null,
+    'consent.wordingVersion': null,
+    'consent.reference': reference ?? waMessageId ?? null,
+    'consent.capturedAt': capturedAt,
     'consent.at': at,
     'consent.by': by,
     'consent.optedOutAt': at,
@@ -432,6 +594,15 @@ export async function optOutByPhone({
   }
   const contact = await AudienceContact.findOne({ brand, phoneHash: hash }).select('_id').lean();
   if (!contact) return { changed: false, duplicate: false, contactId: null };
+  // Already opted out: a newer STOP still moves the opt-out time on, so a consent request sent
+  // before it can't be answered "Yes" afterwards (see recordOptIn's resubscribeBefore).
+  if (!changed) {
+    await AudienceContact.updateOne(
+      { _id: contact._id, 'consent.status': CONSENT_STATUSES.OPTED_OUT, 'consent.optedOutAt': { $lt: at } },
+      { $set: { 'consent.optedOutAt': at } },
+      { timestamps: false },
+    );
+  }
 
   try {
     await AudienceConsentEvent.create({
@@ -443,6 +614,8 @@ export async function optOutByPhone({
       to: CONSENT_STATUSES.OPTED_OUT,
       source,
       evidence: consent['consent.evidence'],
+      reference: consent['consent.reference'],
+      capturedAt,
       waMessageId,
       ref,
       by,
@@ -452,12 +625,13 @@ export async function optOutByPhone({
     if (error.code === DUPLICATE_KEY) return { changed, duplicate: true, contactId: idOf(contact) };
     throw error;
   }
-  await recordAudit({
-    actor: null,
-    action: AUDIT_ACTIONS.AUDIENCE_CONSENT_UPDATE,
-    target: { type: 'audience_contact', id: contact._id },
-    changes: { to: CONSENT_STATUSES.OPTED_OUT, source, brand, contacts: 1, alreadyOptedOut: !changed },
-  });
+  if (audit)
+    await recordAudit({
+      actor: null,
+      action: AUDIT_ACTIONS.AUDIENCE_CONSENT_UPDATE,
+      target: { type: 'audience_contact', id: contact._id },
+      changes: { to: CONSENT_STATUSES.OPTED_OUT, source, brand, contacts: 1, alreadyOptedOut: !changed },
+    });
   // What the CRM knows about them (lead, customer, chat). Never needed for the opt-out to hold.
   if (changed && !before) {
     await syncPhones([hash]).catch((error) =>
@@ -481,23 +655,24 @@ export async function optOutFromMessage({ brand, e164, message, at = new Date() 
   });
 }
 
-/** Why this brand may not send marketing to this number, or null. For chats and template sends. */
+/**
+ * Why this brand may not send marketing to this number, or null when it may: on the do-not-contact
+ * list, opted out, or no valid opt-in (Unknown, or an opt-in without accepted evidence). For staff
+ * template sends from a chat; campaigns use the same rule (audience.query.js isEligible).
+ * Utility and authentication templates and normal replies are not marketing and are never blocked.
+ */
 export async function marketingBlock({ brand, phoneHash }) {
   const contact = await AudienceContact.findOne({ brand, phoneHash })
-    .select('consent.status suppression.active')
+    .select('consent.status consent.source suppression.active whatsappCapable')
     .lean();
-  if (contact?.suppression?.active) {
-    return {
-      reason: 'suppressed',
-      message: 'This person is on the do-not-contact list, so marketing templates can’t be sent to them.',
-    };
-  }
-  if (contact?.consent?.status === CONSENT_STATUSES.OPTED_OUT) {
-    return {
-      reason: 'opted_out',
-      message:
-        'This person opted out of marketing messages, so marketing templates can’t be sent to them. Replies and utility templates still work.',
-    };
-  }
-  return null;
+  const reason = contact ? exclusionReason(contact) : 'no_consent';
+  if (!reason || reason === 'not_whatsapp') return null;
+  const messages = {
+    suppressed: 'This person is on the do-not-contact list, so marketing templates can’t be sent to them.',
+    opted_out:
+      'This person opted out of marketing messages, so marketing templates can’t be sent to them. Replies and utility templates still work.',
+    no_consent:
+      'This person hasn’t agreed to marketing messages from this brand on WhatsApp, so marketing templates can’t be sent. Replies and utility templates still work; you can ask for consent while the chat is open.',
+  };
+  return { reason, message: messages[reason] };
 }

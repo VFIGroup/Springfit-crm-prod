@@ -90,6 +90,10 @@ const AUDIT_ENTRIES = {
   [AUDIT_ACTIONS.AUDIENCE_SUPPRESSION_UPDATE]: ['Changed the do-not-contact list', 'data', 'sun'],
   [AUDIT_ACTIONS.AUDIENCE_CONTACT_REVEAL]: ['Revealed an audience contact’s phone', 'data'],
   [AUDIT_ACTIONS.AUDIENCE_SNAPSHOT_CREATE]: ['Fixed a campaign audience', 'data'],
+  [AUDIT_ACTIONS.AUDIENCE_CONSENT_WORDING]: ['Changed WhatsApp consent wording', 'data', 'sun'],
+  [AUDIT_ACTIONS.AUDIENCE_CONSENT_SETTINGS]: ['Changed WhatsApp consent settings', 'data', 'sun'],
+  [AUDIT_ACTIONS.AUDIENCE_CONSENT_PROMPT]: ['Asked for WhatsApp consent', 'data'],
+  [AUDIT_ACTIONS.AUDIENCE_CONSENT_IMPORT]: ['Imported or approved WhatsApp consent', 'data', 'sun'],
 
   [AUDIT_ACTIONS.SECURITY_SETTINGS_UPDATE]: ['Changed sign-in security', 'settings', 'sun'],
   [AUDIT_ACTIONS.META_PAGE_CONNECT]: ['Connected a Facebook page', 'settings'],

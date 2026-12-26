@@ -217,11 +217,21 @@ describe('Template service', () => {
   });
 
   /** A lead (never wrote on WhatsApp) owned by `exec`. */
-  async function newLead({ brand = 'durfi', name = 'Asha Verma', city = 'Pune' } = {}) {
-    const res = await admin.api
-      .post('/leads', { name, phone: `98765${String(10000 + ++phone)}`, brand, city })
-      .expect(201);
+  /** A lead of the sender's; opted in to the brand's marketing (a ticked website form) unless `optIn` is false. */
+  async function newLead({ brand = 'durfi', name = 'Asha Verma', city = 'Pune', optIn = true } = {}) {
+    const number = `98765${String(10000 + ++phone)}`;
+    const res = await admin.api.post('/leads', { name, phone: number, brand, city }).expect(201);
     const id = res.body.data.lead.id;
+    if (optIn) {
+      const { recordOptIn } = await import('#modules/audience/consent.service.js');
+      await recordOptIn({
+        brand,
+        e164: `+91${number}`,
+        source: 'website_form',
+        reference: `website:test-${id}`,
+        wordingText: 'Yes, send me offers on WhatsApp. Reply STOP to opt out.',
+      });
+    }
     await models.Lead.updateOne({ _id: id }, { $set: { assignedTo: exec.user._id ?? exec.user.id } });
     return id;
   }
@@ -239,6 +249,28 @@ describe('Template service', () => {
       .set('X-Filename', encodeURIComponent(filename))
       .send(buffer);
   }
+
+  it('marketing templates need valid marketing consent; utility ones never do', async () => {
+    const leadId = await newLead({ optIn: false });
+    const offer = await prepare(exec, leadId, {
+      template: { id: await idOf(leadId, 'brand_hello') },
+    }).expect(200);
+    assert.equal(offer.body.data.canSend, true, 'brand_hello is a utility template');
+    const sale = await prepare(exec, leadId, {
+      template: { id: await idOf(leadId, 'named_offer') },
+      values: { 'button:0:coupon': 'SAVE10' },
+    }).expect(200);
+    assert.equal(sale.body.data.canSend, false);
+    assert.ok(sale.body.data.problems.some((problem) => problem.code === 'no_consent'));
+    const refused = await sendIt(exec, leadId, {
+      template: { id: await idOf(leadId, 'named_offer') },
+      values: { 'button:0:coupon': 'SAVE10' },
+      confirm: confirmFor(leadId),
+    });
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body.code, 'WHATSAPP_NO_MARKETING_CONSENT');
+    assert.equal(sends().length, 0);
+  });
 
   it('lists the lead’s brand’s approved templates, saying which the CRM can send', async () => {
     const leadId = await newLead();

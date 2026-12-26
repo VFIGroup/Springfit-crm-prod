@@ -150,10 +150,17 @@ async function prepareFor(target, actor, { template, values = {}, mediaId = null
   const filled = Object.fromEntries(slots.map((slot) => [slot.slot, slot.value]));
   problems.push(...checkValues(analysis, filled, media && { mimeType: media.mimeType, size: media.size }));
 
-  // Marketing never goes to someone who opted out or is on the do-not-contact list.
+  // Marketing only goes to people who agreed to it (valid opt-in), never to someone who opted out
+  // or is on the do-not-contact list. Utility and authentication templates are not marketing.
   if (row.category === 'MARKETING') {
-    const optedOut = await marketingBlock({ brand: lead.brand, phoneHash: lead.phoneHash });
-    if (optedOut) problems.push({ slot: null, code: 'opted_out', message: optedOut.message });
+    const blocked = await marketingBlock({ brand: lead.brand, phoneHash: lead.phoneHash });
+    if (blocked) {
+      problems.push({
+        slot: null,
+        code: blocked.reason === 'no_consent' ? 'no_consent' : 'opted_out',
+        message: blocked.message,
+      });
+    }
   }
   const block = await sendingBlock(target.phoneNumberId, 'template');
   if (block) problems.push({ slot: null, code: 'blocked', message: block.message });
@@ -236,6 +243,8 @@ async function sendFor(target, actor, input = {}) {
     if (!prepared.public.canSend) {
       const optedOut = prepared.public.problems.find((problem) => problem.code === 'opted_out');
       if (optedOut) throw ApiError.conflict(optedOut.message, { code: 'WHATSAPP_OPTED_OUT' });
+      const noConsent = prepared.public.problems.find((problem) => problem.code === 'no_consent');
+      if (noConsent) throw ApiError.conflict(noConsent.message, { code: 'WHATSAPP_NO_MARKETING_CONSENT' });
       const blocked = prepared.public.problems.find((problem) => problem.code === 'blocked');
       throw blocked
         ? ApiError.conflict(blocked.message, { code: 'WHATSAPP_SEND_BLOCKED' })

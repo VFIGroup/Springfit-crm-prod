@@ -24,7 +24,10 @@ nobody else gets them until an admin grants them in Roles (no automatic grant).
 | `audience.import` | CSV/Excel imports, their reports |
 | `audience.export` | CSV export of contacts (logged first, phones masked, 5 an hour, at most `LEAD_EXPORT_MAX_ROWS` rows) |
 | `audience.tag.manage` | Create, rename, recolour and archive tags; tag and untag contacts |
-| `audience.suppression.manage` | Record consent (opt-in with evidence, opt-out) and manage the do-not-contact list |
+| `audience.suppression.manage` | Record opt-outs (never opt-ins) and manage the do-not-contact list |
+| `audience.consent.manage` | Consent wording (versions per brand and channel) and the consent request switches |
+| `audience.consent.import` | Upload consent files: opt-outs (applied at once) and opt-ins with evidence (sent for approval) |
+| `audience.consent.approve` | Approve or reject someone else's opt-in file; sees consent history and reports |
 | `audience.contact.reveal` | Reveal one full phone number at a time (logged; without `lead.phone.view` it uses the same daily limit as lead and customer reveals) |
 
 Fixing a campaign audience (snapshot) needs `campaign.create`. A snapshot can be read by whoever made it
@@ -89,25 +92,89 @@ out (`opted_out`), not a mobile (`not_whatsapp`), no opt-in (`no_consent`).
 
 ## Consent and the do-not-contact list
 
-- Everyone starts as **Unknown**. Leads, customers, incoming WhatsApp chats and imports never opt
-  anyone in.
-- **Opting in** needs a source (form, store, call, WhatsApp message…), a purpose and evidence.
-- **Opting out** needs a source. An opt-out can't be turned back into Unknown.
-- **Re-subscribing** someone who opted out needs `confirmResubscribe: true` and at least 15
-  characters of evidence; without it the API answers 409 `RESUBSCRIBE_CONFIRM_NEEDED`, and the page
-  asks for a typed confirmation.
+Marketing consent is per brand and separate from everything transactional: replies in an open chat,
+utility and authentication templates never need it. Only **marketing** sends (campaigns and staff
+marketing templates in a chat) need **valid consent**.
+
+- Everyone starts as **Unknown**. Leads, purchases, incoming WhatsApp chats and imports of contacts
+  never opt anyone in.
+- **Valid consent** = `consent.status: opted_in` **and** an opt-in source the CRM collected itself
+  (`OPT_IN_SOURCE_KEYS`): `whatsapp_button` (the person tapped "Yes" on a consent request),
+  `website_form` or `meta_lead_form` (they ticked a box whose wording version the CRM knows), or
+  `consent_import` (an evidence-checked file a second person approved). Anything else counts as no
+  consent (`no_consent`), wherever eligibility is decided (`audience.query.js`, campaign preview and
+  snapshots, the marketing template check).
+- **Staff can only record opt-outs** (`POST /contacts/consent` accepts `status: opted_out` only; an
+  opt-in is a validation error). Manual and bulk opt-in were removed.
+- **Opt-outs win**: an opt-in is written with a "not opted out" condition in the same update, so a
+  STOP arriving at the same moment always wins. Website, Meta and import opt-ins never reverse an
+  opt-out: they are kept in the history as refused (`outcome`). The only way back is the person's own
+  "Yes" on a consent request **sent after** their latest opt-out (staff must confirm the person asked;
+  a newer STOP moves the opt-out time on, and Meta's second-precision timestamps get a one-second margin).
 - The **do-not-contact list** (suppression) is separate from consent: a suppressed contact is never
   eligible, even when opted in. Numbers can be suppressed by picking contacts, by pasting up to 1,000
   numbers (for one brand or all five; unknown numbers are kept so the block holds when they arrive), or
   by a do-not-contact import. Lifting suppression needs a note and doesn't opt anyone in.
-- Every change is an `AudienceConsentEvent` (append-only: updates are refused by the model) and an
-  audit log entry. The contact window shows the history.
-- **STOP:** a WhatsApp message that is only a request to stop (`opt-out.keywords.js`) opts the person out
-  of that brand at once, from the webhook, with the message as evidence; once per message id. A
-  sentence that merely contains the word doesn't. WhatsApp's own "stop promotions" (131050) does the
-  same. These two sources (`whatsapp_stop`, `whatsapp_preference`) are the system's; staff can't pick
-  them. A STOP wins over an opt-in being saved at the same moment, and START never opts anyone in.
-  More in [whatsapp-marketing.md](whatsapp-marketing.md#opting-out).
+- Every change is an `AudienceConsentEvent` (append-only: updates are refused by the model) with
+  structured evidence: when it was given (`capturedAt`), source, channel, brand, the exact wording and
+  its version, a reference id (WhatsApp message id, website submission, Meta lead, file row). The
+  contact window and Consent → History show it.
+
+### Opt-out signals from WhatsApp
+
+Checked against Meta's documentation on 2026-12-26 (error codes, `user_preferences` webhook, marketing
+template buttons); `opt-out.signals.js` is the one place they're handled, for chats and campaigns alike:
+
+| Signal | Effect |
+| --- | --- |
+| A message that is only a stop request (`opt-out.keywords.js`, incl. "Unsubscribe from Promos" / "… from All" quick-reply taps) | Opted out (`whatsapp_stop`), from the webhook, once per message id |
+| Error **131050** (the person stopped marketing messages from this business) on a chat message, a staff template, a standby copy or a campaign | Opted out (`whatsapp_preference`), key `pref.<message id>` so chats and campaigns record it once; never retried |
+| `user_preferences` webhook, `marketing_messages` → `stop` | Opted out (`whatsapp_preference`) |
+| `user_preferences` → `resume` | Noted in the history only: **not** consent |
+| 131049 (healthy-ecosystem limit), 130472 (experiment), 131026 (undeliverable), 130403, 131066 | Not opt-outs |
+
+The `user_preferences` field must be subscribed on each brand's app in Meta before those webhooks
+arrive (a Meta change, not done). START or "yes I want offers" typed in a chat never opts anyone in.
+More in [whatsapp-marketing.md](whatsapp-marketing.md#opting-out).
+
+## Collecting consent
+
+Three ways, each with versioned wording kept per brand (`AudienceConsentWording`; saved wording is
+never edited, a new save is version n+1 and retires the old one). Wording must name the brand, say
+WhatsApp and say how to stop; buttons are at most 20 characters and can't be "Stop".
+
+- **WhatsApp consent request** (`consent-prompt.service.js`): in an open chat (within 24 h of the
+  person's last message), "Ask for marketing consent" sends the brand's wording as an interactive
+  message with two reply buttons (`consent.yes.<id>` / `consent.no.<id>`), from the brand's own number.
+  "Yes" opts in with the wording version and the tap's message id; "No" is remembered (`declinedAt`);
+  the first answer counts; answers after 7 days, or from another number or brand, don't count. One
+  waiting request per person. Switches per brand (Consent → Wording & settings): staff requests (on by
+  default), **automatic requests (off by default**; asks quiet chats staff answered, ≥15 minutes after
+  the last message, at most 20 a minute, never twice within the waiting period, default 30 days).
+- **Website forms** (`consent-capture.service.js`): the capture script may send
+  `consent: { whatsapp: true, version: <n>, text: "<words shown>" }` with a submission. It counts only
+  if the box was ticked, the version exists for that brand's `website_form` wording and the text (if
+  sent) matches. Reference `website:<submission id>`. The websites themselves are not changed yet.
+- **Meta lead forms**: the lead is read with `custom_disclaimer_responses`; a ticked checkbox counts
+  when a `meta_lead_form` wording with that checkbox key (and that form, or any form) was active when
+  the lead was submitted. Reference `meta-lead:<lead id>`.
+
+A consent problem never fails a lead: capture errors are logged and the lead goes on.
+
+### Consent imports
+
+`consent-import.service.js`, Consent → Consent imports. Rows are checked on the server (500 at a time),
+numbers stored encrypted and wiped after applying.
+
+- **Opt-outs** (e.g. ConvertWay unsubscribes): mobile number, optional date and note. Applied as soon
+  as the uploader submits; numbers not in the CRM yet are kept opted out.
+- **Opt-ins with evidence**: every row needs the mobile number, when they opted in (not in the future,
+  not older than two years), how (`checkout_checkbox`, `website_form`, `popup_form`, `lead_form`,
+  `whatsapp_button`, `whatsapp_message`, `store_form`), the exact words they agreed to (naming the brand
+  and WhatsApp) and "pre-ticked: no"; optional reference. People already opted out or on do not contact
+  are marked and never imported. The file then waits for **someone else** with `consent.approve`
+  (`APPROVE_OWN_IMPORT` otherwise), who approves (applied in the approver's name) or rejects with a
+  reason. Anyone who opts out or is blocked while the file waits is skipped.
 
 ## Segments
 
@@ -244,7 +311,7 @@ Everything under `/api/v1/whatsapp/audience` (`audience.view`, never cached):
   orderCount). `GET /contacts/:id` (details, tags, static and dynamic segments, consent history).
   `POST /contacts/:id/reveal`. `POST /contacts/export { filters, reason }`.
   `POST /contacts/tags { brand, contactIds | filter, add[], remove[] }`.
-  `POST /contacts/consent { contactIds, status, source, purpose, evidence, confirmResubscribe }`.
+  `POST /contacts/consent { contactIds, status: 'opted_out', source, evidence }` (opt-outs only).
 - `GET /suppression?brand=&q=&kind=suppressed|opted_out|all`.
   `POST /suppression { contactIds | brand ('all' too) + phones[] + defaultCountry, reason, note }`.
   `POST /suppression/lift { contactIds, note }`.
@@ -256,6 +323,15 @@ Everything under `/api/v1/whatsapp/audience` (`audience.view`, never cached):
 - `GET /imports`, `POST /imports`, `GET /imports/:id`, `POST /imports/:id/rows { rows[≤500] }`,
   `POST /imports/:id/commit`, `POST /imports/:id/cancel`, `GET /imports/:id/report.csv`,
   `GET /imports/sample.csv`.
+- Consent: `GET /consent/analytics?brand=&days=7|30|90`, `GET /consent/events?brand=&kind=&source=&to=&from=&until=`
+  and `GET /consent/events.csv` (`audience.export`, logged, numbers masked), `GET /consent/prompts`
+  (history, analytics evidence and requests need a whole-audience scope or `consent.manage` /
+  `consent.approve`); `GET|POST /consent/wordings`, `POST /consent/wordings/:id/retire`,
+  `GET /consent/settings`, `PATCH /consent/settings/:brand { manualPrompts, autoPrompts, cooldownDays }`;
+  `GET|POST /consent/imports`, `GET /consent/imports/:id`, `POST /consent/imports/:id/rows|submit|cancel|approve|reject`,
+  `GET /consent/imports/:id/report.csv`, `GET /consent/imports/sample.csv?kind=`.
+- In the chat (`/api/v1/whatsapp`, same permission as replying): `GET /leads/:leadId/consent`
+  (status, whether it can be asked and why not, the wording), `POST /leads/:leadId/consent { resubscribeRequest }`.
 - The Campaigns calls above.
 
 ## What's stored
@@ -263,7 +339,10 @@ Everything under `/api/v1/whatsapp/audience` (`audience.view`, never cached):
 New collections (`modules/audience/audience.model.js`): `audiencecontacts`, `audienceconsentevents`
 (append-only), `audiencetags`, `audiencesegments`, `audienceimports`, `audienceimportrows` (numbers
 wiped after the import), `audiencesnapshots` and `audiencesnapshotrecipients` (immutable),
-`audiencesyncstates`.
+`audiencesyncstates`. Consent (`consent.model.js`): `audienceconsentwordings`, `audienceconsentsettings`,
+`audienceconsentprompts`, `audienceconsentimports`, `audienceconsentimportrows`. Contacts' `consent`
+and the events gained `channel`, `wording`, `wordingVersion`, `reference`, `capturedAt` (events also
+`wordingText`, `outcome`; contacts `promptedAt`, `declinedAt`).
 
 New indexes on existing collections, for the sync: leads `{ phoneHash: 1 }` and
 `{ updatedAt: 1, _id: 1 }`; customers, orders and WhatsApp conversations `{ updatedAt: 1, _id: 1 }`.
@@ -271,7 +350,7 @@ They build in the background on the first start after deploy.
 
 New audit actions: `audience.segment_create`, `segment_update`, `segment_archive`, `members_update`,
 `tag_update`, `contact_tags`, `import`, `export`, `consent_update`, `suppression_update`,
-`contact_reveal`, `snapshot_create` (Activity logs → "Data access and exports"). Audience reveals
+`contact_reveal`, `snapshot_create`, `consent_wording`, `consent_settings`, `consent_prompt`, `consent_import` (Activity logs → "Data access and exports"). Audience reveals
 count towards the shared daily reveal limit (`audit/reveal-limit.js`).
 
 ## Performance
@@ -294,9 +373,10 @@ even before a WhatsApp number is connected. The brand picker and the tab are kep
 - **All contacts**: search by name or number, filters (eligibility, consent, known from, and with a
   brand picked, tag and segment), five sort orders, 25 a page. Ticking rows (or "select all N
   matching") opens the bulk bar: Tags and Add to segment (one brand only, as tags and segments belong
-  to a brand), Consent and Do not contact (picked rows only, at most 500), and Export (masked, asks
+  to a brand), Record opt-out and Do not contact (picked rows only, at most 500), and Export (masked, asks
   why). A row opens the contact panel: lead, purchases, tags, segments (static and dynamic), consent
-  with its full history, Reveal (logged), and a link to the lead.
+  with its evidence (how, when given, wording and version, reference) and full history, Record
+  opt-out, Reveal (logged), and a link to the lead.
 - **Segments**: active or archived, by type, search, sort; each row's menu opens, counts again,
   duplicates, archives or restores (archiving asks first).
 - **Segment builder** (`/segments/new`, `/segments/:id`): name, brand and type (fixed once saved),
@@ -314,30 +394,56 @@ even before a WhatsApp number is connected. The brand picker and the tab are kep
   and static segment, sample file) → columns (guessed from the header, first rows shown) → check (rows
   sent 500 at a time with progress; ready / new / already known / invalid / duplicate counts and the
   problem rows) → import (confirm, progress, result, report).
+- **Consent**: Overview (opted in, eligible, opted out, no consent yet; per brand; for people who see
+  evidence also opt-ins and opt-outs per day, by source, consent requests and their answers, pending
+  approvals), History (every record with evidence; Consent report CSV), Requests, Wording & settings
+  (per brand: the three channels' wording with versions, the request switches), Consent imports
+  (wizard for opt-out and opt-in files, approval). In a chat, under the composer: "Ask for marketing
+  consent" (preview of the wording; after an opt-out, a confirmation that they asked).
 - **Suppression list**: do-not-contact entries and opted-out contacts, search; **Add numbers**
   (paste up to 1,000, for one brand or every brand, with a reason) and **Lift** (needs a note).
 
 Trying it locally: `node backend/scripts/audience-sandbox.js` starts the API on port 5070 against a
 throwaway in-memory database with made-up leads, customers, orders and chats (it never reads `.env`);
 then `API_PROXY_TARGET=http://localhost:5070 npx vite --port 5190` in `frontend/`. Sign-ins are in the
-script's header comment.
+script's header comment. For consent and chats use the WhatsApp sandbox
+(`backend/scripts/whatsapp-sandbox.js`, fake Meta): it seeds Durfi and Serta wording, an applied
+opt-out file and an opt-in file waiting for Arjun.
 
 ## Code
 
 - `backend/src/modules/audience/`: `audience.model.js`, `audience.constants.js` (fields, operators,
   limits), `audience.sync.js`, `segment.compiler.js`, `audience.query.js` (eligibility, list filters,
   timed counts), `audience.access.js` (scope), `audience.serializer.js`, `audience.service.js`,
-  `segment.service.js`, `tag.service.js`, `consent.service.js`, `import.service.js`,
+  `segment.service.js`, `tag.service.js`, `consent.service.js`, `import.service.js`, consent
+  collection: `consent.model.js`, `consent-wording.service.js`, `consent-prompt.service.js`,
+  `consent-capture.service.js`, `consent-import.service.js`, `consent-report.service.js`,
+  `opt-out.signals.js`, `opt-out.keywords.js`,
   `campaign-audience.service.js`, `audience.validation.js`, `audience.routes.js`.
-- `backend/tests/whatsapp-audience.test.js`, `backend/scripts/whatsapp-perf.js` (100,000-contact
+- `backend/tests/whatsapp-audience.test.js`, `whatsapp-consent.test.js`, `backend/scripts/whatsapp-perf.js` (100,000-contact
   timing), `backend/scripts/audience-sandbox.js` (local demo API, in-memory).
 - `frontend/src/api/audience.js` (queries and mutations, own `['audience', …]` keys).
 - `frontend/src/pages/whatsapp/audience/`: `AudiencePage.jsx` (tabs), `OverviewTab.jsx`,
   `ContactsTab.jsx`, `ContactDrawer.jsx`, `ContactDialogs.jsx`, `SegmentsTab.jsx`,
   `SegmentBuilderPage.jsx`, `ConditionBuilder.jsx`, `conditionTree.js`, `TagsTab.jsx`, `ImportsTab.jsx`,
-  `SuppressionTab.jsx`, `audienceBits.jsx`, `audienceFormat.js`, `routes.js` (lazy chunk).
+  `SuppressionTab.jsx`, `ConsentTab.jsx`, `ConsentSetup.jsx`, `ConsentImports.jsx`,
+  `ConsentRequestDialog.jsx` (used by `WhatsAppChat.jsx`), `audienceBits.jsx`, `audienceFormat.js`, `routes.js` (lazy chunk).
 
 ## Changes
+
+- 2026-12-26: consent management (branch `feature/whatsapp-consent`): valid consent only from a
+  WhatsApp "Yes", a website or Meta form tick with known wording, or an approved evidence-checked
+  import; manual and bulk opt-in removed (staff record opt-outs only); marketing templates in chats
+  need valid consent (utility and replies never); Meta opt-out signals in one place (131050 in chats,
+  standby and campaigns, `user_preferences`, opt-out quick replies), and opt-outs can't be reversed by
+  forms or imports; consent requests with reply buttons (automatic ones off by default); versioned
+  wording per brand and channel; ConvertWay-style opt-out imports and opt-in imports with a second
+  person's approval; the Consent tab (overview, history and report, requests, wording and settings,
+  imports). Shared files edited: `whatsapp.service.js`, `template-send.js`, `whatsapp.routes.js`,
+  `campaign/providers/audience.js`, `integration/whatsapp/whatsapp.webhook.js`,
+  `integration/website/website.service.js`, `integration/meta/meta.service.js`, `server.js`,
+  `constants/permissions.js`, `role.defaults.js`, audit actions, `WhatsAppChat.jsx`,
+  `TemplateSendDialog.jsx`.
 
 - 2026-12-26: joined with Campaigns: STOP and WhatsApp's own opt-out, kept import columns, snapshots
   with imports, `campaign.create` for snapshots, the page title matches the menu, larger import

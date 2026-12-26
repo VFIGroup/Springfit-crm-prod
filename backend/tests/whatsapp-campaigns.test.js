@@ -199,7 +199,18 @@ async function makeLead({
   if (consent) {
     await AudienceContact.updateOne(
       { brand, phoneHash: fields.phoneHash },
-      { $set: { consent: { status: consent, source: 'staff', at: new Date(), evidence: 'Test' } } },
+      {
+        $set: {
+          consent: {
+            status: consent,
+            // An opt-in needs an evidence-backed source (the person's own tap); opt-outs any.
+            source: consent === 'opted_in' ? 'whatsapp_button' : 'staff',
+            reference: 'test',
+            at: new Date(),
+            evidence: 'Test',
+          },
+        },
+      },
     );
   }
   return { lead, phone, phoneHash: fields.phoneHash };
