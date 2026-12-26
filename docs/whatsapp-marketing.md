@@ -49,8 +49,8 @@ offer, the campaign can't be built.
 ## Roles
 
 Nothing is granted automatically on the live database. Super Admin and Developer get every permission
-at the next start. On a **new** database, Admin also gets all of them, and Marketing gets
-`audience.view`.
+at the next start. On a **new** database, Admin gets the template, audience and (view, approve, cancel)
+campaign permissions of the table below, and Marketing gets `audience.view`.
 
 **Recommended roles** (to be made or changed by hand in Admin → Roles):
 
@@ -75,6 +75,8 @@ at the next start. On a **new** database, Admin also gets all of them, and Marke
 - **Build, approve and launch sit with three different people.** The server also refuses an approval
   by whoever built or last changed the campaign, Super Admin included (Rates and limits → "Someone
   else approves").
+- **Who can hand these roles out:** people can only give permissions they hold. No Admin may create or
+  launch campaigns, so the Executive, Operations and Brand roles are assigned by a Super Admin.
 - **`whatsapp.manage` is wide:** it opens every brand's chats. Give it only to people who may read them.
 - **Brand limits come from the role's scope and the person's team:** a person with team scope in a
   Serta team sees only Serta campaigns, segments and contacts.
@@ -101,7 +103,7 @@ at the next start. On a **new** database, Admin also gets all of them, and Marke
 
 ### New collections and indexes
 
-19 new collections (`_id` index not listed):
+20 new collections (`_id` index not listed):
 
 | Collection | Indexes |
 | --- | --- |
@@ -124,6 +126,7 @@ at the next start. On a **new** database, Admin also gets all of them, and Marke
 | `whatsappcampaignrecipients` | campaign+phoneHash (unique), campaign+status+nextAttemptAt, attemptId, waMessageId |
 | `whatsappsendslots` | none |
 | `whatsappcampaignsettings` | key (unique) |
+| `jobleases` | key (unique) |
 
 New indexes on existing collections: `leads` (phoneHash; updatedAt+_id), `customers`, `orders` and
 `whatsappconversations` (updatedAt+_id), and three on `whatsappmessages` (templates and campaigns).
@@ -131,29 +134,29 @@ All are built in the background on the first start. No existing document is chan
 
 ### Storage
 
-Measured with `node scripts/whatsapp-perf.js` (100,000 leads, a campaign to 10,000), compressed data
-plus indexes, freshly written. **Plan with double**, as real data and indexes are less tidy.
+Measured with `node scripts/whatsapp-perf.js`. Atlas's Free and Flex tiers count **uncompressed**
+documents plus indexes; dedicated tiers use compressed disk space.
 
-| What | Each | Example |
+| What | Free / Flex count | On disk (dedicated) |
 | --- | --- | --- |
-| Audience contact | about 0.5 KB | 100,000 people: 52 MB |
-| Campaign recipient (send list, snapshot and chat message together) | about 0.75 KB | 10,000 people: 7 MB; ten such campaigns a month: 70 MB a month |
-| Templates, segments, tags, settings | a few KB each | under 2 MB |
+| Audience contact | about 1.5 KB | about 0.5 KB |
+| Campaign recipient (send list, snapshot, chat message) | about 2 KB, or 2.6 KB with a new chat | about 0.75 KB |
+| Templates, segments, tags, settings | under 3 MB in total | under 2 MB |
 
-### MongoDB Atlas: is the free tier enough?
+### MongoDB Atlas: which tier
 
-**Not for campaigns.** The live cluster's size and tier were not looked at; this compares measurements
-with [Atlas's published limits](https://www.mongodb.com/pricing).
+Audit of 2026-12-26 (read-only): 127 MB of the free tier's 512 MB used, about 3 operations a second,
+growing about 70 MB a month before this release. This release adds about 55 MB at once and 20 MB a
+month, so the free tier is full after about three and a half months (about five without it).
 
-- **Operations are the problem.** The free tier allows about 100 a second. Each campaign message needs
-  18, and each delivery report 8 (up to three per message). At the default 5 messages a second that is
-  about 90 for sending plus up to 120 for reports: twice the limit, while staff use the CRM too.
-- **Storage** is 512 MB, a hard stop. It would fit at first, then fill up at the rates above.
-- **No backups** on the free tier.
+| Tier | Enough for |
+| --- | --- |
+| Free: 512 MB, 100 operations/s, no backups | this release with campaigns off, and small dry runs at 1 message/s, for a few months. Not live campaigns |
+| Flex: 5 GB, 500 operations/s, daily backup | live campaigns at the default 5 messages/s (up to about 210 operations/s). **The minimum for live** |
+| M10 dedicated: 10 GB, no such operation limit, configurable backups | larger or faster campaigns, point-in-time restore |
 
-The library, audience and drafting work on the free tier with a small audience. Before switching
-campaigns on, use a dedicated tier (M10 or larger). If a small test has to run on the free tier, set
-1 message a second or less.
+Each campaign message needs 18 operations and each delivery report 8 (up to three per message).
+Moving from Free or Flex to a dedicated tier needs downtime, so choose with that in mind.
 
 ## Server
 
@@ -166,12 +169,19 @@ campaigns on, use a dedicated tier (M10 or larger). If a small test has to run o
   | --- | --- | --- |
   | Template sync | 15 minutes | reads each brand's templates from Meta (read only) |
   | Audience sync | 1 minute; full rebuild once a day; segment counts every 15 minutes | contacts follow leads, customers, orders, chats |
-  | Campaign engine | 2 seconds | starts due campaigns, sends running ones. Does nothing while the mode is `off` |
+  | Campaign engine | 2 seconds; 1 minute while the mode is `off` | starts due campaigns, sends running ones. While `off` it only pauses what still runs |
 
 - **CPU:** about 2 ms per message and 0.8 ms per delivery report: a 10,000-person campaign costs about
   45 seconds of one core in total.
-- **Memory:** the daily rebuild touches 470 MB with 100,000 leads (it needs about 230 MB; Node cleans up
-  late). `max_memory_restart` is now `800M`, or pm2 could restart the API in the middle of a campaign.
+- **Two processes on one database** can't overlap: the audience and template syncs hold a lease
+  (`jobleases`), and campaigns have their own. Still never start this code locally against the live
+  database: it would sync with the wrong settings, and with campaigns off it pauses running ones.
+- **Memory:** the first build and the daily rebuild touch about 430 MB with 36,000 leads and 470 MB with
+  100,000 (they need far less; Node cleans up late). `max_memory_restart` is now `800M`, or pm2 could
+  restart the API in the middle of a campaign. On the 2 GB server that leaves about 600 MB free at the
+  very worst, plus 2 GB of swap.
+- **Daily rebuild:** writes only the contacts that changed. The first build writes all of them (about
+  36,000), so deploy outside office hours.
 - **Speed** at 100,000 contacts, on a laptop with a local database: full rebuild 15 s, counting a
   10,000-person audience 0.24 s, freezing it 0.9 s, sending 396 a second with no limit set (fake
   Meta). Expect less with the database on Atlas; the limit you set is far lower anyway.
@@ -262,9 +272,11 @@ with several workers, timeouts and a dead worker; crash recovery; costs only fro
   - Campaigns uses the real modules; the stand-ins and `WHATSAPP_CAMPAIGNS_ALLOW_MOCK_SOURCES` are gone.
   - STOP opts out at once; consent is read before every message.
   - Rate limit, budget and leases moved to the database (safe with several workers).
-  - One WhatsApp section in the menu, with AI assistant in it. Admin gets the campaign permissions on a
-    new database, as it already did for templates and the audience.
+  - One WhatsApp section in the menu, with AI assistant in it. On a new database Admin gets
+    campaign view, approve and cancel, next to templates and the audience.
   - Costs are labelled as our calculation, not Meta's bill.
+  - After the production audit: background syncs hold a lease, the daily rebuild skips unchanged
+    contacts, and the campaign engine rests while campaigns are off.
   - Orbi's CRM help has a section each for templates, the audience and campaigns.
   - Fixed on the way:
     - several tabs reloading together no longer end the session, and pages no longer hang after a few

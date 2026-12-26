@@ -14,7 +14,7 @@ through two small files (below). Roles, going live and rollback for all three ar
 ## Who uses it
 
 Five permissions, in the WhatsApp group of Roles. Super Admin and Developer get them on start, and
-Admin on a new database; every other role only when an admin grants them.
+Admin gets view, approve and cancel on a new database; every other role only when an admin grants them.
 
 | Permission         | Lets someone                                                                   |
 | ------------------ | ------------------------------------------------------------------------------ |

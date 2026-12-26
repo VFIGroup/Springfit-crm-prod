@@ -281,6 +281,47 @@ describe('Building the audience from the CRM', () => {
     assert.equal(again.consent.status, 'opted_out');
   });
 
+  it('writes only contacts that changed, and still repairs one that is wrong', async () => {
+    const lead = await makeLead({ name: 'Same As Before' });
+    await sync.rebuildAll();
+    const second = await sync.rebuildAll();
+    assert.equal(second.written, 0, 'nothing changed: the daily rebuild only reads');
+    await Contact.updateOne({ lead: lead._id }, { $set: { city: 'Wrong', orderCount: 9 } });
+    assert.equal((await sync.rebuildAll()).written, 1);
+    const repaired = await contactFor(lead);
+    assert.notEqual(repaired.city, 'Wrong');
+    assert.equal(repaired.orderCount, 0);
+  });
+
+  it('runs in one process at a time, and again once a dead one has let go', async () => {
+    const { JobLease, withJobLease } = await import('#modules/system/job-lease.model.js');
+    let release;
+    let started;
+    const isHeld = new Promise((resolve) => (started = resolve));
+    const other = withJobLease('audience-sync', () => {
+      started();
+      return new Promise((resolve) => (release = resolve));
+    });
+    await isHeld;
+    assert.equal(await sync.runAudienceJob(), null, 'another process is on it');
+    release('done');
+    assert.deepEqual(await other, { ran: true, result: 'done' });
+    assert.ok(await sync.runAudienceJob(), 'free again');
+
+    await JobLease.updateOne(
+      { key: 'audience-sync' },
+      { $set: { owner: 'dead worker', until: new Date(Date.now() - 1) } },
+    );
+    assert.ok(await sync.runAudienceJob(), 'an expired lease is taken over');
+
+    const runs = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        withJobLease('contended', () => new Promise((resolve) => setTimeout(resolve, 50))),
+      ),
+    );
+    assert.equal(runs.filter((run) => run.ran).length, 1);
+  });
+
   it('reads bulk updates with one shared timestamp without skipping any', async () => {
     const leads = await Promise.all(Array.from({ length: 5 }, (_, i) => makeLead({ name: `Bulk ${i}` })));
     await sync.catchUp();
@@ -424,6 +465,16 @@ describe('Segment conditions', () => {
 });
 
 describe('Permissions', () => {
+  it('Admin checks and stops campaigns by default, but neither builds nor launches them', async () => {
+    const { DEFAULT_ROLES } = await import('#modules/role/role.defaults.js');
+    const keys = DEFAULT_ROLES.find((role) => role.slug === 'admin').permissions;
+    assert.deepEqual(keys.filter((key) => key.startsWith('campaign.')).sort(), [
+      'campaign.approve',
+      'campaign.cancel',
+      'campaign.view',
+    ]);
+  });
+
   it('needs audience.view for everything, and its own permission for each change', async () => {
     assert.equal((await salesExec.api.get(`${BASE}/overview`)).status, 403);
     assert.equal((await marketing.api.get(`${BASE}/overview`)).status, 200, 'marketing can look');

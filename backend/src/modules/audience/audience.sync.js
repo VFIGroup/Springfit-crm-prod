@@ -23,6 +23,7 @@ import { LEAD_BRAND_KEYS, LEAD_STATUSES, isOnIvrDesk } from '#constants/leads.js
 import { Customer } from '#modules/customer/customer.model.js';
 import { Order } from '#modules/customer/order.model.js';
 import { Lead } from '#modules/lead/lead.model.js';
+import { withJobLease } from '#modules/system/job-lease.model.js';
 import { WhatsAppConversation } from '#modules/whatsapp/whatsapp.model.js';
 import { nameKeysFor } from '#utils/contact.js';
 import { decryptField } from '#utils/field-encryption.js';
@@ -237,7 +238,8 @@ function buildContact({ brand, hash, leads, customer, orders, chats, existing, n
 }
 
 /**
- * Rebuilds the contacts of these phone numbers (all brands) from the CRM's records.
+ * Rebuilds the contacts of these phone numbers (all brands) from the CRM's records. A contact that
+ * is already right isn't written again, so the daily rebuild is nearly all reads.
  * Returns { written, removed }.
  */
 export async function syncPhones(hashList) {
@@ -252,6 +254,12 @@ export async function syncPhones(hashList) {
   return { written, removed };
 }
 
+const comparable = (value) => JSON.stringify(value ?? null);
+
+/** Does a stored contact differ from what the CRM says now? (`syncedAt` alone isn't a change.) */
+const differs = (existing, set) =>
+  Object.keys(set).some((key) => key !== 'syncedAt' && comparable(existing[key]) !== comparable(set[key]));
+
 async function syncBatch(hashes) {
   const now = new Date();
   const [leads, customers, chats, contacts] = await Promise.all([
@@ -265,9 +273,8 @@ async function syncBatch(hashes) {
     WhatsAppConversation.find({ brand: { $in: LEAD_BRAND_KEYS }, phoneHash: { $in: hashes } })
       .select('brand phoneHash phoneEnc profileName lastMessageAt lastInboundAt createdAt')
       .lean(),
-    AudienceContact.find({ phoneHash: { $in: hashes } })
-      .select('brand phoneHash phoneMasked phoneEnc origins imported consent suppression firstSeenAt')
-      .lean(),
+    // The whole contact: only what really changed is written back (see `differs`).
+    AudienceContact.find({ phoneHash: { $in: hashes } }).lean(),
   ]);
   const orders = customers.length
     ? await Order.find({ customer: { $in: customers.map((customer) => customer._id) }, cancelledAt: null })
@@ -317,6 +324,7 @@ async function syncBatch(hashes) {
       now,
     });
     if (set) {
+      if (existing && !differs(existing, set)) continue;
       writes.push({ updateOne: { filter: { brand, phoneHash: hash }, update: { $set: set }, upsert: true } });
     } else if (existing) {
       removals.push(existing._id);
@@ -491,33 +499,44 @@ export async function syncStatus() {
 let timer = null;
 let running = null;
 
-/** One run of the job: catch up (or rebuild once a day), then recount segments when due. */
-export async function runAudienceJob({ recount, cleanUp } = {}) {
+/**
+ * One run of the job: catch up (or rebuild once a day), then recount segments when due. Null when
+ * another process is doing it.
+ */
+export async function runAudienceJob(options = {}) {
   if (running) return running;
-  running = (async () => {
-    try {
-      const state = await getState();
-      const stale = !state.builtAt || Date.now() - new Date(state.builtAt).getTime() > REBUILD_EVERY_MS;
-      const result = stale ? await rebuildAll() : await catchUp();
-      const counted = state.countedAt ? Date.now() - new Date(state.countedAt).getTime() : Infinity;
-      if (recount && counted > RECOUNT_EVERY_MS) {
-        await recount();
-        await cleanUp?.();
-        await AudienceSyncState.updateOne({ key: STATE_KEY }, { $set: { countedAt: new Date() } });
-      }
-      return result;
-    } catch (error) {
-      logger.error({ err: error }, 'WhatsApp audience sync failed');
-      await AudienceSyncState.updateOne(
-        { key: STATE_KEY },
-        { $set: { lastError: String(error.message).slice(0, 300) } },
-      ).catch(() => {});
+  running = withJobLease('audience-sync', () => runJob(options))
+    .then(({ ran, result }) => (ran ? result : null))
+    .catch((error) => {
+      logger.error({ err: error }, 'WhatsApp audience sync could not start');
       return null;
-    } finally {
+    })
+    .finally(() => {
       running = null;
-    }
-  })();
+    });
   return running;
+}
+
+async function runJob({ recount, cleanUp }) {
+  try {
+    const state = await getState();
+    const stale = !state.builtAt || Date.now() - new Date(state.builtAt).getTime() > REBUILD_EVERY_MS;
+    const result = stale ? await rebuildAll() : await catchUp();
+    const counted = state.countedAt ? Date.now() - new Date(state.countedAt).getTime() : Infinity;
+    if (recount && counted > RECOUNT_EVERY_MS) {
+      await recount();
+      await cleanUp?.();
+      await AudienceSyncState.updateOne({ key: STATE_KEY }, { $set: { countedAt: new Date() } });
+    }
+    return result;
+  } catch (error) {
+    logger.error({ err: error }, 'WhatsApp audience sync failed');
+    await AudienceSyncState.updateOne(
+      { key: STATE_KEY },
+      { $set: { lastError: String(error.message).slice(0, 300) } },
+    ).catch(() => {});
+    return null;
+  }
 }
 
 export function startAudienceSync({ recount, cleanUp } = {}) {

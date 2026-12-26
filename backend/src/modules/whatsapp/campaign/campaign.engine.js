@@ -25,6 +25,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
+import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import {
   CAMPAIGN_STATUSES as S,
@@ -41,6 +42,8 @@ import { audienceProvider } from './providers/audience.js';
 const WORKER_ID = `${hostname()}:${process.pid}:${randomUUID().slice(0, 8)}`;
 const LEASE_MS = 60_000;
 const TICK_MS = 2_000;
+// While campaigns are off there is nothing to send: look now and then, only to pause what still runs.
+const OFF_TICK_MS = 60_000;
 // How long one worker keeps one campaign before letting others have a turn.
 const SLICE_MS = 20_000;
 const MAX_CAMPAIGNS_PER_TICK = 5;
@@ -601,7 +604,7 @@ async function tick() {
       current = null;
       const soon = again;
       again = false;
-      schedule(soon ? 0 : TICK_MS);
+      schedule(soon ? 0 : config.whatsapp.campaigns.mode === 'off' ? OFF_TICK_MS : TICK_MS);
     });
 }
 

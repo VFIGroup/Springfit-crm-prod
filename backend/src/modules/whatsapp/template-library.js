@@ -14,6 +14,7 @@ import { logger } from '#config/logger.js';
 import { LEAD_BRAND_KEYS, LEAD_BRANDS } from '#constants/leads.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { recordAudit } from '#modules/audit/audit.service.js';
+import { withJobLease } from '#modules/system/job-lease.model.js';
 import { ApiError } from '#utils/api-error.js';
 import { escapeRegex } from '#utils/string.js';
 import { VARIABLE_SOURCE_KEYS } from './template-fields.js';
@@ -303,7 +304,10 @@ let firstRun = null;
 export function startTemplateSync() {
   if (config.isTest || !config.whatsapp.enabled) return;
   const run = () =>
-    syncAllTemplates().catch((error) => logger.warn({ err: error }, 'WhatsApp template sync failed'));
+    // One process at a time, when several share the database.
+    withJobLease('whatsapp-template-sync', syncAllTemplates).catch((error) =>
+      logger.warn({ err: error }, 'WhatsApp template sync failed'),
+    );
   firstRun = setTimeout(run, FIRST_SYNC_DELAY_MS);
   firstRun.unref?.();
   timer = setInterval(run, TEMPLATE_SYNC_EVERY_MS);
