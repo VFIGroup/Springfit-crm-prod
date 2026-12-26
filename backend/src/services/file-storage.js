@@ -9,7 +9,7 @@
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -89,6 +89,15 @@ export async function saveFile(key, buffer, { contentType }) {
   const full = diskPath(key);
   await mkdir(path.dirname(full), { recursive: true });
   await writeFile(full, buffer, { flag: 'wx' });
+}
+
+/** A stored file's bytes (for sending it on, e.g. to WhatsApp). Only after checking access. */
+export async function readStoredFile(key) {
+  if (isS3()) {
+    const result = await s3().send(new GetObjectCommand({ Bucket: bucket(), Key: key }));
+    return Buffer.from(await result.Body.transformToByteArray());
+  }
+  return readFile(diskPath(key));
 }
 
 /**

@@ -67,6 +67,16 @@ const AUDIT_ENTRIES = {
   [AUDIT_ACTIONS.WARRANTY_CANCEL]: ['Cancelled a warranty', 'service', 'sun'],
   [AUDIT_ACTIONS.SERVICE_SETTINGS_UPDATE]: ['Changed service settings', 'settings'],
   [AUDIT_ACTIONS.WHATSAPP_SENDING_UPDATE]: ['Changed WhatsApp sending', 'settings', 'sun'],
+  [AUDIT_ACTIONS.WHATSAPP_TEMPLATE_DRAFT]: ['Worked on a WhatsApp template draft', 'settings'],
+  [AUDIT_ACTIONS.WHATSAPP_TEMPLATE_SUBMIT]: [
+    'Sent a WhatsApp template to Meta for review',
+    'settings',
+    'sun',
+  ],
+  [AUDIT_ACTIONS.WHATSAPP_TEMPLATE_EDIT]: ['Changed a WhatsApp template at Meta', 'settings', 'sun'],
+  [AUDIT_ACTIONS.WHATSAPP_TEMPLATE_DELETE]: ['Deleted a WhatsApp template at Meta', 'settings', 'rose'],
+  [AUDIT_ACTIONS.WHATSAPP_TEMPLATE_MAPPING]: ['Changed how a WhatsApp template is filled in', 'settings'],
+  [AUDIT_ACTIONS.WHATSAPP_TEMPLATE_MEDIA]: ['Changed WhatsApp template header files', 'settings'],
 
   [AUDIT_ACTIONS.SECURITY_SETTINGS_UPDATE]: ['Changed sign-in security', 'settings', 'sun'],
   [AUDIT_ACTIONS.META_PAGE_CONNECT]: ['Connected a Facebook page', 'settings'],

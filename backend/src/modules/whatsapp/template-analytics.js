@@ -1,0 +1,306 @@
+/**
+ * Template analytics (WhatsApp → Templates → Analytics): what the CRM's own template messages did.
+ * Counted from the CRM's messages and their ticks (status webhooks), never from Meta's analytics
+ * (which needs an opt-in the business hasn't given). docs/whatsapp-templates.md, "Analytics".
+ *
+ * - Only templates the CRM sent: messages copied from another app (ConvertWay) are left out.
+ * - Sent = every template the CRM tried; Delivered includes Read; Failed = refused or undelivered.
+ * - Costs: estimated (stored with each message when sent) and recorded (from Meta's pricing on
+ *   the status webhooks: billable and category, at the rate card). Meta's invoice is the truth.
+ */
+import { LEAD_BRANDS } from '#constants/leads.js';
+import { recordedCost } from './template-pricing.js';
+import { WhatsAppConversation, WhatsAppMessage } from './whatsapp.model.js';
+
+const brandLabel = (key) => LEAD_BRANDS.find((brand) => brand.key === key)?.label ?? key;
+const DAY = 24 * 60 * 60 * 1000;
+const MAX_DAYS = 400;
+const round = (value, places = 2) => Math.round(value * 10 ** places) / 10 ** places;
+const rate = (part, whole) => (whole > 0 ? round((part / whole) * 100, 1) : null);
+
+/** The period asked for (default: the last 30 days), whole days in UTC, at most 400 days. */
+export function analyticsPeriod({ from, to } = {}) {
+  const end = to ? new Date(`${to}T23:59:59.999Z`) : new Date();
+  let start = from ? new Date(`${from}T00:00:00.000Z`) : new Date(end.getTime() - 29 * DAY);
+  if (Number.isNaN(end.getTime()) || Number.isNaN(start.getTime())) throw new RangeError('Invalid date');
+  if (start > end) start = new Date(end.getTime() - 29 * DAY);
+  if (end - start > MAX_DAYS * DAY) start = new Date(end.getTime() - MAX_DAYS * DAY);
+  start.setUTCHours(0, 0, 0, 0);
+  return { start, end };
+}
+
+const outcome = {
+  delivered: { $cond: [{ $in: ['$status', ['delivered', 'read']] }, 1, 0] },
+  read: { $cond: [{ $eq: ['$status', 'read'] }, 1, 0] },
+  failed: { $cond: [{ $eq: ['$status', 'failed'] }, 1, 0] },
+  pending: { $cond: [{ $in: ['$status', ['pending', 'sent']] }, 1, 0] },
+};
+
+async function matchFor({ brand, template, origin }, { start, end }) {
+  const match = {
+    direction: 'out',
+    type: 'template',
+    origin: { $ne: 'other_app' },
+    at: { $gte: start, $lte: end },
+  };
+  if (brand) {
+    const conversations = await WhatsAppConversation.find({ brand }, '_id').lean();
+    match.conversation = { $in: conversations.map((item) => item._id) };
+  }
+  if (template) match['template.name'] = template;
+  if (origin) match['template.origin'] = origin;
+  return match;
+}
+
+function costOf(groups) {
+  // groups: [{ billable, category, count }] from Meta's pricing.
+  let amount = 0;
+  let reported = 0;
+  for (const group of groups) {
+    const cost = recordedCost({ billable: group.billable, category: group.category });
+    if (cost === null) continue;
+    amount += cost * group.count;
+    reported += group.count;
+  }
+  return { amount: round(amount), reported };
+}
+
+/**
+ * Totals, per template, per day, failure reasons and costs for one brand (or every brand) and
+ * period. Filters: brand, from, to (YYYY-MM-DD), template (name), origin (chat, campaign,
+ * automation).
+ */
+export async function templateAnalytics(filters = {}) {
+  const period = analyticsPeriod(filters);
+  const match = await matchFor(filters, period);
+  const [result] = await WhatsAppMessage.aggregate([
+    { $match: match },
+    {
+      $facet: {
+        totals: [
+          {
+            $group: {
+              _id: null,
+              sent: { $sum: 1 },
+              delivered: { $sum: outcome.delivered },
+              read: { $sum: outcome.read },
+              failed: { $sum: outcome.failed },
+              pending: { $sum: outcome.pending },
+              estimated: { $sum: { $ifNull: ['$template.estimate', 0] } },
+            },
+          },
+        ],
+        templates: [
+          {
+            $group: {
+              _id: { name: '$template.name', language: '$template.language' },
+              category: { $last: '$template.category' },
+              sent: { $sum: 1 },
+              delivered: { $sum: outcome.delivered },
+              read: { $sum: outcome.read },
+              failed: { $sum: outcome.failed },
+              pending: { $sum: outcome.pending },
+              estimated: { $sum: { $ifNull: ['$template.estimate', 0] } },
+              lastSentAt: { $max: '$at' },
+            },
+          },
+          { $sort: { sent: -1, '_id.name': 1 } },
+          { $limit: 500 },
+        ],
+        pricing: [
+          { $match: { 'pricing.billable': { $type: 'bool' } } },
+          {
+            $group: {
+              _id: {
+                name: '$template.name',
+                language: '$template.language',
+                billable: '$pricing.billable',
+                category: '$pricing.category',
+              },
+              count: { $sum: 1 },
+            },
+          },
+        ],
+        days: [
+          {
+            $group: {
+              _id: { $dateToString: { format: '%Y-%m-%d', date: '$at' } },
+              sent: { $sum: 1 },
+              delivered: { $sum: outcome.delivered },
+              read: { $sum: outcome.read },
+              failed: { $sum: outcome.failed },
+            },
+          },
+          { $sort: { _id: 1 } },
+        ],
+        failures: [
+          { $match: { status: 'failed' } },
+          {
+            $group: {
+              _id: { code: '$error.code', title: '$error.title' },
+              count: { $sum: 1 },
+              templates: { $addToSet: '$template.name' },
+              lastAt: { $max: '$at' },
+            },
+          },
+          { $sort: { count: -1, '_id.code': 1 } },
+          { $limit: 50 },
+        ],
+        origins: [{ $group: { _id: { $ifNull: ['$template.origin', 'chat'] }, sent: { $sum: 1 } } }],
+      },
+    },
+  ]);
+
+  const totals = result.totals[0] ?? { sent: 0, delivered: 0, read: 0, failed: 0, pending: 0, estimated: 0 };
+  const pricingFor = (name, language) =>
+    result.pricing
+      .filter((group) => group._id.name === name && group._id.language === language)
+      .map((group) => ({ billable: group._id.billable, category: group._id.category, count: group.count }));
+  const allPricing = result.pricing.map((group) => ({
+    billable: group._id.billable,
+    category: group._id.category,
+    count: group.count,
+  }));
+  const recorded = costOf(allPricing);
+
+  // Fill the days without messages, so the chart's days are evenly spaced.
+  const byDay = new Map(result.days.map((day) => [day._id, day]));
+  const days = [];
+  for (let at = period.start.getTime(); at <= period.end.getTime(); at += DAY) {
+    const key = new Date(at).toISOString().slice(0, 10);
+    const day = byDay.get(key);
+    days.push({
+      date: key,
+      sent: day?.sent ?? 0,
+      delivered: day?.delivered ?? 0,
+      read: day?.read ?? 0,
+      failed: day?.failed ?? 0,
+    });
+  }
+
+  return {
+    brand: filters.brand ?? null,
+    brandLabel: filters.brand ? brandLabel(filters.brand) : 'All brands',
+    from: period.start.toISOString().slice(0, 10),
+    to: period.end.toISOString().slice(0, 10),
+    totals: {
+      sent: totals.sent,
+      delivered: totals.delivered,
+      read: totals.read,
+      failed: totals.failed,
+      pending: totals.pending,
+      deliveredRate: rate(totals.delivered, totals.sent),
+      readRate: rate(totals.read, totals.delivered),
+      failedRate: rate(totals.failed, totals.sent),
+    },
+    costs: {
+      currency: 'INR',
+      estimated: round(totals.estimated),
+      recorded: recorded.amount,
+      // Messages Meta has reported pricing for (the rest: not reported yet, or sent before the CRM kept it).
+      reported: recorded.reported,
+      unreported: totals.sent - totals.failed - recorded.reported,
+    },
+    templates: result.templates.map((item) => {
+      const cost = costOf(pricingFor(item._id.name, item._id.language));
+      return {
+        name: item._id.name,
+        language: item._id.language,
+        category: item.category ?? null,
+        sent: item.sent,
+        delivered: item.delivered,
+        read: item.read,
+        failed: item.failed,
+        pending: item.pending,
+        deliveredRate: rate(item.delivered, item.sent),
+        readRate: rate(item.read, item.delivered),
+        estimated: round(item.estimated),
+        recorded: cost.amount,
+        lastSentAt: item.lastSentAt,
+      };
+    }),
+    days,
+    failures: result.failures.map((item) => ({
+      code: item._id.code ?? null,
+      reason: item._id.title ?? 'Unknown',
+      count: item.count,
+      templates: item.templates.filter(Boolean).slice(0, 10),
+      lastAt: item.lastAt,
+    })),
+    origins: Object.fromEntries(result.origins.map((item) => [item._id, item.sent])),
+  };
+}
+
+const csvCell = (value) => {
+  const text = value === null || value === undefined ? '' : String(value);
+  // Spreadsheets run cells that start with = + - @ as formulas.
+  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
+
+/** The report as CSV (per template, then the failure reasons). No customer data. */
+export async function templateAnalyticsCsv(filters = {}) {
+  const report = await templateAnalytics(filters);
+  const rows = [
+    ['WhatsApp template report', report.brandLabel, `${report.from} to ${report.to}`],
+    [],
+    [
+      'Template',
+      'Language',
+      'Category',
+      'Sent',
+      'Delivered',
+      'Read',
+      'Failed',
+      'Waiting',
+      'Delivered %',
+      'Read %',
+      'Estimated cost (INR)',
+      'Recorded cost (INR)',
+      'Last sent',
+    ],
+    ...report.templates.map((item) => [
+      item.name,
+      item.language,
+      item.category,
+      item.sent,
+      item.delivered,
+      item.read,
+      item.failed,
+      item.pending,
+      item.deliveredRate,
+      item.readRate,
+      item.estimated,
+      item.recorded,
+      item.lastSentAt ? new Date(item.lastSentAt).toISOString() : '',
+    ]),
+    [
+      'Total',
+      '',
+      '',
+      report.totals.sent,
+      report.totals.delivered,
+      report.totals.read,
+      report.totals.failed,
+      report.totals.pending,
+      report.totals.deliveredRate,
+      report.totals.readRate,
+      report.costs.estimated,
+      report.costs.recorded,
+      '',
+    ],
+    [],
+    ['Failure reason', 'Meta code', 'Messages', 'Templates', 'Last'],
+    ...report.failures.map((item) => [
+      item.reason,
+      item.code,
+      item.count,
+      item.templates.join(' '),
+      item.lastAt ? new Date(item.lastAt).toISOString() : '',
+    ]),
+  ];
+  return {
+    filename: `whatsapp-templates-${report.brand ?? 'all'}-${report.from}-to-${report.to}.csv`,
+    csv: `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`,
+  };
+}

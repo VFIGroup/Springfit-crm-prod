@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { LEAD_BRAND_KEYS } from '#constants/leads.js';
 import { PERMISSIONS } from '#constants/permissions.js';
 import { authenticate } from '#middlewares/authenticate.js';
-import { requirePermission } from '#middlewares/authorize.js';
+import { requireAnyPermission, requirePermission } from '#middlewares/authorize.js';
 import * as sending from './send-status.js';
 import { getRequestInfo as requestInfo } from '#utils/request.js';
 import { validate } from '#middlewares/validate.js';
@@ -24,6 +24,9 @@ import * as credit from './ai/ai.credit.js';
 import * as assistant from './ai/ai.service.js';
 import { usageReport } from './ai/ai.usage.js';
 import * as service from './whatsapp.service.js';
+import * as templates from './template-library.js';
+import templateRoutes from './template.routes.js';
+import { TEMPLATE_CATEGORIES, TEMPLATE_QUALITIES, TEMPLATE_STATUS_GROUPS } from './template.model.js';
 
 const leadParams = z.object({ leadId: objectId('Lead') });
 const numberParams = z.object({ phoneNumberId: z.string().regex(/^\d{1,32}$/, 'Not a phone number id') });
@@ -79,6 +82,17 @@ const schemas = {
       .strict(),
   },
   templates: { query: z.object({ leadId: objectId('Lead'), fresh: flag }) },
+  templateLibrary: {
+    query: z.object({
+      brand: z.enum(LEAD_BRAND_KEYS).optional(),
+      status: z.enum([...Object.keys(TEMPLATE_STATUS_GROUPS), 'other']).optional(),
+      category: z.enum(TEMPLATE_CATEGORIES).optional(),
+      quality: z.enum(TEMPLATE_QUALITIES).optional(),
+      sendable: flag,
+      q: z.string().trim().max(100).optional(),
+    }),
+  },
+  templateRefresh: { body: z.object({ brand: z.enum(LEAD_BRAND_KEYS) }).strict() },
   brandSending: {
     params: z.object({ brand: z.enum(LEAD_BRAND_KEYS) }),
     body: z
@@ -268,6 +282,35 @@ router.post('/ai/credit', ...ai, validate(schemas.aiCredit), async (req, res) =>
 router.delete('/ai/credit/:id', ...ai, validate(schemas.aiCreditId), async (req, res) => {
   sendSuccess(res, { message: 'Removed', data: await credit.removeCredit(req.user, req.params.id) });
 });
+
+// ---- Templates (WhatsApp → Templates) ----
+// People who run WhatsApp (whatsapp.manage: Admin, Super Admin, Developer): every brand's template
+// library, read from Meta by polling, and "Refresh now". Read-only towards Meta. Staff without it
+// keep the chat's "Send a template" below (lead access), which lists the lead's brand's approved ones.
+const templateManager = [
+  authenticate,
+  // People who run WhatsApp, or who write templates (whatsapp.templates).
+  requireAnyPermission(PERMISSIONS.WHATSAPP_MANAGE, PERMISSIONS.WHATSAPP_TEMPLATES),
+  (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  },
+];
+router.get('/templates/library', ...templateManager, validate(schemas.templateLibrary), async (req, res) => {
+  sendSuccess(res, { data: await templates.templateLibrary(req.query) });
+});
+router.post(
+  '/templates/library/refresh',
+  ...templateManager,
+  validate(schemas.templateRefresh),
+  async (req, res) => {
+    const result = await templates.refreshBrandTemplates(req.body.brand);
+    sendSuccess(res, { message: result.ok ? 'Templates refreshed' : 'Refresh failed', data: { result } });
+  },
+);
+
+// Sending templates (lead access), header files, editor, analytics: each route has its own gate.
+router.use(templateRoutes);
 
 router.use(authenticate, requirePermission(PERMISSIONS.LEAD_VIEW));
 // Chats are personal data: never cached.

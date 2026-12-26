@@ -234,10 +234,13 @@ export function graphGet(
   return send(url, { method: 'GET' });
 }
 
-export function graphPost(path, { token = config.meta.accessToken, params = {}, proof = true } = {}) {
+export function graphPost(
+  path,
+  { token = config.meta.accessToken, params = {}, proof = true, appSecret } = {},
+) {
   return send(urlFor(path), {
     method: 'POST',
-    body: new URLSearchParams({ ...params, ...authParams(token, proof) }),
+    body: new URLSearchParams({ ...params, ...authParams(token, proof, appSecret) }),
   });
 }
 
@@ -257,6 +260,34 @@ export function graphPostForm(path, form, { token = config.meta.accessToken, pro
   const url = urlFor(path);
   url.search = new URLSearchParams(authParams(token, proof, appSecret)).toString();
   return send(url, { method: 'POST', body: form });
+}
+
+/** DELETE (e.g. a WhatsApp message template), with query parameters. */
+export function graphDelete(
+  path,
+  { token = config.meta.accessToken, params = {}, proof = true, appSecret } = {},
+) {
+  const url = urlFor(path);
+  url.search = new URLSearchParams({ ...params, ...authParams(token, proof, appSecret) }).toString();
+  return send(url, { method: 'DELETE' });
+}
+
+/**
+ * POST raw bytes (Meta's resumable upload: the file of an upload session, from offset 0). Meta
+ * wants the token as "Authorization: OAuth …" there.
+ */
+export function graphPostBytes(
+  path,
+  buffer,
+  { token = config.meta.accessToken, proof = true, appSecret } = {},
+) {
+  const url = urlFor(path);
+  url.search = new URLSearchParams(authParams(token, proof, appSecret)).toString();
+  return send(url, {
+    method: 'POST',
+    headers: { Authorization: `OAuth ${token}`, file_offset: '0' },
+    body: buffer,
+  });
 }
 
 /** Every item of a paged list, following Meta's `paging.next` links. */

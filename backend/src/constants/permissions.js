@@ -27,6 +27,8 @@ export const PERMISSIONS = Object.freeze({
 
   // WhatsApp: running it (automated messages, broadcasts, templates). Chats follow lead access.
   WHATSAPP_MANAGE: 'whatsapp.manage',
+  // WhatsApp templates: write, submit to Meta, edit and delete them, and map their blanks.
+  WHATSAPP_TEMPLATES: 'whatsapp.templates',
 
   // Field visits to dealers (limited by scope)
   VISIT_FIELD: 'visit.field',
@@ -142,6 +144,13 @@ export const PERMISSION_GROUPS = Object.freeze([
         description:
           'Run WhatsApp: automated messages, broadcasts and templates. ' +
           '(Reading and replying to chats follows lead access: view and update leads.)',
+      },
+      {
+        key: PERMISSIONS.WHATSAPP_TEMPLATES,
+        description:
+          'Write WhatsApp templates and send them to Meta for review; edit, duplicate and delete ' +
+          'them; choose which CRM field fills each blank. (Sending an approved template from a ' +
+          'chat follows lead access.)',
       },
     ],
   },

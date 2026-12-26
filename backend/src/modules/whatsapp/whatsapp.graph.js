@@ -5,8 +5,11 @@
  */
 import { config } from '#config/env.js';
 import {
+  graphDelete,
   graphGet,
   graphList,
+  graphPost,
+  graphPostBytes,
   graphPostForm,
   graphPostJson,
   MetaGraphError,
@@ -154,14 +157,105 @@ export async function fetchAccountNumbers(wabaId, { token = config.whatsapp.acce
 }
 
 /** Every message template of a WhatsApp Business Account (any status). */
-export async function fetchTemplates(wabaId, { token = config.whatsapp.accessToken, appSecret } = {}) {
+/** A template list from Meta that can't be trusted to be whole (the library then changes nothing). */
+export class IncompleteTemplateList extends Error {
+  constructor(reason) {
+    super(`Meta's template list came back incomplete (${reason}), so nothing was changed.`);
+    this.name = 'IncompleteTemplateList';
+  }
+}
+
+// 100 pages of 100 is 10,000 templates, above Meta's limit of 6,000 for one account.
+const MAX_TEMPLATE_PAGES = 100;
+
+/**
+ * Every template of one account, or an error: never part of the list. Pages are followed with
+ * Meta's `after` cursor, on graph.facebook.com only. A page without a template list, a next page
+ * without a cursor, a cursor seen before, more pages than an account can have, or a template
+ * without an id fail the whole read. A failed page is not tried again.
+ */
+export async function fetchAllTemplates(
+  wabaId,
+  { token = config.whatsapp.accessToken, appSecret, fields } = {},
+) {
+  const templates = [];
+  const cursors = new Set();
+  let after = null;
+  for (let pageNumber = 1; ; pageNumber += 1) {
+    if (pageNumber > MAX_TEMPLATE_PAGES)
+      throw new IncompleteTemplateList('more pages than an account can have');
+    const page = await graphGet(`${wabaId}/message_templates`, {
+      token,
+      appSecret,
+      params: { fields, limit: 100, ...(after && { after }) },
+    });
+    if (!Array.isArray(page?.data))
+      throw new IncompleteTemplateList(`page ${pageNumber} had no template list`);
+    if (page.data.some((template) => !template?.id)) {
+      throw new IncompleteTemplateList(`page ${pageNumber} had a template without an id`);
+    }
+    templates.push(...page.data);
+    if (!page.paging?.next) return templates;
+    after = page.paging.cursors?.after;
+    if (!after)
+      throw new IncompleteTemplateList(`page ${pageNumber} pointed to a next page without a cursor`);
+    if (cursors.has(after)) throw new IncompleteTemplateList(`page ${pageNumber} repeated an earlier page`);
+    cursors.add(after);
+  }
+}
+
+export async function fetchTemplates(
+  wabaId,
+  {
+    token = config.whatsapp.accessToken,
+    appSecret,
+    fields = 'name,language,status,category,components',
+  } = {},
+) {
   const templates = [];
   for await (const template of graphList(`${wabaId}/message_templates`, {
     token,
     appSecret,
-    params: { fields: 'name,language,status,category,components', limit: 100 },
+    params: { fields, limit: 100 },
   })) {
     templates.push(template);
   }
   return templates;
+}
+
+// ---- Template management (template-editor.js). Each is one call: never retried. ----
+
+/** Sends a new template to Meta for review. Returns { id, status, category }. */
+export function createTemplate(accountId, definition, { token, appSecret }) {
+  return graphPostJson(`${accountId}/message_templates`, definition, { token, appSecret });
+}
+
+/** Changes an existing template (its parts; its category only while not approved). */
+export function editTemplate(metaId, changes, { token, appSecret }) {
+  return graphPostJson(String(metaId), changes, { token, appSecret });
+}
+
+/** Deletes one template (one language) by its id and name. */
+export function deleteTemplate(accountId, { metaId, name }, { token, appSecret }) {
+  return graphDelete(`${accountId}/message_templates`, {
+    token,
+    appSecret,
+    params: { hsm_id: String(metaId), name },
+  });
+}
+
+/**
+ * The sample file of a new template's media header: Meta's resumable upload (an upload session
+ * on the brand's app, then the bytes). Returns the handle ("h") the template definition uses.
+ */
+export async function uploadTemplateSample(appId, buffer, { mimeType, filename }, { token, appSecret }) {
+  const session = await graphPost(`${appId}/uploads`, {
+    token,
+    appSecret,
+    params: { file_name: filename, file_length: String(buffer.length), file_type: mimeType },
+  });
+  if (!session?.id) throw new MetaGraphError('Meta did not open an upload session', { status: 502 });
+  const done = await graphPostBytes(session.id, buffer, { token, appSecret });
+  if (!done?.h) throw new MetaGraphError('Meta did not return the upload handle', { status: 502 });
+  return done.h;
 }

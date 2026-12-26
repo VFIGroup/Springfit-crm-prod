@@ -10,10 +10,8 @@ import {
   useTakeOverChat,
   useSendWhatsAppFile,
   useSendWhatsAppReaction,
-  useSendWhatsAppTemplate,
   useSendWhatsAppText,
   useWhatsAppLive,
-  useWhatsAppTemplates,
 } from '../../api/whatsapp'
 import { useAuth } from '../../auth/useAuth'
 import { useNow } from '../../hooks/useNow'
@@ -36,7 +34,6 @@ import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { FormField } from '../../components/ui/FormField'
 import { Input } from '../../components/ui/Input'
-import { Select } from '../../components/ui/Select'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { Spinner } from '../../components/ui/Spinner'
 import { P } from '../../constants/permissions'
@@ -44,6 +41,7 @@ import { cn } from '../../lib/cn'
 import { formatDateTime, formatTime } from '../../lib/format'
 import { chatClosed, chatOpened } from '../../lib/openChats'
 import { focusRing } from '../../lib/styles'
+import { TemplateSendDialog } from './TemplateSendDialog'
 
 // What the paperclip accepts (the server checks again).
 const FILE_TYPES = [
@@ -147,7 +145,15 @@ function Meta({ message, overlay = false }) {
 
 /** Photos and voice notes show in the chat; other files open in a new tab. */
 function Media({ message }) {
-  const kind = message.type
+  // A template's header file shows as what it is (a photo inline, a PDF as a file).
+  const kind =
+    message.type === 'template'
+      ? message.media?.mimeType?.startsWith('image/')
+        ? 'image'
+        : message.media?.mimeType?.startsWith('video/')
+          ? 'video'
+          : 'document'
+      : message.type
   const inline = (kind === 'image' || kind === 'sticker' || kind === 'audio') && message.media?.available
   const link = useQuery({
     queryKey: ['whatsapp', 'media', message.id],
@@ -505,122 +511,6 @@ function Bubble({ message, firstInGroup, senderLabel, customerName, canAct, onRe
 // Dialogs: templates and files
 // ---------------------------------------------------------------------------------------------
 
-/** "Hi {{1}}, …" with the values typed so far. */
-function fillTemplate(text, values) {
-  return String(text ?? '').replace(/\{\{\s*(\w+)\s*\}\}/g, (match, key) => values?.[key] || match)
-}
-
-function TemplateDialog({ leadId, leadName, onClose }) {
-  const templates = useWhatsAppTemplates(leadId)
-  const send = useSendWhatsAppTemplate(leadId)
-  const toast = useToast()
-  const selectId = useId()
-  const [choice, setChoice] = useState('')
-  const [values, setValues] = useState({ header: {}, body: {} })
-  const list = useMemo(() => templates.data?.templates ?? [], [templates.data])
-  const template = list.find((item) => `${item.name}|${item.language}` === choice) ?? null
-
-  function pick(value) {
-    setChoice(value)
-    const next = list.find((item) => `${item.name}|${item.language}` === value)
-    // {{1}} is nearly always the customer's name: start with their first name.
-    const firstName = (leadName ?? '').split(' ')[0]
-    const prefill = (keys) => Object.fromEntries(keys.map((key) => [key, key === '1' || key === 'name' ? firstName : '']))
-    setValues(next ? { header: prefill(next.params.header), body: prefill(next.params.body) } : { header: {}, body: {} })
-  }
-
-  const blanks = template
-    ? [...template.params.header.map((key) => ['header', key]), ...template.params.body.map((key) => ['body', key])]
-    : []
-  const ready = template && blanks.every(([part, key]) => values[part][key]?.trim())
-
-  async function submit(event) {
-    event.preventDefault()
-    if (!ready) return
-    try {
-      await send.mutateAsync({ name: template.name, language: template.language, params: values })
-      toast.success('Template sent')
-      onClose()
-    } catch (error) {
-      toast.error("Couldn't send the template", error.message)
-    }
-  }
-
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      busy={send.isPending}
-      dismissOnBackdrop={false}
-      title="Send a template"
-      description="Approved WhatsApp templates can be sent at any time, also to people who haven't written to us."
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={send.isPending}>
-            Cancel
-          </Button>
-          <Button type="submit" form={`${selectId}-form`} disabled={!ready} loading={send.isPending}>
-            Send
-          </Button>
-        </>
-      }
-    >
-      <form id={`${selectId}-form`} onSubmit={submit} className="flex flex-col gap-4">
-        {templates.isPending && <Skeleton className="h-11 w-full" />}
-        {templates.isError && <p className="text-[0.84375rem] text-rose-ink">{templates.error.message}</p>}
-        {templates.data && !templates.data.configured && (
-          <p className="text-[0.84375rem] text-muted">Templates aren't set up yet (WHATSAPP_WABA_ID is missing on the server).</p>
-        )}
-        {templates.data?.configured && list.length === 0 && (
-          <p className="text-[0.84375rem] text-muted">
-            No approved templates yet. Templates are created in WhatsApp Manager and appear here once Meta approves them.
-          </p>
-        )}
-        {list.length > 0 && (
-          <FormField id={selectId} label="Template">
-            <Select id={selectId} value={choice} onChange={(event) => pick(event.target.value)} data-autofocus>
-              <option value="">Choose a template…</option>
-              {list.map((item) => (
-                <option key={`${item.name}|${item.language}`} value={`${item.name}|${item.language}`}>
-                  {item.name.replace(/_/g, ' ')} · {item.language}
-                </option>
-              ))}
-            </Select>
-          </FormField>
-        )}
-        {template && (
-          <>
-            {blanks.map(([part, key]) => (
-              <FormField key={`${part}-${key}`} id={`${selectId}-${part}-${key}`} label={`${part === 'header' ? 'Title' : 'Message'} blank {{${key}}}`}>
-                <Input
-                  id={`${selectId}-${part}-${key}`}
-                  value={values[part][key] ?? ''}
-                  maxLength={1000}
-                  onChange={(event) =>
-                    setValues((current) => ({ ...current, [part]: { ...current[part], [key]: event.target.value } }))
-                  }
-                />
-              </FormField>
-            ))}
-            <div className="rounded-xl bg-chat-wall p-3" style={WALL_STYLE}>
-              <div className="ml-auto flex max-w-[90%] flex-col gap-1.5 rounded-lg rounded-tr-none bg-bubble-out px-3 py-2 text-[0.875rem] leading-relaxed text-bubble-ink shadow-sm">
-                {template.header && <p className="font-semibold">{fillTemplate(template.header, values.header)}</p>}
-                <p className="whitespace-pre-wrap">{fillTemplate(template.body, values.body)}</p>
-                {template.footer && <p className="text-[0.75rem] text-bubble-meta">{template.footer}</p>}
-                {template.buttons.length > 0 && (
-                  <p className="border-t border-bubble-ink/10 pt-1.5 text-center text-[0.8125rem] font-semibold text-tick-read">
-                    {template.buttons.join(' · ')}
-                  </p>
-                )}
-              </div>
-            </div>
-          </>
-        )}
-      </form>
-    </Dialog>
-  )
-}
-
 function FileDialog({ leadId, file, onClose }) {
   const send = useSendWhatsAppFile(leadId)
   const toast = useToast()
@@ -760,7 +650,7 @@ function AiChatStrip({ leadId, ai, onTakenOver }) {
   )
 }
 
-function Composer({ leadId, leadName, chat, replyTo, onClearReply, customerName, inputRef }) {
+function Composer({ leadId, chat, replyTo, onClearReply, customerName, inputRef }) {
   const toast = useToast()
   const sendText = useSendWhatsAppText(leadId)
   const fileInput = useRef(null)
@@ -837,7 +727,7 @@ function Composer({ leadId, leadName, chat, replyTo, onClearReply, customerName,
             Send a template
           </Button>
         )}
-        {templateOpen && <TemplateDialog leadId={leadId} leadName={leadName} onClose={() => setTemplateOpen(false)} />}
+        {templateOpen && <TemplateSendDialog leadId={leadId} onClose={() => setTemplateOpen(false)} />}
       </div>
     )
   }
@@ -946,7 +836,7 @@ function Composer({ leadId, leadName, chat, replyTo, onClearReply, customerName,
           </button>
         )}
       </div>
-      {templateOpen && <TemplateDialog leadId={leadId} leadName={leadName} onClose={() => setTemplateOpen(false)} />}
+      {templateOpen && <TemplateSendDialog leadId={leadId} onClose={() => setTemplateOpen(false)} />}
       {file && <FileDialog leadId={leadId} file={file} onClose={() => setFile(null)} />}
     </div>
   )

@@ -9,6 +9,8 @@ export const P = Object.freeze({
   // The IVR desk: runs it (Super Admin) / works on it (given to the desk's members automatically)
   IVR_DESK_MANAGE: 'ivr.desk.manage',
   WHATSAPP_MANAGE: 'whatsapp.manage',
+  // WhatsApp templates: write, submit to Meta, edit, delete, map blanks, header files, analytics
+  WHATSAPP_TEMPLATES: 'whatsapp.templates',
   AI_MANAGE: 'ai.manage',
   LEAD_FRESH_START: 'lead.fresh_start',
   LEAD_OLD_VIEW: 'lead.old.view',
