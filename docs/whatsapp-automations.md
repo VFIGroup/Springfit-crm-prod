@@ -1,0 +1,261 @@
+# WhatsApp → Automations
+
+WhatsApp messages the CRM sends by itself when something happens: a Shopify order arrives, ships or
+is refunded, a lead comes in or goes quiet, a customer writes a keyword. Built to take over what
+ConvertWay's automations do today, from each brand's own number.
+
+Everything starts **off**: the server setting, every brand, every trigger and every automation.
+Nothing is sent until all four are on and someone has approved the automation.
+
+## Who uses it
+
+Five permissions (Admin → Roles), so building, approving and switching on can be different people:
+
+| Permission | What it allows |
+| --- | --- |
+| `automation.view` | See WhatsApp → Automations, numbers, journeys, failures and history |
+| `automation.create` | Build, edit, duplicate, send for approval, preview with a real lead or order |
+| `automation.approve` | Approve or ask for changes |
+| `automation.activate` | Switch on (dry run or live) |
+| `automation.manage` | Pause, resume, archive, stop a journey, Settings (switches, ConvertWay, limits) |
+
+Only Super Admin and Developer have them by default. People see only their brands' automations
+(the same brand rule as Campaigns). Journeys show a lead's name only to people who may see that lead,
+and a customer's name only with `customer.view`; everyone else sees the masked number.
+
+With "Someone else approves" on (the default), the person who built, last changed or sent an
+automation for approval can't approve it.
+
+## The flow
+
+1. **Build** (Create automation): name, brand, trigger, steps, quiet hours, "don't repeat within".
+   Saved as a draft.
+2. **Send for approval.** Refused while the trigger is unavailable or a step is incomplete.
+3. **Approve** (or ask for changes, with a note).
+4. **Switch on** as a **dry run** (runs every step, sends nothing, charges nothing) or **live**. The
+   dialog repeats the checks and needs a tick to confirm.
+5. **Pause / resume / archive.** Paused: nothing new starts, waiting journeys hold. Resume runs the
+   checks again. Archive ends every waiting journey for good.
+
+Changing what it sends or when (trigger, steps, quiet hours, cooldown) needs a pause first, puts it
+back to draft with a new version, clears the approval and ends its waiting journeys. A rename
+doesn't. Events while an automation is paused or off are **not** picked up later.
+
+Only one active or paused automation per brand and trigger, so nobody gets two messages for one
+order.
+
+## Triggers
+
+Checked against the code on 2026-12-27. **Nothing is simulated**: an unavailable trigger can be
+drafted (to plan ahead) but never sent for approval, switched on or enrolled, in any mode.
+
+### Shopify orders
+
+The stores send `orders/create` and `orders/updated` webhooks; the catch-up reads orders too. Scopes:
+`read_orders`, `read_all_orders`, `read_customers`. An order keeps placed time, payment status,
+fulfilment status, cancelled time, total, items and the customer.
+
+| Trigger | Available | How it's seen / what's missing |
+| --- | --- | --- |
+| Order confirmation | Yes | A new order placed after watching started |
+| Payment confirmation | Yes | Payment status becomes Paid |
+| Order shipped | Yes | Fulfilment becomes fulfilled or partly fulfilled (no tracking number) |
+| Cancellation | Yes | The order gets a cancelled time |
+| Refund | Yes | Payment status becomes Refunded or Partly refunded |
+| Post-purchase feedback | Yes | N days (default 7) after the order ships |
+| Cross-sell / repeat purchase | Yes | N days (default 30) after a paid order; cancelled if they order again |
+| COD confirmation | **Needs integration** | The order's payment method isn't kept. Needs `payment_gateway_names` (webhook) / `paymentGatewayNames` (catch-up) stored on the order, and a way to record the buyer's answer |
+| Out for delivery | **Needs integration** | No shipment events. Needs the `fulfillment_events/create` webhook (or a courier integration) and storing shipment status |
+| Order delivered | **Needs integration** | Same as out for delivery (`delivered` shipment status) |
+| Abandoned checkout | **Needs integration** | The app can't read checkouts. Needs the `read_checkouts` scope (store re-approval), `checkouts/create` and `checkouts/update` webhooks, and a checkout model |
+
+### CRM
+
+| Trigger | Available | How it's seen / what's missing |
+| --- | --- | --- |
+| New lead | Yes | The lead's "received" timeline entry (history imports never count) |
+| Lead follow-up | Yes | N minutes (default 60) before the follow-up time set on a status change |
+| Lead status change | Yes | A status change, optionally only to chosen statuses |
+| Inactive lead re-engagement | Yes | Open lead with no activity for N days (default 14); checked every 10 minutes, at most 200 at a time |
+| Incoming WhatsApp keyword | Yes | A customer's message is or contains a keyword. Stop requests never count |
+| Customer birthday | **No data** | No date of birth is stored anywhere. Needs a field and a way to collect it with consent |
+| Customer anniversary | **No data** | Same as birthday |
+
+Each trigger lists the template categories it may send: order updates are **utility** only; feedback,
+new lead, follow-up, status change and keyword may be utility or marketing; repeat purchase,
+inactive leads (and, once available, abandoned checkout, birthday and anniversary) are marketing only.
+
+## Steps
+
+A small tree, top to bottom: **Send a template**, **Wait** (1 minute to 90 days), **If / else**
+(Yes and No branches) and **End**. A branch that runs out carries on with the steps under its If /
+else. At most 40 steps and 4 levels of If / else. A tree can't loop, so every journey ends.
+
+If / else checks the latest data when the journey reaches it (never the trigger's snapshot): order
+total, payment and fulfilment status, cancelled, items, the customer's order count and city, ordered
+again since the journey started; lead status, source, city, type and owner; valid marketing consent;
+replied on WhatsApp since the journey started.
+
+**Send** uses a template Meta approved for the brand's own account, of a category the trigger
+allows. Each blank gets a CRM or Shopify value (customer name and first name, city, PIN code,
+interest, brand, lead owner, this order's number, total, items and date, recorded sale) and an
+optional fallback. Without a fallback, a missing value skips the message (never sends a half-empty
+one). The builder shows the template with Meta's example values; **Preview** shows it filled for a
+real lead or order.
+
+## Sending rules (checked just before every message)
+
+In this order; a failed check skips that message with a reason shown in Failures and skips:
+
+1. **Still applies**: an order cancelled or refunded since, a lead closed or moved on, a follow-up
+   moved, ordered again (repeat purchase). The journey ends.
+2. **Too late**: due more than "give up after" hours ago (default 24), e.g. after downtime. Never
+   sent late.
+3. **Quiet hours** (India time, per automation): waits until they end.
+4. **Do-not-contact list and not-WhatsApp numbers**: never sent, any category.
+5. **Marketing consent** (marketing templates only): the Audience consent service
+   (`marketingBlock`), the same rules as Campaigns: opted out, STOP, no valid consent or suppressed
+   all skip. Utility order updates still reach people who opted out of marketing (not the
+   do-not-contact list).
+6. **Frequency**: "don't repeat within" per automation, plus per person per brand caps across every
+   automation (default 2 a day, 5 a week). Dry runs count separately.
+7. **Chats ConvertWay owns** (standby, read-only) are skipped.
+8. **Brand's own account**: only brands sending independently on their own Messaging account; the
+   brand's billing lock must match. No legacy, partner or Kaleyra numbers, ever. If the brand's
+   sending changes, the automation pauses itself.
+
+## Safety
+
+- `WHATSAPP_AUTOMATIONS_MODE` = `off` (default) / `dry_run` / `live`. Off: nothing is watched,
+  nothing starts. Dry run: journeys run and record what they would send. Only `live` can send, and
+  only automations switched on as live.
+- **No historical enrolment.** The first time the engine runs it notes "from now on"; orders placed
+  before that, and leads received before that, never start a journey. An automation only takes
+  events after it was switched on, and none older than 48 hours (`freshnessHours`).
+- **No duplicates.** Each journey has a unique key (automation + trigger + event), so webhook
+  replays, Shopify catch-up re-reading an order and two servers at once can't start it twice. Order
+  events come from comparing an order's state with the last state seen (stored per order), not from
+  which path delivered it.
+- **No double sends.** A message is claimed (unique per journey step) before it goes to Meta. If
+  Meta's answer is ambiguous (timeout, network error, bare 5xx) it is marked **unconfirmed** and
+  **never retried**; a later delivery receipt can still settle it. Only refusals Meta marks
+  temporary (rate limits, 131016, code 2) are tried again, at most 3 times by default.
+- **Restart recovery.** Journeys and the watch positions are in MongoDB. After a crash, a journey
+  whose lease ran out goes back to waiting; a message left "sending" becomes unconfirmed.
+- **ConvertWay overlap.** Live needs a recorded check per brand and trigger (Settings → "ConvertWay
+  checked", with how it was checked). Chats ConvertWay owns are always skipped. ConvertWay itself is
+  not changed.
+- Opt-out replies (STOP) and Meta's 131050 refusal go through the Audience opt-out code as before.
+- Every build, approval, switch, settings change, preview and stopped journey is in Activity logs.
+
+## Numbers and cost
+
+Dashboard (with brand and date filters): automations on, paused and in draft; journeys started;
+sent, delivered, read, failed (plus unconfirmed), not sent; dry runs; estimated cost.
+
+- **Estimated cost**: messages sent × the rate set for the template's category (WhatsApp →
+  Campaigns → Rates and limits). No rate, no estimate. Billable messages Meta reports are costed the
+  same way. Neither is Meta's bill (Meta sends no amounts).
+- **Conversions** are measured only for automations that may send marketing: a lead marked Sale, or a
+  new order from the customer, within 7 days after the journey's first real message (dry runs never
+  count). Last touch: other channels may share the credit. Order updates aren't measured.
+
+## Setup
+
+1. Make sure the brand sends independently (WhatsApp → AI assistant → sending profiles) and its
+   templates are approved.
+2. Set `WHATSAPP_AUTOMATIONS_MODE=dry_run` in `backend/.env` and restart.
+3. Settings: switch the brand and triggers on; set limits.
+4. Build, approve, switch on as a dry run; check Journeys and Failures and skips for a few days.
+5. For live: check ConvertWay doesn't send the same message, record it in Settings, set
+   `WHATSAPP_AUTOMATIONS_MODE=live`, restart, then switch the automation on as live.
+
+## API
+
+All under `/api/v1/whatsapp/automations`, answers `{ success, data }`, never cached.
+
+| Method and path | Permission |
+| --- | --- |
+| `GET /meta` (triggers, fields, variables, limits, brands, server mode) | view |
+| `GET /summary?brand&from&to` | view |
+| `GET /settings`, `PATCH /settings` | view, manage |
+| `GET /templates?brand` | create |
+| `GET /`, `POST /` | view, create |
+| `GET /:id`, `PATCH /:id`, `POST /:id/duplicate` | view, create, create |
+| `POST /:id/submit` · `/approval` `{ decision, note }` · `/activate` `{ mode, confirm: true }` | create · approve · activate |
+| `POST /:id/pause` · `/resume` · `/archive` | manage |
+| `GET /:id/runs`, `GET /runs/:runId`, `POST /runs/:runId/cancel` | view, view, manage |
+| `GET /:id/failures`, `GET /:id/samples`, `POST /:id/preview` `{ kind, subjectId }` | view, create, create |
+
+## Code
+
+`backend/src/modules/whatsapp/automation/`:
+
+- `automation.triggers.js`: the trigger catalog, availability and what each needs.
+- `automation.steps.js`: the step tree: checks, compile, waits, conditions.
+- `automation.model.js`: automations, journeys (runs), messages (sends), order states, watch
+  cursors, settings.
+- `automation.observers.js`: watches orders (by `updatedAt`), the lead timeline and incoming WhatsApp
+  messages (by id), sweeps inactive leads, enrols journeys.
+- `automation.runner.js`: claims due journeys, walks steps, the sending rules, quiet hours, rate.
+- `automation.sender.js`: prepares a template (values, preview, cost) and sends it on the brand's
+  own account through the shared sending gate (`sendingContext`, `graph.sendMessage`).
+- `automation.context.js`: lead and order values, consent eligibility, "still applies".
+- `automation.tracking.js`: delivery receipts from the existing WhatsApp webhook.
+- `automation.engine.js`: the 5-second loop (started in `server.js`).
+- `automation.service.js`, `automation.routes.js`, `automation.settings.js`: the API.
+
+Frontend: `frontend/src/pages/whatsapp/automations/` (dashboard, builder with the drawn flow, detail
+with journeys, failures, preview and history, settings) and `frontend/src/api/automations.js`.
+
+It sends like Campaigns (directly through the sending gate with a callback id), not through
+`sendTemplateToLead`, because order journeys have no lead, must not bump the inbox and need the
+callback id for safe tracking. Sent messages are stored in the chat (`recordAutomationMessage`)
+marked as automation messages.
+
+## Sandbox
+
+`node backend/scripts/automation-sandbox.js` (dry run) or with `SANDBOX_AUTOMATIONS_MODE=live`
+(against a fake Meta). In-memory database, made-up people, leads and orders, automations in every
+state, new orders every 20 seconds. It refuses any outgoing request except to this computer and
+won't run next to a `backend/.env`. Then, in `frontend/`:
+`API_PROXY_TARGET=http://localhost:5293 npx vite --port 5292 --strictPort`. Sign-ins are printed.
+
+## Tests
+
+`backend/tests/whatsapp-automations.test.js` (24 tests): the trigger catalog's honesty, permissions
+and brand isolation, approval and switching on, orders through the real Shopify order code, webhook
+replay and catch-up, concurrent workers, historical orders, consent and do-not-contact, frequency and
+quiet hours, cancelling what no longer applies, unconfirmed sends never retried, temporary retries,
+restart recovery, billing locks, ConvertWay, lead triggers, keywords, dry runs, previews, delivery
+tracking and a 10,000-order run.
+
+Browser-tested with headless Chrome against the sandbox (30 checks): dashboard, trigger catalog,
+journeys and journey detail, failures, settings, building a branched draft, approval by someone else,
+switching on as a dry run, pausing, preview, read-only viewers, no access for sales staff, mobile,
+and the dark, midnight and paper themes.
+
+**Performance** (in-memory MongoDB on a laptop): 10,000 new orders observed and enrolled in 11.3 s;
+their 10,000 dry-run journeys ran in 94 s (about 9 ms each, every rule checked). Live sending is held
+to `messagesPerMinute` (default 60) anyway.
+
+## Limitations
+
+- COD, out for delivery, delivered, abandoned checkout, birthday and anniversary need the
+  integrations above.
+- "Shipped" means Shopify's fulfilment status; there is no tracking number or courier status.
+- Events while off or paused are not replayed.
+- One automation per brand and trigger.
+- Conversions are last touch within 7 days.
+
+## Changes
+
+- **2026-12-27**: First version on branch `feature/whatsapp-automations` (not merged, not deployed).
+  Built on the consent management branch (6b10b74).
+  - Dashboard, visual builder with branches, approval, dry run and live, journeys, failures,
+    preview, history, settings with brand and trigger switches and ConvertWay checks.
+  - Engine with persistent journeys, dedupe, restart recovery, no historical enrolment and no
+    retry of ambiguous sends; delivery tracking from the existing webhook.
+  - Browser-tested in the sandbox. Fixes from that: the builder starts on a brand with its own
+    account; people who can't build don't ask for the template list; a finished journey no longer
+    says "Finished" twice.

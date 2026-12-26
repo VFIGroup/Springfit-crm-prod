@@ -12,7 +12,8 @@ Built in stages:
    campaigns and opt-out.
 4. Moving each brand's number off Convertway, one at a time.
 
-Broadcasts are in their own doc: `docs/whatsapp-campaigns.md` (WhatsApp → Campaigns).
+Broadcasts are in their own doc: `docs/whatsapp-campaigns.md` (WhatsApp → Campaigns). Messages sent
+by themselves when something happens: `docs/whatsapp-automations.md` (WhatsApp → Automations).
 
 ## Who uses it
 
@@ -827,6 +828,10 @@ now gap, one read per brand at a time, and the poll order.
 
 ## Changes
 
+- **2026-12-27**: **WhatsApp → Automations** (branch `feature/whatsapp-automations`, not merged or
+  deployed). See `docs/whatsapp-automations.md`. Here: a message keeps template origin `automation` and
+  its automation id, isn't counted as an inbox reply, and the webhook passes delivery receipts to the
+  automations too.
 - **2026-12-26**: **Marketing consent in chats** (`feature/whatsapp-consent`). Under the composer, "Ask
   for marketing consent" sends the brand's saved wording with two reply buttons while the chat is open;
   a "Yes" tap opts the person in to that brand's marketing (docs/whatsapp-audience.md, "Collecting

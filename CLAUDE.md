@@ -22,6 +22,8 @@ Each larger module has a doc in `docs/`. Read it before changing that module, an
   consent and do-not-contact, and the audience contract for Campaigns.
 - `docs/whatsapp-campaigns.md`: WhatsApp → Campaigns: broadcasts with approval, scheduling, budget,
   the sending engine, delivery tracking and reports; template and audience contracts.
+- `docs/whatsapp-automations.md`: WhatsApp → Automations: Shopify and CRM triggers (what is available
+  and what needs an integration), the builder, approval, consent and sending rules, the engine.
 - `docs/whatsapp-marketing.md`: templates, audience and campaigns together: opt-outs, roles, database,
   going live, rollback, the sandbox.
 - `docs/chat.md`: Messages, the staff chat: direct chats and groups, reactions, files, live delivery,
