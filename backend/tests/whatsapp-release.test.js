@@ -567,6 +567,18 @@ describe('WhatsApp release: one customer, every module', () => {
       oldStaffTick: { consent: { status: 'opted_in', source: 'staff' }, expected: false },
       noSource: { consent: { status: 'opted_in' }, expected: false },
       stopped: { consent: { status: 'opted_out', source: 'whatsapp_stop' }, expected: false },
+      // "Not on WhatsApp" is never a way around the opt-in, and such a number is blocked even with one.
+      notWhatsApp: { whatsappCapable: false, expected: false },
+      notWhatsAppStopped: {
+        whatsappCapable: false,
+        consent: { status: 'opted_out', source: 'whatsapp_stop' },
+        expected: false,
+      },
+      notWhatsAppYes: {
+        whatsappCapable: false,
+        consent: { status: 'opted_in', source: 'whatsapp_button' },
+        expected: false,
+      },
       blocked: {
         consent: { status: 'opted_in', source: 'whatsapp_button' },
         suppression: { active: true, reason: 'other', at: new Date() },
@@ -591,6 +603,7 @@ describe('WhatsApp release: one customer, every module', () => {
         const set = {};
         if (person.consent) set.consent = { ...person.consent, at: new Date(), evidence: 'Test' };
         if (person.suppression) set.suppression = person.suppression;
+        if (person.whatsappCapable === false) set.whatsappCapable = false;
         if (Object.keys(set).length) await m.AudienceContact.updateOne({ brand, phoneHash }, { $set: set });
         const contact = await m.AudienceContact.findOne({ brand, phoneHash }).lean();
         const answers = {

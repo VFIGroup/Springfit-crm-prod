@@ -157,7 +157,7 @@ async function prepareFor(target, actor, { template, values = {}, mediaId = null
     if (blocked) {
       problems.push({
         slot: null,
-        code: blocked.reason === 'no_consent' ? 'no_consent' : 'opted_out',
+        code: { no_consent: 'no_consent', not_whatsapp: 'blocked' }[blocked.reason] ?? 'opted_out',
         message: blocked.message,
       });
     }

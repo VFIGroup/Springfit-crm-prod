@@ -657,8 +657,9 @@ export async function optOutFromMessage({ brand, e164, message, at = new Date() 
 
 /**
  * Why this brand may not send marketing to this number, or null when it may: on the do-not-contact
- * list, opted out, or no valid opt-in (Unknown, or an opt-in without accepted evidence). For staff
- * template sends from a chat; campaigns use the same rule (audience.query.js isEligible).
+ * list, opted out, not a number that can have WhatsApp, or no valid opt-in (Unknown, or an opt-in
+ * without accepted evidence). For staff template sends from a chat; exactly the rule campaigns use
+ * (audience.query.js isEligible), with no exceptions.
  * Utility and authentication templates and normal replies are not marketing and are never blocked.
  */
 export async function marketingBlock({ brand, phoneHash }) {
@@ -666,11 +667,13 @@ export async function marketingBlock({ brand, phoneHash }) {
     .select('consent.status consent.source suppression.active whatsappCapable')
     .lean();
   const reason = contact ? exclusionReason(contact) : 'no_consent';
-  if (!reason || reason === 'not_whatsapp') return null;
+  if (!reason) return null;
   const messages = {
     suppressed: 'This person is on the do-not-contact list, so marketing templates can’t be sent to them.',
     opted_out:
       'This person opted out of marketing messages, so marketing templates can’t be sent to them. Replies and utility templates still work.',
+    not_whatsapp:
+      'This number can’t receive WhatsApp marketing (it isn’t a mobile number), so marketing templates can’t be sent.',
     no_consent:
       'This person hasn’t agreed to marketing messages from this brand on WhatsApp, so marketing templates can’t be sent. Replies and utility templates still work; you can ask for consent while the chat is open.',
   };

@@ -85,7 +85,8 @@ Defined once, in `audience.query.js`:
 
 - **Reachable**: a mobile number, not opted out, not on the do-not-contact list.
 - **Eligible** (for campaigns): reachable **and opted in**. Only eligible contacts are ever resolved,
-  snapshotted or yielded to the sender.
+  snapshotted or yielded to the sender. Staff marketing templates and automations use the same rule,
+  with no exceptions: a landline is refused even with an opt-in.
 
 When someone is left out, the first matching reason is used: do-not-contact (`suppressed`), opted
 out (`opted_out`), not a mobile (`not_whatsapp`), no opt-in (`no_consent`).
@@ -312,7 +313,7 @@ agree. Tests: `backend/tests/whatsapp-consent-automation.test.js`.
 | `checkMarketingConsent({ brand, e164 \| phoneHash })` | `{ allowed, reason, message, contactId, consent, checkedAt }`. `consent` is `{ status, source, givenAt, wordingVersion, reference, optedOutAt }` or null. Reads the database on every call (no cache). |
 | `handleMarketingRefusal({ brand, e164 \| phoneHash, code, waMessageId?, ref? })` | For a failure reported later (a status webhook): 131050 opts the person out, once per `waMessageId`, and returns true. Any other code returns false and changes nothing. |
 | `MARKETING_PURPOSES` | `abandoned_cart`, `promotional_follow_up`, `re_engagement`, `other_marketing`. |
-| `MARKETING_BLOCK_REASONS` | `suppressed` (do-not-contact list), `opted_out`, `no_consent`, `invalid_number`. |
+| `MARKETING_BLOCK_REASONS` | `suppressed` (do-not-contact list), `opted_out`, `not_whatsapp` (not a mobile number), `no_consent`, `invalid_number`. |
 
 Rules Automations must keep:
 
@@ -480,6 +481,9 @@ opt-out file and an opt-in file waiting for Arjun.
 
 ## Changes
 
+- 2026-12-27 (hotfix): contacts marked "not on WhatsApp" never get marketing from staff either. The
+  staff check and the automations interface let them through without an opt-in; campaigns and
+  automations already skipped them. Utility templates and replies are unchanged.
 - 2026-12-27: a Meta lead is still taken when Meta refuses the consent checkbox field.
 
 - 2026-12-27: consent for automations: `marketing-consent.js` (check right before each automated

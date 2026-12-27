@@ -272,6 +272,35 @@ describe('Template service', () => {
     assert.equal(sends().length, 0);
   });
 
+  it('a contact marked "not on WhatsApp" never gets marketing, with or without an opt-in; utility still goes', async () => {
+    const { AudienceContact } = await import('#modules/audience/audience.model.js');
+    const { syncPhones } = await import('#modules/audience/audience.sync.js');
+    for (const optIn of [false, true]) {
+      const leadId = await newLead({ optIn });
+      const { phoneHash } = await models.Lead.findById(leadId).lean();
+      await syncPhones([phoneHash]);
+      const marked = await AudienceContact.updateOne(
+        { brand: 'durfi', phoneHash },
+        { $set: { whatsappCapable: false } },
+      );
+      assert.equal(marked.matchedCount, 1);
+      const offer = {
+        template: { id: await idOf(leadId, 'named_offer') },
+        values: { 'button:0:coupon': 'SAVE10' },
+      };
+      const sale = await prepare(exec, leadId, offer).expect(200);
+      assert.equal(sale.body.data.canSend, false, `opted in: ${optIn}`);
+      const refused = await sendIt(exec, leadId, { ...offer, confirm: confirmFor(leadId) });
+      assert.equal(refused.status, 409);
+      assert.equal(refused.body.code, 'WHATSAPP_SEND_BLOCKED');
+      const order = await prepare(exec, leadId, {
+        template: { id: await idOf(leadId, 'brand_hello') },
+      }).expect(200);
+      assert.equal(order.body.data.canSend, true, 'utility is not marketing');
+    }
+    assert.equal(sends().length, 0);
+  });
+
   it('lists the lead’s brand’s approved templates, saying which the CRM can send', async () => {
     const leadId = await newLead();
     const res = await list(exec, leadId).expect(200);

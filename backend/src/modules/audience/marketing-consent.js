@@ -6,8 +6,8 @@
  *
  * Same rule as campaigns (campaign-audience.service.js checkSendable) and staff marketing templates
  * (consent.service.js marketingBlock): allowed only when the person opted in to this brand with
- * accepted evidence (audience.query.js hasValidConsent), hasn't opted out since, and isn't on the
- * do-not-contact list. Nothing is cached: every call reads the contact again, so a STOP that arrived
+ * accepted evidence (audience.query.js hasValidConsent), hasn't opted out since, has a mobile number,
+ * and isn't on the do-not-contact list. Nothing is cached: every call reads the contact again, so a STOP that arrived
  * a second ago wins over a reminder that was planned days ago.
  *
  * Not for replies or real transactional messages (order or delivery updates, OTPs): those never need
@@ -34,6 +34,7 @@ const PURPOSE_KEYS = Object.freeze(Object.values(MARKETING_PURPOSES));
 export const MARKETING_BLOCK_REASONS = Object.freeze({
   SUPPRESSED: 'suppressed',
   OPTED_OUT: 'opted_out',
+  NOT_WHATSAPP: 'not_whatsapp',
   NO_CONSENT: 'no_consent',
   INVALID_NUMBER: 'invalid_number',
 });
@@ -41,6 +42,7 @@ export const MARKETING_BLOCK_REASONS = Object.freeze({
 const MESSAGES = {
   suppressed: 'On the do-not-contact list for this brand.',
   opted_out: 'Opted out of marketing messages from this brand.',
+  not_whatsapp: 'Not a mobile number, so it can’t receive WhatsApp marketing.',
   no_consent: 'Hasn’t agreed to marketing messages from this brand on WhatsApp.',
   invalid_number: 'No valid mobile number for this person.',
 };
@@ -88,9 +90,7 @@ export async function checkMarketingConsent({ brand, e164 = null, phoneHash = nu
     .lean();
   if (!contact) return blocked(MARKETING_BLOCK_REASONS.NO_CONSENT);
   const reason = exclusionReason(contact);
-  // "Not WhatsApp" is about the number, not consent (the send itself will say so); like staff
-  // templates, it doesn't block here.
-  if (reason && reason !== 'not_whatsapp') return blocked(reason, contact);
+  if (reason) return blocked(reason, contact);
   return {
     allowed: true,
     reason: null,

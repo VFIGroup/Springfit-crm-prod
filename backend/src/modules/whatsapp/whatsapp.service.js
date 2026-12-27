@@ -1879,7 +1879,10 @@ export async function sendTemplate(actor, leadId, { name, language, params = {} 
     });
     if (blocked) {
       throw ApiError.conflict(blocked.message, {
-        code: blocked.reason === 'no_consent' ? 'WHATSAPP_NO_MARKETING_CONSENT' : 'WHATSAPP_OPTED_OUT',
+        code:
+          { no_consent: 'WHATSAPP_NO_MARKETING_CONSENT', not_whatsapp: 'WHATSAPP_SEND_BLOCKED' }[
+            blocked.reason
+          ] ?? 'WHATSAPP_OPTED_OUT',
         details: { reason: blocked.reason },
       });
     }
