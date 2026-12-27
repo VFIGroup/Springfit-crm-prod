@@ -636,3 +636,6 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
 - **2026-12-26**: Shopify catch-up: one refused order no longer blocks the store's catch-up (it is set
   aside, shown and tried again); placeholder phones count as no phone, with the same rule as
   customers; an order whose warranties were interrupted is finished the next time it arrives.
+- **2026-12-27**: Shopify: retrying set-aside orders on their own (outside a catch-up) no longer
+  depends on the clock. It used to skip an order refused in the same millisecond, which made a test
+  fail now and then (`retryFailedOrders` in `shopify.sync.js`). Catch-ups are unchanged.
