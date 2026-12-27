@@ -15,6 +15,7 @@ const keys = {
   templates: (brand) => ['whatsapp-automations', 'templates', brand],
   samples: (id) => ['whatsapp-automations', 'samples', id],
   settings: ['whatsapp-automations', 'settings'],
+  shopping: ['whatsapp-automations', 'shopping'],
 }
 const ACTIVE_MS = 15_000
 
@@ -23,6 +24,15 @@ export function useAutomationMeta() {
   return useQuery({
     queryKey: keys.meta,
     queryFn: ({ signal }) => api.get(`${BASE}/meta`, { signal }).then((res) => res.data),
+    staleTime: 60_000,
+  })
+}
+
+/** Per brand: whether checkouts and website events arrive, when last, and the website code (managers). */
+export function useShoppingSetup() {
+  return useQuery({
+    queryKey: keys.shopping,
+    queryFn: ({ signal }) => api.get(`${BASE}/shopping`, { signal }).then((res) => res.data),
     staleTime: 60_000,
   })
 }

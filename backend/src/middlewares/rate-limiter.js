@@ -160,6 +160,16 @@ export const websiteLeadLimiter = createLimiter({
   message: 'Too many enquiries from this device. Please try again later.',
 });
 
+/**
+ * Shopping events from the brand websites (visitors' browsers). High, because many phones share one
+ * address on mobile networks; an event that is refused is simply not counted.
+ */
+export const storefrontLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: 900,
+  message: 'Too many events.',
+});
+
 /** Lead exports, counted per signed-in user (use after `authenticate`). */
 export const exportLimiter = createLimiter({
   windowMs: 60 * MINUTE,

@@ -9,8 +9,14 @@ import { Skeleton } from '../../../components/ui/Skeleton'
 import { TemplatePreview } from './AutomationBits'
 import { formatInr, STEP_LABELS, titleCase } from './automationFormat'
 
+const KINDS = {
+  order: { one: 'order', many: 'orders', pick: 'Preview with order' },
+  lead: { one: 'lead', many: 'leads', pick: 'Preview with lead' },
+  shopping: { one: 'shopper', many: 'shoppers with a cart, checkout or product view', pick: 'Preview with shopper' },
+}
+
 /**
- * What the journey would do for one real lead or order right now: which way each If/else goes, each
+ * What the journey would do for one real lead, order or shopper right now: which way each If/else goes, each
  * message filled in, and what would stop it. Sends and saves nothing.
  */
 export function PreviewPanel({ automation }) {
@@ -21,15 +27,16 @@ export function PreviewPanel({ automation }) {
   if (!samples.data) return <Skeleton className="h-40 rounded-control" />
   const { kind, items, note } = samples.data
   const result = preview.data
+  const words = KINDS[kind] ?? KINDS.lead
   return (
     <div className="flex flex-col gap-4">
-      <Alert tone="info">Preview sends nothing and changes nothing. Activity logs record who previewed which {kind}.</Alert>
+      <Alert tone="info">Preview sends nothing and changes nothing. Activity logs record who previewed which {words.one}.</Alert>
       {note && <Alert tone="warning">{note}</Alert>}
       {items.length === 0 ? (
-        !note && <p className="text-[0.84375rem] text-muted">No recent {kind === 'order' ? 'orders' : 'leads'} of {automation.brandLabel} to preview with.</p>
+        !note && <p className="text-[0.84375rem] text-muted">No recent {words.many} of {automation.brandLabel} to preview with.</p>
       ) : (
         <div className="flex flex-wrap items-end gap-2">
-          <FormField id="preview-subject" label={kind === 'order' ? 'Preview with order' : 'Preview with lead'}>
+          <FormField id="preview-subject" label={words.pick}>
             <Select id="preview-subject" value={subjectId} onChange={(e) => setSubjectId(e.target.value)} wrapperClassName="w-80 max-w-full">
               <option value="">Choose…</option>
               {items.map((item) => <option key={item.id} value={item.id}>{item.title} · {item.detail}</option>)}

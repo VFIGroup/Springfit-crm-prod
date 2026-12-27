@@ -15,6 +15,7 @@ import { formatDateTime, titleCase } from './automationFormat'
 const LIMITS = [
   { key: 'maxPerContactPerDay', label: 'Automated messages per person per day', min: 1, max: 20, hint: 'Across every automation of a brand.' },
   { key: 'maxPerContactPerWeek', label: 'Automated messages per person per week', min: 1, max: 50 },
+  { key: 'shoppingGapHours', label: 'Hours between two shopping reminders to one person', min: 1, max: 336, hint: 'After a checkout, cart or browsing journey, no new one starts for this long. A checkout still replaces a cart or browsing reminder.' },
   { key: 'maxPerDay', label: 'Messages in 24 hours (everything together)', min: 1, max: 100000, hint: 'A ceiling on cost: above it, messages wait. Order updates count too.' },
   { key: 'messagesPerMinute', label: 'Messages per minute (whole server)', min: 1, max: 1200 },
   { key: 'maxAttempts', label: 'Tries for a temporary refusal', min: 1, max: 6, hint: 'Only refusals WhatsApp marks as temporary. A timeout is never resent.' },

@@ -62,6 +62,9 @@ function SendEditor({ step, onChange, templates, templatesLoading, triggerInfo, 
           {template.category === 'MARKETING' && (
             <Alert tone="info">Marketing: sent only to people with valid marketing consent, checked again just before each send.</Alert>
           )}
+          {subject === 'shopping' && template.sendable && !template.slots.some((slot) => slot.kind === 'url') && (
+            <Alert tone="info">This template has no link button with a blank, so the message can’t lead back to the person’s own cart or checkout.</Alert>
+          )}
           {template.problems.length > 0 && <Alert tone="warning">{template.problems.join(' ')}</Alert>}
           <TemplatePreview template={template.preview} label="Template preview (Meta’s example values)" />
           {template.media && (
@@ -82,7 +85,7 @@ function SendEditor({ step, onChange, templates, templatesLoading, triggerInfo, 
                       hint={slot.example ? `Example: ${slot.example}` : undefined}
                     >
                       <Select id={`src-${step.id}-${slot.slot}`} value={own.source ?? ''} onChange={(e) => setSlot(slot.slot, { source: e.target.value })}>
-                        <option value="">{slot.mappedTo ? 'As saved with the template' : 'Best guess from the label'}</option>
+                        <option value="">{slot.mappedTo ? 'As saved with the template' : subject === 'shopping' && slot.kind === 'url' ? 'The link back to what they left' : 'Best guess from the label'}</option>
                         {variableSources.map((source) => (
                           <option key={source.key} value={source.key}>
                             {source.group}: {subject === 'order' && source.orderLabel ? source.orderLabel : source.label}
@@ -215,7 +218,7 @@ export function StepEditor({ step, problem, onChange, onDelete, onMove, canMove,
       </div>
       {problem && <Alert tone="warning">{problem}</Alert>}
       {step.type === 'send' && (
-        <SendEditor step={step} onChange={onChange} templates={templates} templatesLoading={templatesLoading} triggerInfo={triggerInfo} variableSources={meta?.variableSources ?? []} />
+        <SendEditor step={step} onChange={onChange} templates={templates} templatesLoading={templatesLoading} triggerInfo={triggerInfo} variableSources={(meta?.variableSources ?? []).filter((source) => !source.subjects || !triggerInfo || source.subjects.includes(triggerInfo.subject))} />
       )}
       {step.type === 'wait' && <WaitEditor step={step} onChange={onChange} units={meta?.waitUnits ?? ['minutes', 'hours', 'days']} />}
       {step.type === 'condition' && <ConditionEditor step={step} onChange={onChange} fields={fields} ops={meta?.conditionOps ?? {}} />}

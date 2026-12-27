@@ -67,7 +67,16 @@ fulfilment status, cancelled time, total, items and the customer.
 | COD confirmation | **Needs integration** | The order's payment method isn't kept. Needs `payment_gateway_names` (webhook) / `paymentGatewayNames` (catch-up) stored on the order, and a way to record the buyer's answer |
 | Out for delivery | **Needs integration** | No shipment events. Needs the `fulfillment_events/create` webhook (or a courier integration) and storing shipment status |
 | Order delivered | **Needs integration** | Same as out for delivery (`delivered` shipment status) |
-| Abandoned checkout | **Needs integration** | The app can't read checkouts. Needs the `read_checkouts` scope (store re-approval), `checkouts/create` and `checkouts/update` webhooks, and a checkout model |
+
+### Shopping on the website
+
+How these work, what they can't do and how to switch them on: [Shopping reminders](#shopping-reminders).
+
+| Trigger | Available | How it's seen |
+| --- | --- | --- |
+| Abandoned checkout recovery | Yes, per store | A checkout with a phone number and no order N minutes (default 30) after it started |
+| Add-to-cart reminder | Yes, per website | A known shopper's cart, N minutes (default 60) after its last change |
+| Product browsing reminder | Yes, per website | A known shopper looked at a product and added nothing, N minutes (default 120) later; at most once a day |
 
 ### CRM
 
@@ -83,7 +92,7 @@ fulfilment status, cancelled time, total, items and the customer.
 
 Each trigger lists the template categories it may send: order updates are **utility** only; feedback,
 new lead, follow-up, status change and keyword may be utility or marketing; repeat purchase,
-inactive leads (and, once available, abandoned checkout, birthday and anniversary) are marketing only.
+inactive leads, the three shopping reminders (and, once available, birthday and anniversary) are marketing only.
 
 ## Steps
 
@@ -94,7 +103,8 @@ else. At most 40 steps and 4 levels of If / else. A tree can't loop, so every jo
 If / else checks the latest data when the journey reaches it (never the trigger's snapshot): order
 total, payment and fulfilment status, cancelled, items, the customer's order count and city, ordered
 again since the journey started; lead status, source, city, type and owner; valid marketing consent;
-replied on WhatsApp since the journey started.
+replied on WhatsApp since the journey started; for shopping reminders the total, the number of items
+and whether the person has ordered before.
 
 **Send** uses a template Meta approved for the brand's own account, of a category the trigger
 allows. Each blank gets a CRM or Shopify value (customer name and first name, city, PIN code,
@@ -160,6 +170,130 @@ In this order; a failed check skips that message with a reason shown in Failures
   `handleMarketingRefusal` (once per message id) and is never retried.
 - Every build, approval, switch, settings change, preview and stopped journey is in Activity logs.
 
+## Shopping reminders
+
+Abandoned checkout recovery, add-to-cart and browsing reminders. They use the same builder, approval,
+journeys, limits and numbers as every other automation. Both server settings are empty by default:
+nothing is received or stored until a brand is switched on there.
+
+### Who can get one
+
+- **Anonymous visitors can't be identified, and the CRM doesn't try.** Shopify's cart webhooks and
+  website events carry no phone number.
+- A **checkout** is known by the phone number typed into it (the store sends it, signed).
+- A **website visitor** is known only when (a) they entered their details at a checkout on that browser
+  before, matched by the checkout's token, or (b) they are signed in to their customer account,
+  matched by customer id and looked up in the store. Events of anyone else are dropped and never
+  stored. A phone number or name in a website event is ignored.
+- Being known isn't consent. Every reminder is marketing: only people with valid WhatsApp marketing
+  consent for that brand (Audience) get it. Shopify's "email me with offers" tick is **not** WhatsApp
+  consent. Until consent is collected on the website, most people will be skipped with "no consent".
+
+### What arrives
+
+| Feed | From | Keeps |
+| --- | --- | --- |
+| Checkouts | `checkouts/create`, `checkouts/update` webhooks, and the catch-up (`abandonedCheckouts`) | Items, total, times, name, phone and recovery link (both encrypted), token as a hash; 90 days |
+| Website events | The website code (a Shopify custom pixel) to `POST /api/v1/webhooks/storefront` | For known people only: the last product looked at and the cart; 60 days |
+
+The website code sends product ids, quantities and an id the CRM can match, never contact details, and
+nothing without marketing cookie consent. Product names, prices and links always come from the
+store's own product list, never from the browser; products that aren't sold any more are left out.
+
+### Timing, sequences and overlaps
+
+- The delay is the trigger's setting; more messages follow with Wait steps, e.g. 30 minutes, then
+  Wait 6 hours, Send, Wait 12 hours, Send.
+- **One journey per person and brand.** A checkout beats a cart, a cart beats browsing: the stronger
+  one ends the weaker one ("replaced"). After a journey, no new one starts for `shoppingGapHours`
+  (Settings, default 24 hours).
+- **A purchase ends it at once**, and it is checked again right before every message. Counts as bought:
+  an order with that phone (or the order's second phone), an order from that checkout, a completed
+  checkout, the website's "bought" event, or a lead marked Sale. An emptied cart ends a cart reminder.
+- Do-not-contact, consent, daily and weekly limits, quiet hours (on by default here) and "ConvertWay
+  checked" apply as everywhere.
+
+### Links
+
+`Link back to it` is the checkout's own recovery link; without one, a cart link that fills the same
+products; for browsing, the product page. Only `https` links on the brand's own website or store are
+ever used. Previews hide the key of a recovery link.
+
+WhatsApp only lets a template fill in the **end** of a button's address. So the template needs a
+"Visit website" button with a dynamic address starting with the brand's own website:
+`https://www.<brand site>/{{1}}`. A button on another site (e.g. a ConvertWay short link) is refused:
+the message is skipped with the reason, never sent with a broken link.
+
+### Switching it on for a brand
+
+Nothing here is done by a deployment alone. In this order, one brand at a time:
+
+1. **Deploy** with both settings empty. The next catch-up fills in product addresses.
+2. **Shopify app permissions** (Dev Dashboard → the store's app → Settings → Access requests):
+   protected customer data with **all four fields** (name, email, phone, address). From 1 January
+   2027 Shopify hides recovery links otherwise; the CRM then uses cart links. No new scope is needed:
+   checkouts come with `read_orders`. Check with `npm run shopify -- check` (reads only): it says
+   whether checkouts and their links are readable.
+3. **Server settings** (`backend/.env`), then restart:
+   ```
+   SHOPIFY_CHECKOUT_STORES=<store>.myshopify.com
+   STOREFRONT_TRACKING_KEYS=<brand>=<key>      # only for cart and browsing reminders
+   ```
+   A new key: `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`. It is public
+   (it is in the website's code) and only names the brand. `WEBSITE_ORIGIN_BRANDS` must have the
+   brand's website.
+4. **Checkout webhooks:** `npm run shopify -- connect --store <store>.myshopify.com` adds them (the
+   regular catch-up would too). **A store without API access (Amore):** in its admin, Settings →
+   Notifications → Webhooks → Create webhook, "Checkout creation" and "Checkout update", format JSON,
+   URL `<CLIENT_URL>/api/v1/webhooks/shopify`, the same API version as its order webhooks.
+5. **Website code** (cart and browsing only): WhatsApp → Automations → Shopping reminders → Website
+   code shows it with the steps (Settings → Customer events → Add custom pixel, permission Required:
+   marketing only).
+6. **Check on the live store** with a colleague's own phone (see "Not confirmed by Shopify's
+   documentation" below): the Shopping reminders card should say "Arriving" for both.
+7. **Templates**: marketing templates on the brand's own account with the button address above,
+   approved by Meta.
+8. **Consent**: a way for shoppers to agree to WhatsApp marketing (Audience), or almost nobody
+   qualifies.
+9. **Dry run** for a few days: `WHATSAPP_AUTOMATIONS_MODE=dry_run`, brand and trigger on, automation
+   approved and switched on as a dry run. Look at Journeys and at Failures and skips.
+10. **Live**, only when approved: first switch off the same flow in ConvertWay **and** in any other app
+    that sends cart or checkout messages (e.g. BiteSpeed), record it under "ConvertWay checked", then
+    `WHATSAPP_AUTOMATIONS_MODE=live` and switch the automation on as live.
+
+**Undo:** pause the automation (stops at once). To stop receiving: empty the two settings and restart,
+disconnect the custom pixel, and remove the two checkout webhooks from the store. Emptying the setting doesn't
+remove webhooks already in a store: their deliveries are then ignored and nothing is kept from them.
+
+### Not confirmed by Shopify's documentation
+
+To be seen on a real store in step 6, before any dry run is trusted:
+
+- That the checkout token in a website event is the same as the one in the checkout webhook. If not,
+  browsers aren't recognised by checkout (only signed-in customers are), and nothing wrong is sent.
+- Whether "added to cart" reports the added or the total quantity. The cart page's own event corrects
+  the quantity either way.
+- The form of the customer id for signed-in customers in the pixel.
+- That the Admin API's checkout id is the webhook's id. If not, a checkout could be kept twice; the
+  one-journey-per-person rule still allows only one reminder.
+- Whether opening a cart link replaces or adds to a cart that still exists on that browser.
+
+Shopify's pages (read 2026-12-27): [abandonedCheckouts](https://shopify.dev/docs/api/admin-graphql/latest/queries/abandonedCheckouts),
+[Web Pixels API](https://shopify.dev/docs/api/web-pixels-api),
+[recovery links need all four protected fields](https://shopify.dev/changelog/posts/abandonedcheckouturl-now-requires-level-2-protected-customer-data-access),
+[custom pixels](https://help.shopify.com/en/manual/promoting-marketing/pixels/custom-pixels/manage).
+
+### Limits
+
+- **Amore** (no API access): checkouts by hand-made webhooks only, no catch-up of missed ones, no
+  lookup of signed-in customers, products from the export file.
+- Website events can be faked by anyone who reads the page's code (e.g. with a guessed customer id).
+  They can't name a phone number, a link or a price: the worst case is a reminder about one of the
+  brand's own products to someone who agreed to marketing, within every limit, or a reminder left out.
+  At most 900 requests per 15 minutes per address and 20 customer lookups a minute.
+- Buying with a different phone number, on another device and without that checkout isn't recognised.
+- Checkouts and known browsers take about 1 KB each and expire by themselves.
+
 ## Numbers and cost
 
 Dashboard (with brand and date filters): automations on, paused and in draft; journeys started;
@@ -188,6 +322,7 @@ All under `/api/v1/whatsapp/automations`, answers `{ success, data }`, never cac
 
 | Method and path | Permission |
 | --- | --- |
+| `GET /shopping` (per brand: what arrives, last time; the website code only with manage) | view |
 | `GET /meta` (triggers, fields, variables, limits, brands, server mode) | view |
 | `GET /summary?brand&from&to` | view |
 | `GET /settings`, `PATCH /settings` | view, manage |
@@ -204,6 +339,7 @@ All under `/api/v1/whatsapp/automations`, answers `{ success, data }`, never cac
 `backend/src/modules/whatsapp/automation/`:
 
 - `automation.triggers.js`: the trigger catalog, availability and what each needs.
+- `automation.shopping.js`: shopping reminders: who left what, one journey per person, purchases, links.
 - `automation.steps.js`: the step tree: checks, compile, waits, conditions.
 - `automation.model.js`: automations, journeys (runs), messages (sends), order states, watch
   cursors, settings.
@@ -216,6 +352,9 @@ All under `/api/v1/whatsapp/automations`, answers `{ success, data }`, never cac
 - `automation.tracking.js`: delivery receipts from the existing WhatsApp webhook.
 - `automation.engine.js`: the 5-second loop (started in `server.js`).
 - `automation.service.js`, `automation.routes.js`, `automation.settings.js`: the API.
+
+`backend/src/modules/integration/storefront/`: checkouts, known browsers, the website event address, the
+website code (`pixel-code.js`) and links back (`storefront.links.js`).
 
 Frontend: `frontend/src/pages/whatsapp/automations/` (dashboard, builder with the drawn flow, detail
 with journeys, failures, preview and history, settings) and `frontend/src/api/automations.js`.
@@ -232,6 +371,8 @@ marked as automation messages.
 state, new orders every 20 seconds. It refuses any outgoing request except to this computer and
 won't run next to a `backend/.env`. Then, in `frontend/`:
 `API_PROXY_TARGET=http://localhost:5293 npx vite --port 5292 --strictPort`. Sign-ins are printed.
+A made-up shop on http://localhost:5294 (`automation-sandbox-store.js`) runs the real website code like
+Shopify does and sends signed checkout and order webhooks; its "minutes pass" buttons move time on.
 
 ## Tests
 
@@ -257,13 +398,20 @@ journeys and journey detail, failures, settings, building a branched draft, appr
 switching on as a dry run, pausing, preview, read-only viewers, no access for sales staff, mobile,
 and the dark, midnight and paper themes.
 
+`backend/tests/whatsapp-shopping.test.js` (30 tests): signed checkouts in any order, the catch-up with and
+without recovery links, the website code itself (anonymous visitors, cookie choice), who is known, forged
+events, lookups limited, links, the three triggers live against a fake Meta, sequences, consent,
+purchases by phone, token, completion and sale, one reminder at a time, dry runs, setup and access.
+Browser-tested the same way: from the made-up shop to both messages of a sequence, buying in between,
+preview, website code, settings, building a cart reminder, desktop, mobile (390 px) and dark.
+
 **Performance** (in-memory MongoDB on a laptop): 10,000 new orders observed and enrolled in 11.3 s;
 their 10,000 dry-run journeys ran in 94 s (about 9 ms each, every rule checked). Live sending is held
 to `messagesPerMinute` (default 60) anyway.
 
 ## Limitations
 
-- COD, out for delivery, delivered, abandoned checkout, birthday and anniversary need the
+- COD, out for delivery, delivered, birthday and anniversary need the
   integrations above.
 - "Shipped" means Shopify's fulfilment status; there is no tracking number or courier status.
 - Events while paused, or while off for over 2 hours, are not replayed.
@@ -273,6 +421,13 @@ to `messagesPerMinute` (default 60) anyway.
 - Conversions are last touch within 7 days.
 
 ## Changes
+
+- **2026-12-27**: **Shopping reminders** (branch `feature/whatsapp-commerce-automations`, not deployed):
+  abandoned checkout, add-to-cart and browsing triggers, checkouts from Shopify, the website code, links
+  back, one journey per person with a set gap, ended by a purchase. Off until `SHOPIFY_CHECKOUT_STORES`
+  and `STOREFRONT_TRACKING_KEYS` are set. Correction: Shopify has no `read_checkouts` scope; checkouts
+  come with `read_orders`.
+  - All automations: a new order counts as a conversion only for the automation's own brand.
 
 - **2026-12-27**: costs from the shared pricing service, kept with each message; messages without a known
   rate are shown (`fix/whatsapp-pricing`, not deployed).

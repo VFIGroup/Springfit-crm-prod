@@ -200,6 +200,12 @@ const whatsappTokensMap = z
     return map;
   });
 
+const splitList = (value) =>
+  value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
 const SHOP_DOMAIN = /^[a-z0-9][a-z0-9-]{0,98}\.myshopify\.com$/;
 
 /**
@@ -543,6 +549,24 @@ const envSchema = z
     SHOPIFY_SYNC_MINUTES: z.coerce.number().int().min(15).max(1440).default(180),
     // Where Shopify sends webhooks. Defaults to CLIENT_URL + /api/v1/webhooks/shopify.
     SHOPIFY_WEBHOOK_URL: optional(z.url()),
+    // ---- Shopping reminders (docs/whatsapp-automations.md → "Shopping reminders"). Both empty: off. ----
+    // Stores whose checkouts the CRM receives (comma-separated, each also in SHOPIFY_STORES). The
+    // catch-up then adds the checkouts/create and checkouts/update webhooks to those stores.
+    SHOPIFY_CHECKOUT_STORES: z
+      .string()
+      .optional()
+      .transform((value, ctx) => {
+        const domains = splitList((value ?? '').toLowerCase());
+        const wrong = domains.find((domain) => !SHOP_DOMAIN.test(domain));
+        if (wrong) {
+          ctx.addIssue({ code: 'custom', message: `"${wrong}" should look like my-store.myshopify.com` });
+          return z.NEVER;
+        }
+        return new Set(domains);
+      }),
+    // brand=key for each website with the shopping pixel. The key is in the page's code, so it is
+    // not a secret: it only says which brand an event belongs to.
+    STOREFRONT_TRACKING_KEYS: keyBrandMap,
     // Tests only: send Shopify API calls to a local fake (http://127.0.0.1:1234) instead of the store.
     SHOPIFY_API_ORIGIN: optional(z.url()),
   })
@@ -589,6 +613,15 @@ const envSchema = z
             message: `${domain} is not in SHOPIFY_STORES (add its brand there)`,
           });
         }
+      }
+    }
+    for (const domain of env.SHOPIFY_CHECKOUT_STORES) {
+      if (!env.SHOPIFY_STORES.has(domain)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['SHOPIFY_CHECKOUT_STORES'],
+          message: `${domain} is not in SHOPIFY_STORES`,
+        });
       }
     }
     if (env.SHOPIFY_API_ORIGIN && env.NODE_ENV === 'production') {
@@ -660,12 +693,6 @@ if (!parsed.success) {
 }
 
 const env = parsed.data;
-
-const splitList = (value) =>
-  value
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean);
 
 export const config = Object.freeze({
   env: env.NODE_ENV,
@@ -767,6 +794,12 @@ export const config = Object.freeze({
     syncIntervalMs: env.SHOPIFY_SYNC_MINUTES * 60 * 1000,
     webhookUrl: env.SHOPIFY_WEBHOOK_URL ?? `${env.CLIENT_URL.replace(/\/$/, '')}/api/v1/webhooks/shopify`,
     apiOrigin: env.SHOPIFY_API_ORIGIN ?? null,
+    checkoutStores: env.SHOPIFY_CHECKOUT_STORES,
+  },
+
+  storefront: {
+    trackingKeys: env.STOREFRONT_TRACKING_KEYS,
+    trackingUrl: `${env.CLIENT_URL.replace(/\/$/, '')}/api/v1/webhooks/storefront`,
   },
 
   website: {

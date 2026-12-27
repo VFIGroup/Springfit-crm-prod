@@ -16,7 +16,13 @@ import { Order } from '#modules/customer/order.model.js';
 import { Lead } from '#modules/lead/lead.model.js';
 import { User } from '#modules/user/user.model.js';
 import { WhatsAppConversation, WhatsAppMessage } from '../whatsapp.model.js';
-import { sourceValues, VARIABLE_SOURCES } from '../template-fields.js';
+import { SHOPPING_SOURCES, sourceValues, VARIABLE_SOURCES } from '../template-fields.js';
+import {
+  loadShoppingSubject,
+  shoppingConditions,
+  shoppingRecipient,
+  shoppingValues,
+} from './automation.shopping.js';
 import { PAID_STATUSES, REFUND_STATUSES, SHIPPED_STATUSES } from './automation.triggers.js';
 
 const brandLabel = (key) => LEAD_BRANDS.find((brand) => brand.key === key)?.label ?? key ?? '';
@@ -40,30 +46,39 @@ const day = (date) =>
       })
     : '';
 
-/** The fields a blank can be filled from (the Template service's, without the person sending). */
-export const AUTOMATION_VARIABLE_SOURCES = Object.freeze(
-  VARIABLE_SOURCES.filter((source) => !source.key.startsWith('sender.')).map((source) => ({
+/**
+ * The fields a blank can be filled from (the Template service's, without the person sending), and
+ * the journeys each makes sense for.
+ */
+export const AUTOMATION_VARIABLE_SOURCES = Object.freeze([
+  ...VARIABLE_SOURCES.filter((source) => !source.key.startsWith('sender.')).map((source) => ({
     ...source,
+    subjects:
+      source.group === 'Order' || source.key === 'lead.interest'
+        ? ['lead', 'order', 'message']
+        : ['lead', 'order', 'message', 'shopping'],
     // For order journeys, order.* is the order that started the journey.
     ...(source.group === 'Order' &&
       source.key.startsWith('order.') && {
         orderLabel: source.label.replace('Latest order', 'This order’s'),
       }),
   })),
-);
+  ...SHOPPING_SOURCES.map((source) => ({ ...source, subjects: ['shopping'] })),
+]);
 
 const LEAD_FIELDS =
   'name brand phoneEnc phoneHash phoneMasked city pincode interest status isOpen isHistory source leadType assignedTo nextFollowUpAt lastActivityAt statusChangedAt receivedAt sale customer';
 
 /**
  * The journey's records, or null when they're gone: { kind, brand, lead?, order?, customer? }.
- * For an order journey the person is the order's customer.
+ * For an order journey the person is the order's customer; a shopping journey's is automation.shopping.js.
  */
 export async function loadSubject(run) {
   if (run.subject === 'lead') {
     const lead = run.lead ? await Lead.findById(run.lead).select(LEAD_FIELDS).lean() : null;
     return lead ? { kind: 'lead', brand: lead.brand, lead } : null;
   }
+  if (run.subject === 'shopping') return loadShoppingSubject(run);
   const order = run.order ? await Order.findById(run.order).lean() : null;
   if (!order) return null;
   const customer = order.customer
@@ -90,6 +105,7 @@ export function recipientOf(subject) {
       name: lead.name,
     };
   }
+  if (subject.kind === 'shopping') return shoppingRecipient(subject);
   const { customer, order } = subject;
   if (!customer?.phoneEnc || !customer.phoneHash) return null;
   return {
@@ -107,20 +123,32 @@ export function recipientOf(subject) {
 export async function templateSources(subject) {
   if (subject.kind === 'lead') return sourceValues(subject.lead, null);
   const { order, customer } = subject;
+  const name = customer?.name || subject.record?.name;
   const owner = customer?.lead ? await Lead.findById(customer.lead).select('assignedTo sale').lean() : null;
   const staff = owner?.assignedTo ? await User.findById(owner.assignedTo).select('name').lean() : null;
+  const person = {
+    'lead.name': oneLine(name, 100),
+    'lead.first_name': oneLine(firstName(name), 60),
+    'lead.city': oneLine(customer?.city, 60),
+    'lead.pincode': oneLine(customer?.pincode, 10),
+    'lead.interest': '',
+    'brand.name': brandLabel(subject.brand),
+    'staff.name': oneLine(staff?.name, 100),
+    'staff.first_name': oneLine(firstName(staff?.name), 60),
+  };
+  if (subject.kind === 'shopping') {
+    const { 'shop.link': link, ...values } = shoppingValues(subject);
+    return {
+      ...person,
+      ...Object.fromEntries(Object.entries(values).map(([key, value]) => [key, oneLine(value)])),
+      'shop.link': link,
+    };
+  }
   const items = (order.items ?? [])
     .filter((item) => item.quantity > 0)
     .map((item) => `${item.title}${item.quantity > 1 ? ` x${item.quantity}` : ''}`);
   return {
-    'lead.name': oneLine(customer?.name, 100),
-    'lead.first_name': oneLine(firstName(customer?.name), 60),
-    'lead.city': oneLine(customer?.city, 60),
-    'lead.pincode': oneLine(customer?.pincode, 10),
-    'lead.interest': '',
-    'brand.name': brandLabel(order.brand),
-    'staff.name': oneLine(staff?.name, 100),
-    'staff.first_name': oneLine(firstName(staff?.name), 60),
+    ...person,
     'order.number': oneLine(order.number, 40),
     'order.total': rupees(order.total),
     'order.items': oneLine(items.join(', ')),
@@ -160,6 +188,7 @@ export async function conditionValues(subject, run, field) {
       [field]: await repliedSince(subject.brand, recipient?.phoneHash, run.createdAt ?? run.event?.at),
     };
   }
+  if (subject.kind === 'shopping') return shoppingConditions(subject, field);
   if (subject.kind === 'lead') {
     const { lead } = subject;
     return {
@@ -236,7 +265,8 @@ export const ENDS_JOURNEY = Object.freeze(['opted_out', 'suppressed']);
  * for a lead someone has worked since.
  */
 export function stillApplies(run, subject) {
-  if (!subject) return 'The lead or order no longer exists.';
+  if (!subject) return 'The lead, order or cart no longer exists.';
+  if (subject.kind === 'shopping') return null; // needs queries: shoppingStops, in the runner
   const data = run.event?.data ?? {};
   if (subject.kind === 'order') {
     const { order } = subject;

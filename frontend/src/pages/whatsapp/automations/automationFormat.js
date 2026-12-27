@@ -147,12 +147,24 @@ export function describeStep(step, { templates = [], fields = [] } = {}) {
           : 'no'
         : Array.isArray(value)
           ? value.map(titleCase).join(', ')
-          : field.type === 'number' && field.key === 'order.total'
+          : field.type === 'number' && ['order.total', 'shop.total'].includes(field.key)
             ? `₹${Number(value ?? 0).toLocaleString('en-IN')}`
             : (value ?? '…')
     return `${field.label} ${OP_LABELS[step.condition.op] ?? '…'} ${shown}`
   }
   return 'No more steps'
+}
+
+const SHOPPING_WAIT = {
+  abandoned_checkout: 'after someone stops at the checkout',
+  cart_reminder: 'after the last change to the cart',
+  browse_reminder: 'after looking at a product',
+}
+/** 90 → "90 minutes", 120 → "2 hours". */
+const minutesText = (minutes) => {
+  const hours = minutes / 60
+  if (minutes >= 60 && Number.isInteger(hours)) return `${hours} hour${hours === 1 ? '' : 's'}`
+  return `${minutes} minute${minutes === 1 ? '' : 's'}`
 }
 
 /** The trigger's settings in one line ("7 days after it ships"). */
@@ -163,6 +175,9 @@ export function describeTrigger(trigger, info) {
     return info.key === 'post_purchase_feedback'
       ? `${config.delayDays} days after the order ships`
       : `${config.delayDays} days after a paid order`
+  }
+  if (SHOPPING_WAIT[info.key]) {
+    return `${minutesText(config.delayMinutes ?? info.config?.delayMinutes?.default ?? 60)} ${SHOPPING_WAIT[info.key]}`
   }
   if (info.key === 'lead_follow_up') return `${config.minutesBefore ?? 60} minutes before a follow-up is due`
   if (info.key === 'lead_inactive') return `No activity for ${config.inactiveDays ?? 14} days`

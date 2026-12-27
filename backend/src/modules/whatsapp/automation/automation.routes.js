@@ -112,7 +112,9 @@ const schemas = {
   run: { params: z.object({ runId: objectId('Journey') }) },
   preview: {
     params: id,
-    body: z.object({ kind: z.enum(['lead', 'order']), subjectId: objectId('Lead or order') }).strict(),
+    body: z
+      .object({ kind: z.enum(['lead', 'order', 'shopping']), subjectId: objectId('Lead, order or shopper') })
+      .strict(),
   },
   settings: {
     body: z
@@ -152,6 +154,7 @@ const schemas = {
           .optional(),
         maxPerContactPerDay: z.number().int().min(1).max(20).optional(),
         maxPerContactPerWeek: z.number().int().min(1).max(50).optional(),
+        shoppingGapHours: z.number().int().min(1).max(336).optional(),
         maxPerDay: z.number().int().min(1).max(100_000).optional(),
         messagesPerMinute: z.number().int().min(1).max(1200).optional(),
         maxAttempts: z.number().int().min(1).max(6).optional(),
@@ -184,6 +187,9 @@ router.patch(
 );
 router.get('/templates', create, validate(schemas.templates), async (req, res) =>
   sendSuccess(res, { data: await service.automationTemplates(req.user, req.query.brand) }),
+);
+router.get('/shopping', view, async (req, res) =>
+  sendSuccess(res, { data: await service.shoppingSetup(req.user) }),
 );
 router.get('/runs/:runId', view, validate(schemas.run), async (req, res) =>
   sendSuccess(res, { data: await service.getRun(req.user, req.params.runId) }),

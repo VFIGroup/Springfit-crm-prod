@@ -7,6 +7,7 @@
  *             with what was last seen of each order (WhatsAppAutomationOrderState)
  *   leads     the lead timeline (LeadActivity, append-only): received, status changed (+ follow-up)
  *   messages  incoming WhatsApp messages (stored once per WhatsApp message id)
+ *   shopping  checkouts, carts and product views nobody came back to (automation.shopping.js)
  *   inactive  a sweep for open leads nobody has worked on for a while
  *
  * No duplicates, whatever happens: a journey's dedupeKey (automation + event) is unique, so a
@@ -34,6 +35,7 @@ import {
   WhatsAppAutomationRun,
 } from './automation.model.js';
 import { brandEnabled, triggerEnabled } from './automation.settings.js';
+import { endForPurchase, observeShoppingWindow, SHOPPING_TRIGGERS } from './automation.shopping.js';
 import { compile } from './automation.steps.js';
 import {
   isAvailable,
@@ -138,6 +140,7 @@ function keywordMatch(automation, text) {
 /**
  * Starts journeys for one event in every active automation it concerns. Returns how many started.
  * event: { trigger, key, at, brand, subject: 'order'|'lead', order?, lead?, data, text? }
+ * (shopping events also bring `dueAt`: when their quiet time ran out)
  */
 export async function enrol(event, { settings, now = new Date() }) {
   const triggers = [event.trigger, ...(ALSO[event.trigger] ?? [])];
@@ -153,7 +156,11 @@ export async function enrol(event, { settings, now = new Date() }) {
     const activated = new Date(automation.activatedAt ?? now).getTime() - ACTIVATION_GRACE_MS;
     const eventAt = new Date(event.at).getTime();
     if (!(eventAt >= activated)) continue;
-    if (trigger !== 'lead_inactive' && now.getTime() - eventAt > settings.freshnessHours * HOUR) continue;
+    if (
+      trigger !== 'lead_inactive' &&
+      now.getTime() - new Date(event.dueAt ?? event.at).getTime() > settings.freshnessHours * HOUR
+    )
+      continue;
     if (trigger === 'order_created' && !(new Date(event.data?.placedAt).getTime() >= activated)) continue;
     let data = event.data ?? {};
     if (trigger === 'whatsapp_keyword') {
@@ -181,6 +188,8 @@ export async function enrol(event, { settings, now = new Date() }) {
         lead: event.lead ?? null,
         customer: event.customer ?? null,
         order: event.order ?? null,
+        checkout: event.checkout ?? null,
+        visitor: event.visitor ?? null,
         phoneHash: event.phoneHash ?? null,
         phoneMasked: event.phoneMasked ?? null,
         status: RUN_STATUSES.WAITING,
@@ -257,7 +266,7 @@ export async function observeOrders({ settings, owner, now = new Date() }) {
     const customers = new Map(
       (
         await Customer.find({ _id: { $in: orders.map((order) => order.customer).filter(Boolean) } })
-          .select('phoneHash phoneMasked')
+          .select('phoneHash altPhoneHash phoneMasked')
           .lean()
       ).map((customer) => [String(customer._id), customer]),
     );
@@ -279,6 +288,10 @@ export async function observeOrders({ settings, owner, now = new Date() }) {
         { upsert: true },
       );
       const customer = order.customer ? customers.get(String(order.customer)) : null;
+      if (customer && !previous) {
+        const phoneHashes = [customer.phoneHash, customer.altPhoneHash];
+        await endForPurchase({ brand: order.brand, phoneHashes, at: order.placedAt }, now);
+      }
       for (const event of list) {
         events += 1;
         if (!customer) continue; // nobody to message (order without a usable phone)
@@ -501,12 +514,41 @@ export async function sweepInactiveLeads({ settings, now = new Date() }) {
   return { started };
 }
 
+/**
+ * Shopping that went quiet since the last look (automation.shopping.js). Always moves on, also while
+ * no shopping automation is on, so switching one on never looks back.
+ */
+export async function observeShopping({ settings, owner, now = new Date() }) {
+  const cursor = await claimCursor('shopping', owner, now);
+  if (!cursor) return { events: 0, started: 0 };
+  if (startsAfresh(cursor, now)) {
+    await releaseCursor('shopping', { startedAt: now, at: now }, now);
+    return { events: 0, started: 0 };
+  }
+  const to = new Date(now.getTime() - observerOptions.lagMs);
+  const automations = (await activeAutomations()).filter((automation) =>
+    SHOPPING_TRIGGERS.includes(automation.trigger.type),
+  );
+  const result = await observeShoppingWindow({
+    automations,
+    enrol,
+    settings,
+    from: cursor.at,
+    to,
+    watchingSince: cursor.startedAt,
+    now,
+  });
+  await releaseCursor('shopping', { at: new Date(Math.min(to.getTime(), now.getTime())) }, now);
+  return result;
+}
+
 export async function observeAll({ settings, owner, now = new Date() }) {
   const result = {};
   for (const [name, fn] of [
     ['orders', observeOrders],
     ['leads', observeLeads],
     ['messages', observeMessages],
+    ['shopping', observeShopping],
   ]) {
     try {
       result[name] = await fn({ settings, owner, now });

@@ -79,7 +79,8 @@ export const ShopifySku = mongoose.model('ShopifySku', shopifySkuSchema);
 
 /**
  * A store's products as Shopify lists them, with the codes (SKUs) of their sizes, refreshed with
- * each catch-up when the app may read products. Used only to group item codes by product.
+ * each catch-up when the app may read products. Used to group item codes by product, and for the
+ * product names and links of shopping reminders.
  */
 const shopifyProductSchema = new mongoose.Schema(
   {
@@ -87,6 +88,7 @@ const shopifyProductSchema = new mongoose.Schema(
     brand: { type: String, enum: SERVICE_BRAND_KEYS, required: true },
     shopifyId: { type: String, required: true },
     title: { type: String, default: '' },
+    handle: { type: String, default: '' }, // its address on the website: /products/<handle>
     productType: { type: String, default: '' },
     status: { type: String, default: '' }, // active, draft, archived
     skuKeys: { type: [String], default: [] },
@@ -94,7 +96,7 @@ const shopifyProductSchema = new mongoose.Schema(
     variants: {
       type: [
         new mongoose.Schema(
-          { skuKey: String, sku: String, size: String, price: Number, mrp: Number },
+          { skuKey: String, sku: String, size: String, price: Number, mrp: Number, variantId: String },
           { _id: false },
         ),
       ],

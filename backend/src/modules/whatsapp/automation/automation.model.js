@@ -61,6 +61,8 @@ export const SKIP_REASONS = Object.freeze({
   read_only_chat: 'Another app (ConvertWay) owns this chat',
   too_late: 'Too late to send (the moment passed)',
   no_longer_applies: 'No longer applies',
+  purchased: 'They bought',
+  superseded: 'A newer reminder replaced it',
   brand_off: 'Brand switched off for automations',
   trigger_off: 'Trigger switched off',
   not_independent: 'Brand has no independent Messaging account',
@@ -210,10 +212,13 @@ const runSchema = new mongoose.Schema(
       ),
       required: true,
     },
-    subject: { type: String, enum: ['lead', 'order'], required: true },
+    subject: { type: String, enum: ['lead', 'order', 'shopping'], required: true },
     lead: { type: ObjectId, ref: 'Lead', default: null },
     customer: { type: ObjectId, ref: 'Customer', default: null },
     order: { type: ObjectId, ref: 'Order', default: null },
+    // Shopping journeys: the checkout, or the visitor whose cart or product view it is.
+    checkout: { type: ObjectId, ref: 'ShopifyCheckout', default: null },
+    visitor: { type: ObjectId, ref: 'StorefrontVisitor', default: null },
     phoneHash: { type: String, default: null },
     // Masked, for lists (never the number).
     phoneMasked: { type: String, default: null },
@@ -242,6 +247,8 @@ runSchema.index({ automation: 1, createdAt: -1 });
 runSchema.index({ automation: 1, status: 1 });
 runSchema.index({ lead: 1, status: 1 }, { partialFilterExpression: { lead: { $type: 'objectId' } } });
 runSchema.index({ order: 1, status: 1 }, { partialFilterExpression: { order: { $type: 'objectId' } } });
+// Shopping journeys of one person (one at a time, ended by a purchase).
+runSchema.index({ phoneHash: 1, brand: 1, status: 1 }, { partialFilterExpression: { subject: 'shopping' } });
 runSchema.index({ 'lock.until': 1 }, { partialFilterExpression: { status: 'running' } });
 
 export const WhatsAppAutomationRun = mongoose.model('WhatsAppAutomationRun', runSchema);
@@ -391,6 +398,9 @@ const settingsSchema = new mongoose.Schema(
     // Per person and brand, across all automations.
     maxPerContactPerDay: { type: Number, default: 2, min: 1, max: 20 },
     maxPerContactPerWeek: { type: Number, default: 5, min: 1, max: 50 },
+    // After a shopping reminder, no other one of the same or lower kind for this long (per person
+    // and brand, whichever automation sent it).
+    shoppingGapHours: { type: Number, default: 24, min: 1, max: 336 },
     // Real messages in any 24 hours, every brand and automation together: the most a mistake can cost.
     maxPerDay: { type: Number, default: 500, min: 1, max: 100_000 },
     // Throughput of this server, all automations together.

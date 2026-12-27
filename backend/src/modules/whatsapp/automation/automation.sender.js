@@ -17,6 +17,7 @@
 import { logger } from '#config/logger.js';
 import { handleMarketingRefusal } from '#modules/audience/marketing-consent.js';
 import { MetaGraphError } from '#modules/integration/meta/meta.graph.js';
+import { linkEnding } from '#modules/integration/storefront/storefront.links.js';
 import { decryptField } from '#utils/field-encryption.js';
 import { loadSettings } from '../campaign/campaign.settings.js';
 import { estimateMessage, marketOfContact, priceRecord } from '../pricing/pricing.service.js';
@@ -151,6 +152,12 @@ export async function prepareSend({ automation, step, subject, recipient }) {
     if (value.source) mapping[slot] = value.source;
     if (value.text) overrides[slot] = value.text;
   }
+  if (subject.kind === 'shopping') {
+    // A link button nobody mapped leads back to what they left.
+    for (const slot of analysis.slots)
+      if (slot.kind === 'url' && !mapping[slot.slot] && !overrides[slot.slot])
+        mapping[slot.slot] = 'shop.link';
+  }
   const slots = resolveSlots(analysis, { brand: automation.brand, mapping, sources, overrides });
   const values = Object.fromEntries(
     slots.map((slot) => {
@@ -158,6 +165,18 @@ export async function prepareSend({ automation, step, subject, recipient }) {
       return [slot.slot, slot.value || fallback || ''];
     }),
   );
+
+  // Meta only takes the ending of a button's link: the link has to be on the button's own address.
+  let linkProblem = null;
+  for (const slot of slots.filter((item) => item.kind === 'url' && item.source === 'shop.link')) {
+    if (slot.overridden) continue;
+    values[slot.slot] = linkEnding(slot.base, sources['shop.link']) ?? '';
+    if (!values[slot.slot]) {
+      linkProblem = sources['shop.link']
+        ? `The button opens ${slot.base}…, which is not where the link back leads. Use a template whose button starts with the brand’s website.`
+        : 'There is no working link back to it.';
+    }
+  }
 
   let media = null;
   if (analysis.media) {
@@ -196,7 +215,7 @@ export async function prepareSend({ automation, step, subject, recipient }) {
     slots,
   };
   if (blocked) return { ...base, skip: blocked };
-  if (problems.length) return { ...base, skip: 'missing_value', message: problems[0].message };
+  if (problems.length) return { ...base, skip: 'missing_value', message: linkProblem ?? problems[0].message };
   return base;
 }
 

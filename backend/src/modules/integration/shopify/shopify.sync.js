@@ -8,6 +8,7 @@ import { logger } from '#config/logger.js';
 import { Customer } from '#modules/customer/customer.model.js';
 import { Order } from '#modules/customer/order.model.js';
 import { phoneHashFor } from '#utils/contact.js';
+import { catchUpCheckouts, checkoutsOn } from '../storefront/checkout.service.js';
 import { shopifyGraphql, ShopifyError } from './shopify.client.js';
 import { orderDataProblem } from './shopify.errors.js';
 import { fromGraphql, fromGraphqlLine, ORDER_FIELDS } from './shopify.mapper.js';
@@ -24,6 +25,10 @@ const LEASE_MS = 30 * MINUTE;
 // catch-up reads them all again once it is fixed.
 export const MAX_FAILED_ORDERS = 50;
 export const WEBHOOK_TOPICS = Object.freeze(['ORDERS_CREATE', 'ORDERS_UPDATED']);
+const CHECKOUT_WEBHOOK_TOPICS = Object.freeze(['CHECKOUTS_CREATE', 'CHECKOUTS_UPDATE']);
+/** What a store should send us: orders, and checkouts when it is in SHOPIFY_CHECKOUT_STORES. */
+export const topicsFor = (store) =>
+  checkoutsOn(store) ? [...WEBHOOK_TOPICS, ...CHECKOUT_WEBHOOK_TOPICS] : WEBHOOK_TOPICS;
 
 const ORDERS_QUERY = `query Orders($first: Int!, $after: String, $query: String) {
   orders(first: $first, after: $after, query: $query, sortKey: UPDATED_AT) {
@@ -206,18 +211,18 @@ const CREATE_SUBSCRIPTION = `mutation Create($topic: WebhookSubscriptionTopic!, 
   }
 }`;
 
-/** The order topics pointing at this CRM, and any that point elsewhere. */
+/** The topics pointing at this CRM, and any that point elsewhere. */
 export async function listSubscriptions(store) {
   const nodes = (await shopifyGraphql(store, SUBSCRIPTIONS_QUERY)).webhookSubscriptions?.nodes ?? [];
   const ours = nodes.filter((node) => node.uri === config.shopify.webhookUrl).map((node) => node.topic);
   return { ours, others: nodes.filter((node) => node.uri !== config.shopify.webhookUrl) };
 }
 
-/** Creates the order webhooks that are missing. Returns the topics it created. */
+/** Creates the webhooks that are missing. Returns the topics it created. */
 export async function ensureSubscriptions(store) {
   const { ours } = await listSubscriptions(store);
   const created = [];
-  for (const topic of WEBHOOK_TOPICS) {
+  for (const topic of topicsFor(store)) {
     if (ours.includes(topic)) continue;
     const result = (
       await shopifyGraphql(store, CREATE_SUBSCRIPTION, { topic, uri: config.shopify.webhookUrl })
@@ -272,6 +277,17 @@ export async function catchUpStore(store, now = new Date()) {
     const startedAt = new Date();
     const totals = await syncStore(store, { since });
     totals.recovered = await retryFailedOrders(store, startedAt);
+    if (checkoutsOn(store)) {
+      // Reminders are an extra: a problem reading checkouts never holds up the orders.
+      try {
+        totals.checkouts = await catchUpCheckouts(store, since);
+      } catch (error) {
+        logger.error(
+          { store: store.domain, code: error.code },
+          `Shopify checkouts not read: ${error.message}`,
+        );
+      }
+    }
     await ShopifyStoreState.updateOne(
       { store: store.domain },
       { $set: { lastSyncedAt: now, lastSyncRunAt: new Date(), lastError: null } },

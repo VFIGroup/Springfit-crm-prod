@@ -66,6 +66,7 @@ export function automationSettingsDTO(settings) {
     })),
     maxPerContactPerDay: settings.maxPerContactPerDay,
     maxPerContactPerWeek: settings.maxPerContactPerWeek,
+    shoppingGapHours: settings.shoppingGapHours ?? 24,
     maxPerDay: settings.maxPerDay ?? DEFAULT_MAX_PER_DAY,
     messagesPerMinute: settings.messagesPerMinute,
     maxAttempts: settings.maxAttempts,
@@ -80,6 +81,7 @@ export function automationSettingsDTO(settings) {
 const LIMITS = [
   'maxPerContactPerDay',
   'maxPerContactPerWeek',
+  'shoppingGapHours',
   'maxPerDay',
   'messagesPerMinute',
   'maxAttempts',

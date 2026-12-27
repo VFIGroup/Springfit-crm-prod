@@ -34,6 +34,7 @@ import {
   recipientOf,
   stillApplies,
 } from './automation.context.js';
+import { shoppingStops } from './automation.shopping.js';
 import { deliverSend, prepareSend } from './automation.sender.js';
 import { brandEnabled, DEFAULT_MAX_PER_DAY, serverMode, triggerEnabled } from './automation.settings.js';
 import { compile, evaluate, waitMs } from './automation.steps.js';
@@ -608,6 +609,12 @@ export async function executeRun(claimed, { settings, owner, now = new Date() })
       const reason = stillApplies(run, subject);
       if (reason) {
         await finish(RUN_STATUSES.CANCELLED, 'no_longer_applies', reason);
+        outcome = 'end';
+        break;
+      }
+      const stops = subject.kind === 'shopping' ? await shoppingStops(run, subject) : null;
+      if (stops) {
+        await finish(RUN_STATUSES.CANCELLED, stops.reason, stops.detail);
         outcome = 'end';
         break;
       }
