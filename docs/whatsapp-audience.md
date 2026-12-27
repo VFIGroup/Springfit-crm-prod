@@ -159,7 +159,8 @@ WhatsApp and say how to stop; buttons are at most 20 characters and can't be "St
   when a `meta_lead_form` wording with that checkbox key (and that form, or any form) was active when
   the lead was submitted. Reference `meta-lead:<lead id>`.
 
-A consent problem never fails a lead: capture errors are logged and the lead goes on.
+A consent problem never fails a lead: capture errors are logged and the lead goes on. If Meta refuses
+the checkbox field (`custom_disclaimer_responses`), the lead is read again without it.
 
 ### Consent imports
 
@@ -478,6 +479,8 @@ opt-out file and an opt-in file waiting for Arjun.
   `ConsentRequestDialog.jsx` (used by `WhatsAppChat.jsx`), `audienceBits.jsx`, `audienceFormat.js`, `routes.js` (lazy chunk).
 
 ## Changes
+
+- 2026-12-27: a Meta lead is still taken when Meta refuses the consent checkbox field.
 
 - 2026-12-27: consent for automations: `marketing-consent.js` (check right before each automated
   marketing message, send only with valid consent, 131050 handled the same as chats and campaigns)

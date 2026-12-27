@@ -334,6 +334,8 @@ const cursorSchema = new mongoose.Schema(
     at: { type: Date, default: null },
     lastId: { type: ObjectId, default: null },
     startedAt: { type: Date, default: null },
+    // When it last looked. After a long gap (switched off, or down) it starts watching afresh.
+    watchedAt: { type: Date, default: null },
     lock: {
       type: new mongoose.Schema({ owner: String, until: Date }, { _id: false }),
       default: null,
@@ -384,6 +386,8 @@ const settingsSchema = new mongoose.Schema(
     // Per person and brand, across all automations.
     maxPerContactPerDay: { type: Number, default: 2, min: 1, max: 20 },
     maxPerContactPerWeek: { type: Number, default: 5, min: 1, max: 50 },
+    // Real messages in any 24 hours, every brand and automation together: the most a mistake can cost.
+    maxPerDay: { type: Number, default: 500, min: 1, max: 100_000 },
     // Throughput of this server, all automations together.
     messagesPerMinute: { type: Number, default: 60, min: 1, max: 1200 },
     // Tries for a refusal Meta marks as temporary (rate limits).

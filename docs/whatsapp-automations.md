@@ -120,7 +120,8 @@ In this order; a failed check skips that message with a reason shown in Failures
    the journey; no valid consent skips that message. Automations never write consent. Utility order
    updates still reach people who opted out of marketing (not the do-not-contact list).
 6. **Frequency**: "don't repeat within" per automation, plus per person per brand caps across every
-   automation (default 2 a day, 5 a week). Dry runs count separately.
+   automation (default 2 a day, 5 a week). Dry runs count separately. Campaigns have their own caps:
+   the two don't count each other's messages.
 7. **Chats ConvertWay owns** (standby, read-only) are skipped.
 8. **Brand's own account**: only brands sending independently on their own Messaging account; the
    brand's billing lock must match. No legacy, partner or Kaleyra numbers, ever. If the brand's
@@ -134,6 +135,13 @@ In this order; a failed check skips that message with a reason shown in Failures
 - **No historical enrolment.** The first time the engine runs it notes "from now on"; orders placed
   before that, and leads received before that, never start a journey. An automation only takes
   events after it was switched on, and none older than 48 hours (`freshnessHours`).
+  An order placed before watching started is never followed, not even when it ships later.
+- **A long gap starts afresh.** If nothing was watched for over 2 hours (switched off, server down),
+  watching starts again from now: what happened in between is never sent. A shorter gap (a restart, a
+  deployment) is caught up.
+- **A ceiling on cost.** At most `maxPerDay` real messages in any 24 hours, all automations and
+  brands together (default 500). Further messages wait and are looked at again every 30 minutes; one
+  that waits past "give up after" is skipped, never sent late. The journey and the log say so.
 - **No duplicates.** Each journey has a unique key (automation + trigger + event), so webhook
   replays, Shopify catch-up re-reading an order and two servers at once can't start it twice. Order
   events come from comparing an order's state with the last state seen (stored per order), not from
@@ -227,13 +235,22 @@ won't run next to a `backend/.env`. Then, in `frontend/`:
 
 ## Tests
 
-`backend/tests/whatsapp-automations.test.js` (25 tests): the trigger catalog's honesty, permissions
+`backend/tests/whatsapp-automations.test.js` (27 tests): the trigger catalog's honesty, permissions
 and brand isolation, approval and switching on, orders through the real Shopify order code, webhook
 replay and catch-up, concurrent workers, historical orders, consent and do-not-contact, frequency and
 quiet hours, consent rechecked at send time, an opt-out ending the sequence, a late 131050,
 cancelling what no longer applies, unconfirmed sends never retried, temporary retries,
 restart recovery, billing locks, ConvertWay, lead triggers, keywords, dry runs, previews, delivery
 tracking and a 10,000-order run.
+
+`backend/tests/whatsapp-release.test.js` (4 tests) runs the whole WhatsApp section together: one
+customer from order to opt-in, campaign, waiting automation, STOP and a new order; the same person at
+two brands; every consent state against campaigns, automations and staff templates for all five
+brands; and everything off, with orders, leads, chats and replies going on.
+
+The real server process was also killed (SIGKILL) while sending 150 messages to a fake Meta, and
+restarted with the journey leases moved past their end: 150 people, 150 messages, nobody twice; the
+message in flight became unconfirmed and was not repeated.
 
 Browser-tested with headless Chrome against the sandbox (30 checks): dashboard, trigger catalog,
 journeys and journey detail, failures, settings, building a branched draft, approval by someone else,
@@ -249,13 +266,21 @@ to `messagesPerMinute` (default 60) anyway.
 - COD, out for delivery, delivered, abandoned checkout, birthday and anniversary need the
   integrations above.
 - "Shipped" means Shopify's fulfilment status; there is no tracking number or courier status.
-- Events while off or paused are not replayed.
+- Events while paused, or while off for over 2 hours, are not replayed.
+- Journeys, messages and order states are kept (about 1 KB, 0.7 KB and 0.2 KB each, plus indexes).
+  They grow only once automations run.
 - One automation per brand and trigger.
 - Conversions are last touch within 7 days.
 
 ## Changes
 
-- **2026-12-27**: First version on branch `feature/whatsapp-automations` (not merged, not deployed).
+- **2026-12-27**: Joined with consent and the Shopify retry fix on `feature/whatsapp-final-integration`
+  (not deployed; steps in [whatsapp-marketing.md](whatsapp-marketing.md#release-of-consent-and-automations)).
+  - A limit on real messages in 24 hours, everything together (default 500).
+  - After more than 2 hours without watching, events in between are never sent.
+  - Orders placed before watching started are not followed later either.
+  - People without `lead.view` (e.g. an approver) see their WhatsApp pages in the menu.
+- **2026-12-27**: First version on branch `feature/whatsapp-automations`.
   Built on the consent management branch (6b10b74) and its interface for Automations (ba67a09).
   - Dashboard, visual builder with branches, approval, dry run and live, journeys, failures,
     preview, history, settings with brand and trigger switches and ConvertWay checks.

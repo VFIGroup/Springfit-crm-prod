@@ -1,21 +1,23 @@
 # WhatsApp marketing: how the modules work together, and going live
 
-Templates, Audience & Segments and Campaigns are three modules with their own docs. This one covers
+Templates, Audience & Segments, Campaigns and Automations are modules with their own docs. This one covers
 what spans them: the menu, who does what, opt-outs, the safeguards, the database, and the steps to
 put it live or take it back.
 
 - [whatsapp-templates.md](whatsapp-templates.md): the template library, editor, sending from a chat.
 - [whatsapp-audience.md](whatsapp-audience.md): contacts, consent, segments, tags, imports.
 - [whatsapp-campaigns.md](whatsapp-campaigns.md): campaigns, approval, the sending engine, results.
+- [whatsapp-automations.md](whatsapp-automations.md): messages sent when something happens.
 - [whatsapp.md](whatsapp.md): chats, sending profiles and billing, AI assistant.
 
-**Status:** integrated on branch `feature/whatsapp-marketing-integration` (2026-12-26). Not merged
-into `main`, not deployed. Campaign sending is off (`WHATSAPP_CAMPAIGNS_MODE=off`).
+**Status:** Templates, Audience and Campaigns are live since 2026-12-26 with campaign sending off
+(`WHATSAPP_CAMPAIGNS_MODE=off`). Consent management and Automations are joined on
+`feature/whatsapp-final-integration` (2026-12-27), not deployed.
 
 ## The menu
 
-One **WhatsApp** section: Chats, Templates, Campaigns, Audience & Segments, AI assistant (which has
-the Sending tab). Each page has its own permission. People with none of the marketing pages (sales
+One **WhatsApp** section: Chats, Templates, Campaigns, Automations, Audience & Segments (which has the
+Consent tab), AI assistant (Developers; which has the Sending tab). Each page has its own permission. People with none of the marketing pages (sales
 executives) keep the single **WhatsApp** item under Sales; nobody sees both.
 
 ## How the pieces connect
@@ -100,6 +102,9 @@ campaign permissions of the table below, and Marketing gets `audience.view`.
 | Sending profiles, independent billing lock, denied numbers, number and account mappings | unchanged files `sending-profile.js`, `send-status.js` |
 | Independent brands only; no fallback to another account or brand | `sendGate()`; test "sends each of the five brands from its own number, account and token" |
 | Campaigns off until switched on | `WHATSAPP_CAMPAIGNS_MODE`, default `off` |
+| Automations off until switched on | `WHATSAPP_AUTOMATIONS_MODE`, default `off`, then per brand, per trigger and per automation |
+| One consent rule for campaigns, automations and staff marketing templates | test "whatsapp-release" compares every consent state for all five brands |
+| A ceiling on automation messages | `maxPerDay`, 500 in 24 hours by default |
 | AI off by default, never answers a STOP | `modules/whatsapp/ai` unchanged; the inbox skips the AI for opt-out words |
 | One message per person per campaign | unique index `campaign + phoneHash`; claims with an attempt id |
 | Unconfirmed sends are never repeated | status `unknown`, settled only by Meta's report |
@@ -250,6 +255,41 @@ and a browser allows six per site on HTTP/1.1, so a third tab can stall.
   - Leave the new collections in place: `audienceconsentevents` is the proof of consent and opt-outs.
 - Restore the backup only if data was damaged; it would lose every lead since it was taken.
 
+## Release of consent and automations
+
+What changes for people on the day: a **marketing** template sent from a chat needs a valid opt-in
+(nobody has one yet). Utility templates, replies, leads, orders, IVR and backups work as before. Super
+Admin and Developer get the new permissions at the start; nobody else does. Everything new is off.
+
+**Before**
+
+1. Outside office hours. Note the running commit: `git -C /srv/vfi-crm rev-parse --short HEAD`.
+2. A fresh backup: `sudo systemctl start vfi-backup.service`, then check it succeeded
+   (`systemctl status vfi-backup.service`, or Developer → Backups).
+3. In `backend/.env`: `WHATSAPP_CAMPAIGNS_MODE=off` stays; add `WHATSAPP_AUTOMATIONS_MODE=off`.
+   Nothing else changes. No migration, no nginx change, no new package.
+
+**Deploy:** merge into `main`, push, `bash /srv/vfi-crm/deploy/deploy.sh <commit>`. The restart takes
+10 to 16 seconds; Meta and Shopify deliver again what arrives meanwhile.
+
+**After**
+
+1. `/health` answers; no errors in the log; memory as before (about 200 MB).
+2. The five brands on AI assistant → Sending are independent, as before.
+3. An incoming message arrives in its chat, and a Meta lead and a Shopify order arrive.
+4. Automations and Campaigns say they are off; Consent → Wording & settings has automatic requests off.
+5. The next night's backup succeeds.
+
+**Taking it back:** `bash /srv/vfi-crm/deploy/deploy.sh <the noted commit>`. Nothing has to be undone in
+the database: the old code ignores the new collections and fields. Leave them there (consent history is
+proof). STOP keeps working in the old code. Its marketing templates ask for no opt-in, only for no
+opt-out. Restore a backup only if data was damaged.
+
+**Turning automations on later** (each needs an explicit go-ahead): opt-ins collected, rates entered,
+ConvertWay's own automations listed per brand, templates approved, roles given. Then `dry_run`, one
+brand and one trigger, a few days; then ConvertWay's matching message switched off by a person, the
+check recorded, and `live` for that one trigger. Never both systems on the same trigger.
+
 ## Sandbox
 
 `node backend/scripts/whatsapp-sandbox.js [leads]` starts everything on this computer: an in-memory
@@ -277,6 +317,9 @@ five brands; STOP before, during and between sends; no re-subscribing; one rate 
 with several workers, timeouts and a dead worker; crash recovery; costs only from Meta's reports.
 
 ## Changes
+
+- **2026-12-27**: consent management, Automations and the Shopify retry fix joined on
+  `feature/whatsapp-final-integration`; the steps to release them are above.
 
 - **2026-12-26**: consent management: valid consent only from the person (WhatsApp "Yes", form ticks
   with known wording, approved opt-in files); no manual opt-in; marketing templates in chats need

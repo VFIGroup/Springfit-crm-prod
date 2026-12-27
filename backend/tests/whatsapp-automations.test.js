@@ -940,6 +940,77 @@ describe('WhatsApp automations: consent, limits and quiet hours', () => {
   });
 });
 
+describe('WhatsApp automations: a ceiling on cost, and switching off', () => {
+  it('stops at the daily limit, across automations, and goes on when there is room again', async () => {
+    await setSettings({ maxPerDay: 2 });
+    const automation = await activeAutomation();
+    for (const id of [6101, 6102, 6103, 6104]) await shopifyOrder(id);
+    await tick();
+    assert.equal(templateSends().length, 2);
+    const waiting = (await runsOf(automation)).filter((run) => run.status === 'waiting');
+    assert.equal(waiting.length, 2, 'the others wait, they are not lost');
+    assert.equal(waiting[0].journey.at(-1).type, 'daily_limit');
+    const due = () =>
+      models.WhatsAppAutomationRun.updateMany({ status: 'waiting' }, { $set: { nextAt: new Date() } });
+    await due();
+    await tick();
+    assert.equal(templateSends().length, 2);
+    const again = (await runsOf(automation)).find((run) => run.status === 'waiting');
+    assert.equal(again.journey.filter((entry) => entry.type === 'daily_limit').length, 1, 'said once');
+    // A day later the first two no longer count.
+    await models.WhatsAppAutomationSend.collection.updateMany(
+      {},
+      { $set: { at: new Date(Date.now() - 25 * 3_600_000) } },
+    );
+    await due();
+    await tick();
+    assert.equal(templateSends().length, 4);
+  });
+
+  it('picks up a short restart, but nothing from a long time off', async () => {
+    const automation = await activeAutomation();
+    await shopifyOrder(6201);
+    const watchedAgo = (hours) =>
+      models.WhatsAppAutomationCursor.updateMany(
+        {},
+        { $set: { watchedAt: new Date(Date.now() - hours * 3_600_000) } },
+      );
+    await watchedAgo(0.5);
+    await tick();
+    assert.equal(templateSends().length, 1, 'a restart of half an hour loses nothing');
+
+    // Switched off for three hours; an order comes in and the first one is paid meanwhile.
+    const paidLater = await activeAutomation({
+      trigger: 'order_paid',
+      name: 'Paid',
+      steps: [send('s1', TPL.big_order_thanks, ORDER_MAPPING)],
+    });
+    config.whatsapp.automations.mode = 'off';
+    const placedAt = new Date();
+    const missed = await shopifyOrder(6202, { placedAt });
+    await shopifyOrder(6201, { financial: 'paid', updatedAt: new Date(Date.now() + 1000) });
+    await tick();
+    await watchedAgo(3);
+    config.whatsapp.automations.mode = 'live';
+    await tick();
+    await tick();
+    assert.equal(templateSends().length, 1, 'nothing from the time it was off');
+
+    // From now on everything works again. The order from the gap stays history, like any order from
+    // before watching started.
+    await shopifyOrder(6202, {
+      phone: missed.phone,
+      placedAt,
+      financial: 'paid',
+      updatedAt: new Date(Date.now() + 2000),
+    });
+    await shopifyOrder(6203, { financial: 'paid' });
+    await tick();
+    assert.equal((await sendsOf(automation)).length, 2);
+    assert.equal((await sendsOf(paidLater)).length, 1);
+  });
+});
+
 describe('WhatsApp automations: failures never send twice', () => {
   it('a timeout is unconfirmed, never retried, and settled by its callback id', async () => {
     const automation = await activeAutomation();

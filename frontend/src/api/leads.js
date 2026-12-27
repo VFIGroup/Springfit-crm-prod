@@ -286,7 +286,8 @@ export function useNavCounts() {
     messages: messages.data?.messages || undefined,
     whatsappUnread: whatsapp.data?.mine || undefined,
     // Features set up on the server (menu items with `feature` wait for these).
-    features: { whatsapp: Boolean(whatsapp.data?.enabled) },
+    // Only people with leads may ask; others (e.g. someone who only approves automations) see the item.
+    features: { whatsapp: can(P.LEAD_VIEW) ? Boolean(whatsapp.data?.enabled) : true },
     distribution: DISTRIBUTION_BADGE[distribution.data?.status],
   }
 }

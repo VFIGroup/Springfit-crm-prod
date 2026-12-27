@@ -27,6 +27,7 @@ let importMetaHistory;
 let graphLeads; // leadgen_id -> lead object Meta would return
 let graphFailure; // when set, every Graph call answers with this error
 let graphCalls;
+let refusedField; // Meta doesn't know this field: asking for it fails the whole request
 
 function graphResponse(status, body) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -39,6 +40,10 @@ function fakeGraph(input) {
 
   const [, , id, edge] = url.pathname.split('/'); // /v26.0/<id>[/<edge>]
   const fields = url.searchParams.get('fields') ?? '';
+  if (refusedField && fields.split(',').includes(refusedField)) {
+    const message = `(#100) Tried accessing nonexisting field (${refusedField})`;
+    return graphResponse(400, { error: { message, type: 'OAuthException', code: 100 } });
+  }
   if (id === PAGE_ID && edge === 'leadgen_forms') {
     return graphResponse(200, {
       data: [
@@ -170,6 +175,7 @@ before(async () => {
 beforeEach(() => {
   graphLeads = new Map();
   graphFailure = null;
+  refusedField = null;
   graphCalls = [];
   resetMetaCaches();
 });
@@ -290,6 +296,14 @@ describe('Meta webhook: receiving leads', () => {
       assert.notEqual(known?.consent?.status, 'opted_in');
     }
     await AudienceConsentWording.deleteMany({});
+  });
+
+  it('still takes the lead, with its ad names, when Meta refuses the consent checkboxes', async () => {
+    refusedField = 'custom_disclaimer_responses';
+    const item = await deliver(metaLead());
+    assert.equal(item.status, 'done', JSON.stringify(item.error));
+    const lead = await Lead.findById(item.lead).lean();
+    assert.equal(lead.campaign.adName, 'Queen offer – video');
   });
 
   it('reads the lead with the page token, signed with appsecret_proof', async () => {

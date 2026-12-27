@@ -15,6 +15,7 @@
  * refusal Meta marks as temporary is tried again, up to maxAttempts.
  */
 import { logger } from '#config/logger.js';
+import { LEAD_BRAND_KEYS } from '#constants/leads.js';
 import { encryptField } from '#utils/field-encryption.js';
 import {
   AUTOMATION_STATUSES,
@@ -34,7 +35,7 @@ import {
   stillApplies,
 } from './automation.context.js';
 import { deliverSend, prepareSend } from './automation.sender.js';
-import { brandEnabled, serverMode, triggerEnabled } from './automation.settings.js';
+import { brandEnabled, DEFAULT_MAX_PER_DAY, serverMode, triggerEnabled } from './automation.settings.js';
 import { compile, evaluate, waitMs } from './automation.steps.js';
 
 const LEASE_MS = 60_000;
@@ -44,6 +45,8 @@ const MAX_STEPS_PER_PASS = 50;
 const JOURNEY_LIMIT = 60;
 // A journey held back (automation paused, brand blocked) is looked at again after this.
 const HOLD_MS = 5 * 60_000;
+// The daily limit is reached: look again after this (a message that gets too late is skipped).
+const DAILY_LIMIT_HOLD_MS = 30 * 60_000;
 const SENT_LIKE = [
   SEND_STATUSES.SENDING,
   SEND_STATUSES.SENT,
@@ -213,6 +216,17 @@ async function frequencyBlock({ automation, run, recipient, settings, now }) {
   return null;
 }
 
+/** Real messages of every brand and automation in the last 24 hours, against the daily limit. */
+async function dailyLimitReached(settings, now) {
+  const sent = await WhatsAppAutomationSend.countDocuments({
+    brand: { $in: LEAD_BRAND_KEYS },
+    at: { $gte: new Date(now.getTime() - DAY) },
+    dryRun: false,
+    status: { $in: SENT_LIKE },
+  });
+  return sent >= (settings.maxPerDay ?? DEFAULT_MAX_PER_DAY);
+}
+
 async function recordSkip({ automation, run, step, reason, prepared, subject, now }) {
   const sendKey = `${run._id}:${step.id}`;
   // A message waiting to be tried again that is now skipped (consent withdrawn, too late…).
@@ -322,6 +336,19 @@ async function runSend({ automation, run, step, subject, settings, now, dryRun }
     return endsJourney(run, prepared.skip) ? 'end' : 'next';
   }
 
+  if (!dryRun && (await dailyLimitReached(settings, now))) {
+    run.nextAt = new Date(now.getTime() + DAILY_LIMIT_HOLD_MS);
+    if (run.journey.at(-1)?.type !== 'daily_limit') {
+      note(run.journey, {
+        stepId: step.id,
+        type: 'daily_limit',
+        outcome: 'waiting',
+        detail: 'The daily limit for automated messages is reached (Settings).',
+      });
+      logger.warn({ automationId: String(automation._id) }, 'Automations: daily message limit reached');
+    }
+    return 'hold';
+  }
   if (!dryRun && !(await takeSendSlot(settings.messagesPerMinute))) {
     run.nextAt = new Date(now.getTime() + 5_000);
     return 'hold';

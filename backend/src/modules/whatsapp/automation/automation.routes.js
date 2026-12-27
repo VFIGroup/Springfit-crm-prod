@@ -152,6 +152,7 @@ const schemas = {
           .optional(),
         maxPerContactPerDay: z.number().int().min(1).max(20).optional(),
         maxPerContactPerWeek: z.number().int().min(1).max(50).optional(),
+        maxPerDay: z.number().int().min(1).max(100_000).optional(),
         messagesPerMinute: z.number().int().min(1).max(1200).optional(),
         maxAttempts: z.number().int().min(1).max(6).optional(),
         freshnessHours: z.number().int().min(1).max(168).optional(),

@@ -53,6 +53,9 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 // An automation switched on at 10:00 still takes an order placed at 09:59.
 const ACTIVATION_GRACE_MS = 60_000;
+// A restart picks up what happened meanwhile. After a longer gap (WHATSAPP_AUTOMATIONS_MODE was off,
+// or the server was down) watching starts afresh: nobody gets a pile of old messages at once.
+const MAX_GAP_MS = 2 * HOUR;
 
 /** The events an order change makes: [{ trigger, key, at, data }]. Pure, for tests. */
 export function orderEvents(previous, order, { watchingSince }) {
@@ -215,17 +218,20 @@ async function claimCursor(key, owner, now) {
     { returnDocument: 'after', lean: true },
   );
 }
-const releaseCursor = (key, set) =>
-  WhatsAppAutomationCursor.updateOne({ key }, { $set: { ...set, lock: null } });
+const releaseCursor = (key, set, now) =>
+  WhatsAppAutomationCursor.updateOne({ key }, { $set: { ...set, watchedAt: now, lock: null } });
+/** Never ran, or not for a long time: this round only notes "from now on". */
+const startsAfresh = (cursor, now) =>
+  !cursor.startedAt || (cursor.watchedAt && now - cursor.watchedAt > MAX_GAP_MS);
 
 /** Orders changed since the cursor. */
 export async function observeOrders({ settings, owner, now = new Date() }) {
   const cursor = await claimCursor('orders', owner, now);
   if (!cursor) return { events: 0, started: 0 };
   const upTo = new Date(now.getTime() - observerOptions.lagMs);
-  if (!cursor.startedAt) {
-    // First run: start watching from now. Nothing that happened before is "new".
-    await releaseCursor('orders', { startedAt: now, at: now, lastId: null });
+  if (startsAfresh(cursor, now)) {
+    // Start watching from now. Nothing that happened before is "new".
+    await releaseCursor('orders', { startedAt: now, at: now, lastId: null }, now);
     return { events: 0, started: 0 };
   }
   // Without a last id yet, orders saved in the very moment watching started count too (a replay of
@@ -256,7 +262,9 @@ export async function observeOrders({ settings, owner, now = new Date() }) {
       ).map((customer) => [String(customer._id), customer]),
     );
     for (const order of orders) {
-      const previous = states.get(String(order._id)) ?? null;
+      // A state from before watching (re)started says nothing about what changed since.
+      const state = states.get(String(order._id));
+      const previous = state && state.updatedAt >= cursor.startedAt ? state : null;
       const list = orderEvents(previous, order, { watchingSince: cursor.startedAt });
       await WhatsAppAutomationOrderState.updateOne(
         { order: order._id },
@@ -290,7 +298,7 @@ export async function observeOrders({ settings, owner, now = new Date() }) {
     }
   }
   const last = orders.at(-1);
-  await releaseCursor('orders', last ? { at: last.updatedAt, lastId: last._id } : {});
+  await releaseCursor('orders', last ? { at: last.updatedAt, lastId: last._id } : {}, now);
   return { events, started, read: orders.length };
 }
 
@@ -301,8 +309,8 @@ export async function observeLeads({ settings, owner, now = new Date() }) {
   const cursor = await claimCursor('leads', owner, now);
   if (!cursor) return { events: 0, started: 0 };
   const upTo = idAt(new Date(now.getTime() - observerOptions.lagMs));
-  if (!cursor.startedAt) {
-    await releaseCursor('leads', { startedAt: now, lastId: idAt(now) });
+  if (startsAfresh(cursor, now)) {
+    await releaseCursor('leads', { startedAt: now, lastId: idAt(now) }, now);
     return { events: 0, started: 0 };
   }
   const activities = await LeadActivity.find({
@@ -372,7 +380,7 @@ export async function observeLeads({ settings, owner, now = new Date() }) {
     }
   }
   const last = activities.at(-1);
-  await releaseCursor('leads', last ? { lastId: last._id } : {});
+  await releaseCursor('leads', last ? { lastId: last._id } : {}, now);
   return { events, started, read: activities.length };
 }
 
@@ -390,8 +398,8 @@ export async function observeMessages({ settings, owner, now = new Date() }) {
   const cursor = await claimCursor('messages', owner, now);
   if (!cursor) return { events: 0, started: 0 };
   const upTo = idAt(new Date(now.getTime() - observerOptions.lagMs));
-  if (!cursor.startedAt) {
-    await releaseCursor('messages', { startedAt: now, lastId: idAt(now) });
+  if (startsAfresh(cursor, now)) {
+    await releaseCursor('messages', { startedAt: now, lastId: idAt(now) }, now);
     return { events: 0, started: 0 };
   }
   const keywordAutomations = (await activeAutomations()).filter(
@@ -439,7 +447,7 @@ export async function observeMessages({ settings, owner, now = new Date() }) {
     }
   }
   const last = messages.at(-1);
-  await releaseCursor('messages', last ? { lastId: last._id } : {});
+  await releaseCursor('messages', last ? { lastId: last._id } : {}, now);
   return { events, started, read: messages.length };
 }
 

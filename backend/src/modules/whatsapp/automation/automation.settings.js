@@ -11,6 +11,7 @@ import { WhatsAppAutomationSettings } from './automation.model.js';
 import { TRIGGER_KEYS, triggerInfo } from './automation.triggers.js';
 
 const CACHE_MS = 10_000;
+export const DEFAULT_MAX_PER_DAY = 500;
 let cached = null;
 const person = (actor) => (actor ? { id: actor.id, name: actor.name } : null);
 
@@ -65,6 +66,7 @@ export function automationSettingsDTO(settings) {
     })),
     maxPerContactPerDay: settings.maxPerContactPerDay,
     maxPerContactPerWeek: settings.maxPerContactPerWeek,
+    maxPerDay: settings.maxPerDay ?? DEFAULT_MAX_PER_DAY,
     messagesPerMinute: settings.messagesPerMinute,
     maxAttempts: settings.maxAttempts,
     freshnessHours: settings.freshnessHours,
@@ -78,6 +80,7 @@ export function automationSettingsDTO(settings) {
 const LIMITS = [
   'maxPerContactPerDay',
   'maxPerContactPerWeek',
+  'maxPerDay',
   'messagesPerMinute',
   'maxAttempts',
   'freshnessHours',

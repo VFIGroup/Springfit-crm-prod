@@ -15,9 +15,10 @@ import { formatDateTime, titleCase } from './automationFormat'
 const LIMITS = [
   { key: 'maxPerContactPerDay', label: 'Automated messages per person per day', min: 1, max: 20, hint: 'Across every automation of a brand.' },
   { key: 'maxPerContactPerWeek', label: 'Automated messages per person per week', min: 1, max: 50 },
+  { key: 'maxPerDay', label: 'Messages in 24 hours (everything together)', min: 1, max: 100000, hint: 'A ceiling on cost: above it, messages wait. Order updates count too.' },
   { key: 'messagesPerMinute', label: 'Messages per minute (whole server)', min: 1, max: 1200 },
   { key: 'maxAttempts', label: 'Tries for a temporary refusal', min: 1, max: 6, hint: 'Only refusals WhatsApp marks as temporary. A timeout is never resent.' },
-  { key: 'freshnessHours', label: 'Ignore events older than (hours)', min: 1, max: 168, hint: 'After downtime, old events don’t start journeys.' },
+  { key: 'freshnessHours', label: 'Ignore events older than (hours)', min: 1, max: 168, hint: 'After more than 2 hours off or down, nothing from the gap starts a journey.' },
   { key: 'maxLateHours', label: 'Give up on a message late by (hours)', min: 1, max: 168 },
 ]
 

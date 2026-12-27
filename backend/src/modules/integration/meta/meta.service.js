@@ -215,26 +215,35 @@ const LEAD_FIELDS = [
   'adset_id',
   'campaign_id',
   'platform',
-  // The form's optional custom checkboxes (WhatsApp marketing consent), as { checkbox_key, is_checked }.
-  'custom_disclaimer_responses',
 ];
+// The form's optional custom checkboxes (WhatsApp marketing consent), as { checkbox_key, is_checked }.
+const CONSENT_FIELDS = ['custom_disclaimer_responses'];
 // Need access to the ad account as well; the lead is still taken without them.
 const AD_NAME_FIELDS = ['ad_name', 'adset_name', 'campaign_name'];
 
+/**
+ * The fields to ask for after Meta refused `fields`, or null when the lead itself can't be read. A
+ * lead must never be lost over an extra: ad names go first, then the consent checkboxes (also when
+ * Meta says a field doesn't exist, code 100).
+ */
+function fewerFields(fields, error) {
+  if (!(error instanceof MetaGraphError)) return null;
+  const without = (extras) =>
+    fields.includes(extras[0]) ? fields.filter((field) => !extras.includes(field)) : null;
+  if (error.isPermissionError) return without(AD_NAME_FIELDS) ?? without(CONSENT_FIELDS);
+  return error.code === 100 ? without(CONSENT_FIELDS) : null;
+}
+const ALL_LEAD_FIELDS = [...LEAD_FIELDS, ...CONSENT_FIELDS, ...AD_NAME_FIELDS];
+
 async function fetchLead(leadgenId, pageId, token) {
-  try {
-    return await graphGet(leadgenId, {
-      token,
-      params: { fields: [...LEAD_FIELDS, ...AD_NAME_FIELDS].join(',') },
-    });
-  } catch (error) {
-    if (!(error instanceof MetaGraphError) || !error.isPermissionError)
-      throw explainGraphError(error, pageId);
-  }
-  try {
-    return await graphGet(leadgenId, { token, params: { fields: LEAD_FIELDS.join(',') } });
-  } catch (error) {
-    throw explainGraphError(error, pageId);
+  let fields = ALL_LEAD_FIELDS;
+  for (;;) {
+    try {
+      return await graphGet(leadgenId, { token, params: { fields: fields.join(',') } });
+    } catch (error) {
+      fields = fewerFields(fields, error);
+      if (!fields) throw explainGraphError(error, pageId);
+    }
   }
 }
 
@@ -243,20 +252,18 @@ async function fetchLead(leadgenId, pageId, token) {
  * @param {string} filtering  Graph API `filtering` JSON, e.g. a time_created range
  */
 export async function* listFormLeads(formId, { pageId, token, filtering }) {
-  const list = (fields) =>
-    graphList(`${formId}/leads`, { token, params: { fields: fields.join(','), limit: '100', filtering } });
-  try {
-    yield* list([...LEAD_FIELDS, ...AD_NAME_FIELDS]);
-    return;
-  } catch (error) {
-    if (!(error instanceof MetaGraphError) || !error.isPermissionError)
-      throw explainGraphError(error, pageId);
-  }
-  // No access to ad names: read the leads without them.
-  try {
-    yield* list(LEAD_FIELDS);
-  } catch (error) {
-    throw explainGraphError(error, pageId);
+  let fields = ALL_LEAD_FIELDS;
+  for (;;) {
+    try {
+      yield* graphList(`${formId}/leads`, {
+        token,
+        params: { fields: fields.join(','), limit: '100', filtering },
+      });
+      return;
+    } catch (error) {
+      fields = fewerFields(fields, error);
+      if (!fields) throw explainGraphError(error, pageId);
+    }
   }
 }
 
