@@ -25,11 +25,12 @@ before(async () => {
     },
   });
   const { WhatsAppConversation, WhatsAppMessage } = await import('#modules/whatsapp/whatsapp.model.js');
+  const { encryptField } = await import('#utils/field-encryption.js');
   const chat = (brand, n) =>
     WhatsAppConversation.create({
       phoneNumberId: brand === 'durfi' ? '2220002220002' : '9990009990001',
       brand,
-      phoneEnc: `enc-${n}`,
+      phoneEnc: encryptField(`+9198100000${n}0`),
       phoneHash: `hash-${brand}-${n}`,
     });
   const durfi = await chat('durfi', 1);
@@ -138,11 +139,14 @@ describe('template analytics', () => {
         [131049, 'Not delivered to keep engagement healthy', 1, ['winter_sale']],
       ].sort((a, b) => a[0] - b[0]),
     );
-    // Estimated: 0.115×3 + 0 + 0.7846×3 = 2.6988. Recorded: two billed utility + one marketing.
+    // Estimated, as kept when they were sent: 0.115×3 + 0 + 0.7846×3 = 2.6988. Calculated: two utility
+    // and one marketing message at the rate card of their day (0.115×2 + 0.8631).
     assert.equal(data.costs.estimated, 2.7);
-    assert.equal(data.costs.recorded, 1.01);
+    assert.equal(data.costs.recorded, 1.09);
+    assert.equal(data.costs.estimatedUnknown, 0);
+    assert.equal(data.costs.recordedUnknown, 0);
     assert.equal(data.costs.reported, 4);
-    assert.equal(data.costs.unreported, 1);
+    assert.equal(data.costs.unreported, 0, 'every delivered message was reported on');
     const order = data.templates.find((item) => item.name === 'order_update');
     assert.equal(order.recorded, 0.23);
   });
@@ -181,11 +185,15 @@ describe('template analytics', () => {
     assert.match(lines[2], /^Template,Language,Category,Sent,Delivered/);
     assert.match(lines[3], /^order_update,en,UTILITY,4,3,1,1,0,75,/);
     assert.ok(lines.some((line) => line.startsWith('Total,,,7,4,2,2,1,')));
-    assert.ok(!/hash-|enc-/.test(res.text));
+    assert.ok(!/hash-|98100/.test(res.text));
+    // The kinds of cost, each named; Meta isn't reachable here, which must not read as ₹0.
+    assert.ok(lines.some((line) => line.startsWith('Reported by Meta: Durfi,Not available,')));
+    assert.ok(lines.some((line) => line.startsWith('Invoice,Not in the CRM,')));
   });
 
   it('is for people with whatsapp.templates only', async () => {
     await exec.api.get('/whatsapp/templates/analytics').expect(403);
     await exec.api.get('/whatsapp/templates/analytics/export').expect(403);
+    await exec.api.get('/whatsapp/templates/analytics/meta-costs').expect(403);
   });
 });

@@ -22,8 +22,9 @@ import { ApiError } from '#utils/api-error.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
 import { escapeRegex } from '#utils/string.js';
 import { campaignBrandsFor } from '../campaign/campaign.service.js';
+import { loadSettings } from '../campaign/campaign.settings.js';
+import { calculatedCost, chargeOf, roundInr } from '../pricing/pricing.service.js';
 import { analyzeTemplate, renderPreview } from '../template-compat.js';
-import { loadTemplateRates, recordedCost } from '../template-pricing.js';
 import { WhatsAppTemplate } from '../template.model.js';
 import { templateSourceForBrand } from '../whatsapp.service.js';
 import {
@@ -259,9 +260,14 @@ const emptyStats = () => ({
   unconfirmed: 0,
   skipped: 0,
   dryRun: 0,
+  // Rate × messages sent, and how many of them had no rate (not in the sum).
   estimatedCost: 0,
-  recordedCost: 0,
   costUnknown: 0,
+  // Delivered messages Meta calls chargeable × the rate they were sent at; how many had no rate, and
+  // how many delivered ones Meta hasn't reported on.
+  recordedCost: 0,
+  recordedUnknown: 0,
+  unreported: 0,
 });
 
 function rangeOf({ from, to } = {}) {
@@ -276,7 +282,7 @@ async function statsFor(ids, range) {
   const out = new Map(ids.map((id) => [String(id), emptyStats()]));
   if (ids.length === 0) return out;
   const sendMatch = { automation: { $in: ids }, ...(range && { at: range }) };
-  const rates = await loadTemplateRates();
+  const settings = await loadSettings();
   const [sends, runs] = await Promise.all([
     WhatsAppAutomationSend.aggregate([
       { $match: sendMatch },
@@ -288,7 +294,12 @@ async function statsFor(ids, range) {
             dryRun: '$dryRun',
             category: '$template.category',
             billable: '$billable',
+            pricingType: '$pricingType',
+            pricingCategory: '$pricingCategory',
+            rate: '$rate',
+            market: '$market',
           },
+          at: { $max: '$at' },
           count: { $sum: 1 },
           estimate: { $sum: { $ifNull: ['$estimate', 0] } },
           noEstimate: { $sum: { $cond: [{ $eq: [{ $ifNull: ['$estimate', null] }, null] }, 1, 0] } },
@@ -303,7 +314,7 @@ async function statsFor(ids, range) {
   for (const row of runs) out.get(String(row._id)).triggered = row.count;
   for (const row of sends) {
     const stats = out.get(String(row._id.automation));
-    const { status, dryRun, category, billable } = row._id;
+    const { status, dryRun, category, billable, pricingType, pricingCategory, rate, market } = row._id;
     if (dryRun) {
       if (status === SEND_STATUSES.DRY_RUN) stats.dryRun += row.count;
       else if (status === SEND_STATUSES.SKIPPED) stats.skipped += row.count;
@@ -313,20 +324,26 @@ async function statsFor(ids, range) {
       stats.sent += row.count;
       stats.estimatedCost += row.estimate;
       stats.costUnknown += row.noEstimate;
-      if (billable !== null && billable !== undefined) {
-        const each = recordedCost({ billable, category }, rates);
-        if (each !== null) stats.recordedCost += each * row.count;
+    }
+    if (DELIVERED_LIKE.includes(status)) {
+      stats.delivered += row.count;
+      // Meta charges for delivered messages only.
+      const pricing = { type: pricingType, billable, category: pricingCategory };
+      if (chargeOf(pricing) === null) stats.unreported += row.count;
+      else {
+        const each = calculatedCost({ pricing, category, rate, market, at: row.at }, settings);
+        if (each === null) stats.recordedUnknown += row.count;
+        else stats.recordedCost += each * row.count;
       }
     }
-    if (DELIVERED_LIKE.includes(status)) stats.delivered += row.count;
     if (status === SEND_STATUSES.READ) stats.read += row.count;
     if (status === SEND_STATUSES.FAILED) stats.failed += row.count;
     if (status === SEND_STATUSES.UNCONFIRMED) stats.unconfirmed += row.count;
     if (status === SEND_STATUSES.SKIPPED) stats.skipped += row.count;
   }
   for (const stats of out.values()) {
-    stats.estimatedCost = Math.round(stats.estimatedCost * 100) / 100;
-    stats.recordedCost = Math.round(stats.recordedCost * 100) / 100;
+    stats.estimatedCost = roundInr(stats.estimatedCost);
+    stats.recordedCost = roundInr(stats.recordedCost);
   }
   return out;
 }
@@ -473,8 +490,8 @@ export async function automationSummary(actor, query) {
     revenue += attributed.revenue;
     measured ||= attributed.measured;
   }
-  totals.estimatedCost = Math.round(totals.estimatedCost * 100) / 100;
-  totals.recordedCost = Math.round(totals.recordedCost * 100) / 100;
+  totals.estimatedCost = roundInr(totals.estimatedCost);
+  totals.recordedCost = roundInr(totals.recordedCost);
   return {
     serverMode: serverMode(),
     byStatus,
@@ -1077,6 +1094,7 @@ export async function getRun(actor, runId) {
       template: send.template,
       error: send.error,
       estimate: send.estimate,
+      rate: send.rate ?? null,
       billable: send.billable,
       dryRun: send.dryRun,
       at: send.at,

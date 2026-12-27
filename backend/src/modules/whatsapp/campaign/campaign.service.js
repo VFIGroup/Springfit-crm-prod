@@ -23,6 +23,21 @@ import { ApiError } from '#utils/api-error.js';
 import { encryptField } from '#utils/field-encryption.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
 import { escapeRegex } from '#utils/string.js';
+import {
+  calculatedCost,
+  chargeOf,
+  CURRENCY,
+  estimateAudience,
+  HOME_MARKET,
+  isRate,
+  marketOfContact,
+  marketOfPhone,
+  rateAt,
+  rateCategory,
+  rateOverview,
+  roundInr,
+  UNKNOWN_MARKET,
+} from '../pricing/pricing.service.js';
 import { sendingBlock } from '../send-status.js';
 import { profileFor, SENDING_MODES } from '../sending-profile.js';
 import { HEADER_MEDIA } from '../template-compat.js';
@@ -43,7 +58,7 @@ import {
   WhatsAppCampaign,
   WhatsAppCampaignRecipient,
 } from './campaign.model.js';
-import { costOf, loadSettings, rateFor, settingsDTO } from './campaign.settings.js';
+import { loadSettings, settingsDTO, updateSettings } from './campaign.settings.js';
 import {
   mappingProblems,
   needsHeaderMedia,
@@ -161,12 +176,22 @@ const emptyStats = () => ({
   unknown: 0,
   skipped: 0,
   cancelled: 0,
-  // From Meta's delivery reports: billable messages, and how many it has reported on at all.
+  // From Meta's delivery reports: delivered messages it charges for, and how many messages it has
+  // reported on at all.
   billable: 0,
   priced: 0,
-  // Billable, but in another category than the template's (the campaign's rate isn't theirs).
+  // Charged, but in another category than the template's (at that category's rate).
   billableOther: 0,
+  // Rupees: what went out or may have (the budget counts this), and the chargeable messages. Messages
+  // without a known rate are counted, never added as 0.
+  spentInr: 0,
+  spentUnknown: 0,
+  recordedInr: 0,
+  recordedUnknown: 0,
 });
+
+// Sent, being sent, or no answer: money that is or may be spent.
+const SPENT_STATUSES = [...ACCEPTED_STATUSES, R.SENDING, R.UNKNOWN];
 
 /** Per-campaign counts from the send list. "sent" counts everything Meta accepted. */
 export async function statsFor(campaignIds) {
@@ -178,30 +203,57 @@ export async function statsFor(campaignIds) {
           campaign: '$campaign',
           status: '$status',
           billable: '$billable',
+          type: '$pricingType',
           category: '$pricingCategory',
+          market: '$market',
         },
         n: { $sum: 1 },
+        // Each at the rate it was sent at.
+        rated: { $sum: { $cond: [{ $gt: ['$rate', 0] }, 1, 0] } },
+        inr: { $sum: { $ifNull: ['$rate', 0] } },
       },
     },
   ]);
-  const categories = new Map(
-    (
-      await WhatsAppCampaign.find({ _id: { $in: campaignIds } })
-        .select('template.category')
-        .lean()
-    ).map((campaign) => [String(campaign._id), campaign.template?.category?.toLowerCase() ?? null]),
-  );
+  const [found, settings] = await Promise.all([
+    WhatsAppCampaign.find({ _id: { $in: campaignIds } })
+      .select('template.category cost launched')
+      .lean(),
+    loadSettings(),
+  ]);
+  const campaigns = new Map(found.map((campaign) => [String(campaign._id), campaign]));
   const stats = new Map(campaignIds.map((id) => [String(id), emptyStats()]));
   for (const row of rows) {
     const item = stats.get(String(row._id.campaign));
     if (!item) continue;
     item.recipients += row.n;
-    if (typeof row._id.billable === 'boolean') item.priced += row.n;
-    if (row._id.billable === true) {
-      const category = categories.get(String(row._id.campaign));
-      if (row._id.category && category && row._id.category.toLowerCase() !== category) {
+    const campaign = campaigns.get(String(row._id.campaign));
+    // Launched before each recipient had their own rate: the campaign's one rate holds for all.
+    const oneRate = !campaign?.cost?.rates && isRate(campaign?.cost?.rate) ? campaign.cost.rate : null;
+    const amount = row.inr + (row.n - row.rated) * (oneRate ?? 0);
+    const unknown = oneRate ? 0 : row.n - row.rated;
+    if (SPENT_STATUSES.includes(row._id.status)) {
+      item.spentInr += amount;
+      item.spentUnknown += unknown;
+    }
+    const pricing = { type: row._id.type, billable: row._id.billable, category: row._id.category };
+    const charge = chargeOf(pricing);
+    if (charge !== null) item.priced += row.n;
+    // Meta charges for delivered messages only.
+    if (charge === 'charged' && (row._id.status === R.DELIVERED || row._id.status === R.READ)) {
+      const category = campaign?.template?.category;
+      if (!pricing.category || rateCategory(pricing.category) === rateCategory(category)) {
+        item.billable += row.n;
+        item.recordedInr += amount;
+        item.recordedUnknown += unknown;
+      } else {
         item.billableOther += row.n;
-      } else item.billable += row.n;
+        const each = calculatedCost(
+          { pricing, category, market: row._id.market, at: campaign?.launched?.at ?? new Date() },
+          settings,
+        );
+        if (each === null) item.recordedUnknown += row.n;
+        else item.recordedInr += each * row.n;
+      }
     }
     if (ACCEPTED_STATUSES.includes(row._id.status)) item.sent += row.n;
     if (row._id.status === R.DELIVERED || row._id.status === R.READ) item.delivered += row.n;
@@ -213,29 +265,56 @@ export async function statsFor(campaignIds) {
 
 const percent = (part, whole) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : null);
 
+/** When a draft would go out: its planned time, or now. */
+const plannedAt = (schedule) =>
+  schedule?.mode === 'later' && schedule.at && new Date(schedule.at) > new Date()
+    ? new Date(schedule.at)
+    : new Date();
+
+/** People per rate card market from the last count (all unknown when counted by an older version). */
+const countsOf = (campaign) => {
+  const summary = campaign.audience?.summary;
+  return summary?.markets ?? { [UNKNOWN_MARKET]: summary?.eligible ?? 0 };
+};
+
 function costView(campaign, stats, settings) {
   const launched = Boolean(campaign.launched?.at);
   const category = campaign.template?.category ?? CATEGORY_FOR[campaign.purpose];
-  // Before launch: the current configured rate. From launch: the rate frozen then.
+  // Before launch: the rates of now (or of the day it is planned for). From launch: those kept then.
+  const at = plannedAt(campaign.schedule);
+  const now = rateAt({ category, market: HOME_MARKET, at }, settings);
   const rate = launched
-    ? Number.isFinite(campaign.cost?.rate)
-      ? { inr: campaign.cost.rate, note: campaign.cost.rateNote, updatedAt: campaign.cost.rateUpdatedAt }
+    ? isRate(campaign.cost?.rate)
+      ? {
+          inr: campaign.cost.rate,
+          source: campaign.cost.rateSource,
+          note: campaign.cost.rateNote,
+          updatedAt: campaign.cost.rateUpdatedAt,
+        }
       : null
-    : rateFor(settings, category);
-  const count = campaign.audience?.recipients || campaign.audience?.summary?.eligible || 0;
+    : now;
+  const planned = launched ? null : estimateAudience({ counts: countsOf(campaign), category, at }, settings);
+  const rates = launched ? (campaign.cost?.rates ?? []) : planned.rates;
+  const unpriced = launched ? (campaign.cost?.unpriced ?? 0) : planned.unpriced;
   return {
-    currency: 'INR',
+    currency: CURRENCY,
     category,
+    // The rate for India; `rates` has every market on the list ({ market, count, inr, … }).
     rate: rate?.inr ?? null,
+    rateSource: rate?.source ?? null,
     rateNote: rate?.note ?? null,
     rateUpdatedAt: rate?.updatedAt ?? null,
-    available: Boolean(rate),
-    estimate: launched ? (campaign.cost?.estimate ?? null) : costOf(count, rate),
-    // What went out or may have (sent, being sent, no answer), at the rate: the budget cap counts this.
-    spent: costOf(stats.sent + stats.sending + stats.unknown, rate),
-    // Messages Meta reported as billable, times our rate. A calculation, never what was billed: Meta
-    // reports no amounts to the CRM (its invoice does).
-    recorded: launched && !campaign.dryRun ? costOf(stats.billable, rate) : null,
+    rates,
+    // People without a known rate: with any, there is no estimate and no budget can hold.
+    unpriced,
+    available: Boolean(rate) && unpriced === 0,
+    estimate: launched ? (campaign.cost?.estimate ?? null) : planned.estimate,
+    // What went out or may have (sent, being sent, no answer): the budget cap counts this.
+    spent: stats.spentUnknown ? null : roundInr(stats.spentInr),
+    // Delivered messages Meta calls chargeable, at the rate they were sent at. A calculation, never
+    // what was billed: delivery reports carry no amounts (Meta's invoice does).
+    recorded: launched && !campaign.dryRun ? roundInr(stats.recordedInr) : null,
+    recordedUnknown: stats.recordedUnknown,
     billable: stats.billable,
     billableOther: stats.billableOther,
     // Of the messages sent, how many Meta has said "billable" or "not billable" about.
@@ -337,6 +416,14 @@ async function detailDTO(actor, id) {
 
 // ---- Meta (what the screens need) ----
 
+/** The settings, with the rates really used now (`pricing`: Meta's card behind the business's own). */
+export const settingsView = (settings) => ({ ...settingsDTO(settings), pricing: rateOverview(settings) });
+
+export async function changeSettings(actor, body, requestInfo) {
+  await updateSettings(actor, body, requestInfo);
+  return settingsView(await loadSettings({ fresh: true }));
+}
+
 export async function campaignMeta(actor) {
   const brands = await campaignBrandsFor(actor);
   const connected = new Set(connectedBrands());
@@ -365,7 +452,7 @@ export async function campaignMeta(actor) {
     exclusionReasons: EXCLUSION_REASONS,
     leadStatuses: LEAD_STATUS_INFO.filter((info) => !info.retired).map(({ key, label }) => ({ key, label })),
     leadSources: LEAD_SOURCE_INFO.map(({ key, label }) => ({ key, label })),
-    settings: settingsDTO(settings),
+    settings: settingsView(settings),
     timezone: 'Asia/Kolkata',
   };
 }
@@ -645,8 +732,26 @@ export async function audienceImports(actor, id) {
  * each person (someone with a missing or refused one is left out). Calls `keep(batch)` with
  * [{ person, values }] and returns the campaign's summary and the first few as samples.
  */
+/** The rate card's market of each contact: Map<contactId, market|null>. Most are Indian numbers. */
+async function marketsOf(contacts) {
+  const markets = new Map();
+  const others = [];
+  for (const { contactId, phoneMasked } of contacts) {
+    const market = marketOfContact({ phoneMasked });
+    if (market) markets.set(String(contactId), market);
+    else others.push(contactId);
+  }
+  if (others.length) {
+    const phones = await audienceProvider.phones(others);
+    for (const contactId of others)
+      markets.set(String(contactId), marketOfPhone(phones.get(String(contactId))));
+  }
+  return markets;
+}
+
 async function personalise(campaign, audience, keep = async () => {}) {
   const excluded = { ...audience.excluded };
+  const markets = {};
   const samples = [];
   let eligible = 0;
   // Values are checked once every blank has a source (step 4). Before that (counting the audience
@@ -659,6 +764,9 @@ async function personalise(campaign, audience, keep = async () => {}) {
     );
   for await (const people of audience.people) {
     const batch = [];
+    const marketOf = await marketsOf(
+      people.map(({ contactId, phoneMasked }) => ({ contactId, phoneMasked })),
+    );
     for (const person of people) {
       const { values, missing, invalid } = mapped
         ? resolveValues(campaign.template, campaign.mappings, person)
@@ -669,7 +777,9 @@ async function personalise(campaign, audience, keep = async () => {}) {
         continue;
       }
       eligible += 1;
-      batch.push({ person, values });
+      const market = marketOf.get(String(person.contactId)) ?? null;
+      markets[market ?? UNKNOWN_MARKET] = (markets[market ?? UNKNOWN_MARKET] ?? 0) + 1;
+      batch.push({ person, values, market });
       if (campaign.template && samples.length < SAMPLE_SIZE) {
         samples.push({
           phoneMasked: person.phoneMasked,
@@ -684,6 +794,7 @@ async function personalise(campaign, audience, keep = async () => {}) {
     summary: {
       total: audience.total,
       eligible,
+      markets,
       excluded,
       excludedTotal: Object.values(excluded).reduce((sum, n) => sum + n, 0),
     },
@@ -711,12 +822,20 @@ export async function previewAudience(actor, id) {
       { $set: { 'audience.summary': summary, 'audience.columns': columns } },
     );
   }
-  const rate = rateFor(settings, campaign.template?.category ?? CATEGORY_FOR[campaign.purpose]);
+  const category = campaign.template?.category ?? CATEGORY_FOR[campaign.purpose];
+  const at = plannedAt(campaign.schedule);
+  const costs = estimateAudience({ counts: summary.markets, category, at }, settings);
   return {
     summary,
     columns,
     samples,
-    cost: { rate: rate?.inr ?? null, estimate: costOf(summary.eligible, rate), available: Boolean(rate) },
+    cost: {
+      rate: rateAt({ category, market: HOME_MARKET, at }, settings)?.inr ?? null,
+      rates: costs.rates,
+      unpriced: costs.unpriced,
+      estimate: costs.estimate,
+      available: costs.estimate !== null,
+    },
   };
 }
 
@@ -738,12 +857,13 @@ function assertComplete(campaign) {
 
 /** Adds a batch of people to the send list. */
 async function addRecipients(campaign, batch) {
-  const docs = batch.map(({ person, values }) => ({
+  const docs = batch.map(({ person, values, market }) => ({
     campaign: campaign._id,
     brand: campaign.brand,
     contact: person.contactId,
     phoneHash: person.phoneHash,
     phoneMasked: person.phoneMasked,
+    market,
     lead: person.leadId ?? null,
     consent: person.consent ?? null,
     valuesEnc: encryptField(JSON.stringify(values)),
@@ -758,6 +878,52 @@ async function addRecipients(campaign, batch) {
     if (!onlyDuplicates) throw error;
   }
 }
+
+/** People on the send list per market: { market: n }. */
+async function recipientMarkets(filter) {
+  // A list built before markets were kept, or a number that couldn't be read then.
+  for (let after = null; ;) {
+    const rows = await WhatsAppCampaignRecipient.find({
+      ...filter,
+      market: null,
+      ...(after && { _id: { $gt: after } }),
+    })
+      .sort({ _id: 1 })
+      .limit(1000)
+      .select('contact phoneMasked')
+      .lean();
+    if (!rows.length) break;
+    after = rows.at(-1)._id;
+    const found = await marketsOf(
+      rows.map(({ contact, phoneMasked }) => ({ contactId: contact, phoneMasked })),
+    );
+    const byMarket = Map.groupBy(rows, (row) => found.get(String(row.contact)) ?? null);
+    for (const [market, group] of byMarket) {
+      if (!market) continue;
+      await WhatsAppCampaignRecipient.updateMany(
+        { _id: { $in: group.map((row) => row._id) } },
+        { $set: { market } },
+      );
+    }
+  }
+  const rows = await WhatsAppCampaignRecipient.aggregate([
+    { $match: filter },
+    { $group: { _id: { $ifNull: ['$market', UNKNOWN_MARKET] }, n: { $sum: 1 } } },
+  ]);
+  return Object.fromEntries(rows.map((row) => [row._id, row.n]));
+}
+
+/** Gives each person on the list the rate of their market (null when there is none). */
+async function setRecipientRates(filter, rates) {
+  for (const { market, inr } of rates)
+    await WhatsAppCampaignRecipient.updateMany({ ...filter, market }, { $set: { rate: inr } });
+}
+
+/** "3 recipients (Other)": who has no known rate. */
+const unpricedText = (costs) => {
+  const where = costs.rates.filter((row) => row.inr === null).map((row) => row.market ?? 'country not known');
+  return `${costs.unpriced} recipient${costs.unpriced === 1 ? '' : 's'} (${where.join(', ')})`;
+};
 
 /** Fills assertComplete's "column" check: the columns of the imports chosen now. */
 async function columnsOf(actor, campaign) {
@@ -834,7 +1000,14 @@ export async function submitForApproval(actor, id, requestInfo) {
         })),
       });
     }
-    const rate = rateFor(settings, campaign.template.category);
+    const costs = estimateAudience(
+      {
+        counts: await recipientMarkets({ campaign: campaign._id }),
+        category: campaign.template.category,
+        at: plannedAt(campaign.schedule),
+      },
+      settings,
+    );
     // Only if nobody edited it while the list was built.
     const saved = await WhatsAppCampaign.updateOne(
       { _id: campaign._id, status: S.DRAFT, version: campaign.version },
@@ -848,7 +1021,8 @@ export async function submitForApproval(actor, id, requestInfo) {
           'audience.frozenVersion': campaign.version,
           'audience.recipients': count,
           'audience.freezingAt': null,
-          'cost.estimate': costOf(count, rate),
+          'cost.estimate': costs.estimate,
+          'cost.unpriced': costs.unpriced,
           approval: {
             status: APPROVAL_STATUSES.PENDING,
             version: campaign.version,
@@ -1052,6 +1226,14 @@ export async function sendGate(campaign, { launching = false } = {}) {
       final: true,
     };
   }
+  // The price and the budget were set for the category it had: Meta charges by the one it has now.
+  if (rateCategory(template.category) !== rateCategory(campaign.template.category)) {
+    return {
+      reason: 'template_changed',
+      message: `WhatsApp now treats this template as ${String(template.category ?? 'another category').toLowerCase()}, which costs differently from what was approved here. Duplicate the campaign to use it.`,
+      final: true,
+    };
+  }
   return null;
 }
 
@@ -1084,22 +1266,7 @@ export async function launchCampaign(actor, id, body, requestInfo) {
   const campaign = await loadCampaign(actor, id);
   await assertLaunchable(actor, campaign, body);
   const settings = await loadSettings({ fresh: true });
-  const rate = rateFor(settings, campaign.template.category);
   const budgetCap = body.budgetCap !== undefined ? body.budgetCap : (campaign.cost?.budgetCap ?? null);
-  if (!rate && budgetCap !== null) {
-    throw ApiError.badRequest(
-      `There is no rate for ${campaign.template.category.toLowerCase()} messages, so a budget can't be enforced. Set the rate in Campaign settings first.`,
-      { code: 'CAMPAIGN_COST_UNKNOWN' },
-    );
-  }
-  if (!rate && body.acknowledgeUnknownCost !== true) {
-    throw ApiError.badRequest(
-      'The cost can’t be estimated (no rate set). Confirm you want to send without an estimate.',
-      {
-        code: 'CAMPAIGN_COST_UNKNOWN',
-      },
-    );
-  }
   const later = body.schedule?.mode === 'later';
   let at = null;
   if (later) {
@@ -1113,8 +1280,29 @@ export async function launchCampaign(actor, id, body, requestInfo) {
       });
     }
   }
-  const { profile } = campaignProfile(campaign.brand);
   const now = new Date();
+  // The rates of the day it goes out, for the people actually on the list.
+  const { category } = campaign.template;
+  const recipients = { campaign: campaign._id };
+  const costs = estimateAudience(
+    { counts: await recipientMarkets(recipients), category, at: at ?? now },
+    settings,
+  );
+  if (costs.unpriced && budgetCap !== null) {
+    throw ApiError.badRequest(
+      `There is no ${category.toLowerCase()} rate for ${unpricedText(costs)}, so a budget can't be kept. Set the rate in Rates and limits first, or leave them out.`,
+      { code: 'CAMPAIGN_COST_UNKNOWN' },
+    );
+  }
+  if (costs.unpriced && body.acknowledgeUnknownCost !== true) {
+    throw ApiError.badRequest(
+      `The cost can’t be estimated: no rate is known for ${unpricedText(costs)}. Confirm you want to send without an estimate.`,
+      { code: 'CAMPAIGN_COST_UNKNOWN' },
+    );
+  }
+  const rate = rateAt({ category, market: HOME_MARKET, at: at ?? now }, settings);
+  await setRecipientRates(recipients, costs.rates);
+  const { profile } = campaignProfile(campaign.brand);
   const updated = await WhatsAppCampaign.findOneAndUpdate(
     { _id: campaign._id, status: S.DRAFT, version: campaign.version },
     {
@@ -1130,12 +1318,16 @@ export async function launchCampaign(actor, id, body, requestInfo) {
         },
         dryRun: config.whatsapp.campaigns.mode === 'dry_run',
         'cost.rate': rate?.inr ?? null,
+        'cost.rateSource': rate?.source ?? null,
         'cost.rateNote': rate?.note ?? null,
         'cost.rateUpdatedAt': rate?.updatedAt ?? null,
-        'cost.estimate': costOf(campaign.audience.recipients, rate),
+        'cost.rates': costs.rates,
+        'cost.estimate': costs.estimate,
+        'cost.unpriced': costs.unpriced,
         'cost.budgetCap': budgetCap,
-        'cost.acknowledgedUnknown': !rate,
+        'cost.acknowledgedUnknown': costs.unpriced > 0,
         'cost.reserved': 0,
+        'cost.reservedInr': 0,
         launched: { by: actor.id, at: now },
         ...(!later && { startedAt: now }),
         failureStreak: 0,
@@ -1213,15 +1405,31 @@ export async function resumeCampaign(actor, id, { budgetCap } = {}, requestInfo)
     );
   }
   const cap = budgetCap !== undefined ? budgetCap : campaign.cost?.budgetCap;
-  if (cap !== null && cap !== undefined && Number.isFinite(campaign.cost?.rate)) {
+  // Those still waiting go at the rates of now (a new rate card may have started while it was paused).
+  const waiting = { campaign: campaign._id, status: R.PENDING };
+  const costs = estimateAudience(
+    { counts: await recipientMarkets(waiting), category: campaign.template.category },
+    await loadSettings({ fresh: true }),
+  );
+  if (cap !== null && cap !== undefined) {
     const stats = (await statsFor([campaign._id])).get(String(campaign._id));
+    if (costs.unpriced || stats.spentUnknown) {
+      throw ApiError.badRequest(
+        costs.unpriced
+          ? `There is no ${campaign.template.category.toLowerCase()} rate for ${unpricedText(costs)}, so the budget can't be kept. Set the rate in Rates and limits, or resume without a budget.`
+          : 'Some messages went out without a known rate, so the budget can’t be kept. Resume without a budget.',
+        { code: 'CAMPAIGN_COST_UNKNOWN' },
+      );
+    }
     // As the engine counts it: sent, no answer (may have been charged), and one more.
-    if ((stats.sent + stats.unknown + stats.sending + 1) * campaign.cost.rate > cap + 1e-9) {
+    const next = Math.min(...costs.rates.map((row) => row.inr));
+    if (costs.rates.length && stats.spentInr + next > cap + 1e-6) {
       throw ApiError.conflict('The budget is used up. Raise the budget to resume.', {
         code: 'CAMPAIGN_BUDGET',
       });
     }
   }
+  await setRecipientRates(waiting, costs.rates);
   const { profile } = campaignProfile(campaign.brand);
   await control(
     actor,
@@ -1399,17 +1607,17 @@ export async function listCampaigns(actor, query) {
     if (cost.estimate === null) estimateMissing += 1;
     else estimate += cost.estimate;
     if (campaign.launched?.at && !campaign.dryRun) {
-      if (cost.recorded === null) recordedMissing += 1;
-      else recorded += cost.recorded;
+      recorded += cost.recorded;
+      if (cost.recordedUnknown) recordedMissing += 1;
     }
   }
   totals.deliveryRate = percent(totals.delivered, totals.sent);
   totals.readRate = percent(totals.read, totals.sent);
   totals.cost = {
-    currency: 'INR',
-    estimate: Math.round(estimate * 100) / 100,
+    currency: CURRENCY,
+    estimate: roundInr(estimate),
     estimateMissing,
-    recorded: Math.round(recorded * 100) / 100,
+    recorded: roundInr(recorded),
     recordedMissing,
   };
   return {
@@ -1510,6 +1718,8 @@ export async function exportRecipients(actor, id, requestInfo) {
     'Not sent because',
     'Billable (reported by Meta)',
     'Category (reported by Meta)',
+    'Pricing type (reported by Meta)',
+    'Rate at sending (INR)',
   ];
   const lines = [header.map(csvCell).join(',')];
   const cursor = WhatsAppCampaignRecipient.find({ campaign: campaign._id })
@@ -1546,6 +1756,8 @@ export async function exportRecipients(actor, id, requestInfo) {
           row.skipReason ? (EXCLUSION_REASONS[row.skipReason] ?? row.skipReason) : '',
           row.billable === null || row.billable === undefined ? '' : row.billable ? 'yes' : 'no',
           row.pricingCategory ?? '',
+          row.pricingType ?? '',
+          row.rate ?? '',
         ]
           .map(csvCell)
           .join(','),

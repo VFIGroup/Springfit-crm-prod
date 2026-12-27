@@ -106,18 +106,20 @@ budget, which are confirmed again at launch anyway.
 
 ## Cost
 
-The CRM never assumes Meta's prices.
+Rates, countries and the kinds of amount: [whatsapp-pricing.md](whatsapp-pricing.md).
 
-- An admin enters the rate per message for each category (₹, before GST) in **Rates and limits**,
-  with a note saying where it came from.
-- Without a rate, estimates show as **unavailable**. A budget can't be set, and launching asks for an
-  explicit "send without an estimate".
-- **Estimated** = recipients × rate (the rate is frozen at launch).
-- **Spent** = messages Meta accepted × rate; the budget cap counts this, with Unconfirmed counted as
-  spent.
-- **Calculated from delivery reports** (`recorded` in the API) = messages Meta's delivery webhooks
-  marked `billable` × the frozen rate. Meta reports no amounts, so this is our sum, never its bill.
-  Messages charged as another category than the template's are counted and shown.
+- Rates come from **Rates and limits** if an admin set one (India), else from Meta's rate card. Each
+  person is priced by the country of their number.
+- With anyone whose rate isn't known, the estimate is **unknown**. A budget can't be set, and launching
+  asks for an explicit "send without an estimate".
+- **Estimated** = each country's recipients × its rate (the rates are frozen at launch).
+- **Spent** = the frozen rates of messages Meta accepted, with Unconfirmed counted as spent. The budget
+  cap counts this, in rupees.
+- **Calculated from delivery reports** (`recorded` in the API) = delivered messages Meta calls
+  chargeable × the rate they were sent at. Messages charged as another category than the template's are
+  counted at that category's rate and shown.
+- A budget pauses the campaign when it's used up, or when the next person's rate isn't known
+  (`cost_unknown`).
 - Meta's invoice is the final word: the screens say so.
 
 ## Results
@@ -267,6 +269,9 @@ network; `whatsapp-marketing.test.js` covers the modules together). They cover:
 
 ## Changes
 
+- **2026-12-27**: costs from the shared pricing service: rates per country, Meta's rate card when none is
+  set, budgets reserved in rupees, no budget with an unknown rate, `cost_unknown` pause
+  (`fix/whatsapp-pricing`, not deployed).
 - **2026-12-26**: Joined with the real Templates and Audience modules (branch
   `feature/whatsapp-marketing-integration`).
   - Stand-ins, their setting and the campaign's own CSV upload are gone; header files replace links.

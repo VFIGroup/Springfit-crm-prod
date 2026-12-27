@@ -9,6 +9,7 @@
  */
 import { handleMarketingRefusal } from '#modules/audience/marketing-consent.js';
 import { logger } from '#config/logger.js';
+import { chargeOf } from '../pricing/pricing.service.js';
 import { SEND_STATUSES, WhatsAppAutomationSend } from './automation.model.js';
 import { parseCallback } from './automation.sender.js';
 
@@ -34,9 +35,10 @@ export async function applyAutomationStatuses(groups) {
       const set = { [TIME_FIELD[next]]: at };
       if (!send.waMessageId && waMessageId) set.waMessageId = waMessageId;
       if (!send.phoneNumberId) set.phoneNumberId = String(phoneNumberId);
-      if (status.pricing && typeof status.pricing.billable === 'boolean') {
-        set.billable = status.pricing.billable;
+      if (chargeOf(status.pricing) !== null) {
+        if (typeof status.pricing.billable === 'boolean') set.billable = status.pricing.billable;
         set.pricingCategory = String(status.pricing.category ?? '').slice(0, 40) || null;
+        set.pricingType = String(status.pricing.type ?? '').slice(0, 40) || null;
       }
       const forward =
         next === 'failed' ? send.status !== SEND_STATUSES.READ : (RANK[next] ?? 0) > (RANK[send.status] ?? 0);

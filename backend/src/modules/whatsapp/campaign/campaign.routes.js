@@ -17,7 +17,7 @@ import { idParams, objectId, paginationQuery } from '#utils/validation.js';
 import { CAMPAIGN_PURPOSE_KEYS, CAMPAIGN_STATUS_KEYS, VARIABLE_SOURCES } from './campaign.model.js';
 import { MAX_MEDIA_BYTES, MEDIA_TYPES } from '../template-media.js';
 import * as service from './campaign.service.js';
-import { loadSettings, settingsDTO, updateSettings } from './campaign.settings.js';
+import { loadSettings } from './campaign.settings.js';
 
 const router = Router();
 router.use(authenticate, (_req, res, next) => {
@@ -31,6 +31,8 @@ const date = z
   .string()
   .datetime({ offset: true })
   .or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/));
+// 0 would make every message look free and a budget endless: leave it empty instead.
+const rateInr = z.number().positive('Enter a rate above 0, or leave it empty').max(100).nullable();
 const money = z.number().min(0).max(10_000_000).nullable();
 
 // The same choices as the Audience module's own campaign endpoints.
@@ -149,15 +151,15 @@ const schemas = {
         rates: z
           .object({
             MARKETING: z
-              .object({ inr: z.number().min(0).max(100).nullable(), note: text(200).nullable().optional() })
+              .object({ inr: rateInr, note: text(200).nullable().optional() })
               .strict()
               .optional(),
             UTILITY: z
-              .object({ inr: z.number().min(0).max(100).nullable(), note: text(200).nullable().optional() })
+              .object({ inr: rateInr, note: text(200).nullable().optional() })
               .strict()
               .optional(),
             AUTHENTICATION: z
-              .object({ inr: z.number().min(0).max(100).nullable(), note: text(200).nullable().optional() })
+              .object({ inr: rateInr, note: text(200).nullable().optional() })
               .strict()
               .optional(),
           })
@@ -182,7 +184,7 @@ router.get('/meta', requireAnyPermission(P.CAMPAIGN_VIEW, P.CAMPAIGN_CREATE), as
   sendSuccess(res, { data: await service.campaignMeta(req.user) });
 });
 router.get('/settings', requireAnyPermission(P.CAMPAIGN_VIEW, P.WHATSAPP_MANAGE), async (_req, res) => {
-  sendSuccess(res, { data: { settings: settingsDTO(await loadSettings({ fresh: true })) } });
+  sendSuccess(res, { data: { settings: service.settingsView(await loadSettings({ fresh: true })) } });
 });
 router.patch(
   '/settings',
@@ -191,7 +193,7 @@ router.patch(
   async (req, res) => {
     sendSuccess(res, {
       message: 'Campaign settings saved',
-      data: { settings: await updateSettings(req.user, req.body, requestInfo(req)) },
+      data: { settings: await service.changeSettings(req.user, req.body, requestInfo(req)) },
     });
   },
 );

@@ -1,5 +1,5 @@
 /** Labels, tones and helpers for WhatsApp → Automations. Number and date formats come from Campaigns. */
-export { formatCount, formatDateTime, formatInr, formatShortDate } from '../campaigns/campaignFormat'
+export { formatCount, formatDateTime, formatInr, formatShortDate, knownSum } from '../campaigns/campaignFormat'
 
 export const STATUS_INFO = {
   draft: { label: 'Draft', tone: 'neutral' },

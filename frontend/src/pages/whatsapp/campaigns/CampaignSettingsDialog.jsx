@@ -8,7 +8,7 @@ import { FormField } from '../../../components/ui/FormField'
 import { Input } from '../../../components/ui/Input'
 import { Skeleton } from '../../../components/ui/Skeleton'
 import { Switch } from '../../../components/ui/Switch'
-import { formatDateTime } from './campaignFormat'
+import { formatDateTime, formatRate, RATE_SOURCE_LABELS } from './campaignFormat'
 
 const CATEGORIES = [
   { key: 'MARKETING', label: 'Marketing' },
@@ -22,6 +22,15 @@ const LIMITS = [
   { key: 'failureStreakLimit', label: 'Failures in a row that pause a campaign', min: 5, max: 10000, step: 1 },
   { key: 'maxRecipients', label: 'Largest campaign (recipients)', min: 1, max: 200000, step: 1 },
 ]
+
+/** Which rate counts now, and that it isn't Meta's when it isn't. */
+function rateHint(settings, key) {
+  const { source, card, differs } = settings.pricing.rates[key]
+  if (source === null) return 'No rate: costs show as unknown'
+  if (source === 'meta_rate_card') return `${RATE_SOURCE_LABELS[source]} from ${settings.pricing.cardFrom}`
+  const set = source === 'manual' && settings.rates[key].updatedAt ? `Set ${formatDateTime(settings.rates[key].updatedAt)}` : RATE_SOURCE_LABELS[source]
+  return differs ? `${set}. Meta’s card says ${formatRate(card)}` : set
+}
 
 function SettingsForm({ settings, update, onClose }) {
   const toast = useToast()
@@ -54,14 +63,17 @@ function SettingsForm({ settings, update, onClose }) {
         <div>
           <h3 className="text-[0.9375rem] font-bold">Rates per message (₹, before GST)</h3>
           <p className="text-[0.8125rem] text-muted">
-            Enter what you have checked on Meta’s current rate card for India. The CRM never assumes a price: without
-            a rate, estimates show as unavailable and a budget can’t be enforced.
+            Leave empty to use Meta’s published rate card. Enter a rate only if yours is different: it is used for
+            Indian numbers, from now on. Numbers in other countries always use Meta’s card.
           </p>
         </div>
+        {settings.pricing.needsCheck && (
+          <Alert tone="warning">Meta may have changed its rates since {settings.pricing.checkedUntil}. Compare them with Meta’s rate card.</Alert>
+        )}
         {CATEGORIES.map(({ key, label }) => (
           <div key={key} className="grid gap-3 sm:grid-cols-[10rem_1fr]">
-            <FormField id={`rate-${key}`} label={label} hint={settings.rates[key].updatedAt ? `Set ${formatDateTime(settings.rates[key].updatedAt)}` : 'Not set'}>
-              <Input id={`rate-${key}`} type="number" inputMode="decimal" min={0} max={100} step="0.0001" placeholder="Not set" value={rates[key].inr} onChange={(e) => setRates((r) => ({ ...r, [key]: { ...r[key], inr: e.target.value } }))} />
+            <FormField id={`rate-${key}`} label={label} hint={rateHint(settings, key)}>
+              <Input id={`rate-${key}`} type="number" inputMode="decimal" min={0.0001} max={100} step="0.0001" placeholder={settings.pricing.rates[key].card === null ? 'Not set' : String(settings.pricing.rates[key].card)} value={rates[key].inr} onChange={(e) => setRates((r) => ({ ...r, [key]: { ...r[key], inr: e.target.value } }))} />
             </FormField>
             <FormField id={`rate-note-${key}`} label="Source or note">
               <Input id={`rate-note-${key}`} maxLength={200} placeholder="e.g. Meta rate card, checked 26 Dec" value={rates[key].note} onChange={(e) => setRates((r) => ({ ...r, [key]: { ...r[key], note: e.target.value } }))} />

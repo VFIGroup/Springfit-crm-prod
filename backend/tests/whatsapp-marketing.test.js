@@ -132,9 +132,9 @@ const nextPhone = () => `+9197${String(10_000_000 + ++phones)}`;
 const OPTED_IN = { status: 'opted_in', source: 'website_form', at: new Date(), evidence: 'Test form' };
 
 /** `n` people of a brand, each with a lead; opted in unless `optIn` is false. */
-async function people(brand, n, { optIn = true, city = 'Pune' } = {}) {
+async function people(brand, n, { optIn = true, city = 'Pune', phones: given = [] } = {}) {
   const list = Array.from({ length: n }, (_, i) => {
-    const phone = nextPhone();
+    const phone = given[i] ?? nextPhone();
     return { phone, name: `Person ${i} Test`, phoneHash: phoneFields(phone).phoneHash };
   });
   await m.Lead.insertMany(
@@ -783,7 +783,13 @@ describe('WhatsApp marketing: several workers, crashes and money', () => {
     // As if this worker died: its lease ran out and its count of the money is wrong.
     await m.WhatsAppCampaign.updateOne(
       { _id: campaign.id },
-      { $set: { lock: { owner: 'dead', until: new Date(Date.now() - 1) }, 'cost.reserved': 0 } },
+      {
+        $set: {
+          lock: { owner: 'dead', until: new Date(Date.now() - 1) },
+          'cost.reserved': 0,
+          'cost.reservedInr': 0,
+        },
+      },
     );
     await Promise.all([run(), run(), run(), run()]);
     await run();
@@ -815,6 +821,7 @@ describe('WhatsApp marketing: several workers, crashes and money', () => {
     const doc = await campaignDoc(campaign);
     assert.equal(doc.paused.reason, 'budget_reached');
     assert.equal(doc.cost.reserved, 3);
+    assert.equal(doc.cost.reservedInr, 3);
   });
 
   it('a worker that lost its lease stops before the next message; nobody gets it twice', async () => {
@@ -911,7 +918,141 @@ describe('WhatsApp marketing: several workers, crashes and money', () => {
     ]);
     const { cost, stats } = await view();
     assert.equal(stats.delivered, 4);
-    assert.deepEqual([cost.billable, cost.billableOther, cost.priced, cost.recorded], [1, 1, 3, 1]);
+    // The one charged as utility counts at the utility rate.
+    assert.deepEqual([cost.billable, cost.billableOther, cost.priced, cost.recorded], [1, 1, 3, 1.1]);
+    assert.equal(cost.recordedUnknown, 0);
+  });
+
+  it('counts the budget at each country’s own rate, not India’s for everyone', async () => {
+    await setRates({ MARKETING: { inr: null }, UTILITY: { inr: null } });
+    const india = await people('durfi', 2);
+    const uae = await people('durfi', 1, { phones: ['+971501234567'] });
+    const { rateAt } = await import('#modules/whatsapp/pricing/pricing.service.js');
+    const rate = (market) => rateAt({ category: 'marketing', market }).inr;
+    const total = 2 * rate('India') + rate('United Arab Emirates');
+    const campaign = await approvedCampaign('durfi', [...india, ...uae]);
+    assert.equal(campaign.cost.estimate, Math.round(total * 100) / 100);
+    assert.equal(campaign.cost.available, true);
+    assert.deepEqual(
+      campaign.cost.rates.map((row) => [row.market, row.count, row.source]),
+      [
+        ['India', 2, 'meta_rate_card'],
+        ['United Arab Emirates', 1, 'meta_rate_card'],
+      ],
+    );
+    // Enough for both Indian numbers, or for three at India's rate; not for the one in the UAE.
+    ok(await launch(campaign, { budgetCap: 3 }));
+    await run();
+    assert.equal(sends().length, 2);
+    const doc = await campaignDoc(campaign);
+    assert.equal(doc.paused.reason, 'budget_reached');
+    ok(await launcher.api.post(`/whatsapp/campaigns/${campaign.id}/resume`, { budgetCap: 10 }));
+    await run();
+    assert.equal(sends().length, 3);
+    const { cost } = ok(await builder.api.get(`/whatsapp/campaigns/${campaign.id}`)).campaign;
+    assert.equal(cost.spent, Math.round(total * 100) / 100);
+    const messages = await m.WhatsAppMessage.find({ campaign: campaign.id }).sort({ _id: 1 }).lean();
+    assert.deepEqual(
+      messages.map((message) => [message.template.market, message.template.rate]),
+      [
+        ['India', rate('India')],
+        ['India', rate('India')],
+        ['United Arab Emirates', rate('United Arab Emirates')],
+      ],
+    );
+  });
+
+  it('a message without a known rate never gets past a budget', async () => {
+    const { resetPricing } = await import('#modules/whatsapp/pricing/pricing.service.js');
+    await setRates({ MARKETING: { inr: 1 } });
+    const list = await people('durfi', 3);
+    const uae = await people('durfi', 1, { phones: ['+971501234568'] });
+    try {
+      resetPricing({ rateCards: [] }); // only India has a rate: the business's own
+      const campaign = await approvedCampaign('durfi', [...list, ...uae]);
+      assert.equal(campaign.cost.estimate, null, 'no sum that leaves someone out');
+      assert.equal(campaign.cost.unpriced, 1);
+      const refused = await launch(campaign, { budgetCap: 100, acknowledgeUnknownCost: true });
+      assert.equal(refused.body.code, 'CAMPAIGN_COST_UNKNOWN');
+      assert.match(refused.body.message, /1 recipient \(United Arab Emirates\)/);
+      assert.equal((await launch(campaign)).body.code, 'CAMPAIGN_COST_UNKNOWN');
+      ok(await launch(campaign, { acknowledgeUnknownCost: true }));
+      // Even if a cap gets there another way, the engine stops at the message without a rate.
+      await m.WhatsAppCampaign.updateOne({ _id: campaign.id }, { $set: { 'cost.budgetCap': 100 } });
+      await run();
+      assert.equal(sends().length, 3);
+      const doc = await campaignDoc(campaign);
+      assert.equal(doc.status, 'paused');
+      assert.equal(doc.paused.reason, 'cost_unknown');
+      const resumed = await launcher.api.post(`/whatsapp/campaigns/${campaign.id}/resume`, {});
+      assert.equal(resumed.body.code, 'CAMPAIGN_COST_UNKNOWN');
+      ok(await launcher.api.post(`/whatsapp/campaigns/${campaign.id}/resume`, { budgetCap: null }));
+      await run();
+      assert.equal(sends().length, 4);
+      const { cost } = ok(await builder.api.get(`/whatsapp/campaigns/${campaign.id}`)).campaign;
+      assert.equal(cost.spent, null, 'not known, and not ₹3');
+    } finally {
+      resetPricing();
+    }
+  });
+
+  it('keeps what was spent when rates change, and sends the rest at the new rate', async () => {
+    await setRates({ MARKETING: { inr: 1 } });
+    const campaign = await running('durfi', await people('durfi', 4), { budgetCap: 2 });
+    await run();
+    assert.equal(sends().length, 2);
+    await setRates({ MARKETING: { inr: 3 } });
+    const view = async () => ok(await builder.api.get(`/whatsapp/campaigns/${campaign.id}`)).campaign.cost;
+    assert.equal((await view()).spent, 2, 'the past keeps its rate');
+    const resume = (budgetCap) =>
+      launcher.api.post(`/whatsapp/campaigns/${campaign.id}/resume`, { budgetCap });
+    assert.equal((await resume(4)).body.code, 'CAMPAIGN_BUDGET', '2 spent + 3 for the next is over 4');
+    ok(await resume(5));
+    await run();
+    assert.equal(sends().length, 3);
+    assert.equal((await view()).spent, 5);
+    assert.deepEqual(
+      (await recipientsOf(campaign)).map((item) => item.rate),
+      [1, 1, 3, 3],
+    );
+  });
+
+  it('a campaign launched before rates were kept per person still holds its budget', async () => {
+    await setRates({ MARKETING: { inr: 1 } });
+    const campaign = await running('durfi', await people('durfi', 4), { budgetCap: 2 });
+    await m.WhatsAppCampaign.updateOne(
+      { _id: campaign.id },
+      { $unset: { 'cost.rates': 1, 'cost.reservedInr': 1 } },
+    );
+    await m.WhatsAppCampaignRecipient.updateMany(
+      { campaign: campaign.id },
+      { $unset: { rate: 1, market: 1 } },
+    );
+    await run();
+    assert.equal(sends().length, 2);
+    assert.equal((await campaignDoc(campaign)).paused.reason, 'budget_reached');
+    assert.equal(ok(await builder.api.get(`/whatsapp/campaigns/${campaign.id}`)).campaign.cost.spent, 2);
+  });
+
+  it('stops when WhatsApp moved the template to another category: its price is not the approved one', async () => {
+    const campaign = await running('durfi', await people('durfi', 2), { budgetCap: 10 });
+    metaTemplates[ACCOUNT.durfi][0].category = 'UTILITY';
+    await library.syncBrandTemplates('durfi');
+    await run();
+    const doc = await campaignDoc(campaign);
+    assert.equal(doc.status, 'failed');
+    assert.equal(doc.failure.reason, 'template_changed');
+    assert.equal(sends().length, 0);
+  });
+
+  it('refuses a rate of 0: messages would look free and a budget endless', async () => {
+    const res = await dev.api.patch('/whatsapp/campaigns/settings', { rates: { MARKETING: { inr: 0 } } });
+    assert.equal(res.status, 400);
+    // One saved by an older version counts as not set.
+    await engineSettings({ 'rates.MARKETING': { inr: 0 } });
+    const { settings } = ok(await dev.api.get('/whatsapp/campaigns/settings'));
+    assert.equal(settings.pricing.rates.MARKETING.source, 'meta_rate_card');
+    assert.ok(settings.pricing.rates.MARKETING.inr > 0);
   });
 
   it('switched off: campaigns stop, customer service goes on', async () => {

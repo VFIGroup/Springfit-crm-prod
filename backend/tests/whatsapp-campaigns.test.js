@@ -573,7 +573,8 @@ describe('WhatsApp campaigns: building, approval and launch', () => {
     assert.equal(summary.excluded.opted_out, 1);
     assert.equal(summary.excluded.duplicate, 1);
     assert.ok(samples[0].text.startsWith('Hi Asha Verma, our festive sale is on!'));
-    assert.equal(cost.available, false); // no rate configured yet: said honestly
+    assert.equal(cost.available, true); // nothing set by hand: Meta's rate card
+    assert.equal(cost.rates[0].source, 'meta_rate_card');
     assert.equal(noConsent.lead.brand, 'durfi');
 
     // Submit freezes the send list; the builder can't approve (no permission) and the
@@ -613,11 +614,15 @@ describe('WhatsApp campaigns: building, approval and launch', () => {
     const campaign = approved.body.data.campaign;
     assert.equal((await launch(campaign, { confirm: false })).body.code, 'CAMPAIGN_CONFIRM');
     assert.equal((await launch(campaign, { expectedRecipients: 3 })).body.code, 'CAMPAIGN_CONFIRM');
+    // Without any rate (not the business's, not a rate card's) nothing passes for free.
+    const { resetPricing } = await import('#modules/whatsapp/pricing/pricing.service.js');
+    resetPricing({ rateCards: [] });
     assert.equal((await launch(campaign)).body.code, 'CAMPAIGN_COST_UNKNOWN');
     assert.equal(
       (await launch(campaign, { budgetCap: 10, acknowledgeUnknownCost: true })).body.code,
       'CAMPAIGN_COST_UNKNOWN',
     );
+    resetPricing();
     await setRates({ MARKETING: { inr: 0.9, note: 'Checked on Meta rate card (test)' } });
     const launched = await launch(campaign, { budgetCap: 100 });
     assert.equal(launched.status, 200, JSON.stringify(launched.body));

@@ -36,6 +36,7 @@ import {
 } from './campaign.model.js';
 import { headerMediaFor, sendToRecipient } from './campaign.sender.js';
 import { onCampaignLaunched, sendGate } from './campaign.service.js';
+import { isRate } from '../pricing/pricing.service.js';
 import { loadSettings } from './campaign.settings.js';
 import { audienceProvider } from './providers/audience.js';
 
@@ -229,22 +230,35 @@ async function sweepInterrupted() {
  * charged) and being sent. Set by the lease holder at the start of its turn, which also gives back
  * what a dead worker had reserved and what WhatsApp later reported as not delivered.
  */
-async function recountReserved(campaignId, owner) {
-  const reserved = await WhatsAppCampaignRecipient.countDocuments({
-    campaign: campaignId,
-    status: { $in: [R.SENT, R.DELIVERED, R.READ, R.UNKNOWN, R.SENDING] },
-  });
+async function recountReserved(campaign, owner) {
+  const [sum] = await WhatsAppCampaignRecipient.aggregate([
+    {
+      $match: {
+        campaign: campaign._id,
+        status: { $in: [R.SENT, R.DELIVERED, R.READ, R.UNKNOWN, R.SENDING] },
+      },
+    },
+    { $group: { _id: null, n: { $sum: 1 }, inr: { $sum: { $ifNull: ['$rate', oneRate(campaign) ?? 0] } } } },
+  ]);
   await WhatsAppCampaign.updateOne(
-    { _id: campaignId, 'lock.owner': owner },
-    { $set: { 'cost.reserved': reserved } },
+    { _id: campaign._id, 'lock.owner': owner },
+    { $set: { 'cost.reserved': sum?.n ?? 0, 'cost.reservedInr': sum?.inr ?? 0 } },
   );
 }
 
+/** A campaign launched before each recipient had their own rate: its one rate, else null. */
+const oneRate = (campaign) =>
+  !campaign.cost?.rates && isRate(campaign.cost?.rate) ? campaign.cost.rate : null;
+
+/** What this message costs at its rate, or null when no rate is known. */
+const rateOf = (campaign, recipient) => (isRate(recipient.rate) ? recipient.rate : oneRate(campaign));
+
 /**
  * Permission for one message, in one atomic step: the campaign is running, the lease is ours, and
- * one more message fits the budget (when there is one). Also renews the lease.
+ * this message, at its own rate, fits the budget (when there is one). A message without a known rate
+ * never fits a budget. Also renews the lease.
  */
-async function reserveMessage(campaignId, owner) {
+async function reserveMessage(campaignId, owner, rate) {
   const now = new Date();
   const campaign = await WhatsAppCampaign.findOneAndUpdate(
     {
@@ -254,24 +268,31 @@ async function reserveMessage(campaignId, owner) {
       'lock.until': { $gt: now },
       $or: [
         { 'cost.budgetCap': null },
-        { 'cost.rate': null },
-        {
-          $expr: {
-            $lte: [
-              { $multiply: [{ $add: [{ $ifNull: ['$cost.reserved', 0] }, 1] }, '$cost.rate'] },
-              { $add: ['$cost.budgetCap', 1e-9] },
-            ],
-          },
-        },
+        ...(rate === null
+          ? []
+          : [
+              {
+                $expr: {
+                  $lte: [
+                    { $add: [{ $ifNull: ['$cost.reservedInr', 0] }, rate] },
+                    { $add: ['$cost.budgetCap', 1e-6] },
+                  ],
+                },
+              },
+            ]),
       ],
     },
-    { $inc: { 'cost.reserved': 1 }, $set: { 'lock.until': new Date(now.getTime() + LEASE_MS) } },
+    {
+      $inc: { 'cost.reserved': 1, 'cost.reservedInr': rate ?? 0 },
+      $set: { 'lock.until': new Date(now.getTime() + LEASE_MS) },
+    },
     { returnDocument: 'after', projection: { _id: 1 } },
   );
   if (campaign) return null;
   const current = await WhatsAppCampaign.findById(campaignId).select('status lock cost').lean();
   if (!current || current.lock?.owner !== owner || current.lock.until <= now) return { stop: 'lease' };
-  return { stop: current.status === S.RUNNING ? 'budget' : 'status', status: current.status };
+  if (current.status !== S.RUNNING) return { stop: 'status', status: current.status };
+  return { stop: rate === null ? 'no_rate' : 'budget', status: current.status };
 }
 
 /** Keeps the lease through recipients that aren't sent to. False: it isn't ours any more. */
@@ -284,10 +305,10 @@ async function renewLease(campaignId, owner) {
 }
 
 /** The message definitely didn't go: its cost is free again (only while the lease is ours). */
-async function unreserve(campaignId, owner) {
+async function unreserve(campaignId, owner, rate) {
   await WhatsAppCampaign.updateOne(
     { _id: campaignId, 'lock.owner': owner, 'cost.reserved': { $gt: 0 } },
-    { $inc: { 'cost.reserved': -1 } },
+    { $inc: { 'cost.reserved': -1, 'cost.reservedInr': -(rate ?? 0) } },
   );
 }
 
@@ -418,6 +439,13 @@ const pauseForBudget = (campaign) =>
     message: `The budget of ₹${campaign.cost?.budgetCap} is used up. Raise it to send to the rest.`,
   });
 
+const pauseForRate = (campaign) =>
+  pauseBy(campaign._id, {
+    reason: 'cost_unknown',
+    message:
+      'No rate is known for the next message, so the budget can’t be kept. Set the rate in Rates and limits, or resume without a budget.',
+  });
+
 /**
  * Sends for one campaign until its slice is used up, it has nothing to send right now, or it
  * stops.
@@ -425,7 +453,7 @@ const pauseForBudget = (campaign) =>
 async function work(claimed, deadline) {
   const owner = claimed.lock.owner;
   await recoverInterrupted(claimed._id);
-  await recountReserved(claimed._id, owner);
+  await recountReserved(claimed, owner);
   const settings = await loadSettings();
   let header = null;
   // At least one batch per turn, however short the slice.
@@ -489,14 +517,16 @@ async function sendBatch({ campaign, owner, attemptId, recipients, settings, med
       return false;
     }
 
-    const refused = await reserveMessage(campaign._id, owner);
+    const rate = rateOf(campaign, recipient);
+    const refused = await reserveMessage(campaign._id, owner, rate);
     if (refused) {
       await giveBack();
       if (refused.stop === 'budget') await pauseForBudget(campaign);
+      if (refused.stop === 'no_rate') await pauseForRate(campaign);
       return false;
     }
     if (!(await markSending(recipient, attemptId))) {
-      await unreserve(campaign._id, owner);
+      await unreserve(campaign._id, owner, rate);
       await giveBack();
       return false;
     }
@@ -517,13 +547,13 @@ async function sendBatch({ campaign, owner, attemptId, recipients, settings, med
         { $set: { sendingAt: null } },
       );
       untried.add(id);
-      await unreserve(campaign._id, owner);
+      await unreserve(campaign._id, owner, rate);
       await giveBack();
       await pauseBy(campaign._id, result.stop);
       return false;
     }
     await settle(recipient, attemptId, result, settings);
-    if (result.outcome !== R.SENT && result.outcome !== R.UNKNOWN) await unreserve(campaign._id, owner);
+    if (result.outcome !== R.SENT && result.outcome !== R.UNKNOWN) await unreserve(campaign._id, owner, rate);
     if (result.marketingStopped) {
       await audienceProvider
         .marketingStopped({

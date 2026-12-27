@@ -167,12 +167,12 @@ both INR.
 
 **What Meta charges (India, from 1 Oct 2026, before 18% GST)**
 
-- Marketing: about ₹0.86 a message.
-- Utility and authentication: about ₹0.115 each.
-- Replies within 24 hours of the customer's last message: free up to 1,000 a month per number, then
-  about ₹0.115.
+- Marketing: ₹0.8631 a message.
+- Utility and authentication: ₹0.115 each, also within 24 hours of the customer's last message.
+- Free-form replies within those 24 hours: free up to 1,000 a month per number, then ₹0.115.
 
-Check Meta's rate card before budgeting: these figures come from third-party sources.
+From Meta's own INR rate card (checked 2026-12-27). Details and other countries:
+[whatsapp-pricing.md](whatsapp-pricing.md).
 
 **The plan now (2026-12-23): an independent Messaging account.** Under Meta's new account model a
 number can have more than one Messaging account, each with its own payment method. VFI is setting
@@ -660,7 +660,7 @@ WhatsApp still keeps it (about 30 days).
       token to `WHATSAPP_VERIFY_TOKEN`.
    2. Subscribe to **messages**.
 5. Add a **payment method** to the WhatsApp Business Account. Templates are charged by Meta;
-   replies within 24 hours are free.
+   replies within 24 hours are free up to 1,000 a month per number.
 6. **Test first with Meta's free test number:**
    1. Map its phone number id to a brand.
    2. Message it from a phone and check that a lead appears and is assigned.
@@ -828,6 +828,8 @@ now gap, one read per brand at a time, and the poll order.
 
 ## Changes
 
+- **2026-12-27**: WhatsApp costs have their own service and doc, [whatsapp-pricing.md](whatsapp-pricing.md)
+  (`fix/whatsapp-pricing`, not deployed).
 - **2026-12-27**: **WhatsApp → Automations** (branch `feature/whatsapp-automations`, not merged or
   deployed). See `docs/whatsapp-automations.md`. Here: a message keeps template origin `automation` and
   its automation id, isn't counted as an inbox reply, and the webhook passes delivery receipts to the

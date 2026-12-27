@@ -377,7 +377,7 @@ async function runSend({ automation, run, step, subject, settings, now, dryRun }
             customer: recipient.customerId ?? null,
             order: subject.order?._id ?? null,
             phoneHash: recipient.phoneHash,
-            estimate: prepared.estimate,
+            ...prepared.price,
             dryRun,
             attempts: 1,
             at: now,

@@ -36,6 +36,7 @@ export const RECIPIENT_STATUS_INFO = {
 export const STOP_REASONS = {
   manual: 'Paused by a person',
   budget_reached: 'Budget used up',
+  cost_unknown: 'No rate for the next message',
   sending_blocked: 'WhatsApp won’t send from this number right now',
   sending_off: 'Sending is off on this server',
   profile_changed: 'The brand’s sending settings changed',
@@ -54,7 +55,13 @@ export const HEADER_LABELS = { TEXT: 'Text header', IMAGE: 'Photo', VIDEO: 'Vide
 
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 })
 const count = new Intl.NumberFormat('en-IN')
+// A rate per message has up to four decimals (₹0.115, ₹0.8631): two would hide the real price.
+const rateInr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 4 })
+export const formatRate = (value) => (value === null || value === undefined ? null : rateInr.format(value))
+export const RATE_SOURCE_LABELS = { meta_rate_card: 'Meta’s rate card', manual: 'Your own rate', server: 'Set on the server' }
 export const formatInr = (value) => (value === null || value === undefined ? null : inr.format(value))
+/** A sum in which nothing could be priced is unknown, not ₹0. */
+export const knownSum = (sum, unknown) => (sum === 0 && unknown > 0 ? null : sum)
 export const formatCount = (value) => (value === null || value === undefined ? '–' : count.format(value))
 export const formatPercent = (value) => (value === null || value === undefined ? '–' : `${value}%`)
 

@@ -702,7 +702,16 @@ describe('WhatsApp automations: Shopify orders', () => {
     assert.equal(summary.totals.delivered, 1);
     assert.equal(summary.totals.read, 1);
     assert.equal(summary.byStatus.active, 1);
-    assert.ok(summary.totals.estimatedCost > 0);
+    // The price is kept at sending; the calculated cost comes from Meta's report on a delivered message.
+    assert.equal(record.rate, 0.115);
+    assert.equal(record.market, 'India');
+    assert.equal(message.template.rate, 0.115);
+    assert.equal(summary.totals.estimatedCost, 0.12);
+    assert.equal(summary.totals.recordedCost, 0.12);
+    assert.deepEqual(
+      [summary.totals.costUnknown, summary.totals.recordedUnknown, summary.totals.unreported],
+      [0, 0, 0],
+    );
   });
 
   it('never enrols history: orders from before watching or switching on, or old changes', async () => {

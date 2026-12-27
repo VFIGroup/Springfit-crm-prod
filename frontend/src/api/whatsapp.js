@@ -569,6 +569,15 @@ export function useTemplateAnalytics(filters) {
   })
 }
 
+/** What Meta itself reports as cost for the brand's account in the period (asks Meta; approximate). */
+export function useMetaReportedCosts(filters) {
+  return useQuery({
+    queryKey: ['whatsapp-meta-costs', filters],
+    queryFn: ({ signal }) => api.get('/whatsapp/templates/analytics/meta-costs', { query: filters, signal }).then((res) => res.data),
+    staleTime: 10 * 60 * 1000,
+  })
+}
+
 /** The report as a CSV file: { blob, filename }. */
 export async function downloadTemplateAnalytics(filters) {
   const response = await api.stream('/whatsapp/templates/analytics/export', { query: filters })

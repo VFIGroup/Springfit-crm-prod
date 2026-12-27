@@ -150,6 +150,11 @@ const messageSchema = new mongoose.Schema(
           campaignId: { type: String, maxlength: 64, default: null },
           automationId: { type: String, maxlength: 64, default: null },
           estimate: { type: Number, default: null },
+          // The price it was sent at (pricing.service.js priceRecord): kept, so a new rate card or
+          // setting never changes what past messages cost.
+          rate: { type: Number, default: null },
+          rateSource: { type: String, maxlength: 20, default: null },
+          market: { type: String, maxlength: 60, default: null },
         },
         { _id: false },
       ),
@@ -158,7 +163,8 @@ const messageSchema = new mongoose.Schema(
     // The sender's own key for one send (template service): a second send with the same key is
     // never sent again, it returns this message.
     sendKey: { type: String, maxlength: 120, default: null },
-    // What Meta said it charges for this message (status webhooks' "pricing"; no amounts).
+    // What Meta said it charges for this message (status webhooks' "pricing"; no amounts). `type` is
+    // the one to read (pricing.service.js chargeOf): Meta is retiring `billable`.
     pricing: {
       type: new mongoose.Schema(
         {

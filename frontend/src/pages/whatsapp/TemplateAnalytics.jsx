@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { downloadTemplateAnalytics, useTemplateAnalytics } from '../../api/whatsapp'
+import { downloadTemplateAnalytics, useMetaReportedCosts, useTemplateAnalytics } from '../../api/whatsapp'
 import { ChartIcon, DownloadIcon } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
 import { Alert } from '../../components/ui/Alert'
@@ -18,6 +18,7 @@ import { cn } from '../../lib/cn'
 import { formatDateTime } from '../../lib/format'
 import { CHART, useChartMotion } from '../dashboard/chartTheme'
 import { ChartTooltipBox } from '../dashboard/charts'
+import { knownSum } from './campaigns/campaignFormat'
 
 // WhatsApp → Templates → Analytics: what the CRM's own template messages did (counted from the
 // CRM's messages and their ticks; Meta's analytics are not switched on).
@@ -33,7 +34,29 @@ const isoDay = (date) => date.toISOString().slice(0, 10)
 const daysBefore = (day, n) => isoDay(new Date(Date.parse(`${day}T00:00:00Z`) - n * 24 * 60 * 60 * 1000))
 const count = (value) => new Intl.NumberFormat('en-IN').format(value ?? 0)
 const percent = (value) => (value === null || value === undefined ? '—' : `${value}%`)
-const money = (value) => `₹${new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value ?? 0)}`
+// An amount nobody knows is a dash, never ₹0.
+const money = (value) =>
+  value === null || value === undefined ? '—' : `₹${new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)}`
+const missing = (n) => (n > 0 ? ` ${count(n)} without a known rate ${n === 1 ? 'is' : 'are'} not in the sum.` : '')
+const META_REASONS = {
+  not_reported: 'Meta doesn’t give an amount for this account.',
+  currency: 'The account isn’t billed in rupees.',
+  not_configured: 'No WhatsApp account of its own.',
+  failed: 'Meta couldn’t be asked just now.',
+}
+
+/** The value and note of "Reported by Meta": never ₹0 for an amount Meta didn't give. */
+function metaTile({ data, isPending, isError }) {
+  if (isPending) return { value: '…', note: 'Asking Meta' }
+  if (isError) return { value: 'Not available', note: 'Meta couldn’t be asked just now.' }
+  if (data.total !== null) return { value: money(data.total), note: 'Whole account, replies and tests too. Approximate, before GST.' }
+  const failed = data.brands.filter((item) => !item.available)
+  return {
+    value: 'Not available',
+    note: data.brands.length > 1 ? `No amount for ${failed.map((item) => item.brandLabel).join(', ')}.` : (META_REASONS[failed[0]?.reason] ?? META_REASONS.not_reported),
+  }
+}
+
 const dayLabel = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const dayTitle = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
 
@@ -76,6 +99,7 @@ export function TemplateAnalytics({ brand, brandLabel }) {
   const filters = { ...(allBrands ? {} : { brand }), ...period, ...(origin && { origin }) }
   const report = useTemplateAnalytics(filters)
   const data = report.data
+  const reported = metaTile(useMetaReportedCosts({ ...(allBrands ? {} : { brand }), ...period }))
 
   async function onExport() {
     setExporting(true)
@@ -171,18 +195,15 @@ export function TemplateAnalytics({ brand, brandLabel }) {
                 </div>
               </Card>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <Tile label="Estimated cost" value={money(data.costs.estimated)} note="Rate card at the time of sending" />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <Tile label="Estimated" value={money(knownSum(data.costs.estimated, data.costs.estimatedUnknown))} note={`Worked out when sending, at the rate of the day.${missing(data.costs.estimatedUnknown)}`} />
                 <Tile
-                  label="Calculated from delivery reports"
-                  value={money(data.costs.recorded)}
-                  note={`Billable per Meta × your rate, on ${count(data.costs.reported)} message${data.costs.reported === 1 ? '' : 's'}. Not Meta’s bill.`}
+                  label="Calculated"
+                  value={money(knownSum(data.costs.recorded, data.costs.recordedUnknown + data.costs.unreported))}
+                  note={`Delivered messages Meta calls chargeable × rate.${missing(data.costs.recordedUnknown)}${data.costs.unreported > 0 ? ` Meta hasn’t reported on ${count(data.costs.unreported)} yet.` : ''}`}
                 />
-                <Tile
-                  label="Not reported yet"
-                  value={count(Math.max(0, data.costs.unreported))}
-                  note="Messages Meta hasn’t said “billable” or not about. Its invoice is final."
-                />
+                <Tile label="Reported by Meta" value={reported.value} note={reported.note} />
+                <Tile label="Invoice" value="Not in the CRM" note="The billed amount is only in Meta’s billing pages." />
               </div>
 
               <Card className="flex flex-col gap-2 p-5">
@@ -223,8 +244,8 @@ export function TemplateAnalytics({ brand, brandLabel }) {
                             {count(item.read)} <span className="text-muted">({percent(item.readRate)})</span>
                           </td>
                           <td className={cn('px-3 py-2.5 text-right tabular-nums', item.failed > 0 && 'font-semibold text-rose-ink')}>{count(item.failed)}</td>
-                          <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">{money(item.estimated)}</td>
-                          <td className="px-4 py-2.5 text-right whitespace-nowrap tabular-nums">{money(item.recorded)}</td>
+                          <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">{money(knownSum(item.estimated, item.estimatedUnknown))}</td>
+                          <td className="px-4 py-2.5 text-right whitespace-nowrap tabular-nums">{money(knownSum(item.recorded, item.recordedUnknown))}</td>
                         </tr>
                       ))}
                     </tbody>

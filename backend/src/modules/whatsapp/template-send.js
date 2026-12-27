@@ -19,6 +19,8 @@ import { LEAD_BRANDS } from '#constants/leads.js';
 import { marketingBlock } from '#modules/audience/consent.service.js';
 import { findLeadInScope } from '#modules/lead/lead.access.js';
 import { ApiError } from '#utils/api-error.js';
+import { loadSettings } from './campaign/campaign.settings.js';
+import { estimateMessage, marketOfContact, priceRecord } from './pricing/pricing.service.js';
 import { sendingBlock, sendingContext } from './send-status.js';
 import { profileFor } from './sending-profile.js';
 import {
@@ -31,7 +33,6 @@ import {
 import { resolveSlots, sourceValues } from './template-fields.js';
 import { refreshBrandTemplates } from './template-library.js';
 import { templateMediaFor, whatsappMediaIdFor } from './template-media.js';
-import { estimateTemplateCost, loadTemplateRates } from './template-pricing.js';
 import { WhatsAppTemplate, WhatsAppTemplateSendKey, WhatsAppTemplateSync } from './template.model.js';
 import {
   deliverMessage,
@@ -193,7 +194,10 @@ async function prepareFor(target, actor, { template, values = {}, mediaId = null
       problems,
       canSend: problems.length === 0,
       windowOpen,
-      estimate: estimateTemplateCost(row.category, { windowOpen, rates: await loadTemplateRates() }),
+      estimate: estimateMessage(
+        { category: row.category, market: marketOfContact(lead) },
+        await loadSettings(),
+      ),
     },
   };
 }
@@ -294,7 +298,7 @@ async function sendFor(target, actor, input = {}) {
         origin,
         campaignId: input.campaignId ? String(input.campaignId).slice(0, 64) : null,
         automationId: input.automationId ? String(input.automationId).slice(0, 64) : null,
-        estimate: prepared.public.estimate.amount,
+        ...priceRecord(prepared.public.estimate),
       },
       payload: {
         type: 'template',

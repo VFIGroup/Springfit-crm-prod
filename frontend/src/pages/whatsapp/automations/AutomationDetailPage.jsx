@@ -30,7 +30,7 @@ import { P } from '../../../constants/permissions'
 import { cn } from '../../../lib/cn'
 import { focusRing } from '../../../lib/styles'
 import { AutomationModeBanner, AutomationStatusPill, ChecksList, FlowView, KpiTile } from './AutomationBits'
-import { formatCount, formatDateTime, formatInr, HISTORY_LABELS, RUN_STATUS_INFO, SEND_STATUS_INFO } from './automationFormat'
+import { formatCount, formatDateTime, formatInr, HISTORY_LABELS, knownSum, RUN_STATUS_INFO, SEND_STATUS_INFO } from './automationFormat'
 import { JourneyDialog } from './JourneyDialog'
 import { PreviewPanel } from './PreviewPanel'
 
@@ -337,7 +337,7 @@ export function AutomationDetailPage() {
         <KpiTile label="Failed" value={formatCount(stats.failed)} sub={stats.unconfirmed ? `+${stats.unconfirmed} unconfirmed` : undefined} tone={stats.failed ? 'text-rose-ink' : undefined} />
         <KpiTile label="Not sent" value={formatCount(stats.skipped)} sub={stats.dryRun ? `${formatCount(stats.dryRun)} dry runs` : undefined} />
         <KpiTile label="Conversions" value={stats.measured ? formatCount(stats.conversions) : '–'} sub={stats.measured ? formatInr(stats.revenue) : 'Not measured for order updates'} />
-        <KpiTile label="Estimated cost" value={formatInr(stats.estimatedCost)} sub={stats.recordedCost ? `${formatInr(stats.recordedCost)} billable` : undefined} />
+        <KpiTile label="Estimated cost" value={formatInr(knownSum(stats.estimatedCost, stats.costUnknown)) ?? '–'} sub={stats.costUnknown ? `${formatCount(stats.costUnknown)} without a rate, not in the sum` : stats.recordedCost ? `${formatInr(stats.recordedCost)} calculated from delivery reports` : undefined} />
       </section>
 
       {['draft', 'pending_approval', 'approved', 'paused'].includes(automation.status) && (

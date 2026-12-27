@@ -336,7 +336,10 @@ describe('Template service', () => {
     assert.equal(named.body.data.canSend, true);
     assert.equal(named.body.data.recipient.brand, 'durfi');
     assert.equal(named.body.data.recipient.messagingAccountId, DURFI_ACCOUNT);
-    assert.equal(named.body.data.estimate.amount, 0.7846, 'marketing rate');
+    const { rateAt } = await import('#modules/whatsapp/pricing/pricing.service.js');
+    const marketing = rateAt({ category: 'MARKETING', market: 'India' }).inr;
+    assert.equal(named.body.data.estimate.amount, marketing, 'marketing rate');
+    assert.equal(named.body.data.estimate.kind, 'estimate');
 
     const hello = await prepare(exec, leadId, { template: { id: await idOf(leadId, 'brand_hello') } }).expect(
       200,
@@ -436,7 +439,11 @@ describe('Template service', () => {
     assert.equal(stored.template.origin, 'chat');
     assert.equal(stored.template.metaId, '109');
     assert.equal(stored.template.category, 'UTILITY');
-    assert.equal(stored.template.estimate, 0.115);
+    assert.deepEqual(
+      [stored.template.estimate, stored.template.rate, stored.template.rateSource, stored.template.market],
+      [0.115, 0.115, 'meta_rate_card', 'India'],
+      'the price is kept with the message',
+    );
     assert.equal(String(stored.sentBy), String(exec.user._id ?? exec.user.id));
   });
 
@@ -658,17 +665,5 @@ describe('header files and estimates', () => {
       'video/3gpp',
     );
     assert.equal(sniffType(pad(Buffer.from('MZ executable'))), null);
-  });
-
-  it('estimates costs: utility is free inside the window; recorded costs follow Meta’s pricing report', async () => {
-    const { estimateTemplateCost, recordedCost } = await import('#modules/whatsapp/template-pricing.js');
-    assert.equal(estimateTemplateCost('MARKETING').amount, 0.7846);
-    assert.equal(estimateTemplateCost('UTILITY').amount, 0.115);
-    assert.equal(estimateTemplateCost('UTILITY', { windowOpen: true }).amount, 0);
-    assert.equal(estimateTemplateCost('MARKETING', { windowOpen: true }).amount, 0.7846);
-    assert.equal(recordedCost({ billable: false, category: 'marketing' }), 0);
-    assert.equal(recordedCost({ billable: true, category: 'marketing' }), 0.7846);
-    assert.equal(recordedCost({ billable: true, category: 'authentication_international' }), 0.115);
-    assert.equal(recordedCost(null), null);
   });
 });

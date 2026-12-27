@@ -4,7 +4,7 @@
  *
  * Built from the same pieces as the Template service (template-send.js): the brand's template
  * library row and its own template account, template-compat.js to check values and build Meta's
- * components, template-fields.js mappings, the configured template rates. It sends like campaigns
+ * components, template-fields.js mappings, the shared prices (pricing.service.js). It sends like campaigns
  * do (campaign.sender.js) rather than through sendTemplateToLead, because:
  *   - order messages go to Shopify customers who often have no lead;
  *   - it must not move chats up the inbox (recordAutomationMessage);
@@ -18,6 +18,8 @@ import { logger } from '#config/logger.js';
 import { handleMarketingRefusal } from '#modules/audience/marketing-consent.js';
 import { MetaGraphError } from '#modules/integration/meta/meta.graph.js';
 import { decryptField } from '#utils/field-encryption.js';
+import { loadSettings } from '../campaign/campaign.settings.js';
+import { estimateMessage, marketOfContact, priceRecord } from '../pricing/pricing.service.js';
 import { classifyFailure, recordSendAccepted, recordSendFailure, sendingContext } from '../send-status.js';
 import { WhatsAppBrandSending } from '../send-status.model.js';
 import { profileFor, SENDING_MODES } from '../sending-profile.js';
@@ -30,16 +32,9 @@ import {
 } from '../template-compat.js';
 import { resolveSlots } from '../template-fields.js';
 import { templateMediaFor, whatsappMediaIdFor } from '../template-media.js';
-import { estimateTemplateCost, loadTemplateRates } from '../template-pricing.js';
 import { WhatsAppTemplate } from '../template.model.js';
 import * as graph from '../whatsapp.graph.js';
-import { WhatsAppConversation } from '../whatsapp.model.js';
-import {
-  chatIsReadOnly,
-  isWindowOpen,
-  recordAutomationMessage,
-  templateSourceForBrand,
-} from '../whatsapp.service.js';
+import { chatIsReadOnly, recordAutomationMessage, templateSourceForBrand } from '../whatsapp.service.js';
 import { eligibility, marketingSkip, templateSources } from './automation.context.js';
 import { triggerInfo } from './automation.triggers.js';
 
@@ -182,14 +177,9 @@ export async function prepareSend({ automation, step, subject, recipient }) {
   const preview = renderPreview(analysis, values);
   const text = previewText(preview);
 
-  const chat = await WhatsAppConversation.findOne({ brand: automation.brand, phoneHash: recipient.phoneHash })
-    .sort({ lastMessageAt: -1 })
-    .select('lastInboundAt')
-    .lean();
-  const estimate = estimateTemplateCost(category, {
-    windowOpen: isWindowOpen(chat),
-    rates: await loadTemplateRates(),
-  });
+  const price = priceRecord(
+    estimateMessage({ category, market: marketOfContact(recipient) }, await loadSettings()),
+  );
 
   const base = {
     template,
@@ -200,7 +190,8 @@ export async function prepareSend({ automation, step, subject, recipient }) {
     media,
     analysis,
     row,
-    estimate: estimate.amount,
+    estimate: price.estimate,
+    price,
     recipient,
     slots,
   };
@@ -320,7 +311,7 @@ export async function deliverSend({ automation, run, prepared, sendId, dryRun })
       language: prepared.row.language,
       metaId: prepared.row.metaId,
       category: prepared.category,
-      estimate: prepared.estimate,
+      ...prepared.price,
     },
     media:
       waMedia && prepared.media

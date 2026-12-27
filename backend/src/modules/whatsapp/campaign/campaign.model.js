@@ -211,7 +211,8 @@ const campaignSchema = new mongoose.Schema(
       selection: { type: mongoose.Schema.Types.Mixed, default: null },
       // The Audience module's snapshot the send list was built from (immutable).
       snapshot: { type: ObjectId, ref: 'AudienceSnapshot', default: null },
-      // Counts from the last preview or freeze: { total, eligible, excluded: { reason: n } }.
+      // Counts from the last preview or freeze: { total, eligible, excluded: { reason: n },
+      // markets: { India: n, … } } (rate card markets; `unknown` when the country can't be told).
       summary: { type: mongoose.Schema.Types.Mixed, default: null },
       // When the send list (recipients) was built, by whom, and its size.
       frozenAt: { type: Date, default: null },
@@ -242,15 +243,22 @@ const campaignSchema = new mongoose.Schema(
 
     cost: {
       currency: { type: String, default: 'INR' },
-      // The configured rate for the template's category at the last estimate / launch (snapshot).
+      // The rate for India at launch, and every market's (pricing.service.js estimateAudience):
+      // [{ market, count, inr, source, note, updatedAt }]. Never changed by a later rate change.
       rate: { type: Number, default: null },
       rateNote: { type: String, maxlength: 200, default: null },
       rateUpdatedAt: { type: Date, default: null },
+      rateSource: { type: String, maxlength: 20, default: null },
+      rates: { type: mongoose.Schema.Types.Mixed, default: null },
+      // Null when anyone on the list has no rate (`unpriced` people): never a sum that leaves them out.
       estimate: { type: Number, default: null },
+      unpriced: { type: Number, default: 0 },
       budgetCap: { type: Number, min: 0, default: null },
       // Messages the budget is committed to: sent, unknown, and the one going out now. Raised before
       // each send (only while it fits the cap), lowered when Meta refuses the message.
       reserved: { type: Number, min: 0, default: 0 },
+      // The same in rupees, each message at its own recipient's rate: this is what the cap limits.
+      reservedInr: { type: Number, default: 0 },
       // Launched knowing no estimate could be made.
       acknowledgedUnknown: { type: Boolean, default: false },
     },
@@ -310,6 +318,10 @@ const recipientSchema = new mongoose.Schema(
     contact: { type: ObjectId, ref: 'AudienceContact', required: true },
     phoneHash: { type: String, required: true },
     phoneMasked: { type: String, required: true },
+    // The rate card's market of the number, and the rate per message (set at launch, and again for
+    // those still waiting when the campaign is resumed). null: no rate is known.
+    market: { type: String, maxlength: 60, default: null },
+    rate: { type: Number, default: null },
     // The CRM lead, when the person is one.
     lead: { type: ObjectId, ref: 'Lead', default: null },
     // Where their consent came from, when the list was fixed.

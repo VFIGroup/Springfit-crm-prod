@@ -8,6 +8,7 @@ put it live or take it back.
 - [whatsapp-audience.md](whatsapp-audience.md): contacts, consent, segments, tags, imports.
 - [whatsapp-campaigns.md](whatsapp-campaigns.md): campaigns, approval, the sending engine, results.
 - [whatsapp-automations.md](whatsapp-automations.md): messages sent when something happens.
+- [whatsapp-pricing.md](whatsapp-pricing.md): what messages cost: rates, estimates, budgets.
 - [whatsapp.md](whatsapp.md): chats, sending profiles and billing, AI assistant.
 
 **Status:** Templates, Audience and Campaigns are live since 2026-12-26 with campaign sending off
@@ -110,7 +111,8 @@ campaign permissions of the table below, and Marketing gets `audience.view`.
 | Unconfirmed sends are never repeated | status `unknown`, settled only by Meta's report |
 | Budget holds with several workers, retries and crashes | the message's cost is reserved in the same atomic update that checks the lease and the campaign's status |
 | One rate per number, whatever the number of processes | `whatsappsendslots`, on the database's clock |
-| Costs are never presented as Meta's bill | Meta reports *billable* and a category, not an amount. The screens say "Calculated from delivery reports" |
+| Costs are never presented as Meta's bill | Estimated, Calculated, Reported by Meta and Invoice are kept apart ([whatsapp-pricing.md](whatsapp-pricing.md)) |
+| An unknown cost can't pass a budget | no rate is `null`, never 0; a budget needs a rate for everyone |
 
 ## Database
 
@@ -206,7 +208,7 @@ Moving from Free or Flex to a dedicated tier needs downtime, so choose with that
 | `backend/.env` | Default | Meaning |
 | --- | --- | --- |
 | `WHATSAPP_CAMPAIGNS_MODE` | `off` | `off`, `dry_run` or `live` |
-| `WHATSAPP_TEMPLATE_RATES` | Meta's India rate card | ₹ per message, for estimates of templates sent from chats |
+| `WHATSAPP_TEMPLATE_RATES` | empty: Meta's rate card | your own ₹ per message for India, everywhere a cost is worked out |
 
 No other setting is new. The existing profile settings (`WHATSAPP_SENDING_MODES`,
 `WHATSAPP_OUTBOUND_NUMBERS`, `WHATSAPP_MESSAGING_ACCOUNTS`, brand tokens and secrets, denied numbers)
@@ -235,7 +237,7 @@ and a browser allows six per site on HTTP/1.1, so a third tab can stall.
    and import evidence-checked opt-ins (approved by a second person). Everyone starts as Unknown, so the
    first campaign reaches nobody until this is done. Import ConvertWay's unsubscribes as an opt-out
    file first. Subscribe the `user_preferences` webhook field in Meta for each brand's app.
-6. Enter checked rates (Campaigns → Rates and limits). Keep 5 messages a second.
+6. Check the rates in use (Campaigns → Rates and limits); enter one only if yours isn't Meta's. Keep 5 messages a second.
 7. Set `dry_run`, restart, and run one campaign through every step.
 8. After an explicit go-ahead: `live`, one brand, a handful of staff numbers, a small budget. Compare
    Meta's report and bill with the campaign's page before anything larger.
@@ -317,6 +319,9 @@ five brands; STOP before, during and between sends; no re-subscribing; one rate 
 with several workers, timeouts and a dead worker; crash recovery; costs only from Meta's reports.
 
 ## Changes
+
+- **2026-12-27**: one pricing service for templates, campaigns, automations and analytics
+  (`fix/whatsapp-pricing`, not deployed). See [whatsapp-pricing.md](whatsapp-pricing.md).
 
 - **2026-12-27**: consent management, Automations and the Shopify retry fix joined on
   `feature/whatsapp-final-integration`; the steps to release them are above.

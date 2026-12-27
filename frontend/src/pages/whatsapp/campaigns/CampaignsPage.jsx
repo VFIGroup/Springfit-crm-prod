@@ -25,6 +25,7 @@ import {
   formatInr,
   formatPercent,
   formatShortDate,
+  knownSum,
   PURPOSE_LABELS,
   STATUS_INFO,
   STATUS_KEYS,
@@ -54,14 +55,14 @@ function whenOf(campaign) {
 function costOf(campaign) {
   const cost = campaign.cost
   if (!cost) return { main: '–' }
-  // Our own sums either way, never what Meta billed (it reports no amounts): from its delivery
+  // Our own sums either way, never what Meta billed: from its delivery
   // reports once there are some, before that the estimate.
   if (cost.recorded !== null && cost.recorded !== undefined && (cost.recorded > 0 || campaign.status === 'completed')) {
-    return { main: formatInr(cost.recorded), sub: 'from delivery reports' }
+    return { main: formatInr(knownSum(cost.recorded, cost.recordedUnknown)) ?? '–', sub: cost.recordedUnknown ? `calculated, ${formatCount(cost.recordedUnknown)} without a rate` : 'calculated' }
   }
   if (!campaign.audience?.summary && !campaign.stats.recipients) return { main: '–', sub: 'not counted yet' }
   if (cost.estimate !== null && cost.estimate !== undefined) return { main: formatInr(cost.estimate), sub: 'estimated' }
-  return { main: 'Not estimated', sub: 'no rate set', muted: true }
+  return { main: 'Not estimated', sub: cost.unpriced ? `${formatCount(cost.unpriced)} without a rate` : 'no rate known', muted: true }
 }
 
 /** WhatsApp → Campaigns: every campaign of the person's brands, with totals and filters. */
@@ -135,14 +136,14 @@ export function CampaignsPage() {
         <KpiTile
           label="Estimated cost"
           value={totals && formatInr(totals.cost.estimate)}
-          sub={totals?.cost.estimateMissing ? `${totals.cost.estimateMissing} without a rate` : 'At your configured rates'}
-          title="Recipients × the rate set for the template’s category. Meta’s invoice is the final word."
+          sub={totals?.cost.estimateMissing ? `${totals.cost.estimateMissing} campaign${totals.cost.estimateMissing === 1 ? '' : 's'} not in the sum` : 'Recipients × rate'}
+          title="Recipients × the rate of their country and the template’s category. Meta’s invoice is the final word."
         />
         <KpiTile
           label="Calculated cost"
           value={totals && formatInr(totals.cost.recorded)}
-          sub="Billable messages × rate"
-          title="Messages Meta reported as billable × your rate at launch. A calculation, not Meta’s bill: Meta sends no amounts."
+          sub={totals?.cost.recordedMissing ? `${totals.cost.recordedMissing} incomplete` : 'Chargeable messages × rate'}
+          title="Delivered messages Meta calls chargeable × the rate they were sent at. A calculation, not Meta’s bill."
         />
       </section>
 

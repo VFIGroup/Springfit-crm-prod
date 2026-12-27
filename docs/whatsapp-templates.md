@@ -106,12 +106,12 @@ Each blank takes, in order:
 
 ### Costs
 
-- **The estimate** is the category's rate per message from `WHATSAPP_TEMPLATE_RATES`
-  (`marketing=…,utility=…,authentication=…`, INR). The defaults are India's rates (marketing
-  0.7846, utility 0.115, authentication 0.115).
-- A **utility** template inside an open customer-service window (the customer wrote in the last
-  24 hours) is estimated as free, as Meta charges it.
-- The estimate is stored with the message (`template.estimate`).
+Rates and rules: [whatsapp-pricing.md](whatsapp-pricing.md).
+
+- **The estimate** is the rate for the template's category and the customer's country that day.
+- An open 24-hour window doesn't make a template free: Meta charges utility templates in it too.
+- The estimate, rate, its source and the country are stored with the message (`template.estimate`,
+  `rate`, `rateSource`, `market`).
 - **What Meta reports:** the `pricing` of each status webhook (billable, category, model, type) is
   stored on the message. Meta never sends an amount.
 
@@ -240,8 +240,8 @@ Rules for callers:
   queue on `WHATSAPP_SEND_BLOCKED` or a sending code (the brand is blocked for everyone).
 - Respect opt-outs and your own audience rules before calling; the service only checks WhatsApp's
   rules and the CRM's sending gates.
-- The window and costs: templates go at any time. Marketing is always charged; utility is free
-  inside an open window.
+- The window and costs: templates go at any time, and are charged when delivered,
+  also inside an open window.
 - Ticks, failures and pricing arrive on the message by webhook. Read them from
   `WhatsAppMessage` (`template.campaignId`, `template.automationId`, `status`, `error`,
   `pricing`).
@@ -318,9 +318,10 @@ WhatsApp → Templates → **Analytics**. Needs `whatsapp.templates`.
   and origin.
 - **Per day:** a bar chart of templates sent.
 - **Per template:** sent, delivered, read, failed and both costs.
-- **Costs:** the **estimate** (the rate card at sending) next to the **recorded** cost (Meta's
-  pricing from status webhooks), and how many messages Meta hasn't priced yet. Meta's invoice is
-  final. Meta's own template analytics are **not** turned on.
+- **Costs:** **Estimated** (at sending), **Calculated** (delivered messages Meta calls chargeable ×
+  rate), **Reported by Meta** (the whole account, approximate) and a reminder that the invoice isn't in
+  the CRM. Messages without a known rate are counted, not shown as ₹0. See [whatsapp-pricing.md](whatsapp-pricing.md).
+  Meta's own template analytics are **not** turned on.
 - **Failure reasons:** Meta's error codes and messages, most frequent first.
 - **Export CSV:** the same numbers, one row per template (safe for spreadsheets).
 
@@ -383,7 +384,7 @@ No tokens, Meta URLs or raw answers are stored.
   preview (pure).
 - `template-fields.js`: CRM sources, guesses and filling the blanks.
 - `template-media.js`: header files (checks, storage, per-number WhatsApp upload).
-- `template-pricing.js`: estimates and recorded costs.
+- `pricing/`: rates, estimates, calculated costs and Meta's own amounts (docs/whatsapp-pricing.md).
 - `template-editor.js`: Meta's rules, drafts, submit, edit, duplicate, delete and history.
 - `template-analytics.js`: the analytics and the CSV.
 - `template.routes.js`: the routes above.
@@ -439,6 +440,8 @@ No tokens, Meta URLs or raw answers are stored.
 
 ## Changes
 
+- **2026-12-27**: costs come from the shared pricing service; a utility template inside the window is no
+  longer shown as free; "Reported by Meta" on Analytics (`fix/whatsapp-pricing`, not deployed).
 - **2026-12-26**: Joined with Campaigns and Audience: campaigns use the library and the brand's header
   files; analytics counts campaign messages once; the cost from delivery reports is labelled as our
   calculation; marketing templates are refused for people who opted out (`WHATSAPP_OPTED_OUT`).

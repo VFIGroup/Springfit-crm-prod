@@ -49,6 +49,7 @@ import {
   formatDateTime,
   formatInr,
   formatPercent,
+  formatRate,
   PURPOSE_LABELS,
   RECIPIENT_STATUS_INFO,
   STOP_REASONS,
@@ -406,7 +407,7 @@ export function CampaignDetailPage() {
         <section aria-label="Send list" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <KpiTile label="Recipients" value={formatCount(s.recipients || campaign.audience.summary?.eligible)} sub={s.recipients ? `List built ${formatDateTime(campaign.audience.frozenAt).replace(' IST', '')}` : 'Counted; the list is built when sent for approval'} />
           <KpiTile label="Left out" value={formatCount(campaign.audience.summary?.excludedTotal)} sub="No consent, opted out, repeats…" />
-          <KpiTile label="Estimated cost" value={cost?.available ? formatInr(cost.estimate) : 'No rate'} sub={cost?.available ? `${formatInr(cost.rate)} per message` : 'Set under Rates and limits'} />
+          <KpiTile label="Estimated cost" value={cost?.available ? formatInr(cost.estimate) : 'Unknown'} sub={cost?.available ? `${formatRate(cost.rate)} per message${cost.rates.length > 1 ? ' in India' : ''}` : cost?.unpriced ? `${formatCount(cost.unpriced)} without a rate` : 'No rate known'} />
           <KpiTile label="Template" value={campaign.template?.language?.toUpperCase() ?? '–'} sub={campaign.template?.name ?? 'Not chosen'} />
         </section>
       )}
@@ -461,20 +462,27 @@ export function CampaignDetailPage() {
           <Card className="gap-3 p-4">
             <h2 className="text-[0.875rem] font-bold text-ink">Cost (₹, before GST)</h2>
             <dl className="flex flex-col gap-2 text-[0.84375rem]">
-              <div className="flex justify-between gap-3"><dt className="text-muted">Estimated</dt><dd className="font-semibold tabular-nums">{cost?.available ? formatInr(cost.estimate) : 'No rate set'}</dd></div>
-              <div className="flex justify-between gap-3" title="Messages Meta reported as billable × your rate. A calculation, not Meta’s bill."><dt className="text-muted">Calculated from delivery reports</dt><dd className="font-semibold tabular-nums">{campaign.dryRun ? 'Dry run: none' : launched ? (cost?.recorded !== null ? formatInr(cost.recorded) : 'No rate') : '–'}</dd></div>
-              {launched && <div className="flex justify-between gap-3"><dt className="text-muted">Counted against the budget</dt><dd className="tabular-nums">{cost?.spent !== null ? formatInr(cost?.spent) : '–'}</dd></div>}
+              <div className="flex justify-between gap-3"><dt className="text-muted">Estimated</dt><dd className="font-semibold tabular-nums">{formatInr(cost?.estimate) ?? 'Unknown'}</dd></div>
+              <div className="flex justify-between gap-3" title="Delivered messages Meta calls chargeable × the rate they were sent at. A calculation, not Meta’s bill."><dt className="text-muted">Calculated from delivery reports</dt><dd className="font-semibold tabular-nums">{campaign.dryRun ? 'Dry run: none' : launched ? formatInr(cost?.recorded) ?? '–' : '–'}</dd></div>
+              {launched && <div className="flex justify-between gap-3"><dt className="text-muted">Counted against the budget</dt><dd className="tabular-nums">{formatInr(cost?.spent) ?? 'Unknown'}</dd></div>}
               <div className="flex justify-between gap-3"><dt className="text-muted">Budget cap</dt><dd className="tabular-nums">{cost?.budgetCap ? formatInr(cost.budgetCap) : 'None'}</dd></div>
-              <div className="flex justify-between gap-3"><dt className="text-muted">Rate</dt><dd className="tabular-nums">{cost?.rate !== null ? `${formatInr(cost.rate)} / message` : '–'}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-muted">Rate{cost?.rates?.length > 1 ? ' (India)' : ''}</dt><dd className="tabular-nums">{cost?.rate ? `${formatRate(cost.rate)} / message` : 'Unknown'}</dd></div>
+              {cost?.rates?.length > 1 && cost.rates.filter((row) => row.market !== 'India').map((row) => (
+                <div key={row.market ?? 'unknown'} className="flex justify-between gap-3">
+                  <dt className="text-muted">{row.market ?? 'Country not known'} ({formatCount(row.count)})</dt>
+                  <dd className="tabular-nums">{row.inr === null ? 'No rate' : `${formatRate(row.inr)} / message`}</dd>
+                </div>
+              ))}
             </dl>
             {cost?.rateNote && <p className="text-[0.75rem] text-muted">Rate source: {cost.rateNote}</p>}
             {launched && !campaign.dryRun && (
               <p className="text-[0.75rem] text-muted">
                 Meta has reported on {formatCount(cost?.priced ?? 0)} of {formatCount(campaign.stats.sent)} sent: {formatCount(cost?.billable ?? 0)} billable
-                {cost?.billableOther > 0 && `, and ${formatCount(cost.billableOther)} billed as another category (not in the sum)`}.
+                {cost?.billableOther > 0 && `, and ${formatCount(cost.billableOther)} charged as another category, at its rate`}.
+                {cost?.recordedUnknown > 0 && ` ${formatCount(cost.recordedUnknown)} without a known rate are not in the sum.`}
               </p>
             )}
-            <p className="text-[0.75rem] text-muted">These are sums at the rate you set, not amounts from Meta. Meta’s invoice is the final word.</p>
+            <p className="text-[0.75rem] text-muted">These are the CRM’s own sums, not amounts from Meta. Meta’s invoice is the final word.</p>
           </Card>
           <Card className="gap-3 p-4">
             <h2 className="text-[0.875rem] font-bold text-ink">Message</h2>

@@ -5,12 +5,16 @@
  *
  * - Only templates the CRM sent: messages copied from another app (ConvertWay) are left out.
  * - Sent = every template the CRM tried; Delivered includes Read; Failed = refused or undelivered.
- * - Costs, both calculated: estimated (stored with each message when sent) and `recorded` (the
- *   messages Meta's status webhooks reported as billable, times the rate). Meta reports no amounts,
- *   so neither is what was billed: Meta's invoice is.
+ * - Costs here are the CRM's own sums (pricing.service.js): `estimated`, kept with each message when
+ *   it was sent, and `recorded`, the delivered messages Meta's reports call chargeable × the rate they
+ *   were sent at. Messages without a rate are counted apart, never added as 0. What Meta itself reports
+ *   for the account is a separate call (pricing/meta-costs.js); what it billed is only on its invoice.
  */
 import { LEAD_BRANDS } from '#constants/leads.js';
-import { loadTemplateRates, recordedCost } from './template-pricing.js';
+import { decryptField } from '#utils/field-encryption.js';
+import { loadSettings } from './campaign/campaign.settings.js';
+import { metaReportedCosts } from './pricing/meta-costs.js';
+import { calculatedCost, chargeOf, CURRENCY, marketOfPhone } from './pricing/pricing.service.js';
 import { WhatsAppConversation, WhatsAppMessage } from './whatsapp.model.js';
 
 const brandLabel = (key) => LEAD_BRANDS.find((brand) => brand.key === key)?.label ?? key;
@@ -37,6 +41,9 @@ const outcome = {
   pending: { $cond: [{ $in: ['$status', ['pending', 'sent']] }, 1, 0] },
 };
 
+const noEstimate = { $sum: { $cond: [{ $eq: [{ $ifNull: ['$template.estimate', null] }, null] }, 1, 0] } };
+const hasPrice = { $ne: [{ $ifNull: ['$template.market', null] }, null] };
+
 async function matchFor({ brand, template, origin }, { start, end }) {
   const match = {
     direction: 'out',
@@ -53,17 +60,42 @@ async function matchFor({ brand, template, origin }, { start, end }) {
   return match;
 }
 
-function costOf(groups, rates) {
-  // groups: [{ billable, category, count }] from Meta's pricing.
+/**
+ * The market of each chat whose messages were sent before the CRM kept their price: Map<id, market>.
+ */
+async function marketsOfChats(ids) {
+  const markets = new Map();
+  if (!ids.length) return markets;
+  const chats = await WhatsAppConversation.find({ _id: { $in: ids } }, 'phoneEnc').lean();
+  for (const chat of chats) {
+    try {
+      markets.set(String(chat._id), marketOfPhone(decryptField(chat.phoneEnc)));
+    } catch {
+      // Unreadable: no market, so no rate (counted as unknown).
+    }
+  }
+  return markets;
+}
+
+/** Delivered messages, grouped by what Meta said and the price kept → the calculated cost. */
+function costOf(groups, markets, settings) {
   let amount = 0;
   let reported = 0;
-  for (const group of groups) {
-    const cost = recordedCost({ billable: group.billable, category: group.category }, rates);
-    if (cost === null) continue;
-    amount += cost * group.count;
-    reported += group.count;
+  let unreported = 0;
+  let unknown = 0;
+  for (const { _id: key, count, at } of groups) {
+    const pricing = { type: key.type, billable: key.billable, category: key.charged };
+    if (chargeOf(pricing) === null) {
+      unreported += count;
+      continue;
+    }
+    reported += count;
+    const market = key.market ?? markets.get(String(key.chat)) ?? null;
+    const cost = calculatedCost({ pricing, category: key.category, rate: key.rate, market, at }, settings);
+    if (cost === null) unknown += count;
+    else amount += cost * count;
   }
-  return { amount: round(amount), reported };
+  return { amount: round(amount), reported, unreported, unknown };
 }
 
 /**
@@ -88,6 +120,7 @@ export async function templateAnalytics(filters = {}) {
               failed: { $sum: outcome.failed },
               pending: { $sum: outcome.pending },
               estimated: { $sum: { $ifNull: ['$template.estimate', 0] } },
+              unestimated: noEstimate,
             },
           },
         ],
@@ -102,6 +135,7 @@ export async function templateAnalytics(filters = {}) {
               failed: { $sum: outcome.failed },
               pending: { $sum: outcome.pending },
               estimated: { $sum: { $ifNull: ['$template.estimate', 0] } },
+              unestimated: noEstimate,
               lastSentAt: { $max: '$at' },
             },
           },
@@ -109,16 +143,25 @@ export async function templateAnalytics(filters = {}) {
           { $limit: 500 },
         ],
         pricing: [
-          { $match: { 'pricing.billable': { $type: 'bool' } } },
+          // Meta charges for delivered messages only.
+          { $match: { status: { $in: ['delivered', 'read'] } } },
           {
             $group: {
               _id: {
                 name: '$template.name',
                 language: '$template.language',
+                category: '$template.category',
+                type: '$pricing.type',
                 billable: '$pricing.billable',
-                category: '$pricing.category',
+                charged: '$pricing.category',
+                rate: '$template.rate',
+                market: '$template.market',
+                // Sent before the CRM kept prices: priced by its chat's number and its day.
+                chat: { $cond: [hasPrice, null, '$conversation'] },
+                day: { $cond: [hasPrice, null, { $dateToString: { format: '%Y-%m-%d', date: '$at' } }] },
               },
               count: { $sum: 1 },
+              at: { $max: '$at' },
             },
           },
         ],
@@ -152,18 +195,29 @@ export async function templateAnalytics(filters = {}) {
     },
   ]);
 
-  const totals = result.totals[0] ?? { sent: 0, delivered: 0, read: 0, failed: 0, pending: 0, estimated: 0 };
+  const totals = result.totals[0] ?? {
+    sent: 0,
+    delivered: 0,
+    read: 0,
+    failed: 0,
+    pending: 0,
+    estimated: 0,
+    unestimated: 0,
+  };
   const pricingFor = (name, language) =>
-    result.pricing
-      .filter((group) => group._id.name === name && group._id.language === language)
-      .map((group) => ({ billable: group._id.billable, category: group._id.category, count: group.count }));
-  const allPricing = result.pricing.map((group) => ({
-    billable: group._id.billable,
-    category: group._id.category,
-    count: group.count,
-  }));
-  const rates = await loadTemplateRates();
-  const recorded = costOf(allPricing, rates);
+    result.pricing.filter((group) => group._id.name === name && group._id.language === language);
+  const [settings, markets] = await Promise.all([
+    loadSettings(),
+    marketsOfChats([
+      ...new Set(
+        result.pricing
+          .map((group) => group._id.chat)
+          .filter(Boolean)
+          .map(String),
+      ),
+    ]),
+  ]);
+  const recorded = costOf(result.pricing, markets, settings);
 
   // Fill the days without messages, so the chart's days are evenly spaced.
   const byDay = new Map(result.days.map((day) => [day._id, day]));
@@ -196,15 +250,19 @@ export async function templateAnalytics(filters = {}) {
       failedRate: rate(totals.failed, totals.sent),
     },
     costs: {
-      currency: 'INR',
+      currency: CURRENCY,
       estimated: round(totals.estimated),
+      // Sent without a known rate: not in `estimated`.
+      estimatedUnknown: totals.unestimated,
       recorded: recorded.amount,
-      // Messages Meta has reported pricing for (the rest: not reported yet, or sent before the CRM kept it).
+      // Chargeable per Meta, but no rate is known: not in `recorded`.
+      recordedUnknown: recorded.unknown,
+      // Delivered messages Meta has said "charged" or "free" about, and those it hasn't yet.
       reported: recorded.reported,
-      unreported: totals.sent - totals.failed - recorded.reported,
+      unreported: recorded.unreported,
     },
     templates: result.templates.map((item) => {
-      const cost = costOf(pricingFor(item._id.name, item._id.language), rates);
+      const cost = costOf(pricingFor(item._id.name, item._id.language), markets, settings);
       return {
         name: item._id.name,
         language: item._id.language,
@@ -217,7 +275,9 @@ export async function templateAnalytics(filters = {}) {
         deliveredRate: rate(item.delivered, item.sent),
         readRate: rate(item.read, item.delivered),
         estimated: round(item.estimated),
+        estimatedUnknown: item.unestimated,
         recorded: cost.amount,
+        recordedUnknown: cost.unknown,
         lastSentAt: item.lastSentAt,
       };
     }),
@@ -240,9 +300,10 @@ const csvCell = (value) => {
   return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 
-/** The report as CSV (per template, then the failure reasons). No customer data. */
+/** The report as CSV (per template, the costs by kind, the failure reasons). No customer data. */
 export async function templateAnalyticsCsv(filters = {}) {
   const report = await templateAnalytics(filters);
+  const meta = await metaReportedCosts({ brand: report.brand, from: report.from, to: report.to });
   const rows = [
     ['WhatsApp template report', report.brandLabel, `${report.from} to ${report.to}`],
     [],
@@ -258,7 +319,8 @@ export async function templateAnalyticsCsv(filters = {}) {
       'Delivered %',
       'Read %',
       'Estimated cost (INR)',
-      'Billable per Meta x rate (INR)',
+      'Calculated cost (INR)',
+      'Messages without a rate',
       'Last sent',
     ],
     ...report.templates.map((item) => [
@@ -274,6 +336,7 @@ export async function templateAnalyticsCsv(filters = {}) {
       item.readRate,
       item.estimated,
       item.recorded,
+      Math.max(item.estimatedUnknown, item.recordedUnknown),
       item.lastSentAt ? new Date(item.lastSentAt).toISOString() : '',
     ]),
     [
@@ -289,8 +352,19 @@ export async function templateAnalyticsCsv(filters = {}) {
       report.totals.readRate,
       report.costs.estimated,
       report.costs.recorded,
+      Math.max(report.costs.estimatedUnknown, report.costs.recordedUnknown),
       '',
     ],
+    [],
+    ['Cost (INR, before tax)', 'Amount', 'What it is'],
+    ['Estimated', report.costs.estimated, 'The CRM’s sum when sending: rate x messages'],
+    ['Calculated', report.costs.recorded, 'The CRM’s sum: delivered messages Meta calls chargeable x rate'],
+    ...meta.brands.map((item) => [
+      `Reported by Meta: ${item.brandLabel}`,
+      item.total ?? 'Not available',
+      'Meta’s approximate total for the whole account (all messages, not only these templates)',
+    ]),
+    ['Invoice', 'Not in the CRM', 'Only Meta’s billing pages have the billed amount'],
     [],
     ['Failure reason', 'Meta code', 'Messages', 'Templates', 'Last'],
     ...report.failures.map((item) => [

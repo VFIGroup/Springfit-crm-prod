@@ -17,6 +17,7 @@
 import { logger } from '#config/logger.js';
 import { MetaGraphError } from '#modules/integration/meta/meta.graph.js';
 import { decryptField, encryptField } from '#utils/field-encryption.js';
+import { isRate, priceRecord } from '../pricing/pricing.service.js';
 import { classifyFailure, recordSendAccepted, recordSendFailure, sendingContext } from '../send-status.js';
 import * as graph from '../whatsapp.graph.js';
 import { templateMediaFor, whatsappMediaIdFor } from '../template-media.js';
@@ -103,6 +104,18 @@ export async function headerMediaFor(campaign) {
       },
     };
   }
+}
+
+/** The price kept on the chat message: this recipient's rate and where it came from. */
+function priceOf(campaign, recipient) {
+  const kept = campaign.cost?.rates?.find((row) => row.market === recipient.market);
+  const rate = recipient.rate ?? (campaign.cost?.rates ? null : campaign.cost?.rate);
+  return priceRecord({
+    amount: isRate(rate) ? rate : null,
+    rate: isRate(rate) ? rate : null,
+    source: isRate(rate) ? (kept?.source ?? campaign.cost?.rateSource ?? null) : null,
+    market: recipient.market ?? null,
+  });
 }
 
 /**
@@ -196,7 +209,7 @@ export async function sendToRecipient(campaign, recipient, { phone, media = null
       language: campaign.template.language,
       metaId: campaign.template.metaId,
       category: campaign.template.category,
-      estimate: Number.isFinite(campaign.cost?.rate) ? campaign.cost.rate : null,
+      ...priceOf(campaign, recipient),
     },
     media,
     messagingAccountId: context.messagingAccountId,

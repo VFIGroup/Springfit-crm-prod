@@ -165,9 +165,9 @@ In this order; a failed check skips that message with a reason shown in Failures
 Dashboard (with brand and date filters): automations on, paused and in draft; journeys started;
 sent, delivered, read, failed (plus unconfirmed), not sent; dry runs; estimated cost.
 
-- **Estimated cost**: messages sent × the rate set for the template's category (WhatsApp →
-  Campaigns → Rates and limits). No rate, no estimate. Billable messages Meta reports are costed the
-  same way. Neither is Meta's bill (Meta sends no amounts).
+- **Estimated cost**: messages sent × the rate of the day for the category and the person's country
+  ([whatsapp-pricing.md](whatsapp-pricing.md)). Messages without a known rate are counted next to it. The calculated
+  cost covers delivered messages Meta calls chargeable. Neither is Meta's bill.
 - **Conversions** are measured only for automations that may send marketing: a lead marked Sale, or a
   new order from the customer, within 7 days after the journey's first real message (dry runs never
   count). Last touch: other channels may share the credit. Order updates aren't measured.
@@ -274,6 +274,8 @@ to `messagesPerMinute` (default 60) anyway.
 
 ## Changes
 
+- **2026-12-27**: costs from the shared pricing service, kept with each message; messages without a known
+  rate are shown (`fix/whatsapp-pricing`, not deployed).
 - **2026-12-27**: Joined with consent and the Shopify retry fix on `feature/whatsapp-final-integration`
   (not deployed; steps in [whatsapp-marketing.md](whatsapp-marketing.md#release-of-consent-and-automations)).
   - A limit on real messages in 24 hours, everything together (default 500).

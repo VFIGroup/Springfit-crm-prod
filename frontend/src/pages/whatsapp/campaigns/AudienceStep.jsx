@@ -333,7 +333,7 @@ function CountResult({ result, meta }) {
         </div>
         <div>
           <p className="text-[0.75rem] font-semibold text-muted">Estimated cost</p>
-          <p className="text-[1.125rem] font-bold text-ink tabular-nums">{result.cost.available ? formatInr(result.cost.estimate) : 'No rate set'}</p>
+          <p className="text-[1.125rem] font-bold text-ink tabular-nums">{result.cost.available ? formatInr(result.cost.estimate) : 'Unknown'}</p>
         </div>
       </div>
       {excluded.length > 0 && (

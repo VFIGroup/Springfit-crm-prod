@@ -23,6 +23,7 @@ import { TemplatePreview } from '../../components/whatsapp/TemplatePreview'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { cn } from '../../lib/cn'
 import { focusRing } from '../../lib/styles'
+import { formatRate } from './campaigns/campaignFormat'
 import { HeaderFilePicker } from './HeaderFilePicker'
 
 // "Send a template" in a chat: choose an approved template → check the blanks (filled from the
@@ -36,7 +37,7 @@ const prettyName = (name) => {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 const formatMoney = (estimate) =>
-  estimate?.amount == null ? 'Unknown' : estimate.amount === 0 ? 'Free' : `About ₹${estimate.amount.toFixed(2)}`
+  estimate?.amount == null ? 'Unknown' : `About ${formatRate(estimate.amount)}`
 const newSendKey = () => `chat:${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`
 
 function ChooseStep({ list, query, setQuery, onPick }) {
@@ -388,7 +389,7 @@ export function TemplateSendDialog({ leadId, onClose }) {
               <ConfirmRow label="Estimated cost">
                 {formatMoney(data.estimate)}
                 {data.estimate?.note && <span className="text-muted"> · {data.estimate.note}</span>}
-                <span className="block text-[0.75rem] text-muted">Meta’s own report of the charge is kept with the message.</span>
+                <span className="block text-[0.75rem] text-muted">An estimate before GST. Meta charges once it is delivered, also within 24 hours of the customer’s message.</span>
               </ConfirmRow>
             </dl>
             {!data.canSend && (

@@ -282,10 +282,15 @@ const sendSchema = new mongoose.Schema(
       ),
       default: null,
     },
-    // Estimated (configured rates) when sent; billable from Meta's status webhooks.
+    // The estimate and the price it was sent at (pricing.service.js priceRecord).
     estimate: { type: Number, default: null },
+    rate: { type: Number, default: null },
+    rateSource: { type: String, default: null },
+    market: { type: String, default: null },
+    // From Meta's status webhooks: what it says it charges for.
     billable: { type: Boolean, default: null },
     pricingCategory: { type: String, default: null },
+    pricingType: { type: String, default: null },
     // The rendered message (dry runs and previews only), encrypted: it can hold a name.
     previewEnc: { type: String, default: null },
     dryRun: { type: Boolean, default: false },

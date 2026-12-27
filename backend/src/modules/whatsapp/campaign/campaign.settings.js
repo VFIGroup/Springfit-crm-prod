@@ -1,6 +1,7 @@
 /**
- * Campaign settings: configurable per-message rates (never hard-coded Meta prices: the business
- * enters what it has checked on Meta's rate card), throughput and the approval rule.
+ * Campaign settings: the business's own per-message rates (optional; they come before Meta's rate
+ * card, see ../pricing/pricing.service.js, which is the only place that turns them into amounts),
+ * throughput and the approval rule.
  */
 import { recordAudit } from '#modules/audit/audit.service.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
@@ -28,15 +29,6 @@ export async function loadSettings({ fresh = false } = {}) {
 export function resetSettingsCache() {
   cached = null;
 }
-
-/** The configured rate for a template category, or null when none is set (estimate unavailable). */
-export function rateFor(settings, category) {
-  const rate = settings?.rates?.[String(category ?? '').toUpperCase()];
-  return Number.isFinite(rate?.inr) ? rate : null;
-}
-
-export const costOf = (count, rate) =>
-  rate && Number.isFinite(rate.inr) ? Math.round(count * rate.inr * 100) / 100 : null;
 
 export function settingsDTO(settings) {
   return {
@@ -73,6 +65,9 @@ export async function updateSettings(actor, body, requestInfo) {
   for (const category of RATE_CATEGORIES) {
     const rate = body.rates?.[category];
     if (!rate) continue;
+    // Saving the form without touching a rate must not make it look checked today.
+    const kept = before.rates[category];
+    if ((rate.inr ?? null) === kept.inr && (rate.note?.trim() || null) === kept.note) continue;
     set[`rates.${category}`] = {
       inr: rate.inr ?? null,
       note: rate.note?.trim() || null,

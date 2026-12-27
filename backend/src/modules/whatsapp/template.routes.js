@@ -23,6 +23,7 @@ import { getRequestInfo as requestInfo } from '#utils/request.js';
 import { objectId } from '#utils/validation.js';
 import { VARIABLE_SOURCES, VARIABLE_SOURCE_KEYS } from './template-fields.js';
 import * as analytics from './template-analytics.js';
+import { metaReportedCosts } from './pricing/meta-costs.js';
 import * as editor from './template-editor.js';
 import * as library from './template-library.js';
 import * as media from './template-media.js';
@@ -174,6 +175,10 @@ schemas.analytics = {
   }),
 };
 
+schemas.metaCosts = {
+  query: z.object({ brand: z.enum(LEAD_BRAND_KEYS).optional(), from: day.optional(), to: day.optional() }),
+};
+
 const rawMedia = express.raw({ type: media.MEDIA_TYPES, limit: media.MAX_MEDIA_BYTES });
 const contentType = (req) =>
   String(req.get('content-type') ?? '')
@@ -315,6 +320,12 @@ router.put(
 
 router.get('/templates/analytics', ...canManage, validate(schemas.analytics), async (req, res) => {
   sendSuccess(res, { data: await analytics.templateAnalytics(req.query) });
+});
+// What Meta itself reports for the brand's account (its own approximate amounts; asks Meta).
+router.get('/templates/analytics/meta-costs', ...canManage, validate(schemas.metaCosts), async (req, res) => {
+  const { start, end } = analytics.analyticsPeriod(req.query);
+  const days = { from: start.toISOString().slice(0, 10), to: end.toISOString().slice(0, 10) };
+  sendSuccess(res, { data: await metaReportedCosts({ brand: req.query.brand, ...days }) });
 });
 router.get('/templates/analytics/export', ...canManage, validate(schemas.analytics), async (req, res) => {
   const { filename, csv } = await analytics.templateAnalyticsCsv(req.query);

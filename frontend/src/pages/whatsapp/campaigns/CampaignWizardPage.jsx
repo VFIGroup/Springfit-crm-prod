@@ -29,7 +29,7 @@ import { focusRing } from '../../../lib/styles'
 import { HeaderFilePicker } from '../HeaderFilePicker'
 import { AudienceStep } from './AudienceStep'
 import { ServerModeBanner, StepFooter, TemplatePreview } from './CampaignBits'
-import { formatCount, formatInr, HEADER_LABELS, kolkataLocal, PURPOSE_LABELS, variableLabel } from './campaignFormat'
+import { formatCount, formatInr, formatRate, HEADER_LABELS, kolkataLocal, PURPOSE_LABELS, variableLabel } from './campaignFormat'
 import { VariablesStep } from './VariablesStep'
 
 const STEPS = [
@@ -407,11 +407,11 @@ function ReviewStep({ campaign, meta, onBack, onStep }) {
           {cost?.available ? (
             <>
               <span className="font-semibold">{formatInr(cost.estimate)}</span>
-              <span className="text-muted"> · {formatInr(cost.rate)} per {cost.category.toLowerCase()} message{cost.rateNote ? ` (${cost.rateNote})` : ''}, before GST</span>
-              <p className="mt-1 text-[0.78125rem] text-muted">From the rate set in Rates and limits. Meta bills only delivered messages; its invoice is the final word.</p>
+              <span className="text-muted"> · {formatRate(cost.rate)} per {cost.category.toLowerCase()} message{cost.rates.length > 1 ? ' in India, other countries at their own rate' : ''}{cost.rateNote ? ` (${cost.rateNote})` : ''}, before GST</span>
+              <p className="mt-1 text-[0.78125rem] text-muted">An estimate. Meta charges only for delivered messages; its invoice is the final word.</p>
             </>
           ) : (
-            <span className="text-peach-ink">Not available: no rate is set for {cost?.category?.toLowerCase() ?? 'these'} messages. An admin can set it under Campaigns → Rates and limits. You’ll be asked to confirm sending without an estimate.</span>
+            <span className="text-peach-ink">{cost?.unpriced ? `Not available: no rate is known for ${formatCount(cost.unpriced)} of these people. Count the audience again; if it stays, you’ll be asked to confirm sending without an estimate.` : 'Not available: no rate is known. You’ll be asked to confirm sending without an estimate.'}</span>
           )}
         </Row>
       </dl>
@@ -480,7 +480,7 @@ function PreviewPanel({ campaign, preview }) {
           <p><span className="text-muted">Brand:</span> {campaign.brandLabel}</p>
           <p><span className="text-muted">Purpose:</span> {PURPOSE_LABELS[campaign.purpose]}</p>
           <p><span className="text-muted">Recipients:</span> {summary ? formatCount(summary.eligible) : 'not counted yet'}</p>
-          <p><span className="text-muted">Estimated cost:</span> {!campaign.cost?.available ? 'no rate set' : summary ? formatInr(campaign.cost.estimate) ?? '–' : 'not counted yet'}</p>
+          <p><span className="text-muted">Estimated cost:</span> {!summary ? 'not counted yet' : (formatInr(campaign.cost?.estimate) ?? 'unknown')}</p>
         </Card>
       )}
     </aside>

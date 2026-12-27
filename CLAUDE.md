@@ -24,6 +24,8 @@ Each larger module has a doc in `docs/`. Read it before changing that module, an
   the sending engine, delivery tracking and reports; template and audience contracts.
 - `docs/whatsapp-automations.md`: WhatsApp → Automations: Shopify and CRM triggers (what is available
   and what needs an integration), the builder, approval, consent and sending rules, the engine.
+- `docs/whatsapp-pricing.md`: what WhatsApp messages cost: Meta's rate cards, estimated, calculated and
+  Meta-reported amounts, budgets, adding a new rate card.
 - `docs/whatsapp-marketing.md`: templates, audience and campaigns together: opt-outs, roles, database,
   going live, rollback, the sandbox.
 - `docs/chat.md`: Messages, the staff chat: direct chats and groups, reactions, files, live delivery,

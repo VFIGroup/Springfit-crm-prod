@@ -20,7 +20,7 @@ import { cn } from '../../../lib/cn'
 import { focusRing } from '../../../lib/styles'
 import { AutomationModeBanner, AutomationStatusPill, KpiTile } from './AutomationBits'
 import { AutomationSettingsDialog } from './AutomationSettingsDialog'
-import { AVAILABILITY_INFO, formatCount, formatDateTime, formatInr, STATUS_INFO, STATUS_KEYS } from './automationFormat'
+import { AVAILABILITY_INFO, formatCount, formatDateTime, formatInr, knownSum, STATUS_INFO, STATUS_KEYS } from './automationFormat'
 
 const PAGE_SIZE = 20
 const cell = 'border-b border-line-soft px-3 py-3 align-middle'
@@ -181,9 +181,9 @@ export function AutomationsPage() {
         />
         <KpiTile
           label="Estimated cost"
-          value={totals && formatInr(totals.estimatedCost)}
-          sub={totals?.costUnknown ? `${totals.costUnknown} without a rate` : 'At your configured rates'}
-          title="Messages sent × the rate set for the template’s category (Campaigns → Rates). Meta’s invoice is the final word."
+          value={totals && (formatInr(knownSum(totals.estimatedCost, totals.costUnknown)) ?? '–')}
+          sub={totals?.costUnknown ? `${totals.costUnknown} without a rate, not in the sum` : 'Messages sent × rate'}
+          title="Messages sent × the rate of the day for the template’s category and the person’s country. Meta’s invoice is the final word."
         />
       </section>
 
@@ -289,7 +289,7 @@ export function AutomationsPage() {
                         <td className={cn(cell, 'text-right tabular-nums')}>{formatCount(item.stats.read)}</td>
                         <td className={cn(cell, 'text-right tabular-nums', item.stats.failed > 0 && 'text-rose-ink')}>{formatCount(item.stats.failed)}</td>
                         <td className={cn(cell, 'text-right tabular-nums')}>{formatCount(item.stats.skipped)}</td>
-                        <td className={cn(cell, 'text-right tabular-nums')}>{formatInr(item.stats.estimatedCost)}</td>
+                        <td className={cn(cell, 'text-right tabular-nums')}>{formatInr(knownSum(item.stats.estimatedCost, item.stats.costUnknown)) ?? '–'}</td>
                         <td className={cn(cell, 'pr-5 text-[0.8125rem] text-ink-2')}>{formatDateTime(item.updatedAt)}</td>
                       </tr>
                     ))}

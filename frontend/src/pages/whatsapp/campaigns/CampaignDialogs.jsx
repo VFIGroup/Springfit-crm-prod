@@ -9,7 +9,7 @@ import { FormField } from '../../../components/ui/FormField'
 import { Input } from '../../../components/ui/Input'
 import { Textarea } from '../../../components/ui/Textarea'
 import { fieldA11y } from '../../../lib/forms'
-import { formatCount, formatDateTime, formatInr, kolkataLocal, PURPOSE_LABELS } from './campaignFormat'
+import { formatCount, formatDateTime, formatInr, formatRate, kolkataLocal, PURPOSE_LABELS } from './campaignFormat'
 
 /** Approve or ask for changes, with an optional note for the builder. */
 export function ApprovalDialog({ campaign, decision, onClose }) {
@@ -133,7 +133,7 @@ export function LaunchDialog({ campaign, meta, onClose }) {
           </div>
           <div>
             <dt className="text-[0.75rem] font-semibold text-muted">Rate</dt>
-            <dd className="text-[0.875rem] text-ink-2">{cost?.available ? `${formatInr(cost.rate)} / ${cost.category.toLowerCase()} message` : 'No rate set'}</dd>
+            <dd className="text-[0.875rem] text-ink-2">{cost?.available ? `${formatRate(cost.rate)} / ${cost.category.toLowerCase()} message${cost.rates.length > 1 ? ' in India' : ''}` : 'Not known for everyone'}</dd>
           </div>
         </dl>
         <fieldset className="flex flex-col gap-2.5">
@@ -150,14 +150,14 @@ export function LaunchDialog({ campaign, meta, onClose }) {
             </FormField>
           )}
         </fieldset>
-        <FormField id="launch-budget" label="Budget cap (₹, optional)" error={budgetInvalid ? 'Enter an amount above 0' : undefined} hint={cost?.available ? 'Sending pauses before it would cost more.' : 'A budget needs a rate for this category.'}>
+        <FormField id="launch-budget" label="Budget cap (₹, optional)" error={budgetInvalid ? 'Enter an amount above 0' : undefined} hint={cost?.available ? 'Sending pauses before it would cost more.' : 'A budget needs a known rate for everyone.'}>
           <Input id="launch-budget" type="number" inputMode="decimal" min={1} disabled={!cost?.available} placeholder="No limit" value={budget} onChange={(e) => setBudget(e.target.value)} {...fieldA11y('launch-budget', budgetInvalid, { hasHint: true })} />
         </FormField>
-        {overBudget && <Alert tone="warning">The estimate ({formatInr(cost.estimate)}) is above the budget: sending pauses after about {formatCount(Math.floor(budgetNumber / cost.rate))} messages.</Alert>}
+        {overBudget && <Alert tone="warning">The estimate ({formatInr(cost.estimate)}) is above the budget: sending pauses when the budget is used up.</Alert>}
         {!cost?.available && (
           <label className="flex items-start gap-2.5 text-[0.84375rem] text-ink-2">
             <Checkbox checked={unknownOk} onChange={(e) => setUnknownOk(e.target.checked)} className="mt-0.5" />
-            <span>I understand the cost can’t be estimated because no rate is set, and Meta will bill delivered messages at its current rates.</span>
+            <span>I understand the cost can’t be estimated because no rate is known{cost?.unpriced ? ` for ${formatCount(cost.unpriced)} people` : ''}, and Meta will bill delivered messages at its current rates.</span>
           </label>
         )}
         <label className="flex items-start gap-2.5 text-[0.84375rem] font-semibold text-ink">
@@ -185,7 +185,7 @@ export function ResumeDialog({ campaign, onClose }) {
   const invalid = budgetNumber !== null && (!Number.isFinite(budgetNumber) || budgetNumber <= 0)
   const submit = async () => {
     try {
-      await resume.mutateAsync({ id: campaign.id, ...(cost?.rate !== null && { budgetCap: budgetNumber }) })
+      await resume.mutateAsync({ id: campaign.id, budgetCap: budgetNumber })
       toast.success('Campaign resumed')
       onClose()
     } catch {
@@ -206,11 +206,9 @@ export function ResumeDialog({ campaign, onClose }) {
         </>
       }
     >
-      {cost?.rate !== null && cost?.rate !== undefined && (
-        <FormField id="resume-budget" label="Budget cap (₹)" error={invalid ? 'Enter an amount above 0' : undefined} hint={`Spent so far: ${formatInr(cost.spent) ?? '–'}. Empty = no limit.`}>
-          <Input id="resume-budget" type="number" inputMode="decimal" min={1} placeholder="No limit" value={budget} onChange={(e) => setBudget(e.target.value)} {...fieldA11y('resume-budget', invalid, { hasHint: true })} />
-        </FormField>
-      )}
+      <FormField id="resume-budget" label="Budget cap (₹)" error={invalid ? 'Enter an amount above 0' : undefined} hint={`Spent so far: ${formatInr(cost?.spent) ?? 'unknown'}. Empty = no limit.`}>
+        <Input id="resume-budget" type="number" inputMode="decimal" min={1} placeholder="No limit" value={budget} onChange={(e) => setBudget(e.target.value)} {...fieldA11y('resume-budget', invalid, { hasHint: true })} />
+      </FormField>
       {resume.isError && <Alert className="mt-3">{resume.error.message}</Alert>}
     </Dialog>
   )

@@ -399,9 +399,9 @@ const envSchema = z
     WHATSAPP_APP_IDS: optional(z.string().max(2000)),
     // Phone number ids the CRM must never send from (and never map to a brand).
     WHATSAPP_DENIED_NUMBER_IDS: optional(z.string().max(2000)),
-    // category=INR per template message, for cost estimates only (Templates → Analytics, the send
-    // dialog), e.g. "marketing=0.7846,utility=0.115,authentication=0.115". Defaults: Meta's India
-    // rate card; check Meta's pricing page when it changes.
+    // Your own INR rate per message to India, when it isn't Meta's: "marketing=<₹>,utility=<₹>",
+    // optionally with "from=YYYY-MM-DD". Normally empty: Meta's dated rate card is used, and a rate
+    // set in Campaigns → Rates and limits comes before both. docs/whatsapp-pricing.md.
     WHATSAPP_TEMPLATE_RATES: optional(z.string().max(300)),
     // Extra operations that also get messaging_account_id: reaction, read. Off by default: Meta's
     // documentation names only message sends.
