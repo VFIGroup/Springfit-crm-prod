@@ -416,6 +416,7 @@ public: never commit real dealer contacts, staff lists or uploaded plans.
 
 ## Changes
 
+- **2026-12-27**: A restart waits for visit jobs and morning emails in progress (`fix/graceful-shutdown`, not deployed).
 - **2026-12-19**: Dealers can be brought in line with the brands' store lists
   (`npm run dealer-sheets`): pincodes, addresses, store kind, brands, exclusive and inactive shops;
   `Dealer` gained `storeKind`, `sheetCodes`, `sheetSyncedAt`. The WhatsApp AI's store search shows the

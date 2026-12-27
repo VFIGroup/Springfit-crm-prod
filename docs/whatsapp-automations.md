@@ -274,6 +274,8 @@ to `messagesPerMinute` (default 60) anyway.
 
 ## Changes
 
+- **2026-12-27**: On a restart the engine stops after the journey in hand; the others it had claimed go on
+  when their 60 s lease runs out (`fix/graceful-shutdown`, not deployed).
 - **2026-12-27**: costs from the shared pricing service, kept with each message; messages without a known
   rate are shown (`fix/whatsapp-pricing`, not deployed).
 - **2026-12-27**: Joined with consent and the Shopify retry fix on `feature/whatsapp-final-integration`

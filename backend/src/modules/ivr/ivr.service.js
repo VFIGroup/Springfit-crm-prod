@@ -35,6 +35,7 @@ import { isOnline } from '#modules/notification/presence.js';
 import { Team } from '#modules/org/team.model.js';
 import { User } from '#modules/user/user.model.js';
 import { ApiError } from '#utils/api-error.js';
+import { inBackground } from '#utils/background-work.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
 import { IVR_CALL_STATUSES, IvrCall } from './ivr-call.model.js';
 import { IvrAgent } from './ivr-agent.model.js';
@@ -263,21 +264,23 @@ export function triggerIvrAssignment() {
     again = true;
     return running;
   }
-  running = (async () => {
-    try {
-      let passes = 0;
-      do {
-        again = false;
-        const result = await runIvrCycle();
-        if (result.more) again = true;
-        passes += 1;
-      } while (again && passes < 10);
-    } catch (error) {
-      logger.error({ err: error }, 'IVR desk assignment failed');
-    } finally {
-      running = null;
-    }
-  })();
+  running = inBackground(
+    (async () => {
+      try {
+        let passes = 0;
+        do {
+          again = false;
+          const result = await runIvrCycle();
+          if (result.more) again = true;
+          passes += 1;
+        } while (again && passes < 10);
+      } catch (error) {
+        logger.error({ err: error }, 'IVR desk assignment failed');
+      } finally {
+        running = null;
+      }
+    })(),
+  );
   return running;
 }
 

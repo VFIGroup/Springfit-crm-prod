@@ -161,6 +161,8 @@ An Admin can give the role (it holds nothing Admin lacks).
 
 ## Changes
 
+- **2026-12-27**: A restart waits for lead distribution, IVR assignment, transfer expiry, notices and
+  follow-up emails in progress; see "What happens during a restart" in `deploy/README.md` (`fix/graceful-shutdown`, not deployed).
 - **2026-12-22**: New lead status **Contacted** ("Spoke to the customer"), in place of
   **Interested**. Interested is retired, not deleted: it's no longer offered in Change status,
   the status filters or the pipeline charts, and the API refuses it as a new status. Its label

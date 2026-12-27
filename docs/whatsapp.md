@@ -828,6 +828,8 @@ now gap, one read per brand at a time, and the poll order.
 
 ## Changes
 
+- **2026-12-27**: Restarts no longer wait 10 s for open live streams, so fewer webhook calls are refused
+  during a deploy; see "What happens during a restart" in `deploy/README.md` (`fix/graceful-shutdown`, not deployed).
 - **2026-12-27**: WhatsApp costs have their own service and doc, [whatsapp-pricing.md](whatsapp-pricing.md)
   (`fix/whatsapp-pricing`, not deployed).
 - **2026-12-27**: **WhatsApp → Automations** (branch `feature/whatsapp-automations`, not merged or

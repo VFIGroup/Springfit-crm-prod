@@ -14,6 +14,7 @@ import { VISIT_PURPOSES, VISIT_STATUSES } from '#constants/visits.js';
 import { claimDailyJob } from '#modules/system/daily-job.model.js';
 import { User } from '#modules/user/user.model.js';
 import { emailService } from '#services/email/email.service.js';
+import { inBackground } from '#utils/background-work.js';
 import { frontendLinks } from '#utils/frontend-links.js';
 import { istDay } from './visit.helpers.js';
 import { Visit } from './visit.model.js';
@@ -149,7 +150,9 @@ export function startMorningVisitEmails() {
   if (!config.isProduction) return;
   const run = () => {
     if (!isVisitEmailTime()) return;
-    sendMorningVisitEmails().catch((error) => logger.error({ err: error }, 'Morning visit emails failed'));
+    inBackground(sendMorningVisitEmails()).catch((error) =>
+      logger.error({ err: error }, 'Morning visit emails failed'),
+    );
   };
   const first = setTimeout(run, MINUTE);
   first.unref();

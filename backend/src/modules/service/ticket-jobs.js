@@ -8,6 +8,7 @@ import { TICKET_CATEGORIES } from '#constants/service.js';
 import { Customer } from '#modules/customer/customer.model.js';
 import { NOTIFICATION_TYPES } from '#modules/notification/notification.model.js';
 import { notify } from '#modules/notification/notification.service.js';
+import { inBackground } from '#utils/background-work.js';
 import { recordServiceEvent } from './service-event.model.js';
 import { Ticket } from './ticket.model.js';
 import { ticketManagers } from './ticket.service.js';
@@ -69,7 +70,7 @@ let timer = null;
 
 export function startTicketJobs() {
   const run = () =>
-    escalateOverdueTickets()
+    inBackground(escalateOverdueTickets())
       .then((count) => {
         if (count > 0) logger.info(`Tickets: ${count} overdue ticket(s) escalated`);
       })

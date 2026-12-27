@@ -481,6 +481,7 @@ opt-out file and an opt-in file waiting for Arjun.
 
 ## Changes
 
+- 2026-12-27: a restart waits for an automatic consent request round in progress (`fix/graceful-shutdown`, not deployed).
 - 2026-12-27 (hotfix): contacts marked "not on WhatsApp" never get marketing from staff either. The
   staff check and the automations interface let them through without an opt-in; campaigns and
   automations already skipped them. Utility templates and replies are unchanged.

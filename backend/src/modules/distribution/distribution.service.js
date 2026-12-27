@@ -37,6 +37,7 @@ import { isOnline } from '#modules/notification/presence.js';
 import { Team } from '#modules/org/team.model.js';
 import { User } from '#modules/user/user.model.js';
 import { ApiError } from '#utils/api-error.js';
+import { inBackground } from '#utils/background-work.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
 import { DISTRIBUTION_OUTCOMES, DistributionEvent } from './distribution-event.model.js';
 import { DistributionSettings } from './distribution-settings.model.js';
@@ -476,21 +477,23 @@ export function triggerDistribution() {
     again = true;
     return running;
   }
-  running = (async () => {
-    try {
-      let passes = 0;
-      do {
-        again = false;
-        const result = await runCycle();
-        if (result.more) again = true;
-        passes += 1;
-      } while (again && passes < 20);
-    } catch (error) {
-      logger.error({ err: error }, 'Lead distribution cycle failed');
-    } finally {
-      running = null;
-    }
-  })();
+  running = inBackground(
+    (async () => {
+      try {
+        let passes = 0;
+        do {
+          again = false;
+          const result = await runCycle();
+          if (result.more) again = true;
+          passes += 1;
+        } while (again && passes < 20);
+      } catch (error) {
+        logger.error({ err: error }, 'Lead distribution cycle failed');
+      } finally {
+        running = null;
+      }
+    })(),
+  );
   return running;
 }
 

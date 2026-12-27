@@ -13,6 +13,7 @@ import { startOfDayIST } from '#modules/distribution/office-hours.js';
 import { claimDailyJob } from '#modules/system/daily-job.model.js';
 import { User } from '#modules/user/user.model.js';
 import { emailService } from '#services/email/email.service.js';
+import { inBackground } from '#utils/background-work.js';
 import { frontendLinks } from '#utils/frontend-links.js';
 import { workingLeadsCondition } from './fresh-start.js';
 import { Lead } from './lead.model.js';
@@ -147,7 +148,9 @@ export function startFollowUpReminders() {
   if (!config.isProduction) return;
   const run = () => {
     if (!isReminderTime()) return;
-    sendFollowUpReminders().catch((error) => logger.error({ err: error }, 'Follow-up reminders failed'));
+    inBackground(sendFollowUpReminders()).catch((error) =>
+      logger.error({ err: error }, 'Follow-up reminders failed'),
+    );
   };
   const first = setTimeout(run, MINUTE);
   first.unref();
