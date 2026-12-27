@@ -343,6 +343,10 @@ in any order):
   - It also links waiting codes the catalog now knows.
 - **Access:** the Admin API token comes from the client credentials grant (client id + secret, a
   token for about 24 hours, kept in memory only).
+- **Checkouts** (off by default): stores in `SHOPIFY_CHECKOUT_STORES` also send `checkouts/create` and
+  `checkouts/update`; the catch-up reads `abandonedCheckouts`. Kept as `ShopifyCheckout` for 90 days, for
+  WhatsApp reminders only: a checkout never makes a customer, order or warranty. An order closes its
+  checkout. See [whatsapp-automations.md](whatsapp-automations.md#shopping-reminders).
 - **Servers without settings:** a server with no Shopify settings (the Mac's dev server) never
   takes deliveries or runs the catch-up.
 
@@ -354,6 +358,7 @@ SHOPIFY_CLIENT_IDS=<store>.myshopify.com=<client id>,...
 SHOPIFY_CLIENT_SECRETS=<store>.myshopify.com=<client secret>,...
 SHOPIFY_API_VERSION=2026-10        # optional
 SHOPIFY_SYNC_MINUTES=180           # optional
+SHOPIFY_CHECKOUT_STORES=           # optional; stores whose checkouts are kept (shopping reminders)
 SHOPIFY_WEBHOOK_URL=...            # optional; default CLIENT_URL + /api/v1/webhooks/shopify
 ```
 
@@ -639,3 +644,6 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
 - **2026-12-27**: Shopify: retrying set-aside orders on their own (outside a catch-up) no longer
   depends on the clock. It used to skip an order refused in the same millisecond, which made a test
   fail now and then (`retryFailedOrders` in `shopify.sync.js`). Catch-ups are unchanged.
+- **2026-12-27**: Shopify checkouts for WhatsApp shopping reminders (`feature/whatsapp-commerce-automations`,
+  off until `SHOPIFY_CHECKOUT_STORES` is set). `ShopifyProduct` also keeps each product's web address
+  (`handle`) and its sizes' Shopify ids; `npm run shopify -- check` says whether checkouts are readable.

@@ -177,3 +177,95 @@ export function fromGraphql(order) {
     items: (order.lineItems?.nodes ?? []).map(fromGraphqlLine),
   };
 }
+
+// ---- Checkouts (shopping reminders, ../storefront) ----
+
+/** "gid://shopify/Product/1" or 1 -> "1"; null when there is none (a custom line). */
+const idOrNull = (value) => String(value ?? '').match(/(\d+)$/)?.[1] ?? null;
+
+/** A checkouts/create or checkouts/update body. `contact.phone` is null until the buyer gives one. */
+export function checkoutFromWebhook(checkout) {
+  const customer = checkout.customer ?? {};
+  const startedAt = date(checkout.created_at) ?? new Date();
+  return {
+    shopifyId: numericId(checkout.id),
+    token: text(checkout.token, 200) || null,
+    customerId: idOrNull(customer.id),
+    startedAt,
+    activityAt: date(checkout.updated_at) ?? startedAt,
+    completedAt: date(checkout.completed_at),
+    total: amount(checkout.total_price) ?? 0,
+    currency: text(checkout.currency || checkout.presentment_currency || 'INR', 3),
+    recoveryUrl: checkout.abandoned_checkout_url ?? null,
+    contact: contactOf({
+      billing: checkout.billing_address,
+      shipping: checkout.shipping_address,
+      phones: [
+        checkout.phone,
+        checkout.shipping_address?.phone,
+        checkout.billing_address?.phone,
+        customer.phone,
+        customer.default_address?.phone,
+      ],
+      emails: [],
+      customerName: [customer.first_name, customer.last_name].filter(Boolean).join(' '),
+    }),
+    items: (checkout.line_items ?? []).slice(0, 30).map((line) => ({
+      productId: idOrNull(line.product_id),
+      variantId: idOrNull(line.variant_id),
+      title: text(line.title || line.name, 250),
+      variant: text(line.variant_title, 120),
+      quantity: Math.max(1, Number(line.quantity) || 1),
+      price: amount(line.price),
+    })),
+  };
+}
+
+const ADDRESS = 'name firstName lastName phone';
+/** The fields the catch-up asks for. `withLink` needs all four protected customer fields approved. */
+export const checkoutFields = (withLink) => `
+  id createdAt updatedAt completedAt ${withLink ? 'abandonedCheckoutUrl' : ''}
+  totalPriceSet { shopMoney { amount currencyCode } }
+  customer { id firstName lastName defaultPhoneNumber { phoneNumber } }
+  billingAddress { ${ADDRESS} }
+  shippingAddress { ${ADDRESS} }
+  lineItems(first: 30) {
+    nodes { title variantTitle quantity originalUnitPriceSet { shopMoney { amount } } product { id } variant { id } }
+  }
+`;
+
+/** An abandonedCheckouts node from the Admin API (it has no token: the webhook brings that). */
+export function checkoutFromGraphql(node) {
+  const customer = node.customer ?? {};
+  const startedAt = date(node.createdAt) ?? new Date();
+  return {
+    shopifyId: numericId(node.id),
+    token: null,
+    customerId: idOrNull(customer.id),
+    startedAt,
+    activityAt: date(node.updatedAt) ?? startedAt,
+    completedAt: date(node.completedAt),
+    total: amount(node.totalPriceSet?.shopMoney?.amount) ?? 0,
+    currency: text(node.totalPriceSet?.shopMoney?.currencyCode || 'INR', 3),
+    recoveryUrl: node.abandonedCheckoutUrl ?? null,
+    contact: contactOf({
+      billing: node.billingAddress,
+      shipping: node.shippingAddress,
+      phones: [
+        node.shippingAddress?.phone,
+        node.billingAddress?.phone,
+        customer.defaultPhoneNumber?.phoneNumber,
+      ],
+      emails: [],
+      customerName: [customer.firstName, customer.lastName].filter(Boolean).join(' '),
+    }),
+    items: (node.lineItems?.nodes ?? []).map((line) => ({
+      productId: idOrNull(line.product?.id),
+      variantId: idOrNull(line.variant?.id),
+      title: text(line.title, 250),
+      variant: text(line.variantTitle, 120),
+      quantity: Math.max(1, Number(line.quantity) || 1),
+      price: amount(line.originalUnitPriceSet?.shopMoney?.amount),
+    })),
+  };
+}

@@ -17,6 +17,11 @@ import { Customer } from '#modules/customer/customer.model.js';
 import { Order } from '#modules/customer/order.model.js';
 import { findLeadInScope, leadAccessFilter } from '#modules/lead/lead.access.js';
 import { Lead } from '#modules/lead/lead.model.js';
+import { config } from '#config/env.js';
+import { shoppingFeeds } from '#modules/integration/storefront/checkout.service.js';
+import { buildPixelCode } from '#modules/integration/storefront/pixel-code.js';
+import { redactLink, websiteOf } from '#modules/integration/storefront/storefront.links.js';
+import { ShopifyCheckout, StorefrontVisitor } from '#modules/integration/storefront/storefront.models.js';
 import { hasPermission } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
@@ -46,6 +51,7 @@ import {
 } from './automation.model.js';
 import { forgetActiveAutomations } from './automation.observers.js';
 import { cancelRuns, quietUntil } from './automation.runner.js';
+import { shoppingStops } from './automation.shopping.js';
 import { automationProfile, prepareSend } from './automation.sender.js';
 import {
   automationSettingsDTO,
@@ -383,11 +389,30 @@ async function attributionFor(ids, range) {
         lead: { $first: '$lead' },
         customer: { $first: '$customer' },
         order: { $first: '$order' },
+        brand: { $first: '$brand' },
+        phoneHash: { $first: '$phoneHash' },
+        trigger: { $first: '$trigger' },
       },
     },
     { $limit: 20_000 },
   ]);
   if (firsts.length === 0) return out;
+  // Someone reminded about a cart often becomes a customer only with that order.
+  const unknown = firsts.filter((row) => !row.customer && triggerInfo(row.trigger)?.subject === 'shopping');
+  if (unknown.length) {
+    const hashes = unknown.map((row) => row.phoneHash);
+    const customers = await Customer.find({
+      $or: [{ phoneHash: { $in: hashes } }, { altPhoneHash: { $in: hashes } }],
+    })
+      .select('phoneHash altPhoneHash')
+      .lean();
+    const idOf = new Map();
+    for (const customer of customers) {
+      if (customer.altPhoneHash) idOf.set(customer.altPhoneHash, customer._id);
+    }
+    for (const customer of customers) idOf.set(customer.phoneHash, customer._id);
+    for (const row of unknown) row.customer = idOf.get(row.phoneHash) ?? null;
+  }
   const leadIds = firsts.map((row) => row.lead).filter(Boolean);
   const customerIds = firsts.map((row) => row.customer).filter(Boolean);
   const minAt = new Date(Math.min(...firsts.map((row) => row.at.getTime())));
@@ -399,7 +424,7 @@ async function attributionFor(ids, range) {
       : [],
     customerIds.length
       ? Order.find({ customer: { $in: customerIds }, placedAt: { $gte: minAt }, cancelledAt: null })
-          .select('customer placedAt total')
+          .select('customer brand placedAt total')
           .lean()
       : [],
   ]);
@@ -423,6 +448,7 @@ async function attributionFor(ids, range) {
     const order = (row.customer ? (ordersOf.get(String(row.customer)) ?? []) : []).find(
       (candidate) =>
         String(candidate._id) !== String(row.order) &&
+        candidate.brand === row.brand &&
         candidate.placedAt.getTime() > start &&
         candidate.placedAt.getTime() <= end,
     );
@@ -674,6 +700,26 @@ async function readiness(automation, mode) {
       ? `Approved by ${automation.approval.decidedBy?.name ?? 'someone'}.`
       : 'Needs approval of this version.',
   );
+  if (info?.subject === 'shopping') {
+    const feeds = shoppingFeeds(automation.brand);
+    const label = brandLabel(automation.brand);
+    add(
+      'checkouts',
+      feeds.checkouts,
+      feeds.checkouts
+        ? `${label}’s store is set to send its checkouts.`
+        : `${label}’s checkouts don’t reach the CRM yet (SHOPIFY_CHECKOUT_STORES on the server).`,
+    );
+    if (automation.trigger.type !== 'abandoned_checkout') {
+      add(
+        'website',
+        feeds.website,
+        feeds.website
+          ? `${label}’s website is set to send shopping events.`
+          : `${label}’s website doesn’t send shopping events yet (STOREFRONT_TRACKING_KEYS and the pixel).`,
+      );
+    }
+  }
   const server = serverMode();
   if (mode === AUTOMATION_MODES.LIVE) {
     add(
@@ -968,6 +1014,44 @@ export async function archiveAutomation(actor, id, { note } = {}, requestInfo) {
 
 // ---- Journeys and failures ----
 
+const lineText = (lines) =>
+  lines.length ? `${lines[0].title}${lines.length > 1 ? ` and ${lines.length - 1} more` : ''}` : null;
+const inr = (amount) => `₹${Math.round(amount).toLocaleString('en-IN')}`;
+
+/** Who a shopping journey is about, and what they left. */
+async function shoppingLabels(runs, showNames) {
+  const ids = (key) => runs.map((run) => run[key]).filter(Boolean);
+  const [checkouts, visitors] = await Promise.all([
+    ids('checkout').length
+      ? ShopifyCheckout.find({ _id: { $in: ids('checkout') } })
+          .select('name items.title total')
+          .lean()
+      : [],
+    ids('visitor').length
+      ? StorefrontVisitor.find({ _id: { $in: ids('visitor') } })
+          .select('name phoneHash')
+          .lean()
+      : [],
+  ]);
+  const records = new Map([...checkouts, ...visitors].map((record) => [String(record._id), record]));
+  return (run) => {
+    const record = records.get(String(run.checkout ?? run.visitor));
+    const mine = record && (!record.phoneHash || record.phoneHash === run.phoneHash);
+    const what = run.checkout
+      ? record
+        ? ['Checkout', lineText(record.items), inr(record.total)].filter(Boolean).join(' · ')
+        : 'Checkout removed'
+      : run.trigger === 'cart_reminder'
+        ? 'Cart on the website'
+        : 'Looked at a product';
+    return {
+      title: (showNames && mine && record.name) || run.phoneMasked || 'Shopper',
+      detail: what,
+      leadId: null,
+    };
+  };
+}
+
 /** Labels for journeys: lead names the viewer may see, customer names with customer.view. */
 async function subjectLabels(actor, runs) {
   const leadIds = [
@@ -1010,7 +1094,9 @@ async function subjectLabels(actor, runs) {
     ).map((customer) => [String(customer._id), customer.name]),
   );
   const orderInfo = new Map(orders.map((order) => [String(order._id), order]));
+  const shopping = await shoppingLabels(runs, showCustomers);
   return (run) => {
+    if (run.subject === 'shopping') return shopping(run);
     if (run.subject === 'lead') {
       const name = run.lead ? leadNames.get(String(run.lead)) : null;
       return {
@@ -1150,7 +1236,7 @@ export async function failureLog(actor, id, query) {
     WhatsAppAutomationSend.find(match).sort({ at: -1 }).skip(skipFor(query)).limit(query.limit).lean(),
   ]);
   const runs = await WhatsAppAutomationRun.find({ _id: { $in: recent.map((send) => send.run) } })
-    .select('subject lead order phoneMasked')
+    .select('subject lead order checkout visitor trigger phoneHash phoneMasked')
     .lean();
   const label = await subjectLabels(actor, runs);
   const runOf = new Map(runs.map((run) => [String(run._id), run]));
@@ -1191,6 +1277,35 @@ export async function failureLog(actor, id, query) {
 
 // ---- Preview ----
 
+async function shoppingSamples({ brand, trigger }) {
+  if (trigger.type === 'abandoned_checkout') {
+    const checkouts = await ShopifyCheckout.find({ brand, completedAt: null })
+      .sort({ activityAt: -1 })
+      .limit(10)
+      .lean();
+    return checkouts.map((checkout) => ({
+      id: String(checkout._id),
+      title: checkout.name || checkout.phoneMasked,
+      detail: [lineText(checkout.items), inr(checkout.total)].filter(Boolean).join(' · '),
+      at: checkout.activityAt,
+    }));
+  }
+  const cart = trigger.type === 'cart_reminder';
+  const visitors = await StorefrontVisitor.find({
+    brand,
+    ...(cart ? { 'cart.lines.0': { $exists: true } } : { browse: { $ne: null } }),
+  })
+    .sort({ lastSeenAt: -1 })
+    .limit(10)
+    .lean();
+  return visitors.map((visitor) => ({
+    id: String(visitor._id),
+    title: visitor.name || visitor.phoneMasked,
+    detail: cart ? `${visitor.cart.lines.length} in the cart` : 'Looked at a product',
+    at: visitor.lastSeenAt,
+  }));
+}
+
 /** Recent leads or orders of the brand, to preview with (only what the person may see). */
 export async function previewSamples(actor, id) {
   const automation = await loadAutomation(actor, id);
@@ -1225,6 +1340,11 @@ export async function previewSamples(actor, id) {
       })),
     };
   }
+  if (subject === 'shopping') {
+    if (!can(actor, PERMISSIONS.CUSTOMER_VIEW))
+      return { kind: 'shopping', items: [], note: 'Previewing with a shopper needs access to customers.' };
+    return { kind: 'shopping', items: await shoppingSamples(automation) };
+  }
   const leads = await Lead.find({
     $and: [{ brand: automation.brand, isHistory: false }, leadAccessFilter(actor)],
   })
@@ -1251,11 +1371,14 @@ export async function previewSamples(actor, id) {
 export async function previewAutomation(actor, id, { kind, subjectId }, requestInfo) {
   const automation = await loadAutomation(actor, id);
   const info = triggerInfo(automation.trigger.type);
-  const expected = info?.subject === 'order' ? 'order' : 'lead';
+  const expected = ['order', 'shopping'].includes(info?.subject) ? info.subject : 'lead';
   if (kind !== expected)
-    throw ApiError.badRequest(`Choose ${expected === 'order' ? 'an order' : 'a lead'} to preview with.`, {
-      code: 'AUTOMATION_PREVIEW',
-    });
+    throw ApiError.badRequest(
+      `Choose ${{ order: 'an order', shopping: 'a shopper', lead: 'a lead' }[expected]} to preview with.`,
+      {
+        code: 'AUTOMATION_PREVIEW',
+      },
+    );
   let run;
   if (kind === 'lead') {
     const lead = await findLeadInScope(actor, subjectId);
@@ -1274,6 +1397,23 @@ export async function previewAutomation(actor, id, { kind, subjectId }, requestI
           followUpAt: lead.nextFollowUpAt,
           anchor: lead.lastActivityAt ?? lead.statusChangedAt ?? lead.receivedAt,
         },
+      },
+    };
+  } else if (kind === 'shopping') {
+    if (!can(actor, PERMISSIONS.CUSTOMER_VIEW))
+      throw ApiError.forbidden('Previewing with a shopper needs access to customers.');
+    const checkout = automation.trigger.type === 'abandoned_checkout';
+    const record = await (checkout ? ShopifyCheckout : StorefrontVisitor)
+      .findOne({ _id: subjectId, brand: automation.brand })
+      .lean();
+    if (!record) throw ApiError.notFound('That shopper’s details are gone');
+    run = {
+      subject: 'shopping',
+      [checkout ? 'checkout' : 'visitor']: record._id,
+      trigger: automation.trigger.type,
+      createdAt: new Date(),
+      event: {
+        data: { startedAt: record.startedAt ?? record.cart?.startedAt ?? record.browse?.at ?? new Date() },
       },
     };
   } else {
@@ -1323,7 +1463,12 @@ export async function previewAutomation(actor, id, { kind, subjectId }, requestI
       continue;
     }
     const prepared = await prepareSend({ automation, step, subject, recipient });
-    const applies = stillApplies(run, subject);
+    // The link back opens that person's checkout: the screen doesn't get its key.
+    for (const button of prepared.preview?.buttons ?? []) if (button.url) button.url = redactLink(button.url);
+    if (prepared.preview?.body) prepared.preview.body = redactLink(prepared.preview.body);
+    const applies =
+      stillApplies(run, subject) ??
+      (subject?.kind === 'shopping' ? (await shoppingStops(run, subject))?.detail : null);
     const quiet = quietUntil(automation.quietHours, new Date(now + waited));
     path.push({
       stepId,
@@ -1351,7 +1496,12 @@ export async function previewAutomation(actor, id, { kind, subjectId }, requestI
   return {
     subject: {
       kind,
-      title: kind === 'lead' ? subject?.lead?.name : `Order ${subject?.order?.number ?? ''}`,
+      title:
+        kind === 'order'
+          ? `Order ${subject?.order?.number ?? ''}`
+          : kind === 'lead'
+            ? subject?.lead?.name
+            : (recipient?.name ?? recipient?.phoneMasked),
       phoneMasked: recipient?.phoneMasked ?? null,
     },
     path,
@@ -1363,4 +1513,35 @@ export async function previewAutomation(actor, id, { kind, subjectId }, requestI
 
 export async function getAutomationSettings() {
   return automationSettingsDTO(await loadAutomationSettings({ fresh: true }));
+}
+
+/**
+ * What each brand's store and website send for shopping reminders, and the code for the website
+ * (only for people who manage automations). Reading it changes nothing anywhere.
+ */
+export async function shoppingSetup(actor) {
+  const brands = await automationBrandsFor(actor);
+  const manage = can(actor, PERMISSIONS.AUTOMATION_MANAGE);
+  const keyOf = new Map([...config.storefront.trackingKeys].map(([key, brand]) => [brand, key]));
+  return Promise.all(
+    brands.map(async (brand) => {
+      const [checkout, visitor] = await Promise.all([
+        ShopifyCheckout.findOne({ brand }).sort({ seenAt: -1 }).select('seenAt').lean(),
+        StorefrontVisitor.findOne({ brand }).sort({ lastSeenAt: -1 }).select('lastSeenAt').lean(),
+      ]);
+      const key = keyOf.get(brand);
+      return {
+        brand,
+        label: brandLabel(brand),
+        ...shoppingFeeds(brand),
+        site: websiteOf(brand),
+        lastCheckoutAt: checkout?.seenAt ?? null,
+        lastEventAt: visitor?.lastSeenAt ?? null,
+        pixelCode:
+          manage && key
+            ? buildPixelCode({ endpoint: config.storefront.trackingUrl, key, brandLabel: brandLabel(brand) })
+            : null,
+      };
+    }),
+  );
 }

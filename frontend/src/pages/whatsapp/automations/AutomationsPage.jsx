@@ -20,6 +20,7 @@ import { cn } from '../../../lib/cn'
 import { focusRing } from '../../../lib/styles'
 import { AutomationModeBanner, AutomationStatusPill, KpiTile } from './AutomationBits'
 import { AutomationSettingsDialog } from './AutomationSettingsDialog'
+import { ShoppingSetup } from './ShoppingSetup'
 import { AVAILABILITY_INFO, formatCount, formatDateTime, formatInr, knownSum, STATUS_INFO, STATUS_KEYS } from './automationFormat'
 
 const PAGE_SIZE = 20
@@ -226,7 +227,7 @@ export function AutomationsPage() {
           <EmptyState
             icon={BoltIcon}
             title={filtered ? 'No automations match' : 'No automations yet'}
-            description={filtered ? 'Try other filters.' : 'Pick what starts it (a Shopify order or a lead), add messages, waits and conditions, and send it for approval. Everything starts switched off.'}
+            description={filtered ? 'Try other filters.' : 'Pick what starts it (a Shopify order, a cart left behind or a lead), add messages, waits and conditions, and send it for approval. Everything starts switched off.'}
             action={!filtered && can(P.AUTOMATION_CREATE) && <Button onClick={() => navigate('/whatsapp/automations/new')}><PlusIcon size={18} /> Create automation</Button>}
           />
         ) : (
@@ -304,6 +305,7 @@ export function AutomationsPage() {
         )}
       </Card>
 
+      <ShoppingSetup />
       <TriggerCatalog meta={meta.data} />
       {settingsOpen && <AutomationSettingsDialog open onClose={() => setSettingsOpen(false)} meta={meta.data} />}
     </div>

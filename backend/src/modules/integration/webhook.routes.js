@@ -11,6 +11,7 @@ import googleWebhookRoutes from './google/google.routes.js';
 import metaWebhookRoutes from './meta/meta.routes.js';
 import myOperatorRoutes from './myoperator/myoperator.routes.js';
 import shopifyRoutes from './shopify/shopify.routes.js';
+import storefrontRoutes from './storefront/storefront.routes.js';
 import websiteRoutes from './website/website.routes.js';
 import whatsappRoutes from './whatsapp/whatsapp.routes.js';
 
@@ -21,6 +22,7 @@ router.use('/google', googleWebhookRoutes);
 router.use('/website', websiteRoutes);
 router.use('/myoperator', myOperatorRoutes);
 router.use('/shopify', shopifyRoutes);
+router.use('/storefront', storefrontRoutes);
 router.use('/whatsapp', whatsappRoutes);
 
 export default router;

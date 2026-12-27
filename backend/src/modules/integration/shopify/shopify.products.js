@@ -29,9 +29,9 @@ import { ShopifyProduct, ShopifySku, ShopifyStoreState } from './shopify.models.
 import { applyResolvedSoon, skuKeyFor } from './shopify.orders.js';
 
 const PRODUCTS = `query($after: String) { products(first: 100, after: $after) {
-  pageInfo { hasNextPage endCursor } nodes { id title productType status } } }`;
+  pageInfo { hasNextPage endCursor } nodes { id title handle productType status } } }`;
 const VARIANTS = `query($after: String) { productVariants(first: 250, after: $after) {
-  pageInfo { hasNextPage endCursor } nodes { sku title price compareAtPrice product { id } } } }`;
+  pageInfo { hasNextPage endCursor } nodes { legacyResourceId sku title price compareAtPrice product { id } } } }`;
 
 const amount = (value) => {
   const number = Number(value);
@@ -39,12 +39,13 @@ const amount = (value) => {
 };
 
 /** One Shopify size as we keep it. */
-export const sizeOf = ({ sku, title, price, compareAtPrice }) => ({
+export const sizeOf = ({ legacyResourceId, sku, title, price, compareAtPrice }) => ({
   skuKey: sku ? skuKeyFor({ sku }) : '',
   sku: sku ?? '',
   size: title && title !== 'Default Title' ? title : '',
   price: amount(price),
   mrp: amount(compareAtPrice),
+  ...(legacyResourceId && { variantId: String(legacyResourceId) }),
 });
 
 async function readAll(store, query, field) {
@@ -85,6 +86,7 @@ export async function syncProducts(store) {
     products.map((product) => ({
       shopifyId: product.id,
       title: product.title,
+      handle: product.handle ?? '',
       productType: product.productType ?? '',
       status: String(product.status ?? '').toLowerCase(),
       variants: sizes.get(product.id) ?? [],
@@ -113,6 +115,7 @@ export async function saveStoreProducts(storeKey, brand, products) {
         $set: {
           brand,
           title: product.title,
+          ...(product.handle && { handle: product.handle }),
           productType: product.productType,
           status: product.status,
           variants: product.variants,
@@ -139,7 +142,14 @@ export function productsFromExport(rows) {
     if (!handle) continue;
     let product = products.get(handle);
     if (!product) {
-      product = { shopifyId: `handle:${handle}`, title: '', productType: '', status: '', variants: [] };
+      product = {
+        shopifyId: `handle:${handle}`,
+        handle,
+        title: '',
+        productType: '',
+        status: '',
+        variants: [],
+      };
       products.set(handle, product);
     }
     if (row.Title) {

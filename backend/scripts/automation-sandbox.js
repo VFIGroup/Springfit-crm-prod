@@ -3,7 +3,8 @@
  * in-memory MongoDB with made-up people, leads, Shopify orders and automations in every state, and
  * a fake Meta. Nothing leaves this machine: every outgoing request to a host other than this
  * computer is refused, and the Graph API is answered here (delivery webhooks are posted back to the
- * sandbox itself). New made-up orders and leads keep arriving so journeys can be watched.
+ * sandbox itself). New made-up orders and leads keep arriving so journeys can be watched. A made-up
+ * shop (automation-sandbox-store.js) on :5294 is for the shopping reminders.
  *
  *   node scripts/automation-sandbox.js                 # API on :5293 (dry run)
  *   SANDBOX_AUTOMATIONS_MODE=live node scripts/automation-sandbox.js   # "live" against the fake Meta
@@ -16,6 +17,7 @@ import { createHmac } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MongoMemoryServer } from 'mongodb-memory-server';
+import { startSandboxStore } from './automation-sandbox-store.js';
 
 const PORT = Number(process.env.SANDBOX_PORT ?? 5293);
 const MODE = process.env.SANDBOX_AUTOMATIONS_MODE ?? 'dry_run'; // dry_run, live (fake Meta) or off
@@ -32,6 +34,14 @@ const DURFI = '2220002220002';
 const SERTA = '4440004440004';
 const DURFI_ACCOUNT = '7770007770007';
 const SERTA_ACCOUNT = '7770007770008';
+
+const SHOP_DOMAIN = 'durfi-sandbox.myshopify.com';
+const SHOP_SECRET = 'sandbox-shop-secret-not-real-000000';
+const SHOP_SITE = 'durfi.test';
+const SHOP_PRODUCTS = [
+  { id: 501, title: 'Durfi Ortho Queen', handle: 'durfi-ortho-queen', price: 14999 },
+  { id: 502, title: 'Memory foam pillow', handle: 'memory-foam-pillow', price: 2499 },
+];
 
 const mongod = await MongoMemoryServer.create();
 Object.assign(process.env, {
@@ -54,6 +64,12 @@ Object.assign(process.env, {
   WHATSAPP_OUTBOUND_NUMBERS: `durfi=${DURFI},serta=${SERTA}`,
   WHATSAPP_MESSAGING_ACCOUNTS: `durfi=${DURFI_ACCOUNT},serta=${SERTA_ACCOUNT}`,
   WHATSAPP_AUTOMATIONS_MODE: MODE,
+  SHOPIFY_STORES: `${SHOP_DOMAIN}=durfi`,
+  SHOPIFY_CLIENT_IDS: `${SHOP_DOMAIN}=sandboxclientid0001`,
+  SHOPIFY_CLIENT_SECRETS: `${SHOP_DOMAIN}=${SHOP_SECRET}`,
+  SHOPIFY_CHECKOUT_STORES: SHOP_DOMAIN,
+  STOREFRONT_TRACKING_KEYS: 'durfi=sandbox-site-key-durfi-000000000001',
+  WEBSITE_ORIGIN_BRANDS: `${SHOP_SITE}=durfi`,
 });
 
 // ---- The network guard and fake Meta ----
@@ -128,6 +144,32 @@ const library = (prefix, brand) => [
     'UTILITY',
     'Hi {{1}}, {{2}} from our team will call you shortly as planned.',
     ['Asha', 'Kiran'],
+  ),
+  ...[
+    [
+      '8',
+      'checkout_left',
+      'Hi {{1}}, your {{2}} ({{3}}) is waiting at the checkout.',
+      ['Asha', 'Ortho', '₹14,999'],
+    ],
+    ['9', 'cart_waiting', 'Hi {{1}}, you left {{2}} ({{3}}) in your cart.', ['Asha', 'Ortho', '₹14,999']],
+    [
+      '0',
+      'still_looking',
+      'Hi {{1}}, still thinking about {{2}}? It costs {{3}}.',
+      ['Asha', 'Ortho', '₹14,999'],
+    ],
+  ].map(([n, name, text, examples]) =>
+    tpl(`${prefix}${n}`, name, 'MARKETING', `${text} Reply STOP to opt out.`, examples, {
+      buttons: [
+        {
+          type: 'URL',
+          text: 'Open my cart',
+          url: `https://www.${SHOP_SITE}/{{1}}`,
+          example: [`https://www.${SHOP_SITE}/cart`],
+        },
+      ],
+    }),
   ),
 ];
 const TEMPLATES = { [DURFI_ACCOUNT]: library('81', 'Durfi'), [SERTA_ACCOUNT]: library('82', 'Serta') };
@@ -238,6 +280,14 @@ const { upsertOrder } = await import('#modules/integration/shopify/shopify.order
 const { fromWebhook } = await import('#modules/integration/shopify/shopify.mapper.js');
 const { refreshBrandTemplates } = await import('#modules/whatsapp/template-library.js');
 const { WhatsAppTemplate } = await import('#modules/whatsapp/template.model.js');
+const { ShopifyProduct } = await import('#modules/integration/shopify/shopify.models.js');
+const { ShopifyCheckout, StorefrontVisitor } =
+  await import('#modules/integration/storefront/storefront.models.js');
+const { buildPixelCode } = await import('#modules/integration/storefront/pixel-code.js');
+const { WhatsAppAutomation, WhatsAppAutomationCursor, WhatsAppAutomationRun, WhatsAppAutomationSend } =
+  await import('#modules/whatsapp/automation/automation.model.js');
+const { forgetActiveAutomations } = await import('#modules/whatsapp/automation/automation.observers.js');
+const { config } = await import('#config/env.js');
 const engine = await import('#modules/whatsapp/automation/automation.engine.js');
 
 for (const key of Object.keys(emailService)) {
@@ -451,9 +501,16 @@ await as.admin('PATCH', '/whatsapp/automations/settings', {
     order_shipped: { enabled: true },
     post_purchase_feedback: { enabled: true },
     lead_created: { enabled: true },
+    abandoned_checkout: { enabled: true },
+    cart_reminder: { enabled: true },
+    browse_reminder: { enabled: true },
   },
   convertway: {
-    add: [{ brand: 'durfi', trigger: 'order_created', note: 'Sandbox: ConvertWay has no order flow here' }],
+    add: ['order_created', 'abandoned_checkout', 'cart_reminder', 'browse_reminder'].map((trigger) => ({
+      brand: 'durfi',
+      trigger,
+      note: 'Sandbox: ConvertWay has no such flow here',
+    })),
   },
 });
 
@@ -515,21 +572,122 @@ await build({
   steps: [await send('s1', 'order_confirmed', { 'body:1': NAME, 'body:2': ORDER, 'body:3': TOTAL }, 'serta')],
 });
 
-for (const automation of [confirmation, shipped, feedback])
+const SHOP = (total) => ({
+  'body:1': NAME,
+  'body:2': { source: 'shop.items' },
+  'body:3': { source: total ? 'shop.total' : 'shop.price' },
+});
+const shopping = [
+  await build({
+    name: 'Durfi checkout recovery',
+    description: 'Two reminders for people who stopped at the checkout.',
+    brand: 'durfi',
+    trigger: { type: 'abandoned_checkout', config: { delayMinutes: 30 } },
+    steps: [
+      await send('s1', 'checkout_left', SHOP(true)),
+      { id: 'w1', type: 'wait', wait: { amount: 3, unit: 'hours' } },
+      await send('s2', 'cart_waiting', SHOP(true)),
+    ],
+    frequency: { cooldownHours: 0 },
+  }),
+  await build({
+    name: 'Durfi cart reminder',
+    brand: 'durfi',
+    trigger: { type: 'cart_reminder', config: { delayMinutes: 30 } },
+    steps: [await send('s1', 'cart_waiting', SHOP(true))],
+    frequency: { cooldownHours: 0 },
+  }),
+  await build({
+    name: 'Durfi browsing reminder',
+    brand: 'durfi',
+    trigger: { type: 'browse_reminder', config: { delayMinutes: 30 } },
+    steps: [await send('s1', 'still_looking', SHOP(false))],
+    frequency: { cooldownHours: 0 },
+  }),
+];
+
+for (const automation of [confirmation, shipped, feedback, ...shopping])
   await as.maya('POST', `/whatsapp/automations/${automation.id}/submit`, {});
-for (const automation of [confirmation, shipped])
+for (const automation of [confirmation, shipped, ...shopping])
   await as.arjun('POST', `/whatsapp/automations/${automation.id}/approval`, { decision: 'approve' });
 if (MODE !== 'off') {
-  await as.neha('POST', `/whatsapp/automations/${confirmation.id}/activate`, {
-    mode: MODE === 'live' ? 'live' : 'dry_run',
-    confirm: true,
-  });
+  for (const automation of [confirmation, ...shopping])
+    await as.neha('POST', `/whatsapp/automations/${automation.id}/activate`, {
+      mode: MODE === 'live' ? 'live' : 'dry_run',
+      confirm: true,
+    });
 }
 
 // ---- The engine and new arrivals ----
 
 engine.startAutomationEngine();
 await engine.tick({ force: true }); // starts watching "from now on"
+
+// ---- The made-up shop ----
+
+await ShopifyProduct.create(
+  SHOP_PRODUCTS.map((product) => ({
+    store: SHOP_DOMAIN,
+    brand: 'durfi',
+    shopifyId: `gid://shopify/Product/${product.id}`,
+    title: product.title,
+    handle: product.handle,
+    status: 'active',
+    variants: [{ variantId: `${product.id}1`, size: '', price: product.price }],
+  })),
+);
+// The phone filled in on the shop's page agreed to marketing; any other number has not.
+const shopper = await lead(400, { consent: false });
+const shopperPhone = phoneFields('+919845550001');
+await Lead.updateOne({ _id: shopper._id }, { $set: { name: 'Tara Demo', ...shopperPhone } });
+await syncPhones([shopperPhone.phoneHash]);
+await AudienceContact.updateOne(
+  { brand: 'durfi', phoneHash: shopperPhone.phoneHash },
+  {
+    $set: {
+      consent: {
+        status: 'opted_in',
+        source: 'whatsapp_button',
+        reference: 'sandbox',
+        at: new Date(),
+        evidence: 'Sandbox opt-in',
+      },
+    },
+  },
+);
+
+/** "Time passes": everything the shopping reminders look at moves into the past. */
+async function skip(minutes) {
+  const move = async (model, paths) => {
+    for (const path of paths)
+      await model.collection.updateMany({ [path]: { $type: 'date' } }, [
+        { $set: { [path]: { $subtract: [`$${path}`, minutes * 60_000] } } },
+      ]);
+  };
+  await move(ShopifyCheckout, ['startedAt', 'activityAt', 'seenAt', 'completedAt', 'closedAt']);
+  await move(StorefrontVisitor, ['browse.at', 'cart.at', 'cart.startedAt', 'lastSeenAt', 'purchasedAt']);
+  await move(WhatsAppAutomation, ['activatedAt']);
+  await move(WhatsAppAutomationCursor, ['startedAt', 'at']);
+  await move(WhatsAppAutomationRun, ['dueAt', 'nextAt', 'createdAt', 'endedAt']);
+  await move(WhatsAppAutomationSend, ['at', 'createdAt', 'sentAt']);
+  forgetActiveAutomations();
+  await engine.tick({ force: true });
+}
+await startSandboxStore({
+  port: PORT + 1,
+  apiPort: PORT,
+  domain: SHOP_DOMAIN,
+  secret: SHOP_SECRET,
+  site: SHOP_SITE,
+  products: SHOP_PRODUCTS,
+  pixelCode: buildPixelCode({
+    endpoint: config.storefront.trackingUrl,
+    key: [...config.storefront.trackingKeys.keys()][0],
+    brandLabel: 'Durfi',
+  }),
+  skip,
+});
+
 let arrivals = 0;
 const recent = [];
 async function arrive() {
@@ -554,5 +712,6 @@ Sign in with any of these (password ${PASSWORD}):
   admin@demo.test (Super Admin), maya@demo.test (builds), arjun@demo.test (approves),
   neha@demo.test (switches on, pauses), vik@demo.test (only views)
 A new made-up Shopify order arrives every ${ARRIVE_MS / 1000} s; some ship, some leads arrive.
+The made-up shop with the website code: http://localhost:${PORT + 1}
 Nothing leaves this machine. Ctrl+C ends it and the data is gone.
 `);

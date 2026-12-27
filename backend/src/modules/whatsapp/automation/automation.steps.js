@@ -49,6 +49,14 @@ export const CONDITION_FIELDS = Object.freeze([
     type: 'boolean',
     subjects: ['order'],
   },
+  { key: 'shop.total', label: 'Cart or product value (₹)', type: 'number', subjects: ['shopping'] },
+  { key: 'shop.items', label: 'Products left behind', type: 'text', subjects: ['shopping'] },
+  {
+    key: 'customer.has_ordered',
+    label: 'Has ordered from this brand before',
+    type: 'boolean',
+    subjects: ['shopping'],
+  },
   {
     key: 'lead.status',
     label: 'Lead status',
@@ -76,13 +84,13 @@ export const CONDITION_FIELDS = Object.freeze([
     key: 'contact.marketing_consent',
     label: 'Has valid marketing consent',
     type: 'boolean',
-    subjects: ['lead', 'order'],
+    subjects: ['lead', 'order', 'shopping'],
   },
   {
     key: 'contact.replied',
     label: 'Replied on WhatsApp since this journey started',
     type: 'boolean',
-    subjects: ['lead', 'order'],
+    subjects: ['lead', 'order', 'shopping'],
   },
 ]);
 

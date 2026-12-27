@@ -406,22 +406,24 @@ describe('WhatsApp automations: triggers are honest', () => {
       'lead_status_changed',
       'lead_inactive',
       'whatsapp_keyword',
+      'abandoned_checkout',
+      'cart_reminder',
+      'browse_reminder',
     ]) {
       assert.equal(byKey[key].availability, 'available', key);
     }
-    for (const key of ['cod_confirmation', 'out_for_delivery', 'order_delivered', 'abandoned_checkout']) {
+    for (const key of ['cod_confirmation', 'out_for_delivery', 'order_delivered']) {
       assert.equal(byKey[key].availability, 'needs_integration', key);
       assert.ok(byKey[key].needs.length > 40, `${key} says what it needs`);
     }
     for (const key of ['customer_birthday', 'customer_anniversary'])
       assert.equal(byKey[key].availability, 'no_data', key);
-    assert.match(byKey.abandoned_checkout.needs, /read_checkouts/);
 
     // Can be drafted (to plan), never submitted, switched on or enabled.
     const draft = await builder.api.post('/whatsapp/automations', {
-      name: 'Cart recovery',
+      name: 'Birthday wishes',
       brand: 'durfi',
-      trigger: { type: 'abandoned_checkout' },
+      trigger: { type: 'customer_birthday' },
       steps: [send('s1', TPL.comeback_offer, { 'body:1': { source: 'lead.first_name' } })],
     });
     assert.equal(draft.status, 201);

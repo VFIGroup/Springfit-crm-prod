@@ -58,6 +58,12 @@ function stepProblems(steps, triggerInfo, templates) {
   return out
 }
 
+const SHOPPING_DELAY = {
+  abandoned_checkout: 'Minutes after they stop at the checkout',
+  cart_reminder: 'Minutes after the last change to the cart',
+  browse_reminder: 'Minutes after they looked at a product',
+}
+
 function TriggerConfig({ info, config, onChange }) {
   if (!info) return null
   const spec = info.config ?? {}
@@ -69,6 +75,7 @@ function TriggerConfig({ info, config, onChange }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       {spec.delayDays && number('delayDays', info.key === 'post_purchase_feedback' ? 'Days after the order ships' : 'Days after a paid order', `${spec.delayDays.min}–${spec.delayDays.max} days`)}
+      {spec.delayMinutes && number('delayMinutes', SHOPPING_DELAY[info.key] ?? 'Minutes to wait', `${spec.delayMinutes.min}–${spec.delayMinutes.max} minutes; more messages can follow with Wait steps`)}
       {spec.minutesBefore && number('minutesBefore', 'Minutes before the follow-up time', '0 sends at the follow-up time')}
       {spec.inactiveDays && number('inactiveDays', 'Days without any activity', `${spec.inactiveDays.min}–${spec.inactiveDays.max} days; closed leads are left alone`)}
       {spec.toStatuses && (

@@ -21,6 +21,7 @@ import { parseArgs } from 'node:util';
 import { config } from '#config/env.js';
 import { Order } from '#modules/customer/order.model.js';
 import { accessToken, shopifyGraphql, storeFor } from '#modules/integration/shopify/shopify.client.js';
+import { checkoutsOn, probeCheckouts } from '#modules/integration/storefront/checkout.service.js';
 import { callbackUrl, installUrl } from '#modules/integration/shopify/shopify.oauth.js';
 import { ShopifyEvent, ShopifySku, ShopifyStoreState } from '#modules/integration/shopify/shopify.models.js';
 import { linkWaitingSkus } from '#modules/integration/shopify/shopify.orders.js';
@@ -36,7 +37,7 @@ import {
   listSubscriptions,
   markConnected,
   syncStore,
-  WEBHOOK_TOPICS,
+  topicsFor,
 } from '#modules/integration/shopify/shopify.sync.js';
 import { drainShopifyEvents, retryFailedShopifyEvents } from '#modules/integration/shopify/shopify.worker.js';
 import { fail, withDatabase } from './cli.js';
@@ -109,8 +110,25 @@ async function check() {
       );
     } else info('No orders yet.');
 
+    // For shopping reminders (docs/whatsapp-automations.md): can checkouts be read, before switching on?
+    try {
+      const { link, checkout } = await probeCheckouts(store);
+      const state = checkoutsOn(store) ? 'switched on' : 'not switched on (SHOPIFY_CHECKOUT_STORES)';
+      ok(
+        `Checkouts readable, ${state}${checkout ? `: the last one has ${checkout.hasPhone ? 'a phone' : 'no phone'}` : ': none in 90 days'}`,
+      );
+      if (!link)
+        info(
+          'Recovery links are refused: ask for all four protected customer fields (else cart links are used).',
+        );
+      else if (checkout && !checkout.hasLink)
+        info('Its recovery link is not on this brand’s own site (WEBSITE_ORIGIN_BRANDS).');
+    } catch (error) {
+      info(`Checkouts can’t be read: ${error.message}`);
+    }
+
     const { ours, others } = await listSubscriptions(store);
-    const missingTopics = WEBHOOK_TOPICS.filter((topic) => !ours.includes(topic));
+    const missingTopics = topicsFor(store).filter((topic) => !ours.includes(topic));
     if (missingTopics.length) bad(`Webhooks to this CRM missing: ${missingTopics.join(', ')} (run connect)`);
     else ok(`Webhooks: ${ours.join(', ')} -> ${config.shopify.webhookUrl}`);
     if (others.length) info(`${others.length} other webhook(s) on this app point elsewhere`);

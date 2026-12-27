@@ -27,6 +27,15 @@ export const VARIABLE_SOURCES = Object.freeze([
   { key: 'sale.total', label: 'Recorded sale total', group: 'Order' },
   { key: 'sale.items', label: 'Recorded sale items', group: 'Order' },
 ]);
+/** Only for shopping reminders (automation.shopping.js): never known when staff send a template. */
+export const SHOPPING_SOURCES = Object.freeze([
+  { key: 'shop.product', label: 'Product (the first one)', group: 'Shopping' },
+  { key: 'shop.items', label: 'Products left behind', group: 'Shopping' },
+  { key: 'shop.price', label: 'Price of the product', group: 'Shopping' },
+  { key: 'shop.total', label: 'Cart or checkout total', group: 'Shopping' },
+  { key: 'shop.link', label: 'Link back to it', group: 'Shopping' },
+]);
+const FILLABLE = [...VARIABLE_SOURCES, ...SHOPPING_SOURCES];
 export const VARIABLE_SOURCE_KEYS = Object.freeze(VARIABLE_SOURCES.map((source) => source.key));
 
 const brandLabel = (key) => LEAD_BRANDS.find((brand) => brand.key === key)?.label ?? key ?? '';
@@ -126,7 +135,7 @@ export async function sourceValues(lead, actor) {
 export function resolveSlots(analysis, { brand, mapping = {}, sources = {}, overrides = {} }) {
   return analysis.slots.map((slot) => {
     const source =
-      (mapping[slot.slot] && VARIABLE_SOURCE_KEYS.includes(mapping[slot.slot]) && mapping[slot.slot]) ||
+      FILLABLE.find((item) => item.key === mapping[slot.slot])?.key ||
       (slot.kind === 'text' ? guessSource(slot, brand) : null);
     const auto = source ? String(sources[source] ?? '') : '';
     const own = overrides[slot.slot];
@@ -139,7 +148,7 @@ export function resolveSlots(analysis, { brand, mapping = {}, sources = {}, over
       // A dynamic link's fixed start (the value is its ending).
       ...(slot.kind === 'url' && { base: slot.base ?? '' }),
       source,
-      sourceLabel: VARIABLE_SOURCES.find((item) => item.key === source)?.label ?? null,
+      sourceLabel: FILLABLE.find((item) => item.key === source)?.label ?? null,
       auto,
       overridden,
       value: overridden ? String(own).trim() : auto,

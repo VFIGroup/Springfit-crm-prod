@@ -6,8 +6,9 @@
  *     WEBHOOK_TOPICS), with the catch-up reading orders too. The app's scopes are read_orders,
  *     read_all_orders and read_customers (shopify.oauth.js). An order keeps: placed time, financial
  *     status, fulfilment status, cancelled time, total, items and the customer (order.model.js).
- *     It does NOT keep the payment method (COD), tracking numbers or shipment events, and the CRM
- *     can't read checkouts at all.
+ *     It does NOT keep the payment method (COD), tracking numbers or shipment events.
+ *   - Checkouts, carts and browsing: from integration/storefront, only for the stores and websites
+ *     switched on in the server settings. Each brand's switching on is checked (readiness).
  *   - CRM: leads keep status, follow-up time and last activity (lead.model.js); incoming WhatsApp
  *     messages are stored once per message id. No date of birth or anniversary is stored anywhere.
  *
@@ -22,6 +23,7 @@ import { LEAD_STATUSES } from '#constants/leads.js';
 
 export const TRIGGER_GROUPS = Object.freeze([
   { key: 'shopify', label: 'Shopify orders' },
+  { key: 'shopping', label: 'Shopping on the website' },
   { key: 'crm', label: 'CRM' },
 ]);
 
@@ -38,8 +40,8 @@ export const REFUND_STATUSES = Object.freeze(['refunded', 'partially_refunded'])
 export const SHIPPED_STATUSES = Object.freeze(['fulfilled', 'partial', 'partially_fulfilled']);
 
 /**
- * subject: what a journey is about. 'order' (a Shopify order, sent to its customer), 'lead' (a
- * CRM lead) or 'message' (a lead's incoming WhatsApp message; the journey is about that lead).
+ * subject: what a journey is about. 'order' (a Shopify order, sent to its customer), 'shopping' (a
+ * checkout, cart or product view, sent to that person), 'lead' (a CRM lead) or 'message' (a lead's incoming WhatsApp message; the journey is about that lead).
  * categories: the template categories it may send. Order updates are utility; anything that
  * sells is marketing (needs valid marketing consent at every send).
  * config: the trigger's own settings (validated in automation.validation.js).
@@ -142,19 +144,6 @@ export const TRIGGERS = Object.freeze([
     config: {},
   },
   {
-    key: 'abandoned_checkout',
-    group: 'shopify',
-    subject: 'order',
-    label: 'Abandoned checkout recovery',
-    description: 'Remind someone who started a checkout and didn’t finish.',
-    availability: A.NEEDS_INTEGRATION,
-    needs:
-      'The CRM can’t see checkouts: the Shopify app has no read_checkouts scope and no checkout webhooks, and Shopify sends no “abandoned” event. Needs: the scope (stores re-approve the app), CHECKOUTS_CREATE/UPDATE webhooks, stored checkouts, and marketing consent captured at checkout.',
-    categories: ['MARKETING'],
-    quietHoursDefault: true,
-    config: {},
-  },
-  {
     key: 'post_purchase_feedback',
     group: 'shopify',
     subject: 'order',
@@ -176,6 +165,44 @@ export const TRIGGERS = Object.freeze([
     categories: ['MARKETING'],
     quietHoursDefault: true,
     config: { delayDays: { min: 1, max: 365, default: 30 } },
+  },
+
+  // ---- Shopping that hasn't become an order (automation.shopping.js) ----
+  {
+    key: 'abandoned_checkout',
+    group: 'shopping',
+    subject: 'shopping',
+    label: 'Abandoned checkout recovery',
+    description: 'Someone entered their details at the checkout and didn’t finish. Stops when they buy.',
+    availability: A.AVAILABLE,
+    note: 'Needs the store’s checkouts (WhatsApp → Automations → Shopping reminders shows whether they arrive). Giving a phone number at the checkout is not consent: people without WhatsApp marketing consent are skipped.',
+    categories: ['MARKETING'],
+    quietHoursDefault: true,
+    config: { delayMinutes: { min: 10, max: 1440, default: 30 } },
+  },
+  {
+    key: 'cart_reminder',
+    group: 'shopping',
+    subject: 'shopping',
+    label: 'Add-to-cart reminder',
+    description: 'Someone we know left products in their cart. Stops when they buy or empty it.',
+    availability: A.AVAILABLE,
+    note: 'Needs the shopping pixel on the website. Only people who are signed in, or used the checkout on that browser before, can be known; other visitors never get a message.',
+    categories: ['MARKETING'],
+    quietHoursDefault: true,
+    config: { delayMinutes: { min: 5, max: 1440, default: 60 } },
+  },
+  {
+    key: 'browse_reminder',
+    group: 'shopping',
+    subject: 'shopping',
+    label: 'Product browsing reminder',
+    description: 'Someone we know looked at a product and left without adding it. At most once a day.',
+    availability: A.AVAILABLE,
+    note: 'Needs the shopping pixel on the website. Only people who are signed in, or used the checkout on that browser before, can be known; other visitors never get a message.',
+    categories: ['MARKETING'],
+    quietHoursDefault: true,
+    config: { delayMinutes: { min: 10, max: 1440, default: 120 } },
   },
 
   // ---- CRM ----
