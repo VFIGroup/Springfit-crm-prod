@@ -192,6 +192,7 @@ export async function conditionValues(subject, run, field) {
             brand: order.brand,
             _id: { $ne: order._id },
             placedAt: { $gt: order.placedAt },
+            cancelledAt: null, // as in orderedAgain(): a cancelled order is no new purchase
           }),
         )
       : false;

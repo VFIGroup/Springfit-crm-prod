@@ -598,6 +598,12 @@ export async function executeRun(claimed, { settings, owner, now = new Date() })
         continue;
       }
       if (step.type === 'condition') {
+        if (!subject) {
+          // Deleted while the journey waited: nothing left to compare, and nobody to message.
+          await finish(RUN_STATUSES.CANCELLED, 'no_longer_applies', stillApplies(run, subject));
+          outcome = 'end';
+          break;
+        }
         const values = await conditionValues(subject, run, step.condition.field);
         const yes = evaluate(step.condition, values);
         note(run.journey, { stepId: step.id, type: 'condition', outcome: yes ? 'yes' : 'no' });

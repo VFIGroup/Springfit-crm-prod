@@ -301,7 +301,8 @@ const campaignSchema = new mongoose.Schema(
     createdBy: { type: ObjectId, ref: 'User', required: true },
     updatedBy: { type: ObjectId, ref: 'User', default: null },
   },
-  { timestamps: true },
+  // minimize off: `leadFilters: {}` (every lead of the brand) must be saved, not dropped as empty.
+  { timestamps: true, minimize: false },
 );
 
 campaignSchema.index({ brand: 1, createdAt: -1 });

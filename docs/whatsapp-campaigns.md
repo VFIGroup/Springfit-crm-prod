@@ -40,7 +40,7 @@ Admin gets view, approve and cancel on a new database; every other role only whe
    CRM can't send are shown with the reason. Photo, video and PDF headers need a file: one of the
    brand's files (shared with WhatsApp → Templates) or a new upload. Everyone gets the same file.
 3. **Audience:** any mix of segments, leads that match filters (city, state, status, source, sales
-   executive, enquiry dates), leads picked one by one, and imported files; and segments to **leave
+   executive, enquiry dates; no filter = every lead of the brand), leads picked one by one, and imported files; and segments to **leave
    out**. A CSV or Excel file can be imported right there (needs `audience.view` and
    `audience.import`). Only people who **opted in** to WhatsApp from this brand get it, for marketing
    and utility alike: an enquiry, a chat or a file is not consent. "Count recipients" shows who gets
@@ -269,6 +269,10 @@ network; `whatsapp-marketing.test.js` covers the modules together). They cover:
 
 ## Changes
 
+- **2026-12-27**: final validation (`feature/marketing-final-validation`, not deployed). Fix: "Use leads that
+  match" with no filter was dropped when the draft was saved, so counting said "Choose who gets this
+  campaign first", or, next to a segment, only the segment got it. It now means every lead of the brand
+  (consent still decides). Tests in `whatsapp-validation.test.js`.
 - **2026-12-27**: costs from the shared pricing service: rates per country, Meta's rate card when none is
   set, budgets reserved in rupees, no budget with an unknown rate, `cost_unknown` pause
   (`fix/whatsapp-pricing`, not deployed).

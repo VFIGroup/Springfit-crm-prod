@@ -481,6 +481,11 @@ opt-out file and an opt-in file waiting for Arjun.
 
 ## Changes
 
+- 2026-12-27: opt-out and opt-in files tested for all five brands (`whatsapp-validation.test.js`, and
+  .xlsx/.csv in the browser). Numbers may be written with or without +91, a leading 0, spaces, dashes
+  or an apostrophe. Fix in `frontend/src/lib/spreadsheet.js` (every Excel import): a number cell some
+  programs save as `9.19550000004E11` now reads as the full number; it was refused as invalid. Text a
+  spreadsheet shortened (`9.1955E+11`) is still refused, never guessed: upload the original file.
 - 2026-12-27 (hotfix): contacts marked "not on WhatsApp" never get marketing from staff either. The
   staff check and the automations interface let them through without an opt-in; campaigns and
   automations already skipped them. Utility templates and replies are unchanged.

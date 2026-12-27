@@ -46,6 +46,7 @@ import {
 
 const { ObjectId } = mongoose.Types;
 const BATCH = 500;
+const MAX_PER_SWEEP = 200;
 // Records written in the last few seconds may still be committing: read up to a little ago.
 // (Tests set it to a negative value to read the current second at once.)
 export const observerOptions = { lagMs: 5_000 };
@@ -111,6 +112,9 @@ export function forgetActiveAutomations() {
   activeCache = null;
 }
 
+/** Unique per automation and event: whatever sees the event again finds its journey already there. */
+const dedupeKeyOf = (automation, trigger, event) => `${automation._id}:${trigger}:${event.key}`;
+
 /** When the journey's first step is due, or null when the moment has passed. */
 function startAt(automation, trigger, event, now) {
   const config = triggerConfig(trigger, automation.trigger.config);
@@ -175,7 +179,7 @@ export async function enrol(event, { settings, now = new Date() }) {
         version: automation.version,
         brand: automation.brand,
         trigger,
-        dedupeKey: `${automation._id}:${trigger}:${event.key}`,
+        dedupeKey: dedupeKeyOf(automation, trigger, event),
         event: { key: event.key, at: event.at, data },
         subject: event.subject,
         lead: event.lead ?? null,
@@ -454,8 +458,9 @@ export async function observeMessages({ settings, owner, now = new Date() }) {
 /**
  * Open leads that went quiet: for each active "inactive lead" automation, leads whose last activity
  * is between `inactiveDays` and `inactiveDays + 30` days ago, and crossed that line after the
- * automation was switched on (switching one on never sweeps up years of old leads). At most 200
- * per automation per sweep.
+ * automation was switched on (switching one on never sweeps up years of old leads). At most 200 new
+ * journeys per automation per sweep; leads that already have theirs are passed over, so the next sweep
+ * goes on with the others.
  */
 export async function sweepInactiveLeads({ settings, now = new Date() }) {
   let started = 0;
@@ -470,7 +475,7 @@ export async function sweepInactiveLeads({ settings, now = new Date() }) {
     const oldest = new Date(Math.max(now.getTime() - (inactiveDays + 30) * DAY, activatedLine.getTime()));
     if (oldest >= newest) continue;
     const range = { $gte: oldest, $lte: newest };
-    const leads = await Lead.find({
+    const leads = Lead.find({
       brand: automation.brand,
       isOpen: true,
       isHistory: false,
@@ -478,12 +483,15 @@ export async function sweepInactiveLeads({ settings, now = new Date() }) {
     })
       .select('phoneHash phoneMasked lastActivityAt statusChangedAt receivedAt')
       .sort({ lastActivityAt: 1 })
-      .limit(200)
-      .lean();
-    for (const lead of leads) {
-      const anchor = lead.lastActivityAt ?? lead.statusChangedAt ?? lead.receivedAt;
-      started += await enrol(
-        {
+      .lean()
+      .cursor({ batchSize: BATCH });
+    let mine = 0;
+    let batch = [];
+    /** Starts the batch's leads that have no journey for this quiet spell yet. */
+    const startBatch = async () => {
+      const events = batch.map((lead) => {
+        const anchor = lead.lastActivityAt ?? lead.statusChangedAt ?? lead.receivedAt;
+        return {
           trigger: 'lead_inactive',
           key: `lead:${lead._id}:inactive:${new Date(anchor).toISOString()}`,
           at: new Date(new Date(anchor).getTime() + inactiveDays * DAY),
@@ -493,10 +501,26 @@ export async function sweepInactiveLeads({ settings, now = new Date() }) {
           phoneHash: lead.phoneHash,
           phoneMasked: lead.phoneMasked,
           data: { anchor },
-        },
-        { settings, now },
+        };
+      });
+      batch = [];
+      const keyOf = (event) => dedupeKeyOf(automation, 'lead_inactive', event);
+      const have = new Set(
+        await WhatsAppAutomationRun.distinct('dedupeKey', { dedupeKey: { $in: events.map(keyOf) } }),
       );
+      for (const event of events) {
+        if (mine >= MAX_PER_SWEEP) return;
+        if (!have.has(keyOf(event))) mine += await enrol(event, { settings, now });
+      }
+    };
+    for await (const lead of leads) {
+      batch.push(lead);
+      if (batch.length < BATCH) continue;
+      await startBatch();
+      if (mine >= MAX_PER_SWEEP) break;
     }
+    if (batch.length && mine < MAX_PER_SWEEP) await startBatch();
+    started += mine;
   }
   return { started };
 }
