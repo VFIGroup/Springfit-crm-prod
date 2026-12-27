@@ -85,7 +85,7 @@ How these work, what they can't do and how to switch them on: [Shopping reminder
 | New lead | Yes | The lead's "received" timeline entry (history imports never count) |
 | Lead follow-up | Yes | N minutes (default 60) before the follow-up time set on a status change |
 | Lead status change | Yes | A status change, optionally only to chosen statuses |
-| Inactive lead re-engagement | Yes | Open lead with no activity for N days (default 14); checked every 10 minutes, at most 200 at a time |
+| Inactive lead re-engagement | Yes | Open lead with no activity for N days (default 14); checked every 10 minutes, at most 200 new journeys each time (the rest in the next checks) |
 | Incoming WhatsApp keyword | Yes | A customer's message is or contains a keyword. Stop requests never count |
 | Customer birthday | **No data** | No date of birth is stored anywhere. Needs a field and a way to collect it with consent |
 | Customer anniversary | **No data** | Same as birthday |
@@ -102,9 +102,9 @@ else. At most 40 steps and 4 levels of If / else. A tree can't loop, so every jo
 
 If / else checks the latest data when the journey reaches it (never the trigger's snapshot): order
 total, payment and fulfilment status, cancelled, items, the customer's order count and city, ordered
-again since the journey started; lead status, source, city, type and owner; valid marketing consent;
-replied on WhatsApp since the journey started; for shopping reminders the total, the number of items
-and whether the person has ordered before.
+again since the journey started (cancelled orders don't count); lead status, source, city, type and
+owner; valid marketing consent; replied on WhatsApp since the journey started; for shopping reminders
+the total, the number of items and whether the person has ordered before.
 
 **Send** uses a template Meta approved for the brand's own account, of a category the trigger
 allows. Each blank gets a CRM or Shopify value (customer name and first name, city, PIN code,
@@ -384,6 +384,12 @@ cancelling what no longer applies, unconfirmed sends never retried, temporary re
 restart recovery, billing locks, ConvertWay, lead triggers, keywords, dry runs, previews, delivery
 tracking and a 10,000-order run.
 
+`backend/tests/whatsapp-validation.test.js` (11 tests) covers replacing ConvertWay's sequences: cross-sell and
+win-back in one automation through signed Shopify webhooks (bought again, cancelled, refunded, STOP,
+an opt-in that comes later), two brands apart, chats ConvertWay owns, more quiet leads than one sweep
+takes, a lead deleted while its journey waits; a campaign whose header file WhatsApp refuses; and
+opt-out and opt-in files for all five brands.
+
 `backend/tests/whatsapp-release.test.js` (4 tests) runs the whole WhatsApp section together: one
 customer from order to opt-in, campaign, waiting automation, STOP and a new order; the same person at
 two brands; every consent state against campaigns, automations and staff templates for all five
@@ -420,15 +426,27 @@ to `messagesPerMinute` (default 60) anyway.
 - One automation per brand and trigger.
 - Conversions are last touch within 7 days.
 
+### Cross-sell and win-back together
+
+Both use the trigger "Cross-sell and repeat purchase", and a brand has one automation per trigger, so
+they are one sequence: start 1 day after the paid order, If "Order items" contains the product → send
+the cross-sell, Wait 59 days, send the win-back. A new order (not cancelled), a refund or a STOP ends it.
+The earliest start is 1 day after payment (ConvertWay sends its cross-sell at once).
+
 ## Changes
 
+- **2026-12-27**: final validation (`feature/marketing-final-validation`, not deployed). Three fixes:
+  - Inactive leads: every check read the same oldest 200 leads, so with more than 200 in 30 days the rest
+    never got a journey. Leads that already have theirs are now passed over.
+  - A lead (or order) deleted while its journey waited before an If / else made the journey fail and
+    retry forever. It now ends as "no longer applies".
+  - "Ordered again" in an If / else counted cancelled orders; now it doesn't, like the check before sending.
 - **2026-12-27**: **Shopping reminders** (branch `feature/whatsapp-commerce-automations`, not deployed):
   abandoned checkout, add-to-cart and browsing triggers, checkouts from Shopify, the website code, links
   back, one journey per person with a set gap, ended by a purchase. Off until `SHOPIFY_CHECKOUT_STORES`
   and `STOREFRONT_TRACKING_KEYS` are set. Correction: Shopify has no `read_checkouts` scope; checkouts
   come with `read_orders`.
   - All automations: a new order counts as a conversion only for the automation's own brand.
-
 - **2026-12-27**: costs from the shared pricing service, kept with each message; messages without a known
   rate are shown (`fix/whatsapp-pricing`, not deployed).
 - **2026-12-27**: Joined with consent and the Shopify retry fix on `feature/whatsapp-final-integration`

@@ -108,6 +108,15 @@ function columnIndex(ref) {
   return number - 1
 }
 
+/**
+ * A number cell as text. Some exports write a phone number as "9.19550000004E11" or "919550000004.0":
+ * every digit is there, so it reads as 919550000004. Text cells are never touched.
+ */
+function numberText(raw) {
+  const value = Number(raw)
+  return raw.trim() && Number.isSafeInteger(value) ? String(value) : raw
+}
+
 /** "worksheets/sheet1.xml" or "/xl/worksheets/sheet1.xml" -> "xl/worksheets/sheet1.xml" */
 const sheetPath = (target) => (target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`)
 
@@ -144,6 +153,7 @@ async function readXlsx(buffer, maxRows) {
         else if (type === 'inlineStr') value = textOf(cell)
         else if (type === 'b') value = raw === '1' ? 'TRUE' : 'FALSE'
         else if (type === 'e') value = ''
+        else if (!type || type === 'n') value = numberText(raw)
         else value = raw
         while (cells.length < column) cells.push('')
         cells[column] = value.slice(0, 500)

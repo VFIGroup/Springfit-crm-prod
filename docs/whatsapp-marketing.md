@@ -318,8 +318,30 @@ approval → import → segments → campaign → approval by someone else → s
 five brands; STOP before, during and between sends; no re-subscribing; one rate per number; the budget
 with several workers, timeouts and a dead worker; crash recovery; costs only from Meta's reports.
 
+## Order SMS: not built, what it needs
+
+Checked 2026-12-27: Durfi's order confirmation SMS is sent by ConvertWay (Order Alerts), with the sender
+name and approved template of ConvertWay's parent company, Shipway. Neither belongs to Durfi, so they
+can't be used from the CRM, and they stop with ConvertWay. The CRM has no SMS provider. Every other
+customer and admin SMS there is off.
+
+Indian operators only deliver an SMS whose sender and text are registered on a DLT portal. Needed first:
+
+1. An account with an SMS provider that is a DLT-registered telemarketer: API address, API key (server
+   `.env` only), API document, price per SMS, and how it reports delivery.
+2. Durfi's company as Principal Entity on a DLT portal: its entity ID.
+3. A 6-letter header (sender name) approved for Durfi.
+4. An approved "service" template with the brand name in the text, and its template ID. For example:
+   "Your order {#var#} is confirmed. Thank you for shopping with Durfi."
+5. The provider linked to the entity on the DLT portal (PE-TM chain).
+
+Until then, or instead, the automation "Order confirmation" can send the same news on WhatsApp.
+
 ## Changes
 
+- **2026-12-27**: final validation (`feature/marketing-final-validation`, not deployed): new
+  `whatsapp-validation.test.js` and browser runs of campaigns, automations and file imports in the
+  sandboxes. Fixes are listed in the campaign, automation and audience docs.
 - **2026-12-27**: one pricing service for templates, campaigns, automations and analytics
   (`fix/whatsapp-pricing`, not deployed). See [whatsapp-pricing.md](whatsapp-pricing.md).
 
