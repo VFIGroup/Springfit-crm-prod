@@ -4,7 +4,10 @@
  *
  * Eligibility, in one place:
  *   reachable  a mobile number, not opted out, not on the do-not-contact list
- *   eligible   reachable AND opted in for WhatsApp marketing (the only people a campaign may reach)
+ *   eligible   reachable AND opted in for WhatsApp marketing with accepted evidence (an opt-in
+ *              source in OPT_IN_SOURCE_KEYS). The only people a campaign or a staff marketing
+ *              template may reach. An "opted in" without such a source (recorded by hand before
+ *              manual opt-ins were removed) counts as no consent.
  */
 import mongoose from 'mongoose';
 import { ApiError } from '#utils/api-error.js';
@@ -12,7 +15,12 @@ import { phoneHashFor } from '#utils/contact.js';
 import { normalizePhone } from '#utils/phone.js';
 import { escapeRegex } from '#utils/string.js';
 import { audienceScopeFilter, andFilters } from './audience.access.js';
-import { AUDIENCE_LIMITS, CONSENT_STATUSES, SEGMENT_TYPES } from './audience.constants.js';
+import {
+  AUDIENCE_LIMITS,
+  CONSENT_STATUSES,
+  OPT_IN_SOURCE_KEYS,
+  SEGMENT_TYPES,
+} from './audience.constants.js';
 import { AudienceContact, AudienceSegment } from './audience.model.js';
 import { compileConditions } from './segment.compiler.js';
 import { textKey } from './audience.sync.js';
@@ -20,8 +28,14 @@ import { textKey } from './audience.sync.js';
 export const eligibleFilter = () => ({
   whatsappCapable: true,
   'consent.status': CONSENT_STATUSES.OPTED_IN,
+  'consent.source': { $in: [...OPT_IN_SOURCE_KEYS] },
   'suppression.active': { $ne: true },
 });
+
+/** Opted in with accepted evidence (whatever the number or the do-not-contact list say). */
+export const hasValidConsent = (contact) =>
+  contact?.consent?.status === CONSENT_STATUSES.OPTED_IN &&
+  OPT_IN_SOURCE_KEYS.includes(contact.consent.source);
 
 export const reachableFilter = () => ({
   whatsappCapable: true,
@@ -30,16 +44,14 @@ export const reachableFilter = () => ({
 });
 
 export const isEligible = (contact) =>
-  Boolean(contact.whatsappCapable) &&
-  contact.consent?.status === CONSENT_STATUSES.OPTED_IN &&
-  !contact.suppression?.active;
+  Boolean(contact.whatsappCapable) && hasValidConsent(contact) && !contact.suppression?.active;
 
 /** Why a contact can't be messaged now, or null when it can. Order matters (first reason wins). */
 export function exclusionReason(contact) {
   if (contact.suppression?.active) return 'suppressed';
   if (contact.consent?.status === CONSENT_STATUSES.OPTED_OUT) return 'opted_out';
   if (!contact.whatsappCapable) return 'not_whatsapp';
-  if (contact.consent?.status !== CONSENT_STATUSES.OPTED_IN) return 'no_consent';
+  if (!hasValidConsent(contact)) return 'no_consent';
   return null;
 }
 

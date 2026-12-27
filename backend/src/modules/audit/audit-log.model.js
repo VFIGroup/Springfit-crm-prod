@@ -67,6 +67,11 @@ export const AUDIT_ACTIONS = Object.freeze({
   AUDIENCE_SUPPRESSION_UPDATE: 'audience.suppression_update',
   AUDIENCE_CONTACT_REVEAL: 'audience.contact_reveal',
   AUDIENCE_SNAPSHOT_CREATE: 'audience.snapshot_create',
+  // WhatsApp consent collection (wording, settings, requests sent, consent imports and approvals)
+  AUDIENCE_CONSENT_WORDING: 'audience.consent_wording',
+  AUDIENCE_CONSENT_SETTINGS: 'audience.consent_settings',
+  AUDIENCE_CONSENT_PROMPT: 'audience.consent_prompt',
+  AUDIENCE_CONSENT_IMPORT: 'audience.consent_import',
   // WhatsApp → Campaigns: drafts, approvals, launches, pause/resume/cancel, exports, settings
   WHATSAPP_CAMPAIGN_CREATE: 'whatsapp.campaign_create',
   WHATSAPP_CAMPAIGN_UPDATE: 'whatsapp.campaign_update',
@@ -75,6 +80,14 @@ export const AUDIT_ACTIONS = Object.freeze({
   WHATSAPP_CAMPAIGN_CONTROL: 'whatsapp.campaign_control',
   WHATSAPP_CAMPAIGN_EXPORT: 'whatsapp.campaign_export',
   WHATSAPP_CAMPAIGN_SETTINGS: 'whatsapp.campaign_settings',
+  // WhatsApp → Automations: changes, approvals, switching on/off, settings, previews and dry runs
+  WHATSAPP_AUTOMATION_CREATE: 'whatsapp.automation_create',
+  WHATSAPP_AUTOMATION_UPDATE: 'whatsapp.automation_update',
+  WHATSAPP_AUTOMATION_APPROVAL: 'whatsapp.automation_approval',
+  WHATSAPP_AUTOMATION_ACTIVATE: 'whatsapp.automation_activate',
+  WHATSAPP_AUTOMATION_CONTROL: 'whatsapp.automation_control',
+  WHATSAPP_AUTOMATION_SETTINGS: 'whatsapp.automation_settings',
+  WHATSAPP_AUTOMATION_RUN: 'whatsapp.automation_run',
 
   // Account management
   CUSTOMER_CONTACT_REVEAL: 'customer.contact_reveal',

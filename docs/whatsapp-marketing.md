@@ -37,14 +37,19 @@ offer, the campaign can't be built.
   opts the person out **of that brand**, in the webhook itself, before the message is queued. The
   record keeps the words, the time and WhatsApp's message id. It also works on copies of chats that
   ConvertWay owns (standby).
-- WhatsApp's own "stop promotions" (error 131050) is recorded as an opt-out too. An undeliverable
-  number (131026) is not.
+- WhatsApp's own "stop promotions" (error 131050) is recorded as an opt-out too, whether it comes back
+  on a campaign, a chat message, a staff template or a standby copy (one record per message), and so is
+  the `user_preferences` webhook's `stop`. An undeliverable number (131026), the healthy-ecosystem limit
+  (131049) and Meta's experiment (130472) are not. Table in
+  [whatsapp-audience.md](whatsapp-audience.md#opt-out-signals-from-whatsapp).
 - Consent is read again right before **each** message, after waiting for the rate limit. So a STOP
   counts for campaigns that are scheduled, paused, queued or sending.
-- Nothing a customer writes opts them back in. Staff can, with a source and at least 15 characters of
-  evidence, after a typed confirmation. An import never does.
+- Nothing a customer writes opts them back in, and staff can't opt anyone in by hand. The only way back
+  is the person's own "Yes" on a consent request sent in the chat after their opt-out (staff confirm the
+  person asked). Website and Meta form ticks and imports never reverse an opt-out.
 - The lead, the chat, staff replies and utility templates go on as before. Marketing templates sent
-  by hand from a chat are refused (`WHATSAPP_OPTED_OUT`).
+  by hand from a chat need valid consent: refused with `WHATSAPP_OPTED_OUT` after an opt-out and
+  `WHATSAPP_NO_MARKETING_CONSENT` without consent.
 
 ## Roles
 
@@ -63,7 +68,10 @@ campaign permissions of the table below, and Marketing gets `audience.view`.
 | `audience.segment.create`, `.edit` | ✓ | ✓ | | ✓ | ✓ | |
 | `audience.segment.archive` | | ✓ | | ✓ | | |
 | `audience.import`, `audience.tag.manage` | ✓ | ✓ | | ✓ | ✓ | |
-| `audience.suppression.manage` (consent, do-not-contact) | | ✓ | | ✓ | | |
+| `audience.suppression.manage` (opt-outs, do-not-contact) | | ✓ | | ✓ | | |
+| `audience.consent.manage` (wording, request switches) | | ✓ | | ✓ | | |
+| `audience.consent.import` (consent files) | ✓ | | | | | |
+| `audience.consent.approve` (approve opt-in files) | | ✓ | | ✓ | | |
 | `audience.export` | | | | ✓ | | |
 | `audience.contact.reveal` | | | | ✓ | | |
 | `campaign.view` | ✓ | ✓ | ✓ | ✓ | ✓ | |
@@ -82,8 +90,8 @@ campaign permissions of the table below, and Marketing gets `audience.view`.
   Serta team sees only Serta campaigns, segments and contacts.
 - `campaign.create` works without the Audience permissions (segments and files are only listed), but
   importing inside the wizard needs `audience.view` and `audience.import`.
-- Whoever may record consent should not be the one who builds campaigns, so nobody can opt people in
-  just to reach them.
+- Nobody can opt people in by hand. Opt-in files are approved by a second person, never the uploader;
+  keep uploading (Executive) and approving (Manager) apart.
 
 ## Safeguards
 
@@ -218,8 +226,10 @@ and a browser allows six per site on HTTP/1.1, so a third tab can stall.
    assistant → Sending shows the five brands unchanged; Templates lists each brand's own templates;
    Audience finishes its first build.
 4. Update nginx. Then make the roles above by hand.
-5. Record consent for the people who really gave it. Everyone starts as Unknown, so the first campaign
-   reaches nobody until this is done.
+5. Collect consent: write each brand's wording (Audience → Consent → Wording & settings), ask in chats,
+   and import evidence-checked opt-ins (approved by a second person). Everyone starts as Unknown, so the
+   first campaign reaches nobody until this is done. Import ConvertWay's unsubscribes as an opt-out
+   file first. Subscribe the `user_preferences` webhook field in Meta for each brand's app.
 6. Enter checked rates (Campaigns → Rates and limits). Keep 5 messages a second.
 7. Set `dry_run`, restart, and run one campaign through every step.
 8. After an explicit go-ahead: `live`, one brand, a handful of staff numbers, a small budget. Compare
@@ -267,6 +277,11 @@ five brands; STOP before, during and between sends; no re-subscribing; one rate 
 with several workers, timeouts and a dead worker; crash recovery; costs only from Meta's reports.
 
 ## Changes
+
+- **2026-12-26**: consent management: valid consent only from the person (WhatsApp "Yes", form ticks
+  with known wording, approved opt-in files); no manual opt-in; marketing templates in chats need
+  consent; 131050 and `user_preferences` handled the same way in chats and campaigns. Details in
+  [whatsapp-audience.md](whatsapp-audience.md#collecting-consent).
 
 - **2026-12-26**: Templates, Audience and Campaigns merged on one branch.
   - Campaigns uses the real modules; the stand-ins and `WHATSAPP_CAMPAIGNS_ALLOW_MOCK_SOURCES` are gone.

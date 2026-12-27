@@ -31,6 +31,7 @@ let nameKeysFor;
 let resetSettingsCache;
 let processInboundLeadsSoon;
 let cleared;
+let consentService;
 
 // ---- Fake Meta ----
 
@@ -96,6 +97,20 @@ const incoming = (brand, phone, text, id = `wamid.in.${++counter}`) =>
         timestamp: String(Math.floor(Date.now() / 1000)),
         type: 'text',
         text: { body: text },
+      },
+    ],
+  });
+const buttonTap = (brand, phone, buttonId, id = `wamid.tap.${++counter}`) =>
+  webhook({
+    metadata: { phone_number_id: NUMBER[brand] },
+    contacts: [{ profile: { name: 'Wendy Whats' }, wa_id: phone.slice(1) }],
+    messages: [
+      {
+        from: phone.slice(1),
+        id,
+        timestamp: String(Math.floor(Date.now() / 1000)),
+        type: 'interactive',
+        interactive: { type: 'button_reply', button_reply: { id: buttonId, title: 'Yes' } },
       },
     ],
   });
@@ -256,6 +271,7 @@ before(async () => {
     import('#modules/whatsapp/send-status.model.js'),
     import('#modules/whatsapp/campaign/campaign.model.js'),
     import('#modules/audience/audience.model.js'),
+    import('#modules/audience/consent.model.js'),
     import('#modules/integration/inbound-lead.model.js'),
   ]);
   m = Object.assign({}, server.models, ...modules);
@@ -266,6 +282,7 @@ before(async () => {
   ({ resetSettingsCache } = await import('#modules/whatsapp/campaign/campaign.settings.js'));
   ({ phoneFields, nameKeysFor } = await import('#utils/contact.js'));
   ({ processInboundLeadsSoon } = await import('#modules/integration/inbound-lead.worker.js'));
+  consentService = await import('#modules/audience/consent.service.js');
   await Promise.all(cleared.map((model) => model.init()));
   mock.method(globalThis, 'fetch', fakeGraph);
 
@@ -362,15 +379,16 @@ describe('WhatsApp marketing: the whole way', () => {
     const guests = await m.AudienceContact.find({ imports: file.id }).lean();
     assert.equal(guests.length, 4);
     assert.ok(guests.every((contact) => contact.consent.status === 'unknown'));
-    ok(
-      await dev.api.post('/whatsapp/audience/contacts/consent', {
-        contactIds: guests.slice(0, 3).map((contact) => String(contact._id)),
-        status: 'opted_in',
-        source: 'store',
-        purpose: 'Offers on WhatsApp',
-        evidence: 'Signed the form at the fair',
-      }),
-    );
+    // Three of them ticked the brand's WhatsApp box on its website form.
+    for (const contact of guests.slice(0, 3)) {
+      await consentService.recordOptIn({
+        brand: 'durfi',
+        phoneHash: contact.phoneHash,
+        source: 'website_form',
+        reference: `website:fair-${contact._id}`,
+        wordingText: 'Yes, send me Durfi offers on WhatsApp. Reply STOP to opt out.',
+      });
+    }
 
     // A dynamic segment (Pune), and a static one to leave out.
     const pune = await people('durfi', 3);
@@ -578,7 +596,7 @@ describe('WhatsApp marketing: STOP', () => {
     assert.equal(replyTextOf({ type: 'image', image: { caption: 'stop' } }), null);
   });
 
-  it('nothing they write opts them back in; staff need evidence and an explicit confirmation', async () => {
+  it('nothing they write opts them back in; only their own Yes on a new consent request', async () => {
     const [person] = await people('durfi', 1);
     await incoming('durfi', person.phone, 'stop', 'wamid.stop.2');
     for (const [i, text] of ['START', 'Yes I want offers', 'Price of ortho?'].entries()) {
@@ -587,37 +605,72 @@ describe('WhatsApp marketing: STOP', () => {
     }
     await sync.syncPhones([person.phoneHash]);
     assert.equal(await consentOf('durfi', person.phone), 'opted_out');
-    const optIn = async (extra) =>
-      dev.api.post('/whatsapp/audience/contacts/consent', {
-        contactIds: [String((await contactOf('durfi', person.phone))._id)],
-        status: 'opted_in',
-        source: 'phone_call',
-        purpose: 'Offers on WhatsApp',
-        evidence: 'Asked on the phone to get offers again, call of today',
-        ...extra,
-      });
-    assert.equal((await optIn({})).body.code, 'RESUBSCRIBE_CONFIRM_NEEDED');
-    assert.equal(await consentOf('durfi', person.phone), 'opted_out');
-    ok(await optIn({ confirmResubscribe: true }));
-    assert.equal(await consentOf('durfi', person.phone), 'opted_in');
+    // Staff can't opt anyone in by hand.
+    const manual = await dev.api.post('/whatsapp/audience/contacts/consent', {
+      contactIds: [String((await contactOf('durfi', person.phone))._id)],
+      status: 'opted_in',
+      source: 'phone_call',
+      purpose: 'Offers on WhatsApp',
+      evidence: 'Asked on the phone to get offers again',
+    });
+    assert.equal(manual.status, 400);
+    // Their STOP was a while ago (Meta's message times are to the second).
+    await m.AudienceContact.updateOne(
+      { brand: 'durfi', phoneHash: person.phoneHash },
+      { $set: { 'consent.optedOutAt': new Date(Date.now() - 60_000) } },
+    );
+
+    ok(
+      await dev.api.post('/whatsapp/audience/consent/wordings', {
+        brand: 'durfi',
+        channel: 'whatsapp_button',
+        text: 'Would you like Durfi offers and news on WhatsApp? You can reply STOP at any time to opt out.',
+        yesLabel: 'Yes, send offers',
+        noLabel: 'No thanks',
+      }),
+      201,
+    );
+    const lead = await m.Lead.findOne({ brand: 'durfi', phoneHash: person.phoneHash }).lean();
+    const url = `/whatsapp/leads/${lead._id}/consent`;
+    const status = ok(await dev.api.get(url));
+    assert.equal(status.canAsk, true);
+    assert.equal(status.needsResubscribeConfirm, true);
+    assert.equal((await dev.api.post(url, {})).body.code, 'CONSENT_RESUBSCRIBE_CONFIRM');
+    ok(await dev.api.post(url, { resubscribeRequest: true }), 201);
+    const asked = graphCalls.filter((call) => call.edge === 'messages' && call.body?.type === 'interactive');
+    assert.equal(asked.length, 1);
+    const buttons = asked[0].body.interactive.action.buttons.map((button) => button.reply);
+    assert.deepEqual(
+      buttons.map((button) => button.title),
+      ['Yes, send offers', 'No thanks'],
+    );
+    assert.equal(await consentOf('durfi', person.phone), 'opted_out', 'asking changes nothing');
+
+    await buttonTap('durfi', person.phone, buttons[0].id, 'wamid.tap.yes');
+    await processed('wamid.tap.yes');
+    const contact = await contactOf('durfi', person.phone);
+    assert.equal(contact.consent.status, 'opted_in');
+    assert.equal(contact.consent.source, 'whatsapp_button');
+    assert.equal(contact.consent.wordingVersion, 1);
     // Meta delivers the old STOP again: already handled, so the renewed consent stands.
     await incoming('durfi', person.phone, 'stop', 'wamid.stop.2');
     assert.equal(await consentOf('durfi', person.phone), 'opted_in');
-    // A new STOP counts.
+    // A new STOP counts, and tapping the old request again doesn't undo it.
     await incoming('durfi', person.phone, 'stop', 'wamid.stop.3');
+    assert.equal(await consentOf('durfi', person.phone), 'opted_out');
+    await buttonTap('durfi', person.phone, buttons[0].id, 'wamid.tap.again');
+    await processed('wamid.tap.again');
     assert.equal(await consentOf('durfi', person.phone), 'opted_out');
   });
 
-  it('a STOP beats an opt-in that staff were saving at that moment', async () => {
+  it('a STOP beats a form opt-in that was being saved at that moment', async () => {
     for (let i = 0; i < 5; i += 1) {
       const [person] = await people('durfi', 1, { optIn: false });
-      const contact = await contactOf('durfi', person.phone);
-      const optIn = dev.api.post('/whatsapp/audience/contacts/consent', {
-        contactIds: [String(contact._id)],
-        status: 'opted_in',
-        source: 'phone_call',
-        purpose: 'Offers on WhatsApp',
-        evidence: 'Agreed on the phone',
+      const optIn = consentService.recordOptIn({
+        brand: 'durfi',
+        phoneHash: person.phoneHash,
+        source: 'website_form',
+        reference: `website:race-${i}`,
       });
       await Promise.all([optIn, incoming('durfi', person.phone, 'STOP', `wamid.stop.race.${i}`)]);
       assert.equal(await consentOf('durfi', person.phone), 'opted_out');

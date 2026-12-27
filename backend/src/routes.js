@@ -26,6 +26,7 @@ import { beatPlanRouter, dealerRouter, visitRouter } from '#modules/visit/visit.
 import audienceRoutes from '#modules/audience/audience.routes.js';
 import whatsappRoutes from '#modules/whatsapp/whatsapp.routes.js';
 import campaignRoutes from '#modules/whatsapp/campaign/campaign.routes.js';
+import automationRoutes from '#modules/whatsapp/automation/automation.routes.js';
 import { sendDiskFile } from '#services/file-storage.js';
 
 const router = Router();
@@ -47,6 +48,8 @@ router.use('/ivr', ivrRoutes);
 router.use('/whatsapp/audience', audienceRoutes);
 // WhatsApp → Campaigns (before /whatsapp, whose routes all need lead.view).
 router.use('/whatsapp/campaigns', campaignRoutes);
+// WhatsApp → Automations (before /whatsapp, for the same reason).
+router.use('/whatsapp/automations', automationRoutes);
 router.use('/whatsapp', whatsappRoutes);
 router.use('/chat', chatRoutes);
 router.use('/orbi', orbiRoutes);

@@ -8,6 +8,7 @@ import { LEAD_BRAND_KEYS } from '#constants/leads.js';
 import { PERMISSIONS } from '#constants/permissions.js';
 import { authenticate } from '#middlewares/authenticate.js';
 import { requireAnyPermission, requirePermission } from '#middlewares/authorize.js';
+import * as consentPrompts from '#modules/audience/consent-prompt.service.js';
 import * as sending from './send-status.js';
 import { getRequestInfo as requestInfo } from '#utils/request.js';
 import { validate } from '#middlewares/validate.js';
@@ -47,6 +48,10 @@ const schemas = {
   },
   chat: { params: leadParams, query: z.object({ before: objectId('Message').optional() }) },
   lead: { params: leadParams },
+  consentRequest: {
+    params: leadParams,
+    body: z.object({ resubscribeRequest: z.boolean().default(false) }).strict(),
+  },
   sendText: {
     params: leadParams,
     body: z
@@ -372,6 +377,20 @@ router.post(
     sendSuccess(res, { data: { reactions } });
   },
 );
+// WhatsApp marketing consent in the chat (modules/audience/consent-prompt.service.js): the person's
+// status, and asking them with two reply buttons. Same permission as replying.
+router.get('/leads/:leadId/consent', validate(schemas.lead), async (req, res) => {
+  sendSuccess(res, { data: await consentPrompts.chatConsent(req.user, req.params.leadId) });
+});
+router.post('/leads/:leadId/consent', canWrite, validate(schemas.consentRequest), async (req, res) => {
+  const data = await consentPrompts.sendConsentRequest(
+    req.user,
+    req.params.leadId,
+    req.body,
+    requestInfo(req),
+  );
+  sendSuccess(res, { statusCode: 201, message: 'Consent request sent', data });
+});
 router.post('/leads/:leadId/templates', canWrite, validate(schemas.sendTemplate), async (req, res) => {
   const message = await service.sendTemplate(req.user, req.params.leadId, req.body);
   sendSuccess(res, { statusCode: 201, message: 'Sent', data: { message } });

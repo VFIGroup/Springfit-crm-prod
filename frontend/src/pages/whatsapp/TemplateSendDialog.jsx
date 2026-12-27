@@ -324,7 +324,7 @@ export function TemplateSendDialog({ leadId, onClose }) {
         <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
           <div className="flex min-w-0 flex-col gap-4">
             {general.map((problem, index) => (
-              <Alert key={index} tone={problem.code === 'blocked' ? 'warning' : 'error'}>
+              <Alert key={index} tone={['blocked', 'no_consent', 'opted_out'].includes(problem.code) ? 'warning' : 'error'}>
                 {problem.message}
               </Alert>
             ))}

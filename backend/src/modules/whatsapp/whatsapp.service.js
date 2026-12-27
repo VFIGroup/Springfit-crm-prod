@@ -15,7 +15,9 @@ import { randomUUID } from 'node:crypto';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { LEAD_BRANDS, LEAD_LIMITS, LEAD_SOURCES } from '#constants/leads.js';
+import { consentReplyFromMessage } from '#modules/audience/consent-prompt.service.js';
 import { marketingBlock, optOutFromMessage } from '#modules/audience/consent.service.js';
+import { isOptOutError, optOutFromRefusal } from '#modules/audience/opt-out.signals.js';
 import { compactCampaign } from '#modules/integration/form-answers.js';
 import { ingestInboundLead } from '#modules/integration/inbound-lead.service.js';
 import { MetaGraphError } from '#modules/integration/meta/meta.graph.js';
@@ -378,6 +380,8 @@ export async function receiveMessage({ phoneNumberId, brand, phone, profileName,
   // STOP: opted out of the brand's marketing. The webhook did this already; this makes sure of it
   // (once per message). Everything else about the message goes on as usual.
   const optedOut = await optOutFromMessage({ brand, e164: phone, message, at });
+  // A tap on one of our consent requests' buttons (never from a copy another app owns).
+  if (!standby && !optedOut) await consentReplyFromMessage({ brand, e164: phone, message, at });
 
   // A reaction changes the message it's on, like in WhatsApp; it is not a message of its own.
   if (parsed.type === 'reaction') return receiveReaction({ phoneNumberId, phoneHash, message, at });
@@ -616,6 +620,21 @@ export async function receiveEcho({ phoneNumberId, phone, echo }) {
   return { status: 'done', lead: conversation.lead, outcome: 'echo' };
 }
 
+/** A failed status meaning "this person turned marketing off", for a message stored here. */
+async function optOutForStatus(waMessageId, code, { otherApp = false } = {}) {
+  if (!isOptOutError(code)) return;
+  const message = await WhatsAppMessage.findOne({
+    waMessageId,
+    direction: 'out',
+    origin: otherApp ? 'other_app' : { $ne: 'other_app' },
+  })
+    .select('conversation')
+    .lean();
+  if (!message) return;
+  const chat = await WhatsAppConversation.findById(message.conversation).select('brand phoneHash').lean();
+  await optOutFromRefusal({ brand: chat?.brand, phoneHash: chat?.phoneHash, code, waMessageId });
+}
+
 /**
  * Ticks from standby ("statuses" of messages another app sent): applied only to that app's
  * messages kept here, and only sent / delivered / read. Never to the CRM's own messages, and
@@ -625,6 +644,12 @@ export async function applyStandbyStatuses(statuses) {
   let applied = 0;
   for (const update of statuses) {
     const waMessageId = typeof update?.id === 'string' ? update.id.slice(0, 256) : null;
+    if (waMessageId && update.status === MESSAGE_STATUSES.FAILED) {
+      // The other app's message was refused because the person turned marketing off: the same
+      // opt-out as for our own messages (docs/whatsapp-audience.md, "Opt-out signals").
+      await optOutForStatus(waMessageId, update.errors?.[0]?.code, { otherApp: true });
+      continue;
+    }
     if (!waMessageId || !['sent', 'delivered', 'read'].includes(update.status)) continue;
     const change = statusChange(update);
     if (change && (await applyStatusChange(waMessageId, change, { otherApp: true }))) applied += 1;
@@ -762,7 +787,17 @@ async function applyStatusChange(waMessageId, change, { otherApp = false } = {})
     { projection: { conversation: 1, type: 1 } },
   );
   if (!message) return null;
-  const chat = await WhatsAppConversation.findById(message.conversation).select('lead phoneNumberId').lean();
+  const chat = await WhatsAppConversation.findById(message.conversation)
+    .select('lead phoneNumberId brand phoneHash')
+    .lean();
+  if (change.status === MESSAGE_STATUSES.FAILED && isOptOutError(change.set.error?.code)) {
+    await optOutFromRefusal({
+      brand: chat?.brand,
+      phoneHash: chat?.phoneHash,
+      code: change.set.error.code,
+      waMessageId,
+    });
+  }
   // Meta took the message, then reported it failed for the number's own reasons (not the
   // customer's): that counts against the number like a refused send.
   if (change.status === MESSAGE_STATUSES.FAILED && chat?.phoneNumberId && change.set.error?.code) {
@@ -1301,6 +1336,11 @@ async function deliver(
       return null;
     });
     if (failed) publishChat(lead, 'sent');
+    if (isOptOutError(error.code)) {
+      await optOutFromRefusal({ brand: lead.brand, phoneHash: lead.phoneHash, code: error.code }).catch(
+        (failure) => logger.error({ err: failure }, 'WhatsApp opt-out (refused send) not saved'),
+      );
+    }
     const answer = sendError(error, sending, operation);
     answer.send = {
       outcome: kind === 'network' ? 'unknown' : 'failed',
@@ -1411,6 +1451,52 @@ export async function recordCampaignMessage({
     status: MESSAGE_STATUSES.PENDING,
     sentBy: null,
     campaign: campaignId,
+    messagingAccountId,
+    at: new Date(Math.floor(Date.now() / 1000) * 1000),
+  });
+  await applyPendingStatuses(waMessageId);
+  return message;
+}
+
+/**
+ * Keeps an automation's template on the customer's chat (automation/automation.sender.js), like a
+ * campaign's: it doesn't move the chat up, count as a reply or touch unread counts (an order
+ * confirmation for every buyer must not flood the inbox). Ticks arrive like any other message's.
+ */
+export async function recordAutomationMessage({
+  phoneNumberId,
+  brand,
+  phoneHash,
+  phoneEnc,
+  leadId = null,
+  waMessageId,
+  text,
+  template,
+  media = null,
+  messagingAccountId = null,
+  automationId,
+}) {
+  const chat = await upsertConversation({ phoneNumberId, brand, phoneHash, phoneEnc });
+  if (leadId && !chat.lead) await linkConversation(chat, leadId);
+  const message = await WhatsAppMessage.create({
+    conversation: chat._id,
+    waMessageId,
+    direction: 'out',
+    type: 'template',
+    contentEnc: encryptJson({ text, ...(media?.filename && { filename: media.filename }) }),
+    media: media
+      ? {
+          waMediaId: media.waMediaId,
+          key: media.key,
+          mimeType: media.mimeType,
+          size: media.size,
+          problem: null,
+        }
+      : null,
+    // The same record as a template sent from a chat, so Templates → Analytics counts it too.
+    template: { ...template, origin: 'automation', automationId: String(automationId) },
+    status: MESSAGE_STATUSES.PENDING,
+    sentBy: null,
     messagingAccountId,
     at: new Date(Math.floor(Date.now() / 1000) * 1000),
   });
@@ -1786,14 +1872,15 @@ export async function sendTemplate(actor, leadId, { name, language, params = {} 
     );
 
   if (template.category === 'MARKETING') {
-    const optedOut = await marketingBlock({
+    // Marketing needs a valid opt-in (audience/consent.service.js marketingBlock).
+    const blocked = await marketingBlock({
       brand: target.lead.brand,
       phoneHash: target.lead.phoneHash,
     });
-    if (optedOut) {
-      throw ApiError.conflict(optedOut.message, {
-        code: 'WHATSAPP_OPTED_OUT',
-        details: { reason: optedOut.reason },
+    if (blocked) {
+      throw ApiError.conflict(blocked.message, {
+        code: blocked.reason === 'no_consent' ? 'WHATSAPP_NO_MARKETING_CONSENT' : 'WHATSAPP_OPTED_OUT',
+        details: { reason: blocked.reason },
       });
     }
   }

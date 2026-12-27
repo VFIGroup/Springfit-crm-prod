@@ -20,8 +20,12 @@ import { paginationMeta } from '#utils/pagination.js';
 import { andFilters, audienceScopeFilter } from './audience.access.js';
 import {
   AUDIENCE_LIMITS,
+  ALL_CONSENT_SOURCES,
+  CONSENT_CHANNELS,
   CONSENT_SOURCES,
-  SYSTEM_CONSENT_SOURCES,
+  IMPORT_OPT_IN_METHODS,
+  OPT_IN_SOURCE_KEYS,
+  OPT_IN_SOURCES,
   CONSENT_STATUS_INFO,
   CONSENT_STATUSES,
   CONTACT_ORIGINS,
@@ -34,6 +38,7 @@ import {
   WA_ENGAGEMENT,
 } from './audience.constants.js';
 import { AudienceContact, AudienceImport, AudienceSegment, AudienceTag } from './audience.model.js';
+import { AudienceConsentWording } from './consent.model.js';
 import { contactQueryFilter, oid, segmentMatchFilter, timedCount } from './audience.query.js';
 import { contactLookups, toContactDTO, toContactDTOs, toTagDTO } from './audience.serializer.js';
 import { syncStatus } from './audience.sync.js';
@@ -67,9 +72,13 @@ export async function audienceConfig(actor, { brand }) {
     fields: SEGMENT_FIELDS.map(({ path: _path, ...field }) => field),
     operators: OPERATORS,
     consentStatuses: CONSENT_STATUS_INFO,
+    // What staff may record: opt-outs only. Opt-ins come from the person (see optInSources).
     consentSources: CONSENT_SOURCES,
-    // Only shown in the history: set by the CRM itself (a STOP message).
-    systemConsentSources: SYSTEM_CONSENT_SOURCES,
+    optInSources: OPT_IN_SOURCES,
+    // Every source, for labels in the history.
+    allConsentSources: ALL_CONSENT_SOURCES,
+    consentChannels: CONSENT_CHANNELS,
+    optInMethods: IMPORT_OPT_IN_METHODS,
     suppressionReasons: SUPPRESSION_REASONS,
     origins: CONTACT_ORIGINS,
     engagement: WA_ENGAGEMENT,
@@ -85,7 +94,11 @@ export async function audienceConfig(actor, { brand }) {
       importRows: AUDIENCE_LIMITS.importRows,
       importColumns: AUDIENCE_LIMITS.importColumns,
       importColumnDays: AUDIENCE_LIMITS.importColumnDays,
-      resubscribeEvidence: AUDIENCE_LIMITS.resubscribeEvidence,
+      wordingText: AUDIENCE_LIMITS.wordingText,
+      wordingButton: AUDIENCE_LIMITS.wordingButton,
+      promptValidDays: AUDIENCE_LIMITS.promptValidDays,
+      consentImportRows: AUDIENCE_LIMITS.consentImportRows,
+      optInMaxAgeDays: AUDIENCE_LIMITS.optInMaxAgeDays,
       suppressionPaste: AUDIENCE_LIMITS.suppressionPaste,
       exportRows: config.leads.exportMaxRows,
     },
@@ -102,7 +115,13 @@ export async function audienceConfig(actor, { brand }) {
 const sumIf = (condition) => ({ $sum: { $cond: [condition, 1, 0] } });
 const IS_SUPPRESSED = { $eq: ['$suppression.active', true] };
 const IS_OPTED_OUT = { $eq: ['$consent.status', CONSENT_STATUSES.OPTED_OUT] };
-const IS_OPTED_IN = { $eq: ['$consent.status', CONSENT_STATUSES.OPTED_IN] };
+// Opted in with accepted evidence (audience.query.js hasValidConsent).
+const IS_OPTED_IN = {
+  $and: [
+    { $eq: ['$consent.status', CONSENT_STATUSES.OPTED_IN] },
+    { $in: [{ $ifNull: ['$consent.source', ''] }, [...OPT_IN_SOURCE_KEYS]] },
+  ],
+};
 const IS_CAPABLE = { $eq: ['$whatsappCapable', true] };
 
 /** The dashboard: totals, consent, growth over 30 days, brands, origins and the newest contacts. */
@@ -280,6 +299,17 @@ export async function getContact(actor, id) {
         ...dto.consent,
         purpose: contact.consent?.purpose ?? null,
         evidence: contact.consent?.evidence ?? null,
+        // Structured evidence of the latest decision.
+        channel: contact.consent?.channel ?? null,
+        wordingVersion: contact.consent?.wordingVersion ?? null,
+        wordingText: contact.consent?.wording
+          ? ((await AudienceConsentWording.findById(contact.consent.wording).select('text').lean())?.text ??
+            null)
+          : null,
+        reference: contact.consent?.reference ?? null,
+        promptedAt: contact.consent?.promptedAt ?? null,
+        declinedAt: contact.consent?.declinedAt ?? null,
+        recordedStatus: contact.consent?.status ?? 'unknown',
       },
       suppression: contact.suppression?.active
         ? {

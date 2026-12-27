@@ -7,6 +7,8 @@ import { LEAD_BRAND_KEYS, LEAD_SOURCES, LEAD_STATUSES } from '#constants/leads.j
 import { objectId, paginationQuery } from '#utils/validation.js';
 import {
   AUDIENCE_LIMITS as LIMITS,
+  ALL_CONSENT_SOURCE_KEYS,
+  CONSENT_CHANNEL_KEYS,
   CONSENT_SOURCE_KEYS,
   CONSENT_STATUS_KEYS,
   CONTACT_ORIGIN_KEYS,
@@ -119,14 +121,133 @@ export const schemas = {
     body: z
       .object({
         contactIds: ids('Contact'),
-        status: z.enum(CONSENT_STATUS_KEYS),
+        // Staff can only record opt-outs; opting in is the person's own action.
+        status: z.literal('opted_out', { error: 'Consent can’t be recorded by hand: only opt-outs' }),
         source: z.enum(CONSENT_SOURCE_KEYS),
         purpose: text(120).optional(),
         evidence: text(LIMITS.evidence).optional(),
-        confirmResubscribe: z.boolean().default(false),
       })
       .strict(),
   },
+
+  // ---- Consent collection ----
+  wordings: { query: z.object({ brand: brand.optional() }) },
+  createWording: {
+    body: z
+      .object({
+        brand,
+        channel: z.enum(CONSENT_CHANNEL_KEYS),
+        text: name('The wording', LIMITS.wordingText),
+        yesLabel: text(LIMITS.wordingButton).optional(),
+        noLabel: text(LIMITS.wordingButton).optional(),
+        checkboxKey: text(100).optional(),
+        formIds: z
+          .array(
+            z
+              .string()
+              .trim()
+              .regex(/^\d{1,32}$/, 'A Meta form id is a number'),
+          )
+          .max(50)
+          .optional(),
+        note: text(300).optional(),
+      })
+      .strict(),
+  },
+  wording: { params },
+  consentSettings: {
+    params: z.object({ brand }),
+    body: z
+      .object({
+        manualPrompts: z.boolean().optional(),
+        autoPrompts: z.boolean().optional(),
+        cooldownDays: z.coerce.number().int().min(7).max(365).optional(),
+      })
+      .strict(),
+  },
+  consentAnalytics: {
+    query: z.object({
+      brand: brand.optional(),
+      days: z.coerce
+        .number()
+        .int()
+        .refine((value) => [7, 30, 90].includes(value), 'Pick 7, 30 or 90 days')
+        .default(30),
+    }),
+  },
+  consentEvents: {
+    query: z.object({
+      brand: brand.optional(),
+      kind: z.enum(['consent', 'suppression', 'prompt']).optional(),
+      source: z.enum(ALL_CONSENT_SOURCE_KEYS).optional(),
+      to: text(30).optional(),
+      from: day.optional(),
+      until: day.optional(),
+      ...pageQuery,
+    }),
+  },
+  consentPrompts: {
+    query: z.object({
+      brand: brand.optional(),
+      status: z.enum(['sending', 'sent', 'failed', 'answered_yes', 'answered_no']).optional(),
+      ...pageQuery,
+    }),
+  },
+  consentImports: {
+    query: z.object({
+      brand: brand.optional(),
+      kind: z.enum(['opt_out', 'opt_in']).optional(),
+      status: text(30).optional(),
+      ...pageQuery,
+    }),
+  },
+  createConsentImport: {
+    body: z
+      .object({
+        kind: z.enum(['opt_out', 'opt_in']),
+        brand,
+        origin: name('Where the file comes from', 60),
+        fileName: name('The file name', 200),
+        totalRows: z.coerce.number().int().min(1).max(LIMITS.consentImportRows),
+        defaultCountry: z.enum(IMPORT_COUNTRIES.map((country) => country.key)).default('IN'),
+        note: text(500).optional(),
+      })
+      .strict(),
+  },
+  consentImport: {
+    params,
+    query: z.object({
+      status: z.enum(['valid', 'invalid', 'duplicate', 'blocked']).optional(),
+      ...pageQuery,
+    }),
+  },
+  consentImportRows: {
+    params,
+    body: z
+      .object({
+        rows: z
+          .array(
+            z
+              .object({
+                rowNumber: z.number().int().min(1),
+                phone: z.union([z.string().max(60), z.number()]).optional(),
+                at: z.union([z.string().max(60), z.number()]).optional(),
+                method: z.string().max(80).optional(),
+                wording: z.string().max(2000).optional(),
+                preTicked: z.union([z.string().max(30), z.boolean(), z.number()]).optional(),
+                reference: z.string().max(300).optional(),
+                note: z.string().max(500).optional(),
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(LIMITS.importChunk),
+      })
+      .strict(),
+  },
+  approveConsentImport: { params, body: z.object({ note: text(500).optional() }).strict() },
+  rejectConsentImport: { params, body: z.object({ note: name('A reason', 500) }).strict() },
+  consentSample: { query: z.object({ kind: z.enum(['opt_out', 'opt_in']).default('opt_in') }) },
   suppress: {
     body: z
       .object({

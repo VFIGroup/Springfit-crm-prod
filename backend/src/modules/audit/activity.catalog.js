@@ -77,6 +77,25 @@ const AUDIT_ENTRIES = {
   [AUDIT_ACTIONS.WHATSAPP_TEMPLATE_DELETE]: ['Deleted a WhatsApp template at Meta', 'settings', 'rose'],
   [AUDIT_ACTIONS.WHATSAPP_TEMPLATE_MAPPING]: ['Changed how a WhatsApp template is filled in', 'settings'],
   [AUDIT_ACTIONS.WHATSAPP_TEMPLATE_MEDIA]: ['Changed WhatsApp template header files', 'settings'],
+  [AUDIT_ACTIONS.WHATSAPP_AUTOMATION_CREATE]: ['Created or copied a WhatsApp automation', 'settings'],
+  [AUDIT_ACTIONS.WHATSAPP_AUTOMATION_UPDATE]: ['Changed a WhatsApp automation', 'settings'],
+  [AUDIT_ACTIONS.WHATSAPP_AUTOMATION_APPROVAL]: [
+    'Sent, approved or rejected a WhatsApp automation',
+    'settings',
+    'sun',
+  ],
+  [AUDIT_ACTIONS.WHATSAPP_AUTOMATION_ACTIVATE]: ['Switched a WhatsApp automation on', 'settings', 'sun'],
+  [AUDIT_ACTIONS.WHATSAPP_AUTOMATION_CONTROL]: [
+    'Paused, resumed or archived a WhatsApp automation',
+    'settings',
+    'sun',
+  ],
+  [AUDIT_ACTIONS.WHATSAPP_AUTOMATION_SETTINGS]: [
+    'Changed WhatsApp automation switches or limits',
+    'settings',
+    'sun',
+  ],
+  [AUDIT_ACTIONS.WHATSAPP_AUTOMATION_RUN]: ['Previewed or stopped a WhatsApp automation journey', 'settings'],
 
   [AUDIT_ACTIONS.AUDIENCE_SEGMENT_CREATE]: ['Created an audience segment', 'data'],
   [AUDIT_ACTIONS.AUDIENCE_SEGMENT_UPDATE]: ['Changed an audience segment', 'data'],
@@ -90,6 +109,10 @@ const AUDIT_ENTRIES = {
   [AUDIT_ACTIONS.AUDIENCE_SUPPRESSION_UPDATE]: ['Changed the do-not-contact list', 'data', 'sun'],
   [AUDIT_ACTIONS.AUDIENCE_CONTACT_REVEAL]: ['Revealed an audience contact’s phone', 'data'],
   [AUDIT_ACTIONS.AUDIENCE_SNAPSHOT_CREATE]: ['Fixed a campaign audience', 'data'],
+  [AUDIT_ACTIONS.AUDIENCE_CONSENT_WORDING]: ['Changed WhatsApp consent wording', 'data', 'sun'],
+  [AUDIT_ACTIONS.AUDIENCE_CONSENT_SETTINGS]: ['Changed WhatsApp consent settings', 'data', 'sun'],
+  [AUDIT_ACTIONS.AUDIENCE_CONSENT_PROMPT]: ['Asked for WhatsApp consent', 'data'],
+  [AUDIT_ACTIONS.AUDIENCE_CONSENT_IMPORT]: ['Imported or approved WhatsApp consent', 'data', 'sun'],
 
   [AUDIT_ACTIONS.SECURITY_SETTINGS_UPDATE]: ['Changed sign-in security', 'settings', 'sun'],
   [AUDIT_ACTIONS.META_PAGE_CONNECT]: ['Connected a Facebook page', 'settings'],

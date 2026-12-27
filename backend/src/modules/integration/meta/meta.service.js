@@ -14,6 +14,7 @@ import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { LEAD_SOURCES } from '#constants/leads.js';
 import { INBOUND_LEAD_STATUSES } from '../inbound-lead.model.js';
+import { captureMetaConsent, safely } from '#modules/audience/consent-capture.service.js';
 import { enqueueInboundLead, ingestInboundLead, InboundLeadError } from '../inbound-lead.service.js';
 import { graphGet, graphList, MetaGraphError } from './meta.graph.js';
 import { isTestLead, mapMetaLead } from './meta.lead-mapper.js';
@@ -214,6 +215,8 @@ const LEAD_FIELDS = [
   'adset_id',
   'campaign_id',
   'platform',
+  // The form's optional custom checkboxes (WhatsApp marketing consent), as { checkbox_key, is_checked }.
+  'custom_disclaimer_responses',
 ];
 // Need access to the ad account as well; the lead is still taken without them.
 const AD_NAME_FIELDS = ['ad_name', 'adset_name', 'campaign_name'];
@@ -289,7 +292,19 @@ export async function addMetaLead(metaLead, { brand, formName, history = false }
       note: "Test lead from Meta's Lead Ads Testing Tool: the connection works. Test leads are not added to the CRM.",
     };
   }
-  return ingestInboundLead(mapMetaLead(metaLead, { brand, formName }), { history });
+  const mapped = mapMetaLead(metaLead, { brand, formName });
+  const result = await ingestInboundLead(mapped, { history });
+  if (result?.lead && metaLead.custom_disclaimer_responses?.length) {
+    await safely('Meta lead', () =>
+      captureMetaConsent({
+        brand,
+        leadId: result.lead,
+        metaLead,
+        capturedAt: mapped.receivedAt ?? new Date(),
+      }),
+    );
+  }
+  return result;
 }
 
 /** Reads one queued Meta lead and adds it to the CRM. See inbound-lead.worker.js for the contract. */

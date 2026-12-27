@@ -48,10 +48,21 @@ const consentSchema = new mongoose.Schema(
     source: { type: String, enum: [...ALL_CONSENT_SOURCE_KEYS, null], default: null },
     purpose: { type: String, trim: true, maxlength: 120, default: null },
     evidence: { type: String, trim: true, maxlength: 500, default: null },
+    // Structured evidence of the latest decision (opt-ins always have it): the channel, the exact
+    // wording and its version, and the id that proves it (WhatsApp message, Meta lead, form
+    // submission, import row). `capturedAt` is when the person acted; `at` when it was recorded.
+    channel: { type: String, default: null },
+    wording: { type: ObjectId, ref: 'AudienceConsentWording', default: null },
+    wordingVersion: { type: Number, default: null },
+    reference: { type: String, maxlength: 300, default: null },
+    capturedAt: { type: Date, default: null },
     at: { type: Date, default: null },
     by: { type: ObjectId, ref: 'User', default: null },
     // When they last opted out (kept after a re-subscribe, so the history is visible at a glance).
     optedOutAt: { type: Date, default: null },
+    // Consent requests on WhatsApp: the last one sent, and the last "No" (both pause new requests).
+    promptedAt: { type: Date, default: null },
+    declinedAt: { type: Date, default: null },
   },
   { _id: false },
 );
@@ -182,8 +193,10 @@ const consentEventSchema = new mongoose.Schema(
   {
     contact: { type: ObjectId, ref: 'AudienceContact', required: true },
     brand: { type: String, enum: LEAD_BRAND_KEYS, required: true },
-    kind: { type: String, enum: ['consent', 'suppression'], required: true },
-    // consent: opted_in / opted_out / unknown. suppression: added / lifted.
+    // consent: a change of status (or a repeat, kept as evidence). suppression: added / lifted.
+    // prompt: a WhatsApp consent request sent, or answered "No" (the status doesn't change).
+    kind: { type: String, enum: ['consent', 'suppression', 'prompt'], required: true },
+    // consent: opted_in / opted_out / unknown. suppression: added / lifted. prompt: sent / declined.
     from: { type: String, default: null },
     to: { type: String, required: true },
     source: { type: String, default: null },
@@ -194,6 +207,16 @@ const consentEventSchema = new mongoose.Schema(
     by: { type: ObjectId, ref: 'User', default: null },
     // e.g. an import id for an imported do-not-contact list.
     ref: { type: String, default: null },
+    // Structured evidence (see consentSchema). `wordingText` is the exact text the person saw,
+    // copied here so the record stands on its own even if the wording is retired.
+    channel: { type: String, default: null },
+    wording: { type: ObjectId, ref: 'AudienceConsentWording', default: null },
+    wordingVersion: { type: Number, default: null },
+    wordingText: { type: String, maxlength: 2000, default: null },
+    reference: { type: String, maxlength: 300, default: null },
+    capturedAt: { type: Date, default: null },
+    // Why a consent signal changed nothing (e.g. an opt-in for someone who opted out).
+    outcome: { type: String, default: null },
     // The WhatsApp message (or status) an automatic opt-out came from: each is handled once.
     waMessageId: { type: String, maxlength: 256, default: null },
     at: { type: Date, required: true },
@@ -206,6 +229,7 @@ consentEventSchema.index(
   { unique: true, partialFilterExpression: { waMessageId: { $gt: '' } } },
 );
 consentEventSchema.index({ brand: 1, at: -1 });
+consentEventSchema.index({ at: -1 });
 refuseUpdates(consentEventSchema, 'Consent history');
 export const AudienceConsentEvent = mongoose.model('AudienceConsentEvent', consentEventSchema);
 

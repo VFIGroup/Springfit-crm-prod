@@ -41,6 +41,11 @@ export const PERMISSIONS = Object.freeze({
   AUDIENCE_TAG_MANAGE: 'audience.tag.manage',
   AUDIENCE_SUPPRESSION_MANAGE: 'audience.suppression.manage',
   AUDIENCE_CONTACT_REVEAL: 'audience.contact.reveal',
+  // WhatsApp consent collection: wording and settings; consent imports; approving opt-in imports
+  // (never by whoever uploaded the file).
+  AUDIENCE_CONSENT_MANAGE: 'audience.consent.manage',
+  AUDIENCE_CONSENT_IMPORT: 'audience.consent.import',
+  AUDIENCE_CONSENT_APPROVE: 'audience.consent.approve',
   // WhatsApp → Campaigns (broadcasts). Each step is its own permission, so no one person has to
   // be able to build, approve and send a broadcast (see docs/whatsapp-campaigns.md).
   CAMPAIGN_VIEW: 'campaign.view',
@@ -48,6 +53,13 @@ export const PERMISSIONS = Object.freeze({
   CAMPAIGN_APPROVE: 'campaign.approve',
   CAMPAIGN_LAUNCH: 'campaign.launch',
   CAMPAIGN_CANCEL: 'campaign.cancel',
+  // WhatsApp → Automations (messages sent on a trigger: order updates, lead follow-ups…). Building,
+  // approving, switching on and running them are separate (docs/whatsapp-automations.md).
+  AUTOMATION_VIEW: 'automation.view',
+  AUTOMATION_CREATE: 'automation.create',
+  AUTOMATION_APPROVE: 'automation.approve',
+  AUTOMATION_ACTIVATE: 'automation.activate',
+  AUTOMATION_MANAGE: 'automation.manage',
 
   // Field visits to dealers (limited by scope)
   VISIT_FIELD: 'visit.field',
@@ -200,11 +212,25 @@ export const PERMISSION_GROUPS = Object.freeze([
       {
         key: PERMISSIONS.AUDIENCE_SUPPRESSION_MANAGE,
         description:
-          'Record WhatsApp consent (opt-in with evidence, opt-out) and manage the do-not-contact list (logged)',
+          'Record that people asked to stop WhatsApp marketing, and manage the do-not-contact list (logged)',
       },
       {
         key: PERMISSIONS.AUDIENCE_CONTACT_REVEAL,
         description: 'Reveal one audience contact’s phone number at a time (logged, shares the daily limit)',
+      },
+      {
+        key: PERMISSIONS.AUDIENCE_CONSENT_MANAGE,
+        description:
+          'Write the WhatsApp consent wording (new versions only) and switch consent requests on or off per brand',
+      },
+      {
+        key: PERMISSIONS.AUDIENCE_CONSENT_IMPORT,
+        description:
+          'Import opt-out lists and evidence files of opt-ins (opt-ins need someone else’s approval)',
+      },
+      {
+        key: PERMISSIONS.AUDIENCE_CONSENT_APPROVE,
+        description: 'Approve or reject opt-in imports uploaded by someone else',
       },
     ],
   },
@@ -228,6 +254,34 @@ export const PERMISSION_GROUPS = Object.freeze([
         description: 'Send an approved campaign now or schedule it, and pause or resume it',
       },
       { key: PERMISSIONS.CAMPAIGN_CANCEL, description: 'Cancel a scheduled, running or paused campaign' },
+    ],
+  },
+  {
+    group: 'WhatsApp automations',
+    permissions: [
+      {
+        key: PERMISSIONS.AUTOMATION_VIEW,
+        description: 'See WhatsApp automations of their brands, their results and journeys (phones masked)',
+      },
+      {
+        key: PERMISSIONS.AUTOMATION_CREATE,
+        description:
+          'Build and change automations (trigger, steps, templates), preview them, send for approval',
+      },
+      {
+        key: PERMISSIONS.AUTOMATION_APPROVE,
+        description:
+          'Approve or reject an automation before it can be switched on (not their own, by default)',
+      },
+      {
+        key: PERMISSIONS.AUTOMATION_ACTIVATE,
+        description: 'Switch an approved automation on, as a dry run or (when the server allows) for real',
+      },
+      {
+        key: PERMISSIONS.AUTOMATION_MANAGE,
+        description:
+          'Pause, resume and archive automations; brand and trigger switches, limits, ConvertWay overlap',
+      },
     ],
   },
   {

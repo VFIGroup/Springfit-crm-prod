@@ -13,13 +13,12 @@ import { Button } from '../../../components/ui/Button'
 import { Checkbox } from '../../../components/ui/Checkbox'
 import { Dialog } from '../../../components/ui/Dialog'
 import { FormField } from '../../../components/ui/FormField'
-import { Input } from '../../../components/ui/Input'
 import { Select } from '../../../components/ui/Select'
 import { Textarea } from '../../../components/ui/Textarea'
 import { saveFile } from '../../../lib/api'
 import { plural } from '../../../lib/format'
 import { TagPill } from './audienceBits'
-import { CONSENT_LABEL, number } from './audienceFormat'
+import { number } from './audienceFormat'
 
 /**
  * Actions on picked contacts or on everyone matching the list's filters.
@@ -154,43 +153,32 @@ export function SegmentMembersDialog({ open, onClose, brand, target, action = 'a
 }
 
 /**
- * Records WhatsApp consent. Opting in needs a purpose and evidence; opting someone back in after
- * they opted out needs their fresh request written down and an explicit confirmation.
+ * Records an opt-out. Staff can't opt anyone in: consent comes only from the person (a WhatsApp
+ * consent request, a website or Meta form tick) or an approved, evidence-checked import.
  */
-export function ConsentDialog({ open, onClose, contactIds, config, current }) {
+export function ConsentDialog({ open, onClose, contactIds, config }) {
   const toast = useToast()
   const mutation = useSetConsent()
-  const [status, setStatus] = useState('opted_in')
   const [source, setSource] = useState('customer_request')
-  const [purpose, setPurpose] = useState('')
   const [evidence, setEvidence] = useState('')
-  const [confirm, setConfirm] = useState(false)
-  const [needsConfirm, setNeedsConfirm] = useState(current === 'opted_out')
-  const optIn = status === 'opted_in'
-  const minEvidence = config?.limits?.resubscribeEvidence ?? 15
 
   async function save() {
     try {
       const result = await mutation.mutateAsync({
         contactIds,
-        status,
+        status: 'opted_out',
         source,
-        purpose: purpose.trim() || undefined,
         evidence: evidence.trim() || undefined,
-        confirmResubscribe: confirm,
       })
       toast.success(
-        'Consent saved',
-        `${number(result.changed)} changed${result.unchanged ? `, ${number(result.unchanged)} already ${CONSENT_LABEL[status].toLowerCase()}` : ''}${result.stillSuppressed ? `. ${number(result.stillSuppressed)} still on the do-not-contact list` : ''}`,
+        'Opt-out recorded',
+        `${number(result.changed)} opted out${result.unchanged ? `, ${number(result.unchanged)} already opted out` : ''}`,
       )
       onClose()
     } catch (error) {
-      if (error.code === 'RESUBSCRIBE_CONFIRM_NEEDED') setNeedsConfirm(true)
-      else toast.error('Couldn’t save consent', error.message)
+      toast.error('Couldn’t record the opt-out', error.message)
     }
   }
-
-  const missing = optIn && (!purpose.trim() || !evidence.trim() || (needsConfirm && (!confirm || evidence.trim().length < minEvidence)))
 
   return (
     <Dialog
@@ -198,54 +186,25 @@ export function ConsentDialog({ open, onClose, contactIds, config, current }) {
       onClose={onClose}
       busy={mutation.isPending}
       dismissOnBackdrop={false}
-      title="WhatsApp consent"
-      description={`For ${plural(contactIds.length, 'contact')}. Every change is kept in their consent history.`}
-      footer={<DialogFooter onClose={onClose} busy={mutation.isPending} onConfirm={save} label="Save consent" disabled={missing} tone={status === 'opted_out' ? 'danger' : undefined} />}
+      title="Record an opt-out"
+      description={`For ${plural(contactIds.length, 'contact')}. They get no more marketing messages from this brand; replies and utility messages still work.`}
+      footer={<DialogFooter onClose={onClose} busy={mutation.isPending} onConfirm={save} label="Record opt-out" tone="danger" />}
     >
       <div className="flex flex-col gap-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <FormField id="consent-status" label="Consent">
-            <Select id="consent-status" value={status} onChange={(event) => setStatus(event.target.value)} data-autofocus>
-              <option value="opted_in">Opted in</option>
-              <option value="opted_out">Opted out</option>
-              <option value="unknown">Unknown</option>
-            </Select>
-          </FormField>
-          <FormField id="consent-source" label="How we know">
-            <Select id="consent-source" value={source} onChange={(event) => setSource(event.target.value)}>
-              {(config?.consentSources ?? []).map((item) => (
-                <option key={item.key} value={item.key}>{item.label}</option>
-              ))}
-            </Select>
-          </FormField>
-        </div>
-        {status === 'unknown' && (
-          <Alert tone="info">Someone who opted out can’t be set back to Unknown; record an opt-in if they asked for messages again.</Alert>
-        )}
-        <FormField id="consent-purpose" label={optIn ? 'What they agreed to' : 'Purpose (optional)'} hint={optIn ? 'For example: offers and new arrivals on WhatsApp' : undefined}>
-          <Input id="consent-purpose" value={purpose} maxLength={120} onChange={(event) => setPurpose(event.target.value)} />
+        <FormField id="consent-source" label="How they told us">
+          <Select id="consent-source" value={source} onChange={(event) => setSource(event.target.value)} data-autofocus>
+            {(config?.consentSources ?? []).map((item) => (
+              <option key={item.key} value={item.key}>{item.label}</option>
+            ))}
+          </Select>
         </FormField>
-        <FormField
-          id="consent-evidence"
-          label={optIn ? 'Evidence' : 'Note (optional)'}
-          hint={optIn ? 'Where and when they said yes: the form, the chat, the call, the store visit' : undefined}
-        >
+        <FormField id="consent-evidence" label="Note (optional)" hint="For example: asked on the phone on 26 Dec to stop offers">
           <Textarea id="consent-evidence" rows={3} maxLength={500} value={evidence} onChange={(event) => setEvidence(event.target.value)} />
         </FormField>
-        {optIn && needsConfirm && (
-          <Alert tone="warning">
-            <span className="flex flex-col gap-2">
-              <span>
-                {contactIds.length === 1 ? 'This person opted out.' : 'Some of these contacts opted out.'} Only opt them back in if they
-                asked for WhatsApp messages again. Write down their request (at least {minEvidence} characters) and confirm.
-              </span>
-              <label className="flex items-center gap-2 font-semibold">
-                <Checkbox checked={confirm} onChange={(event) => setConfirm(event.target.checked)} />
-                They asked to receive messages again
-              </label>
-            </span>
-          </Alert>
-        )}
+        <Alert tone="info">
+          An opt-out is permanent unless the person taps “Yes” on a new consent request in their WhatsApp chat. Opt-ins can’t be
+          recorded by hand: they come from the person’s own tap or form tick, or an approved consent import.
+        </Alert>
       </div>
     </Dialog>
   )

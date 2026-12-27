@@ -9,6 +9,7 @@ import { Select } from '../../../components/ui/Select'
 import { useUrlParams } from '../../../hooks/useUrlParams'
 import { cn } from '../../../lib/cn'
 import { focusRing } from '../../../lib/styles'
+import { ConsentTab } from './ConsentTab'
 import { ContactsTab } from './ContactsTab'
 import { ImportsTab } from './ImportsTab'
 import { OverviewTab } from './OverviewTab'
@@ -22,6 +23,7 @@ const TABS = [
   { key: 'segments', label: 'Segments' },
   { key: 'tags', label: 'Tags' },
   { key: 'imports', label: 'Imports', permission: 'audience.import' },
+  { key: 'consent', label: 'Consent' },
   { key: 'suppression', label: 'Suppression list' },
 ]
 
@@ -71,7 +73,7 @@ export function AudiencePage() {
   const refresh = useRefreshAudience()
 
   const goTo = (key, extra = {}) => {
-    const reset = Object.fromEntries(['q', 'consent', 'tag', 'origin', 'segment', 'eligibility', 'kind', 'status', 'type', 'sort', 'dir'].map((name) => [name, null]))
+    const reset = Object.fromEntries(['q', 'consent', 'tag', 'origin', 'segment', 'eligibility', 'kind', 'status', 'type', 'sort', 'dir', 'section', 'days', 'to', 'source', 'page'].map((name) => [name, null]))
     update({ ...reset, tab: key === 'overview' ? null : key, ...extra })
   }
 
@@ -119,6 +121,7 @@ export function AudiencePage() {
         {tab === 'segments' && <SegmentsTab {...props} />}
         {tab === 'tags' && <TagsTab {...props} />}
         {tab === 'imports' && <ImportsTab {...props} />}
+        {tab === 'consent' && <ConsentTab {...props} />}
         {tab === 'suppression' && <SuppressionTab {...props} />}
       </div>
     </div>

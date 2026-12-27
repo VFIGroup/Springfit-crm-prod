@@ -9,7 +9,7 @@
  * aren't on the do-not-contact list. That holds for utility campaigns too: a broadcast is a broadcast.
  */
 import * as audience from '#modules/audience/campaign-audience.service.js';
-import { optOutByPhone } from '#modules/audience/consent.service.js';
+import { optOutFromRefusal } from '#modules/audience/opt-out.signals.js';
 import { leadScopeFilter } from '#modules/lead/lead.access.js';
 import { Lead } from '#modules/lead/lead.model.js';
 import { escapeRegex } from '#utils/string.js';
@@ -130,12 +130,12 @@ export const audienceProvider = Object.freeze({
    * like a STOP. Handled once per message.
    */
   marketingStopped({ brand, phoneHash, campaignId, waMessageId = null, at = new Date() }) {
-    return optOutByPhone({
+    // The same helper (and dedupe key) as chats: a refusal seen by both counts once.
+    return optOutFromRefusal({
       brand,
       phoneHash,
-      source: 'whatsapp_preference',
-      evidence: 'WhatsApp refused a marketing message: the person turned marketing messages off (131050)',
-      waMessageId: waMessageId ? `pref.${waMessageId}`.slice(0, 256) : null,
+      code: 131050,
+      waMessageId,
       ref: `campaign:${campaignId}`,
       at,
     });

@@ -21,6 +21,7 @@ import { logger } from '#config/logger.js';
 import { LEAD_SOURCES } from '#constants/leads.js';
 import { ApiError } from '#utils/api-error.js';
 import { decryptField, encryptField } from '#utils/field-encryption.js';
+import { captureWebsiteConsent, safely } from '#modules/audience/consent-capture.service.js';
 import { enqueueInboundLead, ingestInboundLead, InboundLeadError } from '../inbound-lead.service.js';
 import { mapWebsiteLead } from './website.lead-mapper.js';
 
@@ -44,6 +45,17 @@ const submissionSchema = z.object({
     .partial()
     .default({})
     .catch({}),
+  // The WhatsApp marketing consent box, sent apart from the fields (docs/whatsapp-audience.md,
+  // "Website forms"): ticked or not, and the version of the brand's wording the form showed.
+  consent: z
+    .object({
+      whatsapp: z.boolean(),
+      version: z.coerce.number().int().min(1).max(10_000).optional(),
+      text: text(1024),
+    })
+    .partial()
+    .optional()
+    .catch(undefined),
   utm: z
     .object({
       source: text(200),
@@ -154,7 +166,16 @@ export async function recordWebsiteLead(rawBody, headers, log = logger) {
     source: LEAD_SOURCES.WEBSITE,
     externalId: `${host}:${externalId}`,
     payload: { brand, site: host, formName: submission.form.name, pagePath: page.path },
-    dataEnc: encryptField(JSON.stringify({ fields, page, form: submission.form, utm: submission.utm })),
+    dataEnc: encryptField(
+      JSON.stringify({
+        fields,
+        page,
+        form: submission.form,
+        utm: submission.utm,
+        consent: submission.consent ?? null,
+        at: new Date(),
+      }),
+    ),
   });
   log.info({ queued, brand, site: host }, 'Website lead received');
   return { queued, brand };
@@ -169,5 +190,18 @@ export async function processWebsiteLead(item) {
     throw new InboundLeadError('NO_DATA', "The lead's answers are missing.", { retryable: false });
   }
   const submission = JSON.parse(decryptField(item.dataEnc));
-  return ingestInboundLead(mapWebsiteLead(submission, { brand, sourceRef: item.externalId }));
+  const result = await ingestInboundLead(mapWebsiteLead(submission, { brand, sourceRef: item.externalId }));
+  if (result?.lead && submission.consent) {
+    await safely('Website lead', () =>
+      captureWebsiteConsent({
+        brand,
+        leadId: result.lead,
+        consent: submission.consent,
+        reference: item.externalId,
+        capturedAt: submission.at ? new Date(submission.at) : (item.createdAt ?? new Date()),
+        page: submission.page?.path,
+      }),
+    );
+  }
+  return result;
 }
