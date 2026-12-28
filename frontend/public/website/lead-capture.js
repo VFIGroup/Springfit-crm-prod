@@ -10,6 +10,11 @@
  * form keeps working exactly as before: nothing here stops or changes the submission.
  * Skipped: search, cart, login/account, newsletter-only, review, dealer/partner and
  * spin-the-wheel forms.
+ *
+ * WhatsApp marketing consent: a tick box whose text mentions WhatsApp and how to stop ("Reply STOP…")
+ * is the consent box. It is never sent as a form field; whether it was ticked goes along with the
+ * exact words next to it, and the CRM only accepts words saved there for the brand. A box that was
+ * already ticked when the page opened never counts. Without a box nothing changes.
  */
 (function () {
   "use strict";
@@ -103,6 +108,93 @@
       : String(value).replace(/["\\]/g, "\\$&");
   }
 
+  // ---- The WhatsApp marketing consent box ----
+
+  // The whole form (own forms, SK Form Builder, Nerdy Form Builder).
+  var FORM_ROOT = 'form, [sk-form-block], .sk-form, [id^="nerdy-form-"]';
+
+  function isConsentText(text) {
+    // Form apps may turn a box's words into its field name: "…on_WhatsApp__I_can_reply_STOP…".
+    var words = String(text).replace(/_/g, " ");
+    return (
+      /whatsapp/i.test(words) &&
+      /\b(stop|unsubscribe|opt[\s-]?out)\b/i.test(words)
+    );
+  }
+
+  function wordsOf(el) {
+    return (el ? el.textContent : "")
+      .replace(/\s+/g, " ")
+      .replace(/[\s*]+$/, "") // the "required" star
+      .trim();
+  }
+
+  /** All the words next to a tick box, or "" (Nerdy writes `htmlFor`, SK doesn't link them at all). */
+  function boxWords(box) {
+    var id = box.id ? cssEscape(box.id) : "";
+    var words =
+      (id &&
+        wordsOf(
+          document.querySelector(
+            'label[for="' + id + '"], label[htmlfor="' + id + '"]',
+          ),
+        )) ||
+      wordsOf(box.closest("label")) ||
+      (box.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+    // Not linked: the text right around the box, as long as nothing else to fill in is in there.
+    var node = box.parentElement;
+    for (var up = 0; !words && node && up < 3; up++, node = node.parentElement) {
+      if (node.querySelectorAll("input, select, textarea").length > 1) break;
+      words = wordsOf(node);
+    }
+    return words.slice(0, 1024);
+  }
+
+  function isConsentBox(el) {
+    return (
+      (el.type || "").toLowerCase() === "checkbox" && isConsentText(boxWords(el))
+    );
+  }
+
+  /** { whatsapp, text } for the form's consent box, or null when it has none. */
+  function consentIn(root) {
+    if (!root) return null;
+    var boxes = root.querySelectorAll('input[type="checkbox"]');
+    for (var i = 0; i < boxes.length; i++) {
+      if (!isConsentBox(boxes[i])) continue;
+      return {
+        whatsapp: boxes[i].checked && !boxes[i].defaultChecked,
+        text: boxWords(boxes[i]),
+      };
+    }
+    return null;
+  }
+
+  /** Is this answer the consent box's own words (an app that sends the ticked option's text)? */
+  function isConsentAnswer(value) {
+    var box = consentIn(document);
+    return !!box && value.replace(/\s+/g, " ").trim() === box.text;
+  }
+
+  /**
+   * The form on the page whose phone field holds this enquiry's number. Null when there is none, or
+   * more than one: which box belongs to the enquiry is then a guess, so no consent is taken.
+   */
+  function rootByPhone(fields) {
+    var key = phoneKey(fields);
+    var found = null;
+    var inputs = document.querySelectorAll("input");
+    for (var i = 0; i < inputs.length; i++) {
+      var digits = String(inputs[i].value || "").replace(/\D/g, "");
+      if (digits.length < 10 || digits.slice(-10) !== key) continue;
+      var root = inputs[i].closest(FORM_ROOT);
+      if (!root || root === found) continue;
+      if (found) return null;
+      found = root;
+    }
+    return found;
+  }
+
   function formName(form) {
     var named =
       form.getAttribute("data-form-name") || form.getAttribute("aria-label");
@@ -129,6 +221,7 @@
       )
         continue;
       if ((type === "checkbox" || type === "radio") && !el.checked) continue;
+      if (isConsentBox(el)) continue;
       if (SKIP_FIELD.test(el.name || "") || SKIP_FIELD.test(el.id || ""))
         continue;
       var value =
@@ -198,10 +291,13 @@
     return JSON.stringify(fields);
   }
 
-  function deliver(fields, formInfo) {
+  function deliver(fields, formInfo, consent) {
     var key = phoneKey(fields);
-    if (recent[key] && Date.now() - recent[key] < 15000) return;
-    recent[key] = Date.now();
+    var ticked = !!(consent && consent.whatsapp);
+    var last = recent[key];
+    // Sent again only when the box has been ticked since (the first try was stopped by the form).
+    if (last && Date.now() - last.at < 15000 && (last.ticked || !ticked)) return;
+    recent[key] = { at: Date.now(), ticked: ticked };
 
     var body = JSON.stringify({
       id: uuid(),
@@ -213,6 +309,7 @@
       },
       utm: readUtm(),
       fields: fields.slice(0, 40),
+      consent: consent || undefined,
     });
     var blob = new Blob([body], { type: "text/plain" });
     if (!(navigator.sendBeacon && navigator.sendBeacon(ENDPOINT, blob))) {
@@ -230,10 +327,11 @@
     try {
       var fields = collect(form);
       if (!fields.length || !isEnquiry(form, fields)) return;
-      deliver(fields, {
-        name: formName(form),
-        id: (form.id || "").slice(0, 200),
-      });
+      deliver(
+        fields,
+        { name: formName(form), id: (form.id || "").slice(0, 200) },
+        consentIn(form),
+      );
     } catch (e) {
       // Never break the website's own form.
     }
@@ -307,10 +405,18 @@
           )
         )
           return;
+        // The consent box under its own words (SK), or with its words as the answer.
+        if (isConsentText(name) || isConsentAnswer(value)) return;
         var el = null;
         try {
-          el = document.querySelector('[name="' + cssEscape(name) + '"]');
+          // Nerdy sends a ticked box as "name[]".
+          el =
+            document.querySelector('[name="' + cssEscape(name) + '"]') ||
+            document.querySelector(
+              '[name="' + cssEscape(name.replace(/\[\]$/, "")) + '"]',
+            );
         } catch (e) {}
+        if (el && isConsentBox(el)) return;
         if (el && /^(hidden|password|file)$/i.test(el.type || "")) return;
         if (el && !container)
           container = el.closest("form, [sk-form-block], .sk-form, [data-id]");
@@ -328,10 +434,14 @@
         .join(" ");
       var name = container ? formName(container) : document.title;
       if (SKIP_TEXT.test(labels) || SKIP_TEXT.test(name)) return;
-      deliver(fields, {
-        name: name.slice(0, 200),
-        id: ((container && container.id) || "").slice(0, 200),
-      });
+      deliver(
+        fields,
+        {
+          name: name.slice(0, 200),
+          id: ((container && container.id) || "").slice(0, 200),
+        },
+        consentIn(rootByPhone(fields)),
+      );
     } catch (e) {}
   }
 

@@ -50,13 +50,24 @@ function isContactNumber(label, name, value) {
   return /^\d{10,15}$/.test(digits);
 }
 
+/**
+ * The standard field a form field stands for. A label that mentions a phone or WhatsApp isn't enough:
+ * a tick box ("Yes, send me offers on WhatsApp": "on") must never take the place of the number.
+ */
+function keyFor(label, name, value) {
+  if (isContactNumber(label, name, value)) return 'phone_number';
+  const key = standardKey(label, name);
+  if (key === 'phone_number' && !/\d/.test(String(value ?? ''))) return null;
+  return key;
+}
+
 /** Turns the script's fields into { key, question, answer } for mapFormFields(). */
 export function toFormFields(fields = []) {
   return fields.map((field) => {
     const label = String(field.label ?? '').trim();
     const name = String(field.name ?? '').trim();
     const key =
-      (isContactNumber(label, name, field.value) ? 'phone_number' : standardKey(label, name)) ||
+      keyFor(label, name, field.value) ||
       clean(label || name)
         .replace(/[^a-z0-9]+/g, '_')
         .replace(/^_|_$/g, '') ||
