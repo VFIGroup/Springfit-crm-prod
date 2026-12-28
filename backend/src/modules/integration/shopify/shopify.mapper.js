@@ -197,7 +197,7 @@ export function fromGraphql(order) {
 /** "gid://shopify/Product/1" or 1 -> "1"; null when there is none (a custom line). */
 const idOrNull = (value) => String(value ?? '').match(/(\d+)$/)?.[1] ?? null;
 
-/** A checkouts/create or checkouts/update body. `contact.phone` is null until the buyer gives one. */
+/** A checkouts/create or checkouts/update body. `buyer.phone` is null until it is surely the buyer's. */
 export function checkoutFromWebhook(checkout) {
   const customer = checkout.customer ?? {};
   const startedAt = date(checkout.created_at) ?? new Date();
@@ -211,18 +211,12 @@ export function checkoutFromWebhook(checkout) {
     total: amount(checkout.total_price) ?? 0,
     currency: text(checkout.currency || checkout.presentment_currency || 'INR', 3),
     recoveryUrl: checkout.abandoned_checkout_url ?? null,
-    contact: contactOf({
-      billing: checkout.billing_address,
-      shipping: checkout.shipping_address,
-      phones: [
-        checkout.phone,
-        checkout.shipping_address?.phone,
-        checkout.billing_address?.phone,
-        customer.phone,
-        customer.default_address?.phone,
-      ],
-      emails: [],
+    buyer: buyerOf({
+      orderPhone: checkout.phone,
+      customerPhone: customer.phone,
       customerName: [customer.first_name, customer.last_name].filter(Boolean).join(' '),
+      billing: { name: addressOf(checkout.billing_address).name, phone: checkout.billing_address?.phone },
+      delivery: { name: addressOf(checkout.shipping_address).name, phone: checkout.shipping_address?.phone },
     }),
     items: (checkout.line_items ?? []).slice(0, 30).map((line) => ({
       productId: idOrNull(line.product_id),
@@ -262,16 +256,11 @@ export function checkoutFromGraphql(node) {
     total: amount(node.totalPriceSet?.shopMoney?.amount) ?? 0,
     currency: text(node.totalPriceSet?.shopMoney?.currencyCode || 'INR', 3),
     recoveryUrl: node.abandonedCheckoutUrl ?? null,
-    contact: contactOf({
-      billing: node.billingAddress,
-      shipping: node.shippingAddress,
-      phones: [
-        node.shippingAddress?.phone,
-        node.billingAddress?.phone,
-        customer.defaultPhoneNumber?.phoneNumber,
-      ],
-      emails: [],
+    buyer: buyerOf({
+      customerPhone: customer.defaultPhoneNumber?.phoneNumber,
       customerName: [customer.firstName, customer.lastName].filter(Boolean).join(' '),
+      billing: { name: addressOf(node.billingAddress).name, phone: node.billingAddress?.phone },
+      delivery: { name: addressOf(node.shippingAddress).name, phone: node.shippingAddress?.phone },
     }),
     items: (node.lineItems?.nodes ?? []).map((line) => ({
       productId: idOrNull(line.product?.id),

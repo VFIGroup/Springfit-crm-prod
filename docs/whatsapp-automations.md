@@ -180,7 +180,12 @@ nothing is received or stored until a brand is switched on there.
 
 - **Anonymous visitors can't be identified, and the CRM doesn't try.** Shopify's cart webhooks and
   website events carry no phone number.
-- A **checkout** is known by the phone number typed into it (the store sends it, signed).
+- A **checkout** is known by the buyer's own phone number (the store sends it, signed), picked by the same
+  rules as for orders ("Who gets a message about an order"): the checkout's contact phone, the billing
+  phone or the Shopify customer's phone, never the delivery phone. When it isn't sure whose number it
+  is, the checkout isn't kept and nobody is reminded; the store's delivery is noted as `buyer_unclear` or
+  `no_buyer_phone`. If that only shows later, the number is removed, a waiting reminder ends, and
+  browsers known through that checkout are forgotten. The greeting is the buyer's name, or the fallback.
 - A **website visitor** is known only when (a) they entered their details at a checkout on that browser
   before, matched by the checkout's token, or (b) they are signed in to their customer account,
   matched by customer id and looked up in the store. Events of anyone else are dropped and never
@@ -384,7 +389,7 @@ cancelling what no longer applies, unconfirmed sends never retried, temporary re
 restart recovery, billing locks, ConvertWay, lead triggers, keywords, dry runs, previews, delivery
 tracking and a 10,000-order run.
 
-`backend/tests/whatsapp-validation.test.js` (11 tests) covers replacing ConvertWay's sequences: cross-sell and
+`backend/tests/whatsapp-validation.test.js` (29 tests) covers replacing ConvertWay's sequences: cross-sell and
 win-back in one automation through signed Shopify webhooks (bought again, cancelled, refunded, STOP,
 an opt-in that comes later), two brands apart, chats ConvertWay owns, more quiet leads than one sweep
 takes, a lead deleted while its journey waits; a campaign whose header file WhatsApp refuses; and
@@ -404,7 +409,7 @@ journeys and journey detail, failures, settings, building a branched draft, appr
 switching on as a dry run, pausing, preview, read-only viewers, no access for sales staff, mobile,
 and the dark, midnight and paper themes.
 
-`backend/tests/whatsapp-shopping.test.js` (30 tests): signed checkouts in any order, the catch-up with and
+`backend/tests/whatsapp-shopping.test.js` (41 tests): signed checkouts in any order, the catch-up with and
 without recovery links, the website code itself (anonymous visitors, cookie choice), who is known, forged
 events, lookups limited, links, the three triggers live against a fake Meta, sequences, consent,
 purchases by phone, token, completion and sale, one reminder at a time, dry runs, setup and access.
@@ -446,8 +451,7 @@ The order stores only a keyed hash of the number, whether the name is the buyer'
 The number itself is read from the customer (`customer/order-phone.js`).
 
 Not detectable: a gift where every name and number on the order is the receiver's looks like the receiver's
-own order. Shopping reminders don't use these rules yet: a checkout's number can be the delivery phone. Fix
-that before switching them on.
+own order. Shopping reminders pick the buyer by the same rules.
 
 ### Cross-sell and win-back together
 
@@ -458,6 +462,10 @@ The earliest start is 1 day after payment (ConvertWay sends its cross-sell at on
 
 ## Changes
 
+- **2026-12-28**: shopping reminders go only to the buyer (`fix/checkout-reminder-recipient`, not deployed). A
+  checkout's number could be the receiver's of a gift, and the greeting could be the name of a customer
+  who merely has that number as their second one. Durfi's order confirmation is tested as a dry run with
+  its own template.
 - **2026-12-28**: messages about an order go only to the buyer (`fix/order-confirmation-recipient`). They
   went to the customer's main number, which for a gift could be the receiver's. See "Who gets a message
   about an order". A buyer without a name is no longer greeted "Online", and an order without a sure number

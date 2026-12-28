@@ -104,6 +104,9 @@ export function startSandboxStore({ port, apiPort, domain, secret, site, product
         currency: 'INR',
         total_price: sum(lines),
         abandoned_checkout_url: `https://${site}/9/checkouts/ac/${token}/recover?key=sandbox${checkoutId}`,
+        phone,
+        customer: { first_name: name.split(' ')[0], last_name: name.split(' ').slice(1).join(' '), phone },
+        billing_address: { name, phone, city: 'Pune' },
         shipping_address: { name, phone, city: 'Pune' },
         line_items: lines,
       });

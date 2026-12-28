@@ -1075,6 +1075,113 @@ describe('Validation: order confirmations on WhatsApp', () => {
     assert.equal(messages().length, 1);
   });
 
+  it('Durfi’s confirmation as a dry run: right person, right details, once, and nothing to WhatsApp', async () => {
+    config.whatsapp.automations.mode = 'dry_run';
+    const { decryptField } = await import('#utils/field-encryption.js');
+    const templateId = await template('durfi', 'sms_app_order_create_updated_28338', 'UTILITY', TEXT);
+    const mapping = {
+      'body:1': { source: 'lead.first_name', fallback: 'there' },
+      'body:2': { source: 'order.number' },
+      'body:3': { source: 'brand.name' },
+      'body:4': { source: 'order.items', fallback: 'see your order email' },
+    };
+    const { id } = ok(
+      await builder.api.post('/whatsapp/automations', {
+        name: 'Durfi: order confirmation',
+        brand: 'durfi',
+        trigger: { type: 'order_created', config: {} },
+        steps: [{ id: 's1', type: 'send', send: { templateId, mapping } }],
+        quietHours: { enabled: false, start: '21:00', end: '09:00' },
+        frequency: { cooldownHours: 0 },
+      }),
+      201,
+    );
+    ok(await builder.api.post(`/whatsapp/automations/${id}/submit`, {}));
+    ok(await approver.api.post(`/whatsapp/automations/${id}/approval`, { decision: 'approve' }));
+    ok(
+      await admin.api.patch('/whatsapp/automations/settings', {
+        brands: { durfi: { enabled: true } },
+        triggers: { order_created: { enabled: true } },
+      }),
+    );
+    ok(await launcher.api.post(`/whatsapp/automations/${id}/activate`, { mode: 'dry_run', confirm: true }));
+    observers.forgetActiveAutomations();
+
+    const [normal, guest, buyer, receiver, only] = Array.from({ length: 5 }, nextPhone);
+    const line = (n, title, quantity) => ({ id: n, title, quantity, price: '900.00' });
+    const cases = [
+      {
+        change: { phone: normal, customer: asha(normal), billing_address: billedTo(normal) },
+        items: [line(1, 'Durfi Ortho Queen', 1), line(2, 'Memory Foam Pillow', 2)],
+        expected: [normal, 'Asha', 'Durfi Ortho Queen, Memory Foam Pillow x2'],
+      },
+      {
+        change: {
+          customer: asha(),
+          billing_address: billedTo(guest),
+          shipping_address: deliveredTo(guest, 'Asha Verma'),
+        },
+        items: [line(3, 'Durfi Hybrid King', 1)],
+        expected: [guest, 'Asha', 'Durfi Hybrid King'],
+      },
+      {
+        change: {
+          phone: buyer,
+          customer: asha(buyer),
+          billing_address: billedTo(buyer),
+          shipping_address: deliveredTo(receiver),
+        },
+        items: [line(4, 'Durfi Cloud Single', 1)],
+        expected: [buyer, 'Asha', 'Durfi Cloud Single'],
+      },
+      {
+        change: { customer: asha(), billing_address: billedTo(null), shipping_address: deliveredTo(only) },
+        items: [line(5, 'Durfi Ortho Queen', 1)],
+        skipped: 'no_buyer_phone',
+      },
+    ];
+    for (const item of cases) {
+      item.order = {
+        ...shopifyOrder({ phone: null }),
+        phone: null,
+        ...item.change,
+        line_items: item.items,
+      };
+      const paid = {
+        ...item.order,
+        financial_status: 'paid',
+        updated_at: new Date(Date.now() + 5_000).toISOString(),
+      };
+      for (let i = 0; i < 3; i += 1) await shopify('durfi', item.order);
+      await shopify('durfi', paid, { topic: 'orders/updated' });
+    }
+    await Promise.all([runAutomations(), runAutomations(), runAutomations()]);
+    await runAutomations();
+
+    for (const { order, expected, skipped } of cases) {
+      const saved = await m.Order.findOne({ number: order.name }).lean();
+      const sends = await m.WhatsAppAutomationSend.find({ order: saved._id }).lean();
+      assert.equal(sends.length, 1, 'one message per order');
+      assert.equal(await m.WhatsAppAutomationRun.countDocuments({ order: saved._id }), 1);
+      const [send] = sends;
+      if (skipped) {
+        assert.deepEqual([send.status, send.skipReason, send.previewEnc], ['skipped', skipped, null]);
+        continue;
+      }
+      const [phone, name, bought] = expected;
+      assert.deepEqual([send.status, send.phoneHash], ['dry_run', hashOf(phone)]);
+      const text = decryptField(send.previewEnc);
+      for (const part of [
+        `Hi ${name},`,
+        `Your order ${order.name} at Durfi has been placed successfully.`,
+        `Order Items: ${bought}`,
+      ])
+        assert.ok(text.includes(part), text);
+      assert.doesNotMatch(text, /\{\{|undefined|null/);
+    }
+    assert.equal(sent().length, 0, 'nothing went to WhatsApp');
+  });
+
   it('the order keeps no number or name of the buyer, only a keyed hash', async () => {
     const buyer = nextPhone();
     const { order } = await confirm({

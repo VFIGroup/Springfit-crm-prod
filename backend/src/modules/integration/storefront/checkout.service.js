@@ -3,8 +3,9 @@
  * from the store itself: the checkouts/create and checkouts/update webhooks (signed, queued like
  * orders) and the catch-up. The same checkout can arrive any number of times, in any order.
  *
- * A checkout without a phone number isn't kept: nobody could be messaged. Once one is given, the
- * next update brings the whole checkout again.
+ * The phone number and name are the buyer's own, never the delivery person's (shopify.buyer.js). A
+ * checkout without a sure number isn't kept: nobody may be messaged. Once one is given, the next
+ * update brings the whole checkout again.
  */
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
@@ -28,12 +29,21 @@ export function shoppingFeeds(brand) {
   };
 }
 
+const NOBODY = { phoneEnc: null, phoneHash: null, phoneMasked: null, name: '' };
+
+/** The person to keep on a checkout: { phone fields, name }, or {} to leave them as they are. */
+function personToKeep(known, buyer, same) {
+  // The catch-up reads fewer fields than the webhook: the same version again teaches nothing new.
+  if (same && known.phoneHash) return {};
+  return buyer.phone ? { ...phoneFields(buyer.phone), name: buyer.name.slice(0, 120) } : NOBODY;
+}
+
 /** Saves one checkout (from checkoutFromWebhook or checkoutFromGraphql). Returns { outcome }. */
 export async function saveCheckout(store, checkout, now = new Date()) {
   const key = { store: store.domain, shopifyId: checkout.shopifyId };
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const known = await ShopifyCheckout.findOne(key).lean();
-    if (!known && !checkout.contact.phone) return { outcome: 'no_phone' };
+    if (!known && !checkout.buyer.phone) return { outcome: checkout.buyer.issue };
     const completes = Boolean(checkout.completedAt && !known?.completedAt);
     const older = known && checkout.activityAt < known.activityAt;
     const same = known && checkout.activityAt.getTime() === known.activityAt.getTime();
@@ -45,6 +55,7 @@ export async function saveCheckout(store, checkout, now = new Date()) {
         { store: store.domain },
         'Checkout link left out: it is not on one of the brand’s own sites',
       );
+    const person = older ? {} : personToKeep(known, checkout.buyer, Boolean(same));
     const set = {
       ...(completes && { completedAt: checkout.completedAt, closedAt: now }),
       ...(tokenHash && { tokenHash }),
@@ -56,8 +67,7 @@ export async function saveCheckout(store, checkout, now = new Date()) {
         total: checkout.total,
         currency: checkout.currency,
         ...(checkout.customerId && { customerId: checkout.customerId }),
-        ...(checkout.contact.phone && phoneFields(checkout.contact.phone)),
-        ...(checkout.contact.name && { name: checkout.contact.name }),
+        ...person,
         ...(!same && { seenAt: now, expiresAt: new Date(now.getTime() + CHECKOUT_KEEP_MS) }),
       }),
     };
@@ -71,13 +81,21 @@ export async function saveCheckout(store, checkout, now = new Date()) {
         { _id: known._id, updatedAt: known.updatedAt },
         { $set: set },
       );
-      if (saved.matchedCount) return { outcome: completes ? 'completed' : same ? 'unchanged' : 'updated' };
+      if (!saved.matchedCount) continue;
+      if (known.phoneHash && 'phoneHash' in person && person.phoneHash !== known.phoneHash)
+        await forgetBrowsers(store.brand, known);
+      return { outcome: completes ? 'completed' : same ? 'unchanged' : 'updated' };
     } catch (error) {
       if (error?.code !== DUPLICATE_KEY) throw error; // two deliveries of a new checkout at once
     }
   }
   throw new Error('A checkout kept changing while it was being saved');
 }
+
+/** The number wasn't the buyer's after all (or changed): browsers known by it are unknown again. */
+const forgetBrowsers = (brand, { tokenHash, phoneHash }) =>
+  tokenHash &&
+  StorefrontVisitor.deleteMany({ brand, identifiedBy: 'checkout', identityRef: tokenHash, phoneHash });
 
 /**
  * An order arrived: its checkout is finished and its buyer's cart is done with. Called for every
@@ -132,7 +150,7 @@ export async function probeCheckouts(store) {
     link,
     checkout: checkout && {
       at: checkout.startedAt,
-      hasPhone: Boolean(checkout.contact.phone),
+      hasPhone: Boolean(checkout.buyer.phone),
       hasLink: Boolean(trustedLink(store.brand, checkout.recoveryUrl)),
     },
   };

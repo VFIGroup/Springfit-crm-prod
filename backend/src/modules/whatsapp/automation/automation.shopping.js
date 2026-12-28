@@ -13,6 +13,7 @@ import { logger } from '#config/logger.js';
 import { Customer } from '#modules/customer/customer.model.js';
 import { Order } from '#modules/customer/order.model.js';
 import { cartLink, knownLines, productLink } from '#modules/integration/storefront/storefront.links.js';
+import { samePerson } from '#modules/integration/shopify/shopify.buyer.js';
 import { ShopifyCheckout, StorefrontVisitor } from '#modules/integration/storefront/storefront.models.js';
 import { Lead } from '#modules/lead/lead.model.js';
 import { istDay } from '#utils/days.js';
@@ -54,6 +55,15 @@ async function customersOf(phoneHash) {
   return Customer.find({ $or: [{ phoneHash }, { altPhoneHash: phoneHash }] })
     .select('name phoneHash altPhoneHash phoneMasked lead city pincode')
     .lean();
+}
+
+/**
+ * The shopper as a customer of ours: only with this as their main number and the same name. A second
+ * number may be someone else's (a gift's delivery number), and so may a name.
+ */
+async function shopperCustomer({ phoneHash, name }) {
+  const customers = await customersOf(phoneHash);
+  return customers.find((item) => item.phoneHash === phoneHash && samePerson(item.name, name)) ?? null;
 }
 
 /** Bought from the brand since `since`: a store order, a finished checkout, or a sale on their lead. */
@@ -210,7 +220,7 @@ export async function observeShoppingWindow({ automations, enrol, settings, from
         const { phoneHash } = record;
         if (await alreadyCovered({ automation, trigger, phoneHash, settings, now })) continue;
         if (await boughtSince(automation.brand, phoneHash, event.data.startedAt)) continue;
-        const [customer] = await customersOf(phoneHash);
+        const customer = await shopperCustomer(record);
         const made = await enrol(
           {
             ...event,
@@ -265,7 +275,7 @@ export async function loadShoppingSubject(run) {
   // Someone else signed in on that browser since: it is no longer this person's cart.
   if (!record || (run.phoneHash && record.phoneHash !== run.phoneHash)) return null;
   const { brand } = record;
-  const [customer] = await customersOf(record.phoneHash);
+  const customer = await shopperCustomer(record);
   let lines;
   let total;
   let link;
@@ -288,7 +298,7 @@ export async function loadShoppingSubject(run) {
     total = lines[0]?.price ?? null;
     link = productLink(brand, lines[0]);
   }
-  return { kind: 'shopping', brand, record, lines, total, link, customer: customer ?? null };
+  return { kind: 'shopping', brand, record, lines, total, link, customer };
 }
 
 export const shoppingRecipient = ({ brand, record, customer }) =>

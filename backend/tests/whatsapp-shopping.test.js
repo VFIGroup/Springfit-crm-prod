@@ -149,8 +149,13 @@ function checkoutBody({
       url === undefined
         ? `https://durfi.test/9/checkouts/ac/${tokenFor(id)}/recover?key=demo${id}&locale=en`
         : url,
+    billing_address: { name, phone, city: 'Pune' },
     shipping_address: { name, phone, city: 'Pune' },
-    customer: customerId ? { id: customerId } : null,
+    customer: {
+      id: customerId,
+      first_name: name.split(' ')[0],
+      last_name: name.split(' ').slice(1).join(' '),
+    },
     line_items: [
       {
         product_id: 11,
@@ -423,7 +428,7 @@ describe('Checkouts from Shopify', () => {
     const body = checkoutBody({ phone, minutesAgo: 10 });
     assert.equal((await deliver('checkouts/create', body, { secret: 'wrong-secret-000000000' })).status, 401);
     assert.equal(await models.ShopifyCheckout.countDocuments(), 0);
-    await deliver('checkouts/create', { ...body, shipping_address: null });
+    await deliver('checkouts/create', { ...body, billing_address: null, shipping_address: null });
     assert.equal(await models.ShopifyCheckout.countDocuments(), 0, 'nobody to message without a phone');
 
     const newer = { ...body, updated_at: new Date().toISOString(), total_price: '20000.00' };
@@ -723,7 +728,6 @@ describe('Abandoned checkout recovery', () => {
     assert.equal(sends().length, 1);
     const [message] = sends();
     assert.equal(message.id, DURFI);
-    // The name on file wins over what was typed at the checkout.
     assert.deepEqual(bodyOf(message).slice(1), ['Durfi Ortho', '₹14,999']);
     assert.equal(buttonOf(message), `9/checkouts/ac/${body.token}/recover?key=demo${body.id}&locale=en`);
     const [run] = await runs();
@@ -877,6 +881,221 @@ describe('Abandoned checkout recovery', () => {
     await tick();
     assert.equal(sends().length, 0);
     assert.equal((await models.WhatsAppAutomationSend.findOne().lean()).status, 'dry_run');
+  });
+});
+
+describe('Shopping reminders go to the buyer, never to the receiver of a gift', () => {
+  // Asha shops, Ravi is the delivery.
+  const asha = { first_name: 'Asha', last_name: 'Verma' };
+  const at = (name, phone) => ({ name, phone, city: 'Pune' });
+  /** An abandoned checkout of 45 minutes ago; both numbers agreed to marketing. */
+  async function left(change, numbers) {
+    const body = { ...checkoutBody({ minutesAgo: 45, phone: null }), customer: asha, ...change };
+    await deliver('checkouts/create', body);
+    await models.ShopifyCheckout.updateMany({}, { $set: { seenAt: new Date(Date.now() - 45 * MINUTE) } });
+    for (const phone of numbers) await optIn(phone);
+    const event = await models.ShopifyEvent.findOne().sort({ _id: -1 }).lean();
+    await tick();
+    await tick();
+    return { body, outcome: event.outcome };
+  }
+  const reminded = () => sends().map((call) => [`+${call.body.to.replace(/\D/g, '')}`, bodyOf(call)[0]]);
+  beforeEach(async () => {
+    await activate({ trigger: 'abandoned_checkout' });
+    await watchedSince();
+  });
+
+  it('1. the buyer’s number is only the checkout’s contact, the receiver’s on the delivery', async () => {
+    const [buyer, receiver] = [nextPhone(), nextPhone()];
+    await left(
+      { phone: buyer, billing_address: at('Asha Verma', null), shipping_address: at('Ravi Rao', receiver) },
+      [buyer, receiver],
+    );
+    assert.deepEqual(reminded(), [[buyer, 'Asha']]);
+  });
+
+  it('2. no billing address, the buyer’s number is only on the Shopify customer', async () => {
+    const [buyer, receiver] = [nextPhone(), nextPhone()];
+    await left(
+      {
+        customer: { ...asha, phone: buyer, default_address: { phone: receiver } },
+        billing_address: null,
+        shipping_address: at('Ravi Rao', receiver),
+      },
+      [buyer, receiver],
+    );
+    assert.deepEqual(reminded(), [[buyer, 'Asha']]);
+  });
+
+  it('3. only the receiver has a phone number: nobody, and the checkout isn’t kept', async () => {
+    const receiver = nextPhone();
+    const { outcome } = await left(
+      {
+        customer: { ...asha, default_address: { phone: receiver } },
+        billing_address: at('Asha Verma', null),
+        shipping_address: at('Ravi Rao', receiver),
+      },
+      [receiver],
+    );
+    assert.equal(outcome, 'no_buyer_phone');
+    assert.deepEqual(reminded(), []);
+    assert.equal(await models.ShopifyCheckout.countDocuments(), 0);
+  });
+
+  it('4. the buyer is abroad, the receiver in India', async () => {
+    const receiver = nextPhone();
+    const buyer = '+447400123456';
+    await left({ billing_address: at('Asha Verma', buyer), shipping_address: at('Ravi Rao', receiver) }, [
+      buyer,
+      receiver,
+    ]);
+    assert.deepEqual(reminded(), [[buyer, 'Asha']]);
+  });
+
+  it('5. the buyer’s number is not a valid number', async () => {
+    const receiver = nextPhone();
+    const { outcome } = await left(
+      {
+        phone: '12345',
+        billing_address: at('Asha Verma', '12345'),
+        shipping_address: at('Ravi Rao', receiver),
+      },
+      [receiver],
+    );
+    assert.equal(outcome, 'no_buyer_phone');
+    assert.deepEqual(reminded(), []);
+  });
+
+  it('6. a number that is another customer’s second number: never greeted as that customer', async () => {
+    const [other, ravi] = [nextPhone(), nextPhone()];
+    // Meera once sent something to Ravi: his number is her second number.
+    await deliver('orders/create', {
+      ...orderBody({ phone: other, placedAt: new Date(Date.now() - 48 * HOUR) }),
+      billing_address: at('Meera Iyer', other),
+      shipping_address: at('Ravi Rao', ravi),
+    });
+    assert.equal(await models.Customer.countDocuments({ altPhoneHash: phoneFields(ravi).phoneHash }), 1);
+    await left(
+      {
+        phone: ravi,
+        customer: { first_name: 'Ravi', last_name: 'Rao' },
+        billing_address: at('Ravi Rao', ravi),
+        shipping_address: at('Ravi Rao', ravi),
+      },
+      [ravi],
+    );
+    assert.deepEqual(reminded(), [[ravi, 'Ravi']]);
+    const [run] = await runs();
+    assert.equal(run.customer, null);
+  });
+
+  it('the receiver’s number everywhere, names that disagree, or no buyer’s name: skipped', async () => {
+    for (const change of [
+      (phone) => ({ phone, billing_address: at('Asha Verma', phone) }),
+      (phone) => ({ billing_address: at('Ravi Rao', phone) }),
+      (phone) => ({ customer: null, billing_address: at('Ravi Rao', phone) }),
+    ]) {
+      const phone = nextPhone();
+      const { outcome } = await left({ ...change(phone), shipping_address: at('Ravi Rao', phone) }, [phone]);
+      assert.equal(outcome, 'buyer_unclear');
+    }
+    assert.deepEqual(reminded(), []);
+  });
+
+  it('a normal checkout and a guest with only an email: the number they typed for themselves', async () => {
+    const [member, guest] = [nextPhone(), nextPhone()];
+    await left(
+      {
+        phone: member,
+        customer: { ...asha, phone: member },
+        billing_address: at('Asha Verma', member),
+        shipping_address: at('Asha Verma', member),
+      },
+      [member],
+    );
+    await watchedSince(); // the next one also left 45 minutes ago
+    await left({ billing_address: at('Asha Verma', guest), shipping_address: at('Asha Verma', guest) }, [
+      guest,
+    ]);
+    assert.deepEqual(reminded(), [
+      [member, 'Asha'],
+      [guest, 'Asha'],
+    ]);
+  });
+
+  it('turns out to be a gift later: the number goes, the reminder and the known browser too', async () => {
+    const phone = nextPhone();
+    const body = { ...checkoutBody({ minutesAgo: 45, phone }), shipping_address: null };
+    await deliver('checkouts/create', body);
+    await optIn(phone);
+    await pixel({ e: 'add', l: [ORTHO], c: body.token });
+    assert.equal(await models.StorefrontVisitor.countDocuments(), 1);
+    await deliver('checkouts/update', {
+      ...body,
+      updated_at: new Date(Date.now() - 44 * MINUTE).toISOString(),
+      shipping_address: at('Ravi Rao', phone),
+    });
+    const saved = await models.ShopifyCheckout.findOne().lean();
+    assert.deepEqual(
+      [saved.phoneHash, saved.phoneEnc, saved.phoneMasked, saved.name],
+      [null, null, null, ''],
+    );
+    assert.equal(await models.StorefrontVisitor.countDocuments(), 0);
+    await pixel({ e: 'add', l: [ORTHO], c: body.token });
+    assert.equal(await models.StorefrontVisitor.countDocuments(), 0, 'not known by it again');
+    await models.ShopifyCheckout.updateMany({}, { $set: { seenAt: new Date(Date.now() - 45 * MINUTE) } });
+    await tick();
+    assert.deepEqual([reminded(), await runs()], [[], []]);
+  });
+
+  it('a gift that shows while the reminder waits ends the journey before it is sent', async () => {
+    await models.WhatsAppAutomation.updateMany({}, { $set: { status: 'archived' } });
+    await activate({
+      trigger: 'abandoned_checkout',
+      steps: [
+        { id: 'w1', type: 'wait', wait: { amount: 1, unit: 'hours' } },
+        send('s1', 'checkout_left', CHECKOUT_MAP),
+      ],
+    });
+    await watchedSince();
+    const phone = nextPhone();
+    const { body } = await left({ phone, billing_address: at('Asha Verma', phone), shipping_address: null }, [
+      phone,
+    ]);
+    assert.equal((await runs({ status: 'waiting' })).length, 1);
+    await deliver('checkouts/update', {
+      ...body,
+      updated_at: new Date().toISOString(),
+      shipping_address: at('Ravi Rao', phone),
+    });
+    await models.WhatsAppAutomationRun.updateMany({}, { $set: { nextAt: new Date(Date.now() - 1) } });
+    await tick();
+    const [run] = await runs();
+    assert.deepEqual([run.status, run.endReason, reminded()], ['cancelled', 'no_longer_applies', []]);
+  });
+
+  it('the same checkout again, and the catch-up that reads less: one reminder, the same number', async () => {
+    const [buyer, receiver] = [nextPhone(), nextPhone()];
+    const { body } = await left(
+      { phone: buyer, billing_address: at('Asha Verma', null), shipping_address: at('Ravi Rao', receiver) },
+      [buyer, receiver],
+    );
+    for (let i = 0; i < 2; i += 1) await deliver('checkouts/update', body);
+    const { checkoutFromGraphql } = await import('#modules/integration/shopify/shopify.mapper.js');
+    const node = {
+      id: `gid://shopify/AbandonedCheckout/${body.id}`,
+      createdAt: body.created_at,
+      updatedAt: body.updated_at,
+      customer: { firstName: 'Asha', lastName: 'Verma' },
+      billingAddress: { name: 'Asha Verma', phone: null },
+      shippingAddress: { name: 'Ravi Rao', phone: receiver },
+    };
+    assert.deepEqual(checkoutFromGraphql(node).buyer, { phone: null, name: '', issue: 'no_buyer_phone' });
+    await checkouts.saveCheckout(config.shopify.stores[0], checkoutFromGraphql(node));
+    const saved = await models.ShopifyCheckout.findOne().lean();
+    assert.equal(saved.phoneHash, phoneFields(buyer).phoneHash);
+    await tick();
+    assert.deepEqual(reminded(), [[buyer, 'Asha']]);
   });
 });
 

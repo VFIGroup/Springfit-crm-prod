@@ -115,7 +115,7 @@ async function check() {
       const { link, checkout } = await probeCheckouts(store);
       const state = checkoutsOn(store) ? 'switched on' : 'not switched on (SHOPIFY_CHECKOUT_STORES)';
       ok(
-        `Checkouts readable, ${state}${checkout ? `: the last one has ${checkout.hasPhone ? 'a phone' : 'no phone'}` : ': none in 90 days'}`,
+        `Checkouts readable, ${state}${checkout ? `: the last one has ${checkout.hasPhone ? 'a phone of the buyer' : 'no sure phone of the buyer'}` : ': none in 90 days'}`,
       );
       if (!link)
         info(
