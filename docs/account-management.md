@@ -576,6 +576,7 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
 
 ## Changes
 
+- **2026-12-27**: A restart waits for ticket escalation in progress.
 - **2026-12-15**: Customers, products, warranties and customer import. New permissions, Service
   Manager role (one-time grant), home page rule for service-only staff, shared helpers
   (`utils/contact.js`, `utils/days.js`, `system/counter.model.js`), service file uploads.

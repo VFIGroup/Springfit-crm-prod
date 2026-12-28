@@ -14,6 +14,7 @@ import { getCachedRole } from '#modules/role/role.cache.js';
 import { USER_PUBLIC_POPULATE, User } from '#modules/user/user.model.js';
 import { canReceiveEmail, emailService } from '#services/email/email.service.js';
 import { ApiError } from '#utils/api-error.js';
+import { inBackground } from '#utils/background-work.js';
 import { signAccessToken } from '#utils/jwt.js';
 import { maskEmail } from '#utils/mask.js';
 import { simulatePasswordCheck } from '#utils/password.js';
@@ -24,7 +25,7 @@ import * as sessionService from './session.service.js';
 
 /** Run a task without making the user wait for it. Failures are logged, not thrown. */
 function runInBackground(promise, failureMessage) {
-  promise.catch((error) => logger.error({ err: error }, failureMessage));
+  inBackground(promise).catch((error) => logger.error({ err: error }, failureMessage));
 }
 
 /** Starts a session for this device and returns a fresh token pair. */

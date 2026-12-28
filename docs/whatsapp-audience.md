@@ -486,6 +486,7 @@ opt-out file and an opt-in file waiting for Arjun.
   or an apostrophe. Fix in `frontend/src/lib/spreadsheet.js` (every Excel import): a number cell some
   programs save as `9.19550000004E11` now reads as the full number; it was refused as invalid. Text a
   spreadsheet shortened (`9.1955E+11`) is still refused, never guessed: upload the original file.
+- 2026-12-27: a restart waits for an automatic consent request round in progress.
 - 2026-12-27 (hotfix): contacts marked "not on WhatsApp" never get marketing from staff either. The
   staff check and the automations interface let them through without an opt-in; campaigns and
   automations already skipped them. Utility templates and replies are unchanged.

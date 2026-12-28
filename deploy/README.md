@@ -77,6 +77,27 @@ browser-trusted certificate for it (renewed automatically by certbot's timer).
 Switching to the real domain: follow the steps above with the new name, change the redirect target in
 `vfi-crm-default`, update the Meta webhook URL, and optionally `sudo certbot delete --cert-name 35-154-2-37.sslip.io`.
 
+## What happens during a restart
+
+One API process runs at a time, so nothing answers between the old one stopping and the new one
+listening. `shutdown()` in `backend/src/server.js` keeps the stopping part short:
+
+1. No new connections. Live streams (notifications, WhatsApp, distribution, IVR) are closed; browsers
+   reconnect by themselves and refetch what they missed. Requests in progress are answered.
+2. The workers (inbound leads, Shopify, Google Ads, campaigns, automations) finish the item in hand
+   and take no new one. The rest stays queued for the new process.
+3. Work nobody waits for, such as notification emails, finishes (`backend/src/utils/background-work.js`;
+   wrap new fire-and-forget work in `inBackground()`).
+4. The database closes and the process exits with code 0. After 10 s it is forced to exit (code 1,
+   "Shutdown timed out" in the log).
+
+Not waited for: long repeating reads (audience sync, template sync, Shopify catch-up) and large sends
+started by a person (announcements, welcome emails, Meta history import). Avoid deploying during those
+sends. Webhooks refused meanwhile are sent again by Meta, MyOperator and Shopify.
+
+Measured on a Mac with browser streams open (2026-12-27): stopping went from 10 s to under 0.1 s. The
+new process's start-up time is unchanged. Test: `backend/tests/graceful-shutdown.test.js`.
+
 ## Everyday commands (on the server)
 
 | Task             | Command                                        |

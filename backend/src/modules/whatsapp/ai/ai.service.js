@@ -29,6 +29,7 @@ import { LEAD_ACTIVITY_TYPES, LeadActivity } from '#modules/lead/lead-activity.m
 import { NOTIFICATION_TYPES } from '#modules/notification/notification.model.js';
 import { notify } from '#modules/notification/notification.service.js';
 import { ApiError } from '#utils/api-error.js';
+import { inBackground } from '#utils/background-work.js';
 import { decryptField, encryptField } from '#utils/field-encryption.js';
 import * as chats from '../whatsapp.service.js';
 import { WhatsAppConversation, WhatsAppMessage } from '../whatsapp.model.js';
@@ -698,7 +699,9 @@ export function onIncomingMessage(conversationId) {
   clearTimeout(timers.get(key));
   const timer = setTimeout(() => {
     timers.delete(key);
-    processConversation(conversationId).catch((error) => logger.error({ err: error }, 'WhatsApp AI failed'));
+    inBackground(processConversation(conversationId)).catch((error) =>
+      logger.error({ err: error }, 'WhatsApp AI failed'),
+    );
   }, aiTiming.debounceMs + 50);
   timer.unref?.();
   timers.set(key, timer);
@@ -731,7 +734,7 @@ export async function sweepDueChats(now = Date.now()) {
 let sweepTimer = null;
 export function startWhatsAppAi() {
   sweepTimer = setInterval(() => {
-    sweepDueChats().catch((error) => logger.error({ err: error }, 'WhatsApp AI sweep failed'));
+    inBackground(sweepDueChats()).catch((error) => logger.error({ err: error }, 'WhatsApp AI sweep failed'));
   }, SWEEP_MS);
   sweepTimer.unref?.();
   startCreditChecks();

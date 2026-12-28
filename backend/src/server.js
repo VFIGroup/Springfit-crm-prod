@@ -29,14 +29,17 @@ import { startFollowUpReminders } from '#modules/lead/follow-up-reminder.js';
 import { expireStaleTransfers } from '#modules/lead/lead-transfer.service.js';
 import { ensureDefaultRoles } from '#modules/role/role.service.js';
 import { markServerStarted, markServerStopped, startSystemMonitor } from '#modules/system/system-monitor.js';
-import { startTicketJobs } from '#modules/service/ticket-jobs.js';
+import { startTicketJobs, stopTicketJobs } from '#modules/service/ticket-jobs.js';
 import { startMorningVisitEmails } from '#modules/visit/visit-emails.js';
-import { startVisitJobs } from '#modules/visit/visit-jobs.js';
+import { startVisitJobs, stopVisitJobs } from '#modules/visit/visit-jobs.js';
 import { logStorageSetup } from '#services/file-storage.js';
 import { refreshFreshStart } from '#modules/lead/fresh-start.js';
+import { backgroundWorkDone, inBackground } from '#utils/background-work.js';
+import { closeEventStreams } from '#utils/sse.js';
 import { createApp } from './app.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
+const IDLE_SWEEP_MS = 50;
 
 /** One line at startup saying whether Meta leads will flow, and what is missing if not. */
 function logMetaSetup() {
@@ -134,7 +137,9 @@ async function start() {
   // Expire unanswered transfer requests (and tell the senders) even when nobody is looking.
   const transferExpiry = setInterval(
     () => {
-      expireStaleTransfers().catch((error) => logger.error({ err: error }, 'Transfer expiry failed'));
+      inBackground(expireStaleTransfers()).catch((error) =>
+        logger.error({ err: error }, 'Transfer expiry failed'),
+      );
     },
     5 * 60 * 1000,
   );
@@ -145,7 +150,9 @@ async function start() {
   // the summaries of leads given out overnight. The IVR desk's own rotation runs on the same beat
   // (calls waiting for someone to come online).
   const releaseNotices = () =>
-    releaseHeldNotices().catch((error) => logger.error({ err: error }, 'Could not send held lead notices'));
+    inBackground(releaseHeldNotices()).catch((error) =>
+      logger.error({ err: error }, 'Could not send held lead notices'),
+    );
   const distribution = setInterval(() => {
     refreshFreshStart();
     triggerDistribution();
@@ -163,13 +170,53 @@ async function start() {
 
   let isShuttingDown = false;
 
-  // Stop accepting new requests, let in-flight requests finish, then close the DB.
-  function shutdown(reason, exitCode = 0) {
+  /**
+   * Stops accepting connections and resolves when the requests in progress have been answered.
+   * Live streams never end by themselves, so they are closed (browsers reconnect to the new
+   * process). nginx keeps used connections open for the next request, so those are closed as they
+   * fall idle.
+   */
+  function finishRequests() {
+    return new Promise((resolve) => {
+      const idleSweep = setInterval(() => server.closeIdleConnections(), IDLE_SWEEP_MS);
+      server.close(() => {
+        clearInterval(idleSweep);
+        resolve();
+      });
+      const streams = closeEventStreams();
+      if (streams > 0) logger.info(`Closed ${streams} live stream(s)`);
+    });
+  }
+
+  /** No new background rounds. Resolves when the item each worker holds is finished and recorded. */
+  function stopWorkers() {
+    clearInterval(transferExpiry);
+    clearInterval(distribution);
+    stopVisitJobs();
+    stopTicketJobs();
+    stopWhatsAppAi();
+    stopSendStatus();
+    stopTemplateSync();
+    stopAudienceSync();
+    stopConsentPrompts();
+    stopAutomationEngine();
+    stopShopifySync();
+    return Promise.all([
+      stopGoogleAdsReader(),
+      stopInboundLeadWorker(),
+      stopCampaignEngine(),
+      stopShopifyWorker(),
+    ]);
+  }
+
+  // Stop accepting new requests, let in-flight requests and background work finish, then close the
+  // DB. The port is closed meanwhile, so everything here adds to a restart's downtime.
+  async function shutdown(reason, exitCode = 0) {
     if (isShuttingDown) return;
     isShuttingDown = true;
     logger.info({ reason }, 'Shutting down gracefully…');
-    // A deliberate stop (deploy, restart) isn't a crash; crashes skip this. Saved first, because
-    // open live streams can keep server.close() waiting until the forced exit below.
+    // A deliberate stop (deploy, restart) isn't a crash; crashes skip this. Saved first, in case
+    // the forced exit below comes before the rest is done.
     const stopped = exitCode === 0 ? markServerStopped().catch(() => {}) : Promise.resolve();
 
     setTimeout(() => {
@@ -177,25 +224,17 @@ async function start() {
       process.exit(1);
     }, SHUTDOWN_TIMEOUT_MS).unref();
 
-    server.close(async () => {
-      try {
-        await stopGoogleAdsReader();
-        await stopInboundLeadWorker();
-        stopWhatsAppAi();
-        stopSendStatus();
-        stopTemplateSync();
-        stopAudienceSync();
-        stopConsentPrompts();
-        await stopCampaignEngine();
-        stopAutomationEngine();
-        stopShopifySync();
-        await stopShopifyWorker();
-        await stopped;
-        await disconnectDatabase();
-      } finally {
-        process.exit(exitCode);
-      }
-    });
+    try {
+      await Promise.all([finishRequests(), stopWorkers()]);
+      await backgroundWorkDone(); // e.g. emails about a lead that just came in
+      await stopped;
+      await disconnectDatabase();
+      logger.info('Shutdown finished');
+    } catch (error) {
+      logger.error({ err: error }, 'Shutdown did not finish cleanly');
+    } finally {
+      process.exit(exitCode);
+    }
   }
 
   process.on('SIGTERM', () => shutdown('SIGTERM'));

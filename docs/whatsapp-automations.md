@@ -496,6 +496,8 @@ The earliest start is 1 day after payment (ConvertWay sends its cross-sell at on
   and `STOREFRONT_TRACKING_KEYS` are set. Correction: Shopify has no `read_checkouts` scope; checkouts
   come with `read_orders`.
   - All automations: a new order counts as a conversion only for the automation's own brand.
+- **2026-12-27**: On a restart the engine stops after the journey in hand; the others it had claimed go on
+  when their 60 s lease runs out.
 - **2026-12-27**: costs from the shared pricing service, kept with each message; messages without a known
   rate are shown (`fix/whatsapp-pricing`, not deployed).
 - **2026-12-27**: Joined with consent and the Shopify retry fix on `feature/whatsapp-final-integration`

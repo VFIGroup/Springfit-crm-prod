@@ -29,6 +29,7 @@ import {
   targetForLead,
 } from '#modules/whatsapp/whatsapp.service.js';
 import { ApiError } from '#utils/api-error.js';
+import { inBackground } from '#utils/background-work.js';
 import { phoneHashFor } from '#utils/contact.js';
 import { AUDIENCE_LIMITS as LIMITS, CONSENT_STATUSES } from './audience.constants.js';
 import { AudienceConsentEvent, AudienceContact } from './audience.model.js';
@@ -421,7 +422,7 @@ let timer = null;
 export function startConsentPrompts({ everyMs = 60 * 1000 } = {}) {
   if (timer || !config.whatsapp.enabled) return;
   timer = setInterval(() => {
-    withJobLease('audience-consent-prompts', () => runAutoPrompts()).catch((error) =>
+    inBackground(withJobLease('audience-consent-prompts', () => runAutoPrompts())).catch((error) =>
       logger.error({ err: error }, 'WhatsApp consent requests: round failed'),
     );
   }, everyMs);

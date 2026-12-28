@@ -15,6 +15,7 @@ import {
 } from '#constants/visits.js';
 import { claimDailyJob } from '#modules/system/daily-job.model.js';
 import { User } from '#modules/user/user.model.js';
+import { inBackground } from '#utils/background-work.js';
 import { BeatPlan } from './beat-plan.model.js';
 import { Dealer } from './dealer.model.js';
 import { addDays, endOfIstDay, istDay, trailKm, weekdayOf } from './visit.helpers.js';
@@ -184,7 +185,8 @@ async function runVisitJobs(now = new Date()) {
 let timer = null;
 
 export function startVisitJobs() {
-  const run = () => runVisitJobs().catch((error) => logger.error({ err: error }, 'Visit jobs failed'));
+  const run = () =>
+    inBackground(runVisitJobs()).catch((error) => logger.error({ err: error }, 'Visit jobs failed'));
   const first = setTimeout(run, MINUTE);
   first.unref();
   timer = setInterval(run, 10 * MINUTE);

@@ -225,6 +225,8 @@ several collections. Each collection is read up to the cursor, merged by time, t
 
 ## Changes
 
+- **2026-12-27**: A restart waits for account emails being sent, and closes live streams cleanly;
+  see "What happens during a restart" in `deploy/README.md`.
 - **2026-12-26**: Several tabs.
   - Tabs take turns refreshing the sign-in (`navigator.locks` in `frontend/src/lib/api.js`). Before,
     tabs that reloaded together sent the same refresh token, which the server takes for theft, and

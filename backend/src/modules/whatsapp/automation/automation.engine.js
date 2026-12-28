@@ -9,6 +9,7 @@
  */
 import crypto from 'node:crypto';
 import { logger } from '#config/logger.js';
+import { inBackground } from '#utils/background-work.js';
 import { observeAll, sweepInactiveLeads } from './automation.observers.js';
 import { claimDue, executeRun, recoverStale } from './automation.runner.js';
 import { loadAutomationSettings, serverMode } from './automation.settings.js';
@@ -21,6 +22,7 @@ const RECOVER_MS = 60_000;
 
 let timer = null;
 let busy = false;
+let stopping = false;
 let lastObserve = 0;
 let lastSweep = 0;
 let lastRecover = 0;
@@ -46,10 +48,11 @@ export async function tick({ now = new Date(), force = false } = {}) {
     });
   }
   let ran = 0;
-  for (let round = 0; round < 8; round += 1) {
+  for (let round = 0; round < 8 && !stopping; round += 1) {
     const runs = await claimDue(WORKER_ID, { limit: 25, now: new Date() });
     if (runs.length === 0) break;
     for (const run of runs) {
+      if (stopping) break; // the rest wait for their lease to run out, like after a crash
       try {
         await executeRun(run, { settings, owner: WORKER_ID, now: new Date() });
       } catch (error) {
@@ -65,6 +68,7 @@ export async function tick({ now = new Date(), force = false } = {}) {
 
 export function startAutomationEngine() {
   if (timer) return;
+  stopping = false;
   if (serverMode() === 'off') {
     logger.info('WhatsApp automations are off (WHATSAPP_AUTOMATIONS_MODE=off)');
   }
@@ -72,7 +76,7 @@ export function startAutomationEngine() {
     if (busy) return;
     busy = true;
     try {
-      await tick();
+      await inBackground(tick());
     } catch (error) {
       logger.error({ err: error }, 'Automation engine round failed');
     } finally {
@@ -82,7 +86,9 @@ export function startAutomationEngine() {
   timer.unref?.();
 }
 
+/** No new round; the one in progress ends after the current journey (see background-work.js). */
 export function stopAutomationEngine() {
+  stopping = true;
   if (timer) clearInterval(timer);
   timer = null;
 }
