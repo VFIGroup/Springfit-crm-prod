@@ -305,7 +305,7 @@ export async function addMetaLead(metaLead, { brand, formName, history = false }
     await safely('Meta lead', () =>
       captureMetaConsent({
         brand,
-        leadId: result.lead,
+        phone: mapped.phone,
         metaLead,
         capturedAt: mapped.receivedAt ?? new Date(),
       }),

@@ -152,16 +152,39 @@ WhatsApp and say how to stop; buttons are at most 20 characters and can't be "St
   waiting request per person. Switches per brand (Consent → Wording & settings): staff requests (on by
   default), **automatic requests (off by default**; asks quiet chats staff answered, ≥15 minutes after
   the last message, at most 20 a minute, never twice within the waiting period, default 30 days).
-- **Website forms** (`consent-capture.service.js`): the capture script may send
-  `consent: { whatsapp: true, version: <n>, text: "<words shown>" }` with a submission. It counts only
-  if the box was ticked, the version exists for that brand's `website_form` wording and the text (if
-  sent) matches. Reference `website:<submission id>`. The websites themselves are not changed yet.
+- **Website forms** (`consent-capture.service.js`): the capture script (`website/lead-capture.js`) finds
+  the consent box by itself: a tick box whose text mentions WhatsApp and how to stop, in the site's own
+  forms, SK Form Builder and Nerdy forms. It sends `consent: { whatsapp, text: "<words next to it>" }`
+  apart from the fields. It counts only if the visitor ticked the box (a pre-ticked box never counts)
+  and the words are exactly one of the brand's `website_form` wordings; a form may send the `version`
+  too. Reference `website:<submission id>`. The websites themselves have no box yet.
 - **Meta lead forms**: the lead is read with `custom_disclaimer_responses`; a ticked checkbox counts
   when a `meta_lead_form` wording with that checkbox key (and that form, or any form) was active when
   the lead was submitted. Reference `meta-lead:<lead id>`.
 
+Website and Meta consent belongs to **the number typed in the form**, never to another number on the
+lead: after a merge, the lead's main number may be a different one.
+
 A consent problem never fails a lead: capture errors are logged and the lead goes on. If Meta refuses
 the checkbox field (`custom_disclaimer_responses`), the lead is read again without it.
+
+### Wording for each brand
+
+Prepared 2026-12-28, not saved in the CRM yet. Copy it exactly: the words next to a website box must be
+the same as the saved wording, or its ticks don't count. Buttons of the WhatsApp request: “Yes, send
+offers” and “No, thanks”. The tick box is optional and never pre-ticked. `tests/consent-capture.test.js`
+reads this table.
+
+| Brand | WhatsApp request | Website and Meta tick box |
+| --- | --- | --- |
+| Durfi | Would you like to receive offers, product updates and shopping reminders from Durfi on WhatsApp? You can reply STOP at any time to stop these messages. | Yes, I would like to receive offers, product updates and shopping reminders from Durfi on WhatsApp. I can reply STOP at any time to stop these messages. |
+| Springfit | Would you like to receive offers, product updates and shopping reminders from Springfit on WhatsApp? You can reply STOP at any time to stop these messages. | Yes, I would like to receive offers, product updates and shopping reminders from Springfit on WhatsApp. I can reply STOP at any time to stop these messages. |
+| Serta | Would you like to receive offers, product updates and shopping reminders from Serta on WhatsApp? You can reply STOP at any time to stop these messages. | Yes, I would like to receive offers, product updates and shopping reminders from Serta on WhatsApp. I can reply STOP at any time to stop these messages. |
+| Simmons | Would you like to receive offers, product updates and shopping reminders from Simmons Beautyrest on WhatsApp? You can reply STOP at any time to stop these messages. | Yes, I would like to receive offers, product updates and shopping reminders from Simmons Beautyrest on WhatsApp. I can reply STOP at any time to stop these messages. |
+| Amore | Would you like to receive offers, product updates and shopping reminders from Amore Mattress on WhatsApp? You can reply STOP at any time to stop these messages. | Yes, I would like to receive offers, product updates and shopping reminders from Amore Mattress on WhatsApp. I can reply STOP at any time to stop these messages. |
+
+Before saving a WhatsApp request wording, switch “Staff can ask in chats” off for the brand if staff
+shouldn't start yet: it is on by default and works as soon as there is wording.
 
 ### Consent imports
 
@@ -481,6 +504,9 @@ opt-out file and an opt-in file waiting for Arjun.
 
 ## Changes
 
+- **2026-12-28**: Website and Meta consent goes to the number typed in the form, not the lead's main
+  number. The website script reads the consent box (never as a form field, never pre-ticked) and the
+  CRM matches its exact words. Wording prepared for the five brands.
 - 2026-12-27: opt-out and opt-in files tested for all five brands (`whatsapp-validation.test.js`, and
   .xlsx/.csv in the browser). Numbers may be written with or without +91, a leading 0, spaces, dashes
   or an apostrophe. Fix in `frontend/src/lib/spreadsheet.js` (every Excel import): a number cell some

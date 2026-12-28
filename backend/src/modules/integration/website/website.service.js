@@ -46,7 +46,7 @@ const submissionSchema = z.object({
     .default({})
     .catch({}),
   // The WhatsApp marketing consent box, sent apart from the fields (docs/whatsapp-audience.md,
-  // "Website forms"): ticked or not, and the version of the brand's wording the form showed.
+  // "Website forms"): ticked or not, and the words next to it (or their version in the CRM).
   consent: z
     .object({
       whatsapp: z.boolean(),
@@ -192,15 +192,13 @@ export async function processWebsiteLead(item) {
   const submission = JSON.parse(decryptField(item.dataEnc));
   // When the visitor sent it, also when it is processed later (a retry after a problem).
   const sentAt = submission.at ? new Date(submission.at) : item.createdAt;
-  const result = await ingestInboundLead({
-    ...mapWebsiteLead(submission, { brand, sourceRef: item.externalId }),
-    receivedAt: sentAt,
-  });
+  const mapped = mapWebsiteLead(submission, { brand, sourceRef: item.externalId });
+  const result = await ingestInboundLead({ ...mapped, receivedAt: sentAt });
   if (result?.lead && submission.consent) {
     await safely('Website lead', () =>
       captureWebsiteConsent({
         brand,
-        leadId: result.lead,
+        phone: mapped.phone,
         consent: submission.consent,
         reference: item.externalId,
         capturedAt: sentAt,
