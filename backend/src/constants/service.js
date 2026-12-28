@@ -9,6 +9,9 @@ const keys = (list) => Object.freeze(list.map((item) => item.key));
 /** Brands we sell and service (same list as leads). */
 export const SERVICE_BRAND_KEYS = keys(LEAD_BRANDS);
 
+/** A store buyer who gave no name. Never used to greet anyone. */
+export const UNNAMED_CUSTOMER = 'Online customer';
+
 // ---- Customers ------------------------------------------------------------------------------
 
 export const CUSTOMER_SOURCES = Object.freeze([

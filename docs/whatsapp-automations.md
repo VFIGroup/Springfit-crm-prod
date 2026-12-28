@@ -435,6 +435,12 @@ The earliest start is 1 day after payment (ConvertWay sends its cross-sell at on
 
 ## Changes
 
+- **2026-12-28**: messages about an order go to the number on that order (`fix/order-confirmation-recipient`,
+  not deployed). They went to the customer's main number, so when somebody whose number was another
+  customer's second number (a gift's delivery address) ordered for themselves, the other person got it.
+  Now: the order's own number, the buyer's first; without a name when it is the customer's second number;
+  nobody when the customer has none of the order's numbers. Orders keep only hashes of their numbers
+  (`phoneHashes`); older orders use the main number. A buyer without a name is no longer greeted "Online".
 - **2026-12-27**: final validation (`feature/marketing-final-validation`, not deployed). Three fixes:
   - Inactive leads: every check read the same oldest 200 leads, so with more than 200 in 30 days the rest
     never got a journey. Leads that already have theirs are now passed over.

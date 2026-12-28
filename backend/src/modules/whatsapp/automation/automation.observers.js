@@ -22,6 +22,7 @@ import { logger } from '#config/logger.js';
 import { isOptOutText } from '#modules/audience/opt-out.keywords.js';
 import { Customer } from '#modules/customer/customer.model.js';
 import { Order } from '#modules/customer/order.model.js';
+import { orderPhone } from '#modules/customer/order-phone.js';
 import { LEAD_ACTIVITY_TYPES, LeadActivity } from '#modules/lead/lead-activity.model.js';
 import { Lead } from '#modules/lead/lead.model.js';
 import { decryptField } from '#utils/field-encryption.js';
@@ -270,7 +271,7 @@ export async function observeOrders({ settings, owner, now = new Date() }) {
     const customers = new Map(
       (
         await Customer.find({ _id: { $in: orders.map((order) => order.customer).filter(Boolean) } })
-          .select('phoneHash altPhoneHash phoneMasked')
+          .select('phoneHash phoneMasked altPhoneHash altPhoneMasked')
           .lean()
       ).map((customer) => [String(customer._id), customer]),
     );
@@ -296,6 +297,7 @@ export async function observeOrders({ settings, owner, now = new Date() }) {
         const phoneHashes = [customer.phoneHash, customer.altPhoneHash];
         await endForPurchase({ brand: order.brand, phoneHashes, at: order.placedAt }, now);
       }
+      const phone = customer ? orderPhone(order, customer) : null;
       for (const event of list) {
         events += 1;
         if (!customer) continue; // nobody to message (order without a usable phone)
@@ -306,8 +308,8 @@ export async function observeOrders({ settings, owner, now = new Date() }) {
             subject: 'order',
             order: order._id,
             customer: customer._id,
-            phoneHash: customer.phoneHash,
-            phoneMasked: customer.phoneMasked,
+            phoneHash: phone?.phoneHash ?? null,
+            phoneMasked: phone?.phoneMasked ?? null,
           },
           { settings, now },
         );

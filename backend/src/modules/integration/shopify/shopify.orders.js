@@ -10,7 +10,7 @@
  *      then the order is flagged for a person to check.
  */
 import { logger } from '#config/logger.js';
-import { WARRANTY_STATUSES } from '#constants/service.js';
+import { UNNAMED_CUSTOMER, WARRANTY_STATUSES } from '#constants/service.js';
 import { Customer } from '#modules/customer/customer.model.js';
 import { createCustomerRecord, fillBlanksUpdate } from '#modules/customer/customer.service.js';
 import { nameKey } from '#modules/customer/import.parse.js';
@@ -64,7 +64,7 @@ async function customerFor(store, normalized, currentId) {
   try {
     const created = await createCustomerRecord(
       null,
-      { ...contact, name: contact.name || 'Online customer', brands: [store.brand] },
+      { ...contact, name: contact.name || UNNAMED_CUSTOMER, brands: [store.brand] },
       { source: 'shopify' },
     );
     await recordServiceEvent({
@@ -312,6 +312,7 @@ export async function upsertOrder(store, normalized) {
     brand: store.brand,
     number: normalized.number,
     customer: customer?._id ?? null,
+    phoneHashes: [normalized.contact.phone, normalized.contact.altPhone].filter(Boolean).map(phoneHashFor),
     placedAt: normalized.placedAt,
     placedDay: istDay(normalized.placedAt),
     shopifyUpdatedAt: normalized.updatedAt,

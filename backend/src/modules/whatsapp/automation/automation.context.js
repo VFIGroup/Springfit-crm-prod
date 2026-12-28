@@ -9,10 +9,12 @@
  * marketing-consent.js): automations keep no consent records of their own.
  */
 import { LEAD_BRANDS } from '#constants/leads.js';
+import { UNNAMED_CUSTOMER } from '#constants/service.js';
 import { checkMarketingConsent } from '#modules/audience/marketing-consent.js';
 import { AudienceContact } from '#modules/audience/audience.model.js';
 import { Customer } from '#modules/customer/customer.model.js';
 import { Order } from '#modules/customer/order.model.js';
+import { orderPhone } from '#modules/customer/order-phone.js';
 import { Lead } from '#modules/lead/lead.model.js';
 import { User } from '#modules/user/user.model.js';
 import { WhatsAppConversation, WhatsAppMessage } from '../whatsapp.model.js';
@@ -83,7 +85,9 @@ export async function loadSubject(run) {
   if (!order) return null;
   const customer = order.customer
     ? await Customer.findById(order.customer)
-        .select('name phoneEnc phoneHash phoneMasked city pincode lead brands')
+        .select(
+          'name phoneEnc phoneHash phoneMasked altPhoneEnc altPhoneHash altPhoneMasked city pincode lead brands',
+        )
         .lean()
     : null;
   return { kind: 'order', brand: order.brand, order, customer };
@@ -107,15 +111,17 @@ export function recipientOf(subject) {
   }
   if (subject.kind === 'shopping') return shoppingRecipient(subject);
   const { customer, order } = subject;
-  if (!customer?.phoneEnc || !customer.phoneHash) return null;
+  const phone = orderPhone(order, customer);
+  if (!phone?.phoneEnc) return null;
   return {
     brand: order.brand,
-    phoneHash: customer.phoneHash,
-    phoneEnc: customer.phoneEnc,
-    phoneMasked: customer.phoneMasked,
-    leadId: customer.lead ?? null,
+    phoneHash: phone.phoneHash,
+    phoneEnc: phone.phoneEnc,
+    phoneMasked: phone.phoneMasked,
+    // The second number may be another person's: not the customer's lead, not their name.
+    leadId: phone.main ? (customer.lead ?? null) : null,
     customerId: customer._id,
-    name: customer.name,
+    name: phone.main ? customer.name : '',
   };
 }
 
@@ -123,7 +129,10 @@ export function recipientOf(subject) {
 export async function templateSources(subject) {
   if (subject.kind === 'lead') return sourceValues(subject.lead, null);
   const { order, customer } = subject;
-  const name = customer?.name || subject.record?.name;
+  const known = customer?.name === UNNAMED_CUSTOMER ? '' : customer?.name;
+  // An order from the customer's second number may be another person's: no name rather than a wrong one.
+  const theirs = subject.kind !== 'order' || Boolean(orderPhone(order, customer)?.main);
+  const name = theirs ? known || subject.record?.name : '';
   const owner = customer?.lead ? await Lead.findById(customer.lead).select('assignedTo sale').lean() : null;
   const staff = owner?.assignedTo ? await User.findById(owner.assignedTo).select('name').lean() : null;
   const person = {

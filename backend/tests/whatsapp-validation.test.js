@@ -24,7 +24,7 @@ const BRANDS = ['springfit', 'durfi', 'serta', 'simmons', 'amore'];
 const NUMBER = Object.fromEntries(BRANDS.map((brand, i) => [brand, `${i + 1}220002220002`]));
 const ACCOUNT = Object.fromEntries(BRANDS.map((brand, i) => [brand, `${i + 1}880008880008`]));
 const TOKEN = Object.fromEntries(BRANDS.map((brand) => [brand, `${brand}-portfolio-token-000000`]));
-const SHOP = { durfi: 'durfi-demo.myshopify.com', serta: 'serta-demo.myshopify.com' };
+const SHOP = Object.fromEntries(BRANDS.map((brand) => [brand, `${brand}-demo.myshopify.com`]));
 const pairs = (map) => BRANDS.map((brand) => `${brand}=${map[brand]}`).join(',');
 const DAY = 86_400_000;
 
@@ -714,6 +714,128 @@ describe('Validation: a campaign with a header file', () => {
     assert.equal(summary.total, leads);
     assert.ok(summary.excluded.no_consent >= 1, 'still only people who agreed');
     assert.ok(summary.eligible >= 1 && summary.eligible < leads);
+  });
+});
+
+describe('Validation: order confirmations on WhatsApp', () => {
+  // The text of the approved utility template each brand has.
+  const TEXT =
+    'Hi {{1}},\nYour order {{2}} at {{3}} has been placed successfully.\nOrder Items: {{4}}\nThank you for shopping with us.';
+  async function confirmations(brand) {
+    const templateId = await template(brand, `order_placed_${brand}`, 'UTILITY', TEXT);
+    const mapping = {
+      'body:1': { source: 'lead.first_name', fallback: 'there' },
+      'body:2': { source: 'order.number' },
+      'body:3': { source: 'brand.name' },
+      'body:4': { source: 'order.items', fallback: 'see your order email' },
+    };
+    return automation(brand, 'order_created', [{ id: 's1', type: 'send', send: { templateId, mapping } }]);
+  }
+  const messages = () =>
+    sent()
+      .filter((item) => item.type === 'template')
+      .map((item) => ({
+        from: item.from,
+        to: `+${String(item.to).replace(/\D/g, '')}`,
+        values: item.body.template.components
+          .find((part) => part.type === 'body')
+          .parameters.map((p) => p.text),
+      }));
+
+  it('all five brands: name, order number, brand and items, to the buyer, from the brand, once', async () => {
+    const label = {
+      springfit: 'Springfit',
+      durfi: 'Durfi',
+      serta: 'Serta',
+      simmons: 'Simmons Beautyrest',
+      amore: 'Amore',
+    };
+    const expected = [];
+    for (const brand of BRANDS) {
+      await confirmations(brand);
+      const phone = nextPhone();
+      const order = shopifyOrder({ phone, item: `${brand} mattress` });
+      order.line_items.push({ id: 7, title: 'Demo Pillow', quantity: 2, price: '900.00' });
+      await shopify(brand, order);
+      await shopify(brand, order); // delivered twice by Shopify
+      await shopify(
+        brand,
+        { ...order, updated_at: new Date(Date.now() + 5_000).toISOString(), financial_status: 'paid' },
+        { topic: 'orders/updated' },
+      );
+      expected.push({
+        from: NUMBER[brand],
+        to: phone,
+        values: ['Asha', order.name, label[brand], `${brand} mattress, Demo Pillow x2`],
+      });
+    }
+    await Promise.all([runAutomations(), runAutomations()]);
+    await runAutomations();
+    assert.deepEqual(
+      messages().sort((a, b) => a.from.localeCompare(b.from)),
+      expected.sort((a, b) => a.from.localeCompare(b.from)),
+    );
+  });
+
+  it('goes to the number on the order, not to somebody who once had it as a second number', async () => {
+    await confirmations('durfi');
+    const [asha, ravi] = [nextPhone(), nextPhone()];
+    // Asha orders for Ravi: his number is on the delivery address, so it is her second number.
+    const gift = shopifyOrder({ phone: asha });
+    gift.shipping_address = {
+      name: 'Ravi Rao',
+      phone: ravi,
+      city: 'Pune',
+      zip: '411001',
+      address1: '2 Demo Road',
+    };
+    await shopify('durfi', gift);
+    await runAutomations();
+    // Later Ravi orders for himself.
+    const own = shopifyOrder({ phone: ravi });
+    own.customer = { first_name: 'Ravi', last_name: 'Rao', phone: ravi };
+    own.billing_address.name = 'Ravi Rao';
+    await shopify('durfi', own);
+    await runAutomations();
+    assert.deepEqual(
+      messages().map(({ to, values }) => [to, values[0], values[1]]),
+      [
+        [asha, 'Asha', gift.name],
+        [ravi, 'there', own.name], // his own number, and not greeted as Asha
+      ],
+    );
+  });
+
+  it('never a number that is not on the order, and orders from before keep the main number', async () => {
+    const { orderPhone } = await import('#modules/customer/order-phone.js');
+    const customer = {
+      phoneHash: 'a',
+      phoneEnc: 'A',
+      phoneMasked: 'a*',
+      altPhoneHash: 'b',
+      altPhoneEnc: 'B',
+    };
+    assert.equal(orderPhone({}, customer).phoneEnc, 'A');
+    assert.equal(orderPhone({ phoneHashes: ['a', 'b'] }, customer).phoneEnc, 'A');
+    assert.equal(orderPhone({ phoneHashes: ['z', 'b'] }, customer).phoneEnc, 'B');
+    assert.equal(orderPhone({ phoneHashes: ['z'] }, customer), null);
+    assert.equal(orderPhone({ phoneHashes: ['a'] }, null), null);
+  });
+
+  it('a buyer without a name gets the fallback; without a phone number nothing is sent', async () => {
+    await confirmations('durfi');
+    const phone = nextPhone();
+    const nameless = shopifyOrder({ phone });
+    nameless.customer = { phone };
+    delete nameless.billing_address.name;
+    await shopify('durfi', nameless);
+    const silent = shopifyOrder({ phone: null });
+    await shopify('durfi', silent);
+    await runAutomations();
+    assert.deepEqual(
+      messages().map(({ to, values }) => [to, values[0]]),
+      [[phone, 'there']],
+    );
   });
 });
 

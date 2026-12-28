@@ -254,7 +254,8 @@ in any order):
      the main one; a second, different number becomes the alternate.
    - A known customer only gets empty fields filled (`fillBlanksUpdate`) and the brand added.
    - A new one is created with source `shopify`.
-2. **Order:** the order is saved with no contact details. An older version never replaces a newer
+2. **Order:** the order is saved with no contact details, only keyed hashes of its phone numbers (which of
+   the customer's numbers it came with). An older version never replaces a newer
    one (`shopifyUpdatedAt`).
 3. **Item codes:** each item is matched through the SKU map (`ShopifySku`).
    - A new code is linked to a catalog product by itself when its SKU or name matches one.
@@ -647,3 +648,6 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
 - **2026-12-27**: Shopify checkouts for WhatsApp shopping reminders (`feature/whatsapp-commerce-automations`,
   off until `SHOPIFY_CHECKOUT_STORES` is set). `ShopifyProduct` also keeps each product's web address
   (`handle`) and its sizes' Shopify ids; `npm run shopify -- check` says whether checkouts are readable.
+- **2026-12-28**: Orders keep keyed hashes of their own phone numbers (`phoneHashes`, no numbers), so a
+  WhatsApp message about an order goes to the number on that order (`customer/order-phone.js`,
+  `fix/order-confirmation-recipient`, not deployed). Orders from before have none and work as they did.
