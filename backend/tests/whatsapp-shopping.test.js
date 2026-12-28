@@ -169,9 +169,17 @@ function checkoutBody({
   };
 }
 
+/** Finds a delivered checkout: by its token, as the CRM does. */
+const savedAs = (body, brand = 'durfi') => ({
+  brand,
+  tokenHash: checkouts.checkoutTokenHash(brand, body.token),
+});
+
 let deliveries = 0;
-async function deliver(topic, body, { shop = STORE, secret = STORE_SECRET } = {}) {
-  const raw = JSON.stringify(body);
+async function deliver(topic, body, { shop = STORE, secret = STORE_SECRET, oldVersion = false } = {}) {
+  // Since API 2026-04 Shopify sends a checkout without its id: only the token names it.
+  const hidden = topic.startsWith('checkouts/') && !oldVersion ? { id: undefined } : {};
+  const raw = JSON.stringify({ ...body, ...hidden });
   const res = await request(server.app)
     .post(`${API}/webhooks/shopify`)
     .set('Content-Type', 'application/json')
@@ -236,10 +244,9 @@ async function optIn(phone, brand = 'durfi', status = 'opted_in') {
 async function knownVisitor({ phone = nextPhone(), browser = 'browser-aaaaaaaa', consent = true } = {}) {
   const body = checkoutBody({ phone });
   await deliver('checkouts/create', body);
-  await models.ShopifyCheckout.updateOne(
-    { shopifyId: String(body.id) },
-    { $set: { startedAt: new Date(Date.now() - 90 * HOUR), seenAt: new Date(Date.now() - 90 * HOUR) } },
-  );
+  await models.ShopifyCheckout.updateOne(savedAs(body), {
+    $set: { startedAt: new Date(Date.now() - 90 * HOUR), seenAt: new Date(Date.now() - 90 * HOUR) },
+  });
   if (consent) await optIn(phone);
   return { phone, browser, token: body.token, phoneHash: phoneFields(phone).phoneHash };
 }
@@ -313,10 +320,9 @@ async function abandonedCheckout({ minutes = 45, consent = true, ...options } = 
   const phone = options.phone ?? nextPhone();
   const body = checkoutBody({ minutesAgo: minutes, ...options, phone });
   await deliver('checkouts/create', body);
-  await models.ShopifyCheckout.updateOne(
-    { shopifyId: String(body.id) },
-    { $set: { seenAt: new Date(Date.now() - minutes * MINUTE) } },
-  );
+  await models.ShopifyCheckout.updateOne(savedAs(body), {
+    $set: { seenAt: new Date(Date.now() - minutes * MINUTE) },
+  });
   if (consent) await optIn(phone);
   return { phone, body, phoneHash: phoneFields(phone).phoneHash };
 }
@@ -447,6 +453,97 @@ describe('Checkouts from Shopify', () => {
     // Nobody becomes a customer, lead or marketing contact by starting a checkout.
     assert.equal(await models.Customer.countDocuments(), 0);
     assert.equal(await models.AudienceContact.countDocuments(), 0);
+  });
+
+  it('keeps the checkouts of different people apart, though Shopify sends no id for them', async () => {
+    const [first, second] = [
+      checkoutBody({ minutesAgo: 9 }),
+      checkoutBody({ minutesAgo: 5, name: 'Ravi Rao' }),
+    ];
+    await deliver('checkouts/create', first);
+    await deliver('checkouts/create', second);
+    await deliver('checkouts/update', {
+      ...first,
+      updated_at: new Date().toISOString(),
+      total_price: '500.00',
+    });
+    const rows = await models.ShopifyCheckout.find().sort({ startedAt: 1 }).lean();
+    assert.equal(rows.length, 2);
+    assert.deepEqual(
+      rows.map((row) => [row.phoneHash, row.name, row.total]),
+      [
+        [phoneFields(first.billing_address.phone).phoneHash, 'Asha Verma', 500],
+        [phoneFields(second.billing_address.phone).phoneHash, 'Ravi Rao', 14999],
+      ],
+    );
+    // Buying one leaves the other open.
+    await deliver('orders/create', orderBody({ phone: nextPhone(), checkoutToken: first.token }));
+    assert.ok((await models.ShopifyCheckout.findOne(savedAs(first)).lean()).completedAt);
+    assert.equal((await models.ShopifyCheckout.findOne(savedAs(second)).lean()).completedAt, null);
+  });
+
+  it('keeps a checkout once when two deliveries of it arrive together, or an older version sends the id', async () => {
+    const body = checkoutBody({ minutesAgo: 5 });
+    const { checkoutFromWebhook } = await import('../src/modules/integration/shopify/shopify.mapper.js');
+    const sent = { ...body, id: undefined };
+    const store = config.shopify.stores[0];
+    await Promise.all([1, 2, 3].map(() => checkouts.saveCheckout(store, checkoutFromWebhook(sent))));
+    assert.equal(await models.ShopifyCheckout.countDocuments(), 1);
+    await deliver(
+      'checkouts/update',
+      { ...body, updated_at: new Date().toISOString() },
+      { oldVersion: true },
+    );
+    assert.equal(await models.ShopifyCheckout.countDocuments(), 1);
+  });
+
+  it('drops a checkout with neither id nor token', async () => {
+    await deliver('checkouts/create', { ...checkoutBody(), token: null });
+    assert.equal(await models.ShopifyCheckout.countDocuments(), 0);
+    assert.equal((await models.ShopifyEvent.findOne().lean()).outcome, 'no_reference');
+  });
+
+  it('knows the catch-up’s copy of a delivered checkout, whichever came first', async () => {
+    const { checkoutFromGraphql } = await import('../src/modules/integration/shopify/shopify.mapper.js');
+    const store = config.shopify.stores[0];
+    // Shopify's times have no milliseconds, and the API's checkout has an id but no token.
+    const seconds = (value) => value.replace(/\.\d+Z$/, 'Z');
+    const make = (id) => {
+      const body = checkoutBody({ id, minutesAgo: 30 });
+      Object.assign(body, { created_at: seconds(body.created_at), updated_at: seconds(body.updated_at) });
+      const [firstName, lastName] = body.billing_address.name.split(' ');
+      const node = {
+        id: `gid://shopify/AbandonedCheckout/${id}`,
+        createdAt: body.created_at,
+        updatedAt: body.updated_at,
+        completedAt: null,
+        customer: { id: 'gid://shopify/Customer/5', firstName, lastName },
+        billingAddress: { name: body.billing_address.name, phone: body.billing_address.phone },
+        shippingAddress: { name: body.billing_address.name, phone: body.billing_address.phone },
+        lineItems: { nodes: [] },
+      };
+      return { body, node };
+    };
+    const hook = make(501);
+    await deliver('checkouts/create', hook.body);
+    await checkouts.saveCheckout(store, checkoutFromGraphql(hook.node));
+    await checkouts.saveCheckout(store, checkoutFromGraphql(hook.node));
+    assert.equal(await models.ShopifyCheckout.countDocuments(), 1);
+
+    const api = make(502);
+    await checkouts.saveCheckout(store, checkoutFromGraphql(api.node));
+    await deliver('checkouts/update', api.body);
+    await checkouts.saveCheckout(store, checkoutFromGraphql(api.node));
+    assert.equal(await models.ShopifyCheckout.countDocuments(), 2);
+    assert.equal((await models.ShopifyCheckout.findOne(savedAs(api.body)).lean()).shopifyId, '502');
+
+    // A second checkout of the same person at another time stays a checkout of its own.
+    const again = make(503);
+    Object.assign(again.body.billing_address, hook.body.billing_address);
+    Object.assign(again.body.shipping_address, hook.body.shipping_address);
+    again.body.created_at = seconds(new Date(Date.now() - 2 * MINUTE).toISOString());
+    await deliver('checkouts/create', again.body);
+    assert.equal(await models.ShopifyCheckout.countDocuments(), 3);
   });
 
   it('ignores checkouts of stores that aren’t switched on, and links to other websites', async () => {
@@ -822,10 +919,7 @@ describe('Abandoned checkout recovery', () => {
       owner: 'test-a',
     });
     assert.equal((await runs({ status: 'waiting' })).length, 1);
-    await models.ShopifyCheckout.updateOne(
-      { shopifyId: String(body.id) },
-      { $set: { completedAt: new Date() } },
-    );
+    await models.ShopifyCheckout.updateOne(savedAs(body), { $set: { completedAt: new Date() } });
     const [run] = await runner.claimDue('test-b');
     const settings = await models.WhatsAppAutomationSettings.findOne().lean();
     await runner.executeRun(run, { settings, owner: 'test-b' });
@@ -853,10 +947,9 @@ describe('Abandoned checkout recovery', () => {
     const phone = nextPhone();
     const late = await abandonedCheckout({ phone, minutes: 45 });
     const days = (count) => new Date(Date.now() - count * 24 * HOUR);
-    await models.ShopifyCheckout.updateOne(
-      { shopifyId: String(late.body.id) },
-      { $set: { startedAt: days(3), activityAt: days(3) } },
-    );
+    await models.ShopifyCheckout.updateOne(savedAs(late.body), {
+      $set: { startedAt: days(3), activityAt: days(3) },
+    });
     await tick();
     assert.equal((await runs()).length, 0);
   });

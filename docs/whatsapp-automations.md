@@ -198,7 +198,7 @@ nothing is received or stored until a brand is switched on there.
 
 | Feed | From | Keeps |
 | --- | --- | --- |
-| Checkouts | `checkouts/create`, `checkouts/update` webhooks, and the catch-up (`abandonedCheckouts`) | Items, total, times, name, phone and recovery link (both encrypted), token as a hash; 90 days |
+| Checkouts | `checkouts/create`, `checkouts/update` webhooks (known by the token: Shopify sends no id since API 2026-04), and the catch-up (`abandonedCheckouts`, known by the id; matched by phone and start time) | Items, total, times, name, phone and recovery link (both encrypted), token as a hash; 90 days |
 | Website events | The website code (a Shopify custom pixel) to `POST /api/v1/webhooks/storefront` | For known people only: the last product looked at and the cart; 60 days |
 
 The website code sends product ids, quantities and an id the CRM can match, never contact details, and
@@ -235,10 +235,13 @@ Nothing here is done by a deployment alone. In this order, one brand at a time:
 
 1. **Deploy** with both settings empty. The next catch-up fills in product addresses.
 2. **Shopify app permissions** (Dev Dashboard → the store's app → Settings → Access requests):
-   protected customer data with **all four fields** (name, email, phone, address). From 1 January
-   2027 Shopify hides recovery links otherwise; the CRM then uses cart links. No new scope is needed:
-   checkouts come with `read_orders`. Check with `npm run shopify -- check` (reads only): it says
-   whether checkouts and their links are readable.
+   protected customer data with **all four fields** (name, email, phone, address). Granted on
+   Springfit, Serta, Simmons and Durfi (seen 2026-12-28). From 1 January 2027 Shopify hides recovery
+   links from apps without them, and its pages say an app a store made for itself also needs the
+   **Grow plan or higher**. All five stores are on Basic, so links may stop although access is granted;
+   the CRM then uses cart links by itself. Run `npm run shopify -- check` (reads only) after 1 January:
+   it says whether checkouts and their links are readable. No new scope is needed: checkouts come with
+   `read_orders`.
 3. **Server settings** (`backend/.env`), then restart:
    ```
    SHOPIFY_CHECKOUT_STORES=<store>.myshopify.com
@@ -250,7 +253,8 @@ Nothing here is done by a deployment alone. In this order, one brand at a time:
 4. **Checkout webhooks:** `npm run shopify -- connect --store <store>.myshopify.com` adds them (the
    regular catch-up would too). **A store without API access (Amore):** in its admin, Settings →
    Notifications → Webhooks → Create webhook, "Checkout creation" and "Checkout update", format JSON,
-   URL `<CLIENT_URL>/api/v1/webhooks/shopify`, the same API version as its order webhooks.
+   URL `<CLIENT_URL>/api/v1/webhooks/shopify`, the same API version as its order webhooks (any version
+   works: older ones send an id, newer ones only the token).
 5. **Website code** (cart and browsing only): WhatsApp → Automations → Shopping reminders → Website
    code shows it with the steps (Settings → Customer events → Add custom pixel, permission Required:
    marketing only).
@@ -274,19 +278,24 @@ remove webhooks already in a store: their deliveries are then ignored and nothin
 
 To be seen on a real store in step 6, before any dry run is trusted:
 
-- That the checkout token in a website event is the same as the one in the checkout webhook. If not,
+- That the checkout token in a website event is the one in the checkout webhook. Shopify documents the
+  website event's token as the order's `checkout_token`, and tells webhook readers to use `token` or
+  `checkout_token` for the same checkout, but doesn't show the two side by side. If they differ,
   browsers aren't recognised by checkout (only signed-in customers are), and nothing wrong is sent.
 - Whether "added to cart" reports the added or the total quantity. The cart page's own event corrects
   the quantity either way.
 - The form of the customer id for signed-in customers in the pixel.
-- That the Admin API's checkout id is the webhook's id. If not, a checkout could be kept twice; the
-  one-journey-per-person rule still allows only one reminder.
+- That a checkout's start time is the same in the webhook and the Admin API (that and the phone are how
+  the two copies meet). If not, a checkout could be kept twice; the one-journey-per-person rule still
+  allows only one reminder.
 - Whether opening a cart link replaces or adds to a cart that still exists on that browser.
 
 Shopify's pages (read 2026-12-27): [abandonedCheckouts](https://shopify.dev/docs/api/admin-graphql/latest/queries/abandonedCheckouts),
 [Web Pixels API](https://shopify.dev/docs/api/web-pixels-api),
 [recovery links need all four protected fields](https://shopify.dev/changelog/posts/abandonedcheckouturl-now-requires-level-2-protected-customer-data-access),
-[custom pixels](https://help.shopify.com/en/manual/promoting-marketing/pixels/custom-pixels/manage).
+[custom pixels](https://help.shopify.com/en/manual/promoting-marketing/pixels/custom-pixels/manage),
+and on 2026-12-28 [no checkout id in webhooks](https://shopify.dev/changelog/posts/removed-checkout-id-from-checkouts-and-orders-webhooks),
+[the plan needed for customer data](https://help.shopify.com/en/manual/apps/about-apps#custom-level2-pii-app).
 
 ### Limits
 
@@ -462,6 +471,11 @@ The earliest start is 1 day after payment (ConvertWay sends its cross-sell at on
 
 ## Changes
 
+- **2026-12-28**: checkouts from Shopify's current webhooks are kept (`fix/shopify-checkout-reference`, not
+  deployed). Since API 2026-04 they carry no id, only a token, and every one would have been refused, so no
+  checkout reminder could start and no browser be recognised by its checkout. They are now known by
+  their token, and the catch-up's copy (id, no token) is matched by phone and start time. Setup steps
+  updated after looking at all five stores: permissions are in place, all are on the Basic plan.
 - **2026-12-28**: shopping reminders go only to the buyer (`fix/checkout-reminder-recipient`, not deployed). A
   checkout's number could be the receiver's of a gift, and the greeting could be the name of a customer
   who merely has that number as their second one. Durfi's order confirmation is tested as a dry run with

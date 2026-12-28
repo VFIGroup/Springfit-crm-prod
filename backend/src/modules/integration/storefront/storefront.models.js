@@ -30,7 +30,7 @@ const checkoutSchema = new mongoose.Schema(
   {
     store: { type: String, required: true },
     brand: { type: String, enum: LEAD_BRAND_KEYS, required: true },
-    shopifyId: { type: String, required: true },
+    shopifyId: { type: String, required: true }, // the Admin API's id, or "token:<hash>" from a webhook
     tokenHash: { type: String, default: null },
     customerId: { type: String, default: null }, // Shopify's id of a signed-in or returning buyer
     ...person,

@@ -38,16 +38,40 @@ function personToKeep(known, buyer, same) {
   return buyer.phone ? { ...phoneFields(buyer.phone), name: buyer.name.slice(0, 120) } : NOBODY;
 }
 
+const TOKEN_REF = 'token:';
+
+/**
+ * The saved copy of this checkout, or null. Webhooks name a checkout by its token only and the Admin
+ * API by its id only, so the two meet by the same person starting at the same second. When they don't
+ * meet, the checkout is kept twice: still one reminder (one journey per person).
+ */
+async function findSaved(store, { shopifyId, buyer, startedAt }, tokenHash) {
+  const byId = shopifyId && (await ShopifyCheckout.findOne({ store: store.domain, shopifyId }).lean());
+  if (byId) return byId;
+  const own = { brand: store.brand, store: store.domain };
+  const byToken = tokenHash && (await ShopifyCheckout.findOne({ ...own, tokenHash }).lean());
+  if (byToken || !buyer.phone) return byToken || null;
+  return ShopifyCheckout.findOne({
+    ...own,
+    phoneHash: phoneHashFor(buyer.phone),
+    startedAt,
+    // Only a copy from the other source: two tokens, or two ids, are two checkouts.
+    ...(tokenHash && { tokenHash: null }),
+    ...(shopifyId && { shopifyId: { $regex: `^${TOKEN_REF}` } }),
+  }).lean();
+}
+
 /** Saves one checkout (from checkoutFromWebhook or checkoutFromGraphql). Returns { outcome }. */
 export async function saveCheckout(store, checkout, now = new Date()) {
-  const key = { store: store.domain, shopifyId: checkout.shopifyId };
+  const tokenHash = checkoutTokenHash(store.brand, checkout.token);
+  const shopifyId = checkout.shopifyId ?? (tokenHash && `${TOKEN_REF}${tokenHash}`);
+  if (!shopifyId) return { outcome: 'no_reference' };
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const known = await ShopifyCheckout.findOne(key).lean();
+    const known = await findSaved(store, checkout, tokenHash);
     if (!known && !checkout.buyer.phone) return { outcome: checkout.buyer.issue };
     const completes = Boolean(checkout.completedAt && !known?.completedAt);
     const older = known && checkout.activityAt < known.activityAt;
     const same = known && checkout.activityAt.getTime() === known.activityAt.getTime();
-    const tokenHash = checkoutTokenHash(store.brand, checkout.token);
     if (older && !completes) return { outcome: 'stale' };
     const link = trustedLink(store.brand, checkout.recoveryUrl);
     if (checkout.recoveryUrl && !link)
@@ -73,7 +97,12 @@ export async function saveCheckout(store, checkout, now = new Date()) {
     };
     try {
       if (!known) {
-        await ShopifyCheckout.create({ ...key, startedAt: checkout.startedAt, ...set });
+        await ShopifyCheckout.create({
+          store: store.domain,
+          shopifyId,
+          startedAt: checkout.startedAt,
+          ...set,
+        });
         return { outcome: completes ? 'completed' : 'created' };
       }
       // Only over the version just read: another delivery saved meanwhile means reading again.

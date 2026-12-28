@@ -197,12 +197,15 @@ export function fromGraphql(order) {
 /** "gid://shopify/Product/1" or 1 -> "1"; null when there is none (a custom line). */
 const idOrNull = (value) => String(value ?? '').match(/(\d+)$/)?.[1] ?? null;
 
-/** A checkouts/create or checkouts/update body. `buyer.phone` is null until it is surely the buyer's. */
+/**
+ * A checkouts/create or checkouts/update body. `buyer.phone` is null until it is surely the buyer's.
+ * Since API 2026-04 it has no id (`shopifyId` is null then): only its token names it.
+ */
 export function checkoutFromWebhook(checkout) {
   const customer = checkout.customer ?? {};
   const startedAt = date(checkout.created_at) ?? new Date();
   return {
-    shopifyId: numericId(checkout.id),
+    shopifyId: idOrNull(checkout.id),
     token: text(checkout.token, 200) || null,
     customerId: idOrNull(customer.id),
     startedAt,

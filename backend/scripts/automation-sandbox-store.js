@@ -96,7 +96,6 @@ export function startSandboxStore({ port, apiPort, domain, secret, site, product
       const checkoutId = (id += 1);
       const token = `sandboxtoken${checkoutId}abcdef`;
       await webhook('checkouts/create', {
-        id: checkoutId,
         token,
         created_at: at,
         updated_at: at,
