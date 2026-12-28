@@ -186,6 +186,10 @@ nothing is received or stored until a brand is switched on there.
   is, the checkout isn't kept and nobody is reminded; the store's delivery is noted as `buyer_unclear` or
   `no_buyer_phone`. If that only shows later, the number is removed, a waiting reminder ends, and
   browsers known through that checkout are forgotten. The greeting is the buyer's name, or the fallback.
+  - **Guests:** Shopify's webhooks may bring no customer. A phone number typed as the checkout's contact then
+    counts, also when the delivery has the same number, unless the billing name differs from the delivery
+    name. The greeting is the fallback, as the only name may be the receiver's. A number that is only on the
+    addresses, or came beside an email address as the contact, stays `buyer_unclear`.
 - A **website visitor** is known only when (a) they entered their details at a checkout on that browser
   before, matched by the checkout's token, or (b) they are signed in to their customer account,
   matched by customer id and looked up in the store. Events of anyone else are dropped and never
@@ -215,8 +219,12 @@ A checkout can arrive from both the webhooks and the catch-up, and is kept once:
 - **Without a link** (an app that may not read it): the same person and the same products, listed by Shopify
   at most 60 minutes after the webhook's start time. Each webhook copy is paired with one listed copy only.
 - **Webhooks know best.** Shopify's list gives a start time that can be late, and reads fewer fields. So the
-  list's copy adds its id, newer products and a completion, but never moves the times or replaces the
-  number. It only removes the number when it shows that it isn't surely the buyer's.
+  list's copy adds its id, newer products and a completion, but never moves the times or replaces a
+  known number. It removes the number when it shows that it isn't surely the buyer's; one typed as the
+  contact (`byContact`), which the list can't read, only when the names show that it is for someone else.
+- **A missing number comes back** from the list only when it is the Shopify customer's own and passes the
+  buyer rules, and the list isn't older than the last webhook. A number that is only on an address never
+  does. The quiet time before a reminder starts then; purchases, consent and limits are checked as always.
 
 ### Timing, sequences and overlaps
 
@@ -437,11 +445,12 @@ journeys and journey detail, failures, settings, building a branched draft, appr
 switching on as a dry run, pausing, preview, read-only viewers, no access for sales staff, mobile,
 and the dark, midnight and paper themes.
 
-`backend/tests/whatsapp-shopping.test.js` (60 tests): signed checkouts in any order, the catch-up with and
+`backend/tests/whatsapp-shopping.test.js` (67 tests): signed checkouts in any order, the catch-up with and
 without recovery links, the website code itself (anonymous visitors, cookie choice), who is known, forged
 events, lookups limited, links, the three triggers live against a fake Meta, sequences, consent,
 purchases by phone, token, cart, completion and sale, one record per checkout, orders placed before the
-listed start time, one reminder at a time, dry runs, setup and access.
+listed start time, guests without a Shopify customer, numbers the catch-up may bring back, one reminder at a
+time, dry runs, setup and access.
 Browser-tested the same way: from the made-up shop to both messages of a sequence, buying in between,
 preview, website code, settings, building a cart reminder, desktop, mobile (390 px) and dark.
 
@@ -480,7 +489,7 @@ The order stores only a keyed hash of the number, whether the name is the buyer'
 The number itself is read from the customer (`customer/order-phone.js`).
 
 Not detectable: a gift where every name and number on the order is the receiver's looks like the receiver's
-own order. Shopping reminders pick the buyer by the same rules.
+own order. Shopping reminders pick the buyer by the same rules, plus one for guests ("Who can get one").
 
 ### Cross-sell and win-back together
 
@@ -491,6 +500,11 @@ The earliest start is 1 day after payment (ConvertWay sends its cross-sell at on
 
 ## Changes
 
+- **2026-12-28**: guests are recognised by the number they type as the checkout's contact
+  (`fix/guest-buyer-number`, not deployed). A real test on Springfit's store showed it: Shopify sent no
+  customer, and once the delivery had the same number, the number was taken for a receiver's and removed. The
+  catch-up knew the buyer but never put the number back; now it does when it is the customer's own. Gifts,
+  numbers only on an address and unclear cases stay blocked.
 - **2026-12-28**: one record per checkout, and no reminder after a purchase whatever start time Shopify lists
   (`fix/checkout-duplicates-purchases`, not deployed). Shopify's list dates checkouts late: the webhook's
   and the catch-up's copies were kept twice, and 50 of 308 Springfit checkouts were listed as open and begun

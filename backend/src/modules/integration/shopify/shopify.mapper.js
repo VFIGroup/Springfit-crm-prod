@@ -13,7 +13,7 @@
  */
 import { normalizeEmail } from '#utils/contact.js';
 import { normalizeCustomerPhone } from '#utils/phone.js';
-import { buyerOf } from './shopify.buyer.js';
+import { buyerOf, isForSomeoneElse, isTheirs } from './shopify.buyer.js';
 
 const text = (value, max) =>
   String(value ?? '')
@@ -211,6 +211,16 @@ export const cartTokenOf = (value) => text(value, 200).split('?')[0] || null;
 export function checkoutFromWebhook(checkout) {
   const customer = checkout.customer ?? {};
   const startedAt = date(checkout.created_at) ?? new Date();
+  // The contact is a phone number or an email address: with both, Shopify may have added the number.
+  const contactTyped = Boolean(checkout.phone) && !checkout.email;
+  const buyer = buyerOf({
+    orderPhone: checkout.phone,
+    contactTyped,
+    customerPhone: customer.phone,
+    customerName: [customer.first_name, customer.last_name].filter(Boolean).join(' '),
+    billing: { name: addressOf(checkout.billing_address).name, phone: checkout.billing_address?.phone },
+    delivery: { name: addressOf(checkout.shipping_address).name, phone: checkout.shipping_address?.phone },
+  });
   return {
     shopifyId: idOrNull(checkout.id),
     token: text(checkout.token, 200) || null,
@@ -222,13 +232,8 @@ export function checkoutFromWebhook(checkout) {
     total: amount(checkout.total_price) ?? 0,
     currency: text(checkout.currency || checkout.presentment_currency || 'INR', 3),
     recoveryUrl: checkout.abandoned_checkout_url ?? null,
-    buyer: buyerOf({
-      orderPhone: checkout.phone,
-      customerPhone: customer.phone,
-      customerName: [customer.first_name, customer.last_name].filter(Boolean).join(' '),
-      billing: { name: addressOf(checkout.billing_address).name, phone: checkout.billing_address?.phone },
-      delivery: { name: addressOf(checkout.shipping_address).name, phone: checkout.shipping_address?.phone },
-    }),
+    buyer,
+    byContact: contactTyped && isTheirs(buyer, checkout.phone),
     items: (checkout.line_items ?? []).slice(0, 30).map((line) => ({
       productId: idOrNull(line.product_id),
       variantId: idOrNull(line.variant_id),
@@ -260,6 +265,13 @@ export const checkoutFields = (withLink) => `
 export function checkoutFromGraphql(node) {
   const customer = node.customer ?? {};
   const startedAt = date(node.createdAt) ?? new Date();
+  const people = {
+    customerPhone: customer.defaultPhoneNumber?.phoneNumber,
+    customerName: [customer.firstName, customer.lastName].filter(Boolean).join(' '),
+    billing: { name: addressOf(node.billingAddress).name, phone: node.billingAddress?.phone },
+    delivery: { name: addressOf(node.shippingAddress).name, phone: node.shippingAddress?.phone },
+  };
+  const buyer = buyerOf(people);
   return {
     shopifyId: numericId(node.id),
     token: null,
@@ -271,12 +283,10 @@ export function checkoutFromGraphql(node) {
     total: amount(node.totalPriceSet?.shopMoney?.amount) ?? 0,
     currency: text(node.totalPriceSet?.shopMoney?.currencyCode || 'INR', 3),
     recoveryUrl: node.abandonedCheckoutUrl ?? null,
-    buyer: buyerOf({
-      customerPhone: customer.defaultPhoneNumber?.phoneNumber,
-      customerName: [customer.firstName, customer.lastName].filter(Boolean).join(' '),
-      billing: { name: addressOf(node.billingAddress).name, phone: node.billingAddress?.phone },
-      delivery: { name: addressOf(node.shippingAddress).name, phone: node.shippingAddress?.phone },
-    }),
+    buyer,
+    // The list can't show what was typed as the contact. What it can prove either way:
+    customersOwn: isTheirs(buyer, people.customerPhone),
+    forSomeoneElse: isForSomeoneElse(people),
     items: (node.lineItems?.nodes ?? []).map((line) => ({
       productId: idOrNull(line.product?.id),
       variantId: idOrNull(line.variant?.id),

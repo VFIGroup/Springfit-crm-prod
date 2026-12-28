@@ -40,6 +40,7 @@ const checkoutSchema = new mongoose.Schema(
     cartHash: { type: String, default: null }, // the cart it came from: the same in every copy, and in its order
     customerId: { type: String, default: null }, // Shopify's id of a signed-in or returning buyer
     ...person,
+    byContact: { type: Boolean, default: false }, // the number is what they typed as their contact
     items: {
       type: [
         new mongoose.Schema(

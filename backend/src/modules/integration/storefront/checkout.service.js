@@ -30,12 +30,12 @@ export function shoppingFeeds(brand) {
   };
 }
 
-const NOBODY = { phoneEnc: null, phoneHash: null, phoneMasked: null, name: '' };
+const NOBODY = { phoneEnc: null, phoneHash: null, phoneMasked: null, name: '', byContact: false };
 
 /** The person to keep on a checkout: { phone fields, name }, or {} to leave them as they are. */
-function personToKeep(known, buyer, same) {
+function personToKeep(known, { buyer, byContact = false }, same) {
   if (same && known.phoneHash) return {};
-  return buyer.phone ? { ...phoneFields(buyer.phone), name: buyer.name.slice(0, 120) } : NOBODY;
+  return buyer.phone ? { ...phoneFields(buyer.phone), name: buyer.name.slice(0, 120), byContact } : NOBODY;
 }
 
 const TOKEN_REF = 'token:';
@@ -114,12 +114,24 @@ function changesFor(known, checkout, { tokenHash, now }) {
   const seen = { seenAt: now, expiresAt: new Date(now.getTime() + CHECKOUT_KEEP_MS) };
 
   if (known.tokenHash && !tokenHash) {
-    // The list's copy of a checkout the webhooks brought: it never moves its times.
-    const unclear = !older && !same && known.phoneHash && buyer.issue === BUYER_ISSUES.UNCLEAR;
+    // The list's copy of a checkout the webhooks brought: it never moves its times. It can't read the
+    // contact: a number typed there goes only when the list shows that it's for someone else. A missing
+    // number comes back only when it is the Shopify customer's own. A known one is never replaced.
+    const unclear =
+      !older &&
+      !same &&
+      known.phoneHash &&
+      buyer.issue === BUYER_ISSUES.UNCLEAR &&
+      (checkout.forSomeoneElse || !known.byContact);
+    const found = !older && !known.phoneHash && checkout.customersOwn;
     const isNew = known.shopifyId.startsWith(TOKEN_REF);
     return {
-      set: { ...(!older && checkout.items.length && contents), ...(unclear && NOBODY) },
-      outcome: isNew || unclear ? 'updated' : 'unchanged',
+      set: {
+        ...(!older && checkout.items.length && contents),
+        ...(unclear && NOBODY),
+        ...(found && { ...personToKeep(known, checkout, same), ...seen }), // the quiet time starts now
+      },
+      outcome: isNew || unclear || found ? 'updated' : 'unchanged',
     };
   }
   if (tokenHash && !known.tokenHash) {
@@ -130,7 +142,7 @@ function changesFor(known, checkout, { tokenHash, now }) {
         startedAt: checkout.startedAt,
         activityAt,
         ...contents,
-        ...(nothingYet ? {} : personToKeep(known, buyer, same)),
+        ...(nothingYet ? {} : personToKeep(known, checkout, same)),
         ...(!older && !same && seen),
       },
       outcome: 'updated',
@@ -138,7 +150,7 @@ function changesFor(known, checkout, { tokenHash, now }) {
   }
   if (older) return null;
   return {
-    set: { activityAt, ...contents, ...personToKeep(known, buyer, same), ...(!same && seen) },
+    set: { activityAt, ...contents, ...personToKeep(known, checkout, same), ...(!same && seen) },
     outcome: same ? 'unchanged' : 'updated',
   };
 }
@@ -179,7 +191,7 @@ export async function saveCheckout(store, checkout, now = new Date()) {
           seenAt: now,
           expiresAt: new Date(now.getTime() + CHECKOUT_KEEP_MS),
           ...customer,
-          ...personToKeep({}, checkout.buyer, false),
+          ...personToKeep({}, checkout, false),
           ...names,
           ...completion,
         });
