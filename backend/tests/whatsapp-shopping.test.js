@@ -120,6 +120,8 @@ let ids = 9000;
 let phones = 0;
 const nextPhone = () => `+9198444${String(10000 + ++phones).padStart(5, '0')}`;
 const tokenFor = (id) => `demotoken${String(id).padStart(12, '0')}abcdef`;
+/** The cart's token: in the recovery link, the webhook and the order alike. */
+const cartFor = (id) => `democart${String(id).padStart(12, '0')}Zz`;
 
 function checkoutBody({
   id = ++ids,
@@ -136,7 +138,7 @@ function checkoutBody({
   return {
     id,
     token: tokenFor(id),
-    cart_token: 'democart',
+    cart_token: cartFor(id),
     email: 'buyer@example.com',
     phone: null,
     buyer_accepts_marketing: true,
@@ -147,7 +149,7 @@ function checkoutBody({
     total_price: total,
     abandoned_checkout_url:
       url === undefined
-        ? `https://durfi.test/9/checkouts/ac/${tokenFor(id)}/recover?key=demo${id}&locale=en`
+        ? `https://durfi.test/9/checkouts/ac/${cartFor(id)}/recover?key=demo${id}&locale=en`
         : url,
     billing_address: { name, phone, city: 'Pune' },
     shipping_address: { name, phone, city: 'Pune' },
@@ -191,7 +193,14 @@ async function deliver(topic, body, { shop = STORE, secret = STORE_SECRET, oldVe
   await worker.processShopifyEventsSoon();
   return res;
 }
-const orderBody = ({ phone, checkoutToken = null, placedAt = new Date(), id = ++ids }) => ({
+const orderBody = ({
+  phone,
+  checkoutToken = null,
+  cartToken = null,
+  title = 'Durfi Ortho',
+  placedAt = new Date(),
+  id = ++ids,
+}) => ({
   id,
   name: `#D${id}`,
   created_at: placedAt.toISOString(),
@@ -201,8 +210,9 @@ const orderBody = ({ phone, checkoutToken = null, placedAt = new Date(), id = ++
   current_total_price: '14999.00',
   currency: 'INR',
   checkout_token: checkoutToken,
+  cart_token: cartToken,
   billing_address: { name: 'Asha Verma', phone, city: 'Pune' },
-  line_items: [{ id: id * 10, sku: 'DUR-Q', title: 'Durfi Ortho', quantity: 1, price: '14999.00' }],
+  line_items: [{ id: id * 10, sku: 'DUR-Q', title, quantity: 1, price: '14999.00' }],
 });
 
 let eventCounter = 0;
@@ -638,6 +648,197 @@ describe('Checkouts from Shopify', () => {
   });
 });
 
+/**
+ * The Admin API's copy of a checkout, as Springfit's store gave them on 2026-12-28: an id but no token,
+ * the cart's token in the link, and a start time up to an hour after the real one.
+ */
+async function listed(
+  body,
+  { minutesAgo, completedAt = null, link: withLink = true, items, ...change } = {},
+) {
+  const { checkoutFromGraphql } = await import('#modules/integration/shopify/shopify.mapper.js');
+  const at = new Date(Date.now() - minutesAgo * MINUTE).toISOString().replace(/\.\d+Z$/, 'Z');
+  const [firstName, lastName] = body.billing_address.name.split(' ');
+  const line = body.line_items[0];
+  const node = {
+    id: `gid://shopify/AbandonedCheckout/${body.id}`,
+    createdAt: at,
+    updatedAt: at,
+    completedAt,
+    ...(withLink && { abandonedCheckoutUrl: body.abandoned_checkout_url }),
+    totalPriceSet: { shopMoney: { amount: body.total_price, currencyCode: 'INR' } },
+    customer: { id: 'gid://shopify/Customer/5', firstName, lastName },
+    billingAddress: { name: body.billing_address.name, phone: body.billing_address.phone },
+    shippingAddress: { name: body.shipping_address.name, phone: body.shipping_address.phone },
+    lineItems: {
+      nodes: items ?? [
+        {
+          title: line.title,
+          variantTitle: line.variant_title,
+          quantity: line.quantity,
+          originalUnitPriceSet: { shopMoney: { amount: line.price } },
+          product: { id: `gid://shopify/Product/${line.product_id}` },
+          variant: { id: `gid://shopify/ProductVariant/${line.variant_id}` },
+        },
+      ],
+    },
+    ...change,
+  };
+  return (await checkouts.saveCheckout(config.shopify.stores[0], checkoutFromGraphql(node))).outcome;
+}
+const saved = () => models.ShopifyCheckout.find().sort({ startedAt: 1, _id: 1 }).lean();
+
+describe('One record per checkout: webhooks and the catch-up', () => {
+  for (const withLink of [true, false]) {
+    const how = withLink ? 'by the cart in its link' : 'without the link, by the same person and products';
+    it(`pairs copies whose start times differ, whichever came first, ${how}`, async () => {
+      const first = checkoutBody({ minutesAgo: 60 });
+      const second = checkoutBody({ minutesAgo: 60 });
+      await deliver('checkouts/create', first);
+      assert.equal(await listed(first, { minutesAgo: 49, link: withLink }), 'updated');
+      assert.equal(await listed(first, { minutesAgo: 49, link: withLink }), 'unchanged');
+      assert.equal(await listed(second, { minutesAgo: 49, link: withLink }), 'created');
+      await deliver('checkouts/create', second);
+      assert.equal(await listed(second, { minutesAgo: 49, link: withLink }), 'unchanged');
+      const rows = await saved();
+      assert.equal(rows.length, 2);
+      for (const body of [first, second]) {
+        const row = rows.find((item) => item.shopifyId === String(body.id));
+        assert.equal(row.tokenHash, savedAs(body).tokenHash);
+        assert.equal(row.startedAt.toISOString(), body.created_at, 'the webhook’s time counts');
+        assert.equal(row.activityAt.toISOString(), body.updated_at);
+        assert.equal(row.phoneHash, phoneFields(body.billing_address.phone).phoneHash);
+      }
+    });
+  }
+
+  it('keeps a copy once when both arrive at the same moment', async () => {
+    const { checkoutFromWebhook } = await import('#modules/integration/shopify/shopify.mapper.js');
+    for (let round = 0; round < 10; round += 1) {
+      const body = checkoutBody({ minutesAgo: 30 });
+      await Promise.all([
+        listed(body, { minutesAgo: 20 }),
+        checkouts.saveCheckout(config.shopify.stores[0], checkoutFromWebhook({ ...body, id: undefined })),
+        listed(body, { minutesAgo: 20 }),
+      ]);
+      const rows = await saved();
+      assert.equal(rows.length, round + 1);
+      assert.ok(rows.every((row) => row.tokenHash && !row.shopifyId.startsWith('token:')));
+    }
+  });
+
+  it('keeps separate checkouts of one person apart, also with the same products minutes apart', async () => {
+    const phone = nextPhone();
+    const [first, second] = [
+      checkoutBody({ phone, minutesAgo: 40 }),
+      checkoutBody({ phone, minutesAgo: 35 }),
+    ];
+    // The webhook of the second got lost: the list's copy is not taken for the first.
+    await deliver('checkouts/create', first);
+    assert.equal(await listed(second, { minutesAgo: 30 }), 'created');
+    await listed(first, { minutesAgo: 30 });
+    await deliver('checkouts/create', second);
+    const rows = await saved();
+    assert.deepEqual(
+      rows.map((row) => row.shopifyId),
+      [String(first.id), String(second.id)],
+    );
+    // Buying one leaves the other open.
+    await deliver('checkouts/update', {
+      ...first,
+      updated_at: new Date().toISOString(),
+      completed_at: new Date().toISOString(),
+    });
+    assert.deepEqual(
+      (await saved()).map((row) => Boolean(row.completedAt)),
+      [true, false],
+    );
+  });
+
+  it('without the link, pairs each with its own, and never other products, people or times', async () => {
+    const phone = nextPhone();
+    const [first, second] = [
+      checkoutBody({ phone, minutesAgo: 50 }),
+      checkoutBody({ phone, minutesAgo: 40 }),
+    ];
+    await deliver('checkouts/create', first);
+    await deliver('checkouts/create', second);
+    await listed(second, { minutesAgo: 30, link: false });
+    await listed(first, { minutesAgo: 30, link: false });
+    assert.deepEqual(
+      (await saved()).map((row) => row.shopifyId),
+      [String(first.id), String(second.id)],
+    );
+    const left = checkoutBody({ phone, minutesAgo: 25 });
+    await deliver('checkouts/create', left);
+    const pillow = [
+      {
+        title: 'Cloud Pillow',
+        quantity: 1,
+        product: { id: 'gid://shopify/Product/12' },
+        variant: { id: 'gid://shopify/ProductVariant/121' },
+      },
+    ];
+    const other = (change) => ({ ...checkoutBody({ phone }), ...change });
+    assert.equal(await listed(other(), { minutesAgo: 20, link: false, items: pillow }), 'created');
+    assert.equal(await listed(checkoutBody(), { minutesAgo: 20, link: false }), 'created');
+    assert.equal(await listed(other(), { minutesAgo: 28, link: false }), 'created', 'listed before it began');
+    assert.equal(await models.ShopifyCheckout.countDocuments(), 6);
+  });
+
+  it('makes one of two copies that had nothing in common until the link came', async () => {
+    const body = checkoutBody({ minutesAgo: 40 });
+    await deliver('checkouts/create', body);
+    const before = { ...body, line_items: [{ ...body.line_items[0], quantity: 3 }] };
+    assert.equal(await listed(before, { minutesAgo: 30, link: false }), 'created');
+    assert.equal(await models.ShopifyCheckout.countDocuments(), 2);
+    await listed(body, { minutesAgo: 30 });
+    const rows = await saved();
+    assert.equal(rows.length, 1);
+    assert.deepEqual([rows[0].shopifyId, rows[0].tokenHash], [String(body.id), savedAs(body).tokenHash]);
+  });
+
+  it('takes a cart used again after its purchase as a new checkout', async () => {
+    const phone = nextPhone();
+    const bought = checkoutBody({ phone, minutesAgo: 200 });
+    await deliver('checkouts/create', bought);
+    const order = orderBody({ phone: nextPhone(), cartToken: bought.cart_token });
+    order.created_at = order.processed_at = new Date(Date.now() - 190 * MINUTE).toISOString();
+    await deliver('orders/create', order); // another number and no checkout token: the cart ties them
+    assert.ok((await saved())[0].completedAt);
+    const next = { ...checkoutBody({ phone, minutesAgo: 20 }), cart_token: bought.cart_token };
+    next.abandoned_checkout_url = bought.abandoned_checkout_url;
+    await deliver('checkouts/create', next);
+    // Later news of the old order and the old checkout don't touch the new one.
+    await deliver('orders/updated', { ...order, updated_at: new Date().toISOString() });
+    await listed(bought, { minutesAgo: 180, completedAt: order.created_at });
+    const rows = await saved();
+    assert.deepEqual(
+      rows.map((row) => [row.tokenHash, Boolean(row.completedAt)]),
+      [
+        [savedAs(bought).tokenHash, true],
+        [savedAs(next).tokenHash, false],
+      ],
+    );
+  });
+
+  it('keeps the number only the webhook knows, and drops it when the list shows whose it is', async () => {
+    const [buyer, receiver] = [nextPhone(), nextPhone()];
+    const body = { ...checkoutBody({ minutesAgo: 40 }), phone: buyer };
+    body.billing_address = { name: 'Asha Verma', phone: null };
+    body.shipping_address = { name: 'Ravi Rao', phone: receiver };
+    await deliver('checkouts/create', body);
+    await listed(body, { minutesAgo: 30 });
+    assert.equal((await saved())[0].phoneHash, phoneFields(buyer).phoneHash);
+    // The list now says the known number belongs to the delivery of someone else.
+    body.billing_address = { name: 'Asha Verma', phone: buyer };
+    body.shipping_address = { name: 'Ravi Rao', phone: buyer };
+    await listed(body, { minutesAgo: 20 });
+    const [row, ...more] = await saved();
+    assert.deepEqual([more.length, row.phoneHash, row.phoneEnc, row.name], [0, null, null, '']);
+  });
+});
+
 describe('The website pixel', () => {
   it('stores nothing for people it can’t know, and never believes a phone number', async () => {
     assert.equal((await pixel({ e: 'view', l: [ORTHO] })).status, 204);
@@ -826,7 +1027,7 @@ describe('Abandoned checkout recovery', () => {
     const [message] = sends();
     assert.equal(message.id, DURFI);
     assert.deepEqual(bodyOf(message).slice(1), ['Durfi Ortho', '₹14,999']);
-    assert.equal(buttonOf(message), `9/checkouts/ac/${body.token}/recover?key=demo${body.id}&locale=en`);
+    assert.equal(buttonOf(message), `9/checkouts/ac/${body.cart_token}/recover?key=demo${body.id}&locale=en`);
     const [run] = await runs();
     assert.equal(run.status, 'completed');
     assert.ok(!JSON.stringify(run).includes(body.token));
@@ -974,6 +1175,90 @@ describe('Abandoned checkout recovery', () => {
     await tick();
     assert.equal(sends().length, 0);
     assert.equal((await models.WhatsAppAutomationSend.findOne().lean()).status, 'dry_run');
+  });
+});
+
+describe('No reminder after a purchase, whatever start time Shopify lists', () => {
+  const ago = (minutes) => new Date(Date.now() - minutes * MINUTE);
+  const quiet = () => models.ShopifyCheckout.updateMany({}, { $set: { seenAt: ago(45) } });
+  beforeEach(async () => {
+    await activate({ trigger: 'abandoned_checkout' });
+    await watchedSince();
+  });
+
+  it('reminds about a checkout only the catch-up brought, when nobody bought', async () => {
+    const phone = nextPhone();
+    await optIn(phone);
+    await listed(checkoutBody({ phone }), { minutesAgo: 55 });
+    await quiet();
+    await tick();
+    assert.equal(sends().length, 1);
+  });
+
+  // The failure found on 2026-12-28: ordered, then listed as open and begun after the order.
+  for (const [what, { webhook, sameCart }] of Object.entries({
+    'with its webhook': { webhook: true, sameCart: true },
+    'without its webhook': { webhook: false, sameCart: true },
+    'from another cart than the order': { webhook: false, sameCart: false },
+    'from another cart, with its webhook': { webhook: true, sameCart: false },
+  })) {
+    it(`stays silent when the list says it began after the order, ${what}`, async () => {
+      const phone = nextPhone();
+      await optIn(phone);
+      const body = checkoutBody({ phone, minutesAgo: 75 });
+      if (webhook) await deliver('checkouts/create', body);
+      const own = { checkoutToken: body.token, cartToken: body.cart_token };
+      await deliver('orders/create', orderBody({ phone, placedAt: ago(65), ...(sameCart && own) }));
+      await listed(body, { minutesAgo: 55 });
+      assert.equal(await models.ShopifyCheckout.countDocuments(), 1);
+      await quiet();
+      await tick();
+      await tick();
+      assert.deepEqual([sends().length, (await runs()).length], [0, 0]);
+    });
+  }
+
+  it('stops a waiting reminder when such an order only shows up later', async () => {
+    await models.WhatsAppAutomation.updateMany({}, { $set: { status: 'archived' } });
+    await activate({
+      trigger: 'abandoned_checkout',
+      steps: [
+        { id: 'w1', type: 'wait', wait: { amount: 1, unit: 'hours' } },
+        send('s1', 'checkout_left', CHECKOUT_MAP),
+      ],
+    });
+    await watchedSince();
+    const phone = nextPhone();
+    await optIn(phone);
+    await listed(checkoutBody({ phone }), { minutesAgo: 55 });
+    await quiet();
+    await tick();
+    assert.equal((await runs({ status: 'waiting' })).length, 1);
+    await deliver('orders/create', orderBody({ phone, placedAt: ago(65) }));
+    await models.WhatsAppAutomationRun.updateMany({}, { $set: { nextAt: ago(1) } });
+    await tick();
+    const [run] = await runs();
+    assert.deepEqual([run.status, run.endReason, sends().length], ['cancelled', 'purchased', 0]);
+  });
+
+  it('still reminds after an earlier order of something else, an old one, or someone else’s', async () => {
+    const orders = {
+      'another product': (phone) => orderBody({ phone, title: 'Cloud Pillow', placedAt: ago(65) }),
+      'the same product long before': (phone) => orderBody({ phone, placedAt: ago(55 + 61) }),
+      'someone else': () => orderBody({ phone: nextPhone(), placedAt: ago(65) }),
+    };
+    let expected = 0;
+    for (const [what, order] of Object.entries(orders)) {
+      const phone = nextPhone();
+      await optIn(phone);
+      await deliver('orders/create', order(phone));
+      await listed(checkoutBody({ phone }), { minutesAgo: 55 });
+      await quiet();
+      await watchedSince();
+      await tick();
+      expected += 1;
+      assert.equal(sends().length, expected, what);
+    }
   });
 });
 

@@ -90,6 +90,7 @@ async function handle(event) {
     const { phone, altPhone } = normalized.contact;
     await recordPurchase(store, {
       checkoutToken: body.checkout_token,
+      cartToken: body.cart_token,
       phones: [phone, altPhone],
       placedAt: normalized.placedAt,
     });

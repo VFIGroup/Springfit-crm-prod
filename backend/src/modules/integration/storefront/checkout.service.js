@@ -12,9 +12,10 @@ import { logger } from '#config/logger.js';
 import { phoneFields, phoneHashFor } from '#utils/contact.js';
 import { blindIndex, encryptField } from '#utils/field-encryption.js';
 import { shopifyGraphql } from '../shopify/shopify.client.js';
-import { checkoutFields, checkoutFromGraphql } from '../shopify/shopify.mapper.js';
+import { BUYER_ISSUES } from '../shopify/shopify.buyer.js';
+import { cartTokenOf, checkoutFields, checkoutFromGraphql } from '../shopify/shopify.mapper.js';
 import { trustedLink } from './storefront.links.js';
-import { CHECKOUT_KEEP_MS, ShopifyCheckout, StorefrontVisitor } from './storefront.models.js';
+import { CHECKOUT_KEEP_MS, LISTED_LATE_MS, ShopifyCheckout, StorefrontVisitor } from './storefront.models.js';
 
 const DUPLICATE_KEY = 11000;
 
@@ -33,87 +34,177 @@ const NOBODY = { phoneEnc: null, phoneHash: null, phoneMasked: null, name: '' };
 
 /** The person to keep on a checkout: { phone fields, name }, or {} to leave them as they are. */
 function personToKeep(known, buyer, same) {
-  // The catch-up reads fewer fields than the webhook: the same version again teaches nothing new.
   if (same && known.phoneHash) return {};
   return buyer.phone ? { ...phoneFields(buyer.phone), name: buyer.name.slice(0, 120) } : NOBODY;
 }
 
 const TOKEN_REF = 'token:';
+const cartHashFor = (brand, token) => (token ? blindIndex(`cart:${brand}:${token}`) : null);
+
+/** The products of a checkout, to see whether two copies hold the same. */
+const contentsOf = (items) =>
+  items
+    .map((item) => `${item.variantId ?? item.title}:${item.quantity}`)
+    .sort()
+    .join('|');
+
+/** Began after that purchase? Shopify's list may be late with the time, webhooks (with a token) aren't. */
+const beganAfter = ({ startedAt }, boughtAt, tokenHash) =>
+  Boolean(boughtAt) && startedAt.getTime() > boughtAt.getTime() + (tokenHash ? 0 : LISTED_LATE_MS);
 
 /**
- * The saved copy of this checkout, or null. Webhooks name a checkout by its token only and the Admin
- * API by its id only, so the two meet by the same person starting at the same second. When they don't
- * meet, the checkout is kept twice: still one reminder (one journey per person).
+ * The saved copy of this checkout: { known, twins }. Webhooks name a checkout by its token, the Admin
+ * API by its id, and both by the cart it came from. `twins` are other copies of it, from when the two
+ * had nothing in common yet.
  */
-async function findSaved(store, { shopifyId, buyer, startedAt }, tokenHash) {
-  const byId = shopifyId && (await ShopifyCheckout.findOne({ store: store.domain, shopifyId }).lean());
-  if (byId) return byId;
+async function findSaved(store, checkout, { tokenHash, cartHash }) {
+  const { shopifyId, buyer, startedAt } = checkout;
   const own = { brand: store.brand, store: store.domain };
-  const byToken = tokenHash && (await ShopifyCheckout.findOne({ ...own, tokenHash }).lean());
-  if (byToken || !buyer.phone) return byToken || null;
-  return ShopifyCheckout.findOne({
+  const names = [
+    shopifyId && { store: store.domain, shopifyId },
+    tokenHash && { ...own, tokenHash },
+    cartHash && { ...own, cartHash },
+  ].filter(Boolean);
+  const isNamed = (row) =>
+    (shopifyId && row.shopifyId === shopifyId) || (tokenHash && row.tokenHash === tokenHash);
+  const found = await ShopifyCheckout.find({ $or: names }).lean();
+  // A cart used again after it was bought is a new checkout.
+  const boughtAt = checkout.completedAt ?? found.find(isNamed)?.completedAt;
+  const rows = found.filter(
+    (row) =>
+      isNamed(row) ||
+      !(beganAfter(checkout, row.completedAt, tokenHash) || beganAfter(row, boughtAt, row.tokenHash)),
+  );
+  if (rows.length) {
+    const rank = (row) => (tokenHash && row.tokenHash === tokenHash ? 2 : row.tokenHash ? 1 : 0);
+    const [known, ...twins] = rows.sort((x, y) => rank(y) - rank(x));
+    return { known, twins };
+  }
+  if (!buyer.phone) return { known: null, twins: [] };
+  // Without a cart on one side (an app that may not read the link gets none): the other source's copy
+  // of the same person, begun at the same second, or with the same products just before it was listed.
+  const [from, to] = tokenHash
+    ? [startedAt, new Date(startedAt.getTime() + LISTED_LATE_MS)]
+    : [new Date(startedAt.getTime() - LISTED_LATE_MS), startedAt];
+  const others = await ShopifyCheckout.find({
     ...own,
     phoneHash: phoneHashFor(buyer.phone),
-    startedAt,
+    startedAt: { $gte: from, $lte: to },
     // Only a copy from the other source: two tokens, or two ids, are two checkouts.
     ...(tokenHash && { tokenHash: null }),
     ...(shopifyId && { shopifyId: { $regex: `^${TOKEN_REF}` } }),
+    ...(cartHash && { cartHash: null }), // two carts are two checkouts
   }).lean();
+  const apart = (row) => Math.abs(row.startedAt - startedAt);
+  const [known = null] = others
+    .filter((row) => apart(row) === 0 || contentsOf(row.items) === contentsOf(checkout.items))
+    .sort((x, y) => apart(x) - apart(y));
+  return { known, twins: [] };
+}
+
+/**
+ * What to change on a saved checkout: { set, outcome }, or null when this version is older. Webhooks
+ * know best who is buying and when; the list's times are late and it reads fewer fields.
+ */
+function changesFor(known, checkout, { tokenHash, now }) {
+  const { buyer, activityAt } = checkout;
+  const older = activityAt < known.activityAt;
+  const same = activityAt.getTime() === known.activityAt.getTime();
+  const contents = { items: checkout.items, total: checkout.total, currency: checkout.currency };
+  const seen = { seenAt: now, expiresAt: new Date(now.getTime() + CHECKOUT_KEEP_MS) };
+
+  if (known.tokenHash && !tokenHash) {
+    // The list's copy of a checkout the webhooks brought: it never moves its times.
+    const unclear = !older && !same && known.phoneHash && buyer.issue === BUYER_ISSUES.UNCLEAR;
+    const isNew = known.shopifyId.startsWith(TOKEN_REF);
+    return {
+      set: { ...(!older && checkout.items.length && contents), ...(unclear && NOBODY) },
+      outcome: isNew || unclear ? 'updated' : 'unchanged',
+    };
+  }
+  if (tokenHash && !known.tokenHash) {
+    // The first webhook of a checkout only the list had brought: from here on its times count.
+    const nothingYet = older && buyer.issue === BUYER_ISSUES.NO_PHONE; // from before the number was typed
+    return {
+      set: {
+        startedAt: checkout.startedAt,
+        activityAt,
+        ...contents,
+        ...(nothingYet ? {} : personToKeep(known, buyer, same)),
+        ...(!older && !same && seen),
+      },
+      outcome: 'updated',
+    };
+  }
+  if (older) return null;
+  return {
+    set: { activityAt, ...contents, ...personToKeep(known, buyer, same), ...(!same && seen) },
+    outcome: same ? 'unchanged' : 'updated',
+  };
 }
 
 /** Saves one checkout (from checkoutFromWebhook or checkoutFromGraphql). Returns { outcome }. */
 export async function saveCheckout(store, checkout, now = new Date()) {
   const tokenHash = checkoutTokenHash(store.brand, checkout.token);
+  const cartHash = cartHashFor(store.brand, checkout.cartToken);
   const shopifyId = checkout.shopifyId ?? (tokenHash && `${TOKEN_REF}${tokenHash}`);
   if (!shopifyId) return { outcome: 'no_reference' };
+  const link = trustedLink(store.brand, checkout.recoveryUrl);
+  if (checkout.recoveryUrl && !link)
+    logger.warn({ store: store.domain }, 'Checkout link left out: it is not on one of the brand’s own sites');
+  const names = {
+    ...(checkout.shopifyId && { shopifyId }),
+    ...(tokenHash && { tokenHash }),
+    ...(cartHash && { cartHash }),
+    ...(link && { recoveryUrlEnc: encryptField(link) }),
+  };
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const known = await findSaved(store, checkout, tokenHash);
+    const { known, twins } = await findSaved(store, checkout, { tokenHash, cartHash });
     if (!known && !checkout.buyer.phone) return { outcome: checkout.buyer.issue };
-    const completes = Boolean(checkout.completedAt && !known?.completedAt);
-    const older = known && checkout.activityAt < known.activityAt;
-    const same = known && checkout.activityAt.getTime() === known.activityAt.getTime();
-    if (older && !completes) return { outcome: 'stale' };
-    const link = trustedLink(store.brand, checkout.recoveryUrl);
-    if (checkout.recoveryUrl && !link)
-      logger.warn(
-        { store: store.domain },
-        'Checkout link left out: it is not on one of the brand’s own sites',
-      );
-    const person = older ? {} : personToKeep(known, checkout.buyer, Boolean(same));
-    const set = {
-      ...(completes && { completedAt: checkout.completedAt, closedAt: now }),
-      ...(tokenHash && { tokenHash }),
-      ...(link && { recoveryUrlEnc: encryptField(link) }),
-      ...(!older && {
-        brand: store.brand,
-        activityAt: checkout.activityAt,
-        items: checkout.items,
-        total: checkout.total,
-        currency: checkout.currency,
-        ...(checkout.customerId && { customerId: checkout.customerId }),
-        ...person,
-        ...(!same && { seenAt: now, expiresAt: new Date(now.getTime() + CHECKOUT_KEEP_MS) }),
-      }),
-    };
+    const completedAt = checkout.completedAt ?? twins.find((row) => row.completedAt)?.completedAt;
+    const completes = Boolean(completedAt && !known?.completedAt);
+    const completion = completes ? { completedAt, closedAt: now } : {};
+    const customer = checkout.customerId ? { customerId: checkout.customerId } : {};
     try {
       if (!known) {
         await ShopifyCheckout.create({
           store: store.domain,
+          brand: store.brand,
           shopifyId,
           startedAt: checkout.startedAt,
-          ...set,
+          activityAt: checkout.activityAt,
+          items: checkout.items,
+          total: checkout.total,
+          currency: checkout.currency,
+          seenAt: now,
+          expiresAt: new Date(now.getTime() + CHECKOUT_KEEP_MS),
+          ...customer,
+          ...personToKeep({}, checkout.buyer, false),
+          ...names,
+          ...completion,
         });
         return { outcome: completes ? 'completed' : 'created' };
       }
+      const changes = changesFor(known, checkout, { tokenHash, now });
+      if (!changes && !completes) return { outcome: 'stale' };
+      const set = {
+        ...names,
+        ...completion,
+        ...(changes && { brand: store.brand, ...customer, ...changes.set }),
+      };
+      // One of them is enough. Only the list's copies go: a webhook's has times of its own.
+      if (twins.length)
+        await ShopifyCheckout.deleteMany({ _id: { $in: twins.map((row) => row._id) }, tokenHash: null });
+      if (twins.some((row) => row.tokenHash)) delete set.cartHash; // that one is the cart's
       // Only over the version just read: another delivery saved meanwhile means reading again.
       const saved = await ShopifyCheckout.updateOne(
         { _id: known._id, updatedAt: known.updatedAt },
         { $set: set },
       );
       if (!saved.matchedCount) continue;
-      if (known.phoneHash && 'phoneHash' in person && person.phoneHash !== known.phoneHash)
+      if (known.phoneHash && 'phoneHash' in set && set.phoneHash !== known.phoneHash)
         await forgetBrowsers(store.brand, known);
-      return { outcome: completes ? 'completed' : same ? 'unchanged' : 'updated' };
+      return { outcome: completes ? 'completed' : changes.outcome };
     } catch (error) {
       if (error?.code !== DUPLICATE_KEY) throw error; // two deliveries of a new checkout at once
     }
@@ -130,11 +221,21 @@ const forgetBrowsers = (brand, { tokenHash, phoneHash }) =>
  * An order arrived: its checkout is finished and its buyer's cart is done with. Called for every
  * order delivery before the order itself is applied, so an order the CRM refuses still counts.
  */
-export async function recordPurchase(store, { checkoutToken, phones = [], placedAt }, now = new Date()) {
+export async function recordPurchase(
+  store,
+  { checkoutToken, cartToken, phones = [], placedAt },
+  now = new Date(),
+) {
   const tokenHash = checkoutTokenHash(store.brand, checkoutToken);
-  if (tokenHash) {
+  const cartHash = cartHashFor(store.brand, cartTokenOf(cartToken));
+  const copies = [
+    tokenHash && { tokenHash },
+    // Later changes of the order don't finish a new checkout from the same cart.
+    cartHash && { cartHash, startedAt: { $lte: new Date(placedAt.getTime() + LISTED_LATE_MS) } },
+  ].filter(Boolean);
+  if (copies.length) {
     await ShopifyCheckout.updateMany(
-      { brand: store.brand, tokenHash, completedAt: null },
+      { brand: store.brand, completedAt: null, $or: copies },
       { $set: { completedAt: placedAt, closedAt: now } },
     );
   }

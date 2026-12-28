@@ -197,9 +197,16 @@ export function fromGraphql(order) {
 /** "gid://shopify/Product/1" or 1 -> "1"; null when there is none (a custom line). */
 const idOrNull = (value) => String(value ?? '').match(/(\d+)$/)?.[1] ?? null;
 
+/** The token in a recovery link (".../checkouts/ac/<token>/recover?key=…"), or null. */
+const linkToken = (link) => String(link ?? '').match(/\/checkouts\/(?:ac\/)?([^/?#]+)\/recover/)?.[1] ?? null;
+
+/** A cart token without the key Shopify may add to it ("<token>?key=…"), or null. */
+export const cartTokenOf = (value) => text(value, 200).split('?')[0] || null;
+
 /**
  * A checkouts/create or checkouts/update body. `buyer.phone` is null until it is surely the buyer's.
- * Since API 2026-04 it has no id (`shopifyId` is null then): only its token names it.
+ * Since API 2026-04 it has no id (`shopifyId` is null then): only its token names it. `cartToken` is
+ * what the Admin API's copy (no token) and the order have too: both links, and the order, carry it.
  */
 export function checkoutFromWebhook(checkout) {
   const customer = checkout.customer ?? {};
@@ -207,6 +214,7 @@ export function checkoutFromWebhook(checkout) {
   return {
     shopifyId: idOrNull(checkout.id),
     token: text(checkout.token, 200) || null,
+    cartToken: linkToken(checkout.abandoned_checkout_url) ?? cartTokenOf(checkout.cart_token),
     customerId: idOrNull(customer.id),
     startedAt,
     activityAt: date(checkout.updated_at) ?? startedAt,
@@ -245,13 +253,17 @@ export const checkoutFields = (withLink) => `
   }
 `;
 
-/** An abandonedCheckouts node from the Admin API (it has no token: the webhook brings that). */
+/**
+ * An abandonedCheckouts node from the Admin API (it has no token: the webhook brings that). Its
+ * createdAt is when Shopify listed the checkout, which can be after it began.
+ */
 export function checkoutFromGraphql(node) {
   const customer = node.customer ?? {};
   const startedAt = date(node.createdAt) ?? new Date();
   return {
     shopifyId: numericId(node.id),
     token: null,
+    cartToken: linkToken(node.abandonedCheckoutUrl),
     customerId: idOrNull(customer.id),
     startedAt,
     activityAt: date(node.updatedAt) ?? startedAt,

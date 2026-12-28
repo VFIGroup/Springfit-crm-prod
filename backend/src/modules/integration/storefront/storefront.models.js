@@ -18,6 +18,11 @@ import { LEAD_BRAND_KEYS } from '#constants/leads.js';
 const DAY = 86_400_000;
 export const CHECKOUT_KEEP_MS = 90 * DAY;
 export const VISITOR_KEEP_MS = 60 * DAY;
+/**
+ * How long after a checkout began Shopify's list may say it did. Seen on Springfit's store: up to 55
+ * minutes, so a checkout can look younger than the order that finished it.
+ */
+export const LISTED_LATE_MS = 60 * 60_000;
 
 const person = {
   phoneEnc: { type: String, default: null },
@@ -31,7 +36,8 @@ const checkoutSchema = new mongoose.Schema(
     store: { type: String, required: true },
     brand: { type: String, enum: LEAD_BRAND_KEYS, required: true },
     shopifyId: { type: String, required: true }, // the Admin API's id, or "token:<hash>" from a webhook
-    tokenHash: { type: String, default: null },
+    tokenHash: { type: String, default: null }, // only webhooks bring it: null means the list's copy only
+    cartHash: { type: String, default: null }, // the cart it came from: the same in every copy, and in its order
     customerId: { type: String, default: null }, // Shopify's id of a signed-in or returning buyer
     ...person,
     items: {
@@ -65,6 +71,11 @@ const checkoutSchema = new mongoose.Schema(
 );
 checkoutSchema.index({ store: 1, shopifyId: 1 }, { unique: true });
 checkoutSchema.index({ brand: 1, tokenHash: 1 });
+// One open checkout per cart, also when a webhook and the catch-up save it at the same moment.
+checkoutSchema.index(
+  { store: 1, cartHash: 1 },
+  { unique: true, partialFilterExpression: { cartHash: { $type: 'string' }, completedAt: null } },
+);
 checkoutSchema.index({ brand: 1, seenAt: 1 });
 checkoutSchema.index({ phoneHash: 1, brand: 1 });
 checkoutSchema.index(

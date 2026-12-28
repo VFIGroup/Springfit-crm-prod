@@ -14,7 +14,11 @@ import { Customer } from '#modules/customer/customer.model.js';
 import { Order } from '#modules/customer/order.model.js';
 import { cartLink, knownLines, productLink } from '#modules/integration/storefront/storefront.links.js';
 import { samePerson } from '#modules/integration/shopify/shopify.buyer.js';
-import { ShopifyCheckout, StorefrontVisitor } from '#modules/integration/storefront/storefront.models.js';
+import {
+  LISTED_LATE_MS,
+  ShopifyCheckout,
+  StorefrontVisitor,
+} from '#modules/integration/storefront/storefront.models.js';
 import { Lead } from '#modules/lead/lead.model.js';
 import { istDay } from '#utils/days.js';
 import { decryptField } from '#utils/field-encryption.js';
@@ -66,9 +70,35 @@ async function shopperCustomer({ phoneHash, name }) {
   return customers.find((item) => item.phoneHash === phoneHash && samePerson(item.name, name)) ?? null;
 }
 
-/** Bought from the brand since `since`: a store order, a finished checkout, or a sale on their lead. */
-async function boughtSince(brand, phoneHash, since) {
+const titlesOf = (items) => (items ?? []).map((item) => item.title?.trim().toLowerCase()).filter(Boolean);
+
+/**
+ * Bought one of a checkout's products shortly before it is said to have begun. Shopify can list a
+ * checkout after the order that made it pointless, open and from another cart. Other products don't
+ * count here: that order has nothing to do with this checkout.
+ */
+async function boughtJustBefore(brand, phoneHash, customers, { startedAt, items }) {
+  const titles = new Set(titlesOf(items));
+  if (titles.size === 0) return false;
+  const shortly = { $gte: new Date(startedAt.getTime() - LISTED_LATE_MS), $lt: startedAt };
+  const [orders, finished] = await Promise.all([
+    customers.length
+      ? Order.find({ customer: { $in: customers.map((item) => item._id) }, brand, placedAt: shortly })
+          .select('items.title')
+          .lean()
+      : [],
+    ShopifyCheckout.find({ phoneHash, brand, completedAt: shortly }).select('items.title').lean(),
+  ]);
+  return [...orders, ...finished].some((bought) => titlesOf(bought.items).some((title) => titles.has(title)));
+}
+
+/**
+ * Bought from the brand since `since`: a store order, a finished checkout, or a sale on their lead.
+ * For a `checkout`, also one of its products shortly before it began.
+ */
+async function boughtSince(brand, phoneHash, since, checkout = null) {
   const customers = await customersOf(phoneHash);
+  if (checkout && (await boughtJustBefore(brand, phoneHash, customers, checkout))) return true;
   const checks = await Promise.all([
     customers.length &&
       Order.exists({
@@ -134,6 +164,7 @@ const SOURCES = {
       checkout: checkout._id,
       data: { startedAt: checkout.startedAt },
     }),
+    checkoutOf: (checkout) => checkout,
   },
   cart_reminder: {
     find: (brand, seen) =>
@@ -219,7 +250,8 @@ export async function observeShoppingWindow({ automations, enrol, settings, from
         events += 1;
         const { phoneHash } = record;
         if (await alreadyCovered({ automation, trigger, phoneHash, settings, now })) continue;
-        if (await boughtSince(automation.brand, phoneHash, event.data.startedAt)) continue;
+        const checkout = source.checkoutOf?.(record);
+        if (await boughtSince(automation.brand, phoneHash, event.data.startedAt, checkout)) continue;
         const customer = await shopperCustomer(record);
         const made = await enrol(
           {
@@ -353,8 +385,11 @@ export async function shoppingConditions(subject, field) {
 /** Why a reminder due now must not go out, or null: { reason, detail }. Read fresh every time. */
 export async function shoppingStops(run, subject) {
   const { record, brand } = subject;
-  const startedAt = new Date(run.event?.data?.startedAt ?? run.event?.at ?? run.createdAt);
-  if (record.completedAt || (await boughtSince(brand, record.phoneHash, startedAt)))
+  const checkout = run.trigger === 'abandoned_checkout' ? record : null;
+  const known = new Date(run.event?.data?.startedAt ?? run.event?.at ?? run.createdAt);
+  // A webhook may have told since that the checkout began earlier than Shopify's list said.
+  const startedAt = checkout && checkout.startedAt < known ? checkout.startedAt : known;
+  if (record.completedAt || (await boughtSince(brand, record.phoneHash, startedAt, checkout)))
     return { reason: 'purchased', detail: 'They bought.' };
   if (run.trigger === 'cart_reminder') {
     if (!record.cart?.lines?.length || record.cart.startedAt.getTime() !== startedAt.getTime())

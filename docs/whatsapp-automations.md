@@ -198,12 +198,25 @@ nothing is received or stored until a brand is switched on there.
 
 | Feed | From | Keeps |
 | --- | --- | --- |
-| Checkouts | `checkouts/create`, `checkouts/update` webhooks (known by the token: Shopify sends no id since API 2026-04), and the catch-up (`abandonedCheckouts`, known by the id; matched by phone and start time) | Items, total, times, name, phone and recovery link (both encrypted), token as a hash; 90 days |
+| Checkouts | `checkouts/create`, `checkouts/update` webhooks (known by the token: Shopify sends no id since API 2026-04), and the catch-up (`abandonedCheckouts`, known by the id; see "One record per checkout") | Items, total, times, name, phone and recovery link (both encrypted), token as a hash; 90 days |
 | Website events | The website code (a Shopify custom pixel) to `POST /api/v1/webhooks/storefront` | For known people only: the last product looked at and the cart; 60 days |
 
 The website code sends product ids, quantities and an id the CRM can match, never contact details, and
 nothing without marketing cookie consent. Product names, prices and links always come from the
 store's own product list, never from the browser; products that aren't sold any more are left out.
+
+### One record per checkout
+
+A checkout can arrive from both the webhooks and the catch-up, and is kept once:
+
+- **By its cart.** The cart's token is in the recovery link of both copies, and in the order. Only its hash
+  is kept, and the database allows one open checkout per cart. Different carts are different checkouts,
+  also for the same person and products. A cart used again after its purchase is a new checkout.
+- **Without a link** (an app that may not read it): the same person and the same products, listed by Shopify
+  at most 60 minutes after the webhook's start time. Each webhook copy is paired with one listed copy only.
+- **Webhooks know best.** Shopify's list gives a start time that can be late, and reads fewer fields. So the
+  list's copy adds its id, newer products and a completion, but never moves the times or replaces the
+  number. It only removes the number when it shows that it isn't surely the buyer's.
 
 ### Timing, sequences and overlaps
 
@@ -215,6 +228,11 @@ store's own product list, never from the browser; products that aren't sold any 
 - **A purchase ends it at once**, and it is checked again right before every message. Counts as bought:
   an order with that phone (or the order's second phone), an order from that checkout, a completed
   checkout, the website's "bought" event, or a lead marked Sale. An emptied cart ends a cart reminder.
+  - Any order placed after the checkout began counts, whatever was bought.
+  - An order from the 60 minutes **before** the checkout's start time counts when it shares a product with
+    the checkout: Shopify can list a checkout as open and begun after the order. Orders for other products,
+    older orders and other people's don't count. So someone who buys and starts a second checkout for the
+    same product within the hour gets no reminder about it.
 - Do-not-contact, consent, daily and weekly limits, quiet hours (on by default here) and "ConvertWay
   checked" apply as everywhere.
 
@@ -285,9 +303,10 @@ To be seen on a real store in step 6, before any dry run is trusted:
 - Whether "added to cart" reports the added or the total quantity. The cart page's own event corrects
   the quantity either way.
 - The form of the customer id for signed-in customers in the pixel.
-- That a checkout's start time is the same in the webhook and the Admin API (that and the phone are how
-  the two copies meet). If not, a checkout could be kept twice; the one-journey-per-person rule still
-  allows only one reminder.
+- That the cart's token in a checkout webhook is the one in the list's recovery link. Seen on Springfit's
+  store (2026-12-28): the list's link and the order carry the same one (5 of 5 completed checkouts). No
+  webhook with a phone number had arrived yet to compare. If it differs, a checkout could be kept twice;
+  one journey per person and the purchase rules still hold.
 - Whether opening a cart link replaces or adds to a cart that still exists on that browser.
 
 Shopify's pages (read 2026-12-27): [abandonedCheckouts](https://shopify.dev/docs/api/admin-graphql/latest/queries/abandonedCheckouts),
@@ -418,10 +437,11 @@ journeys and journey detail, failures, settings, building a branched draft, appr
 switching on as a dry run, pausing, preview, read-only viewers, no access for sales staff, mobile,
 and the dark, midnight and paper themes.
 
-`backend/tests/whatsapp-shopping.test.js` (41 tests): signed checkouts in any order, the catch-up with and
+`backend/tests/whatsapp-shopping.test.js` (60 tests): signed checkouts in any order, the catch-up with and
 without recovery links, the website code itself (anonymous visitors, cookie choice), who is known, forged
 events, lookups limited, links, the three triggers live against a fake Meta, sequences, consent,
-purchases by phone, token, completion and sale, one reminder at a time, dry runs, setup and access.
+purchases by phone, token, cart, completion and sale, one record per checkout, orders placed before the
+listed start time, one reminder at a time, dry runs, setup and access.
 Browser-tested the same way: from the made-up shop to both messages of a sequence, buying in between,
 preview, website code, settings, building a cart reminder, desktop, mobile (390 px) and dark.
 
@@ -471,6 +491,11 @@ The earliest start is 1 day after payment (ConvertWay sends its cross-sell at on
 
 ## Changes
 
+- **2026-12-28**: one record per checkout, and no reminder after a purchase whatever start time Shopify lists
+  (`fix/checkout-duplicates-purchases`, not deployed). Shopify's list dates checkouts late: the webhook's
+  and the catch-up's copies were kept twice, and 50 of 308 Springfit checkouts were listed as open and begun
+  up to 55 minutes after the same person had ordered the same product, so a reminder would have gone out.
+  Copies now meet by their cart, and an order for one of the products shortly before counts as the purchase.
 - **2026-12-28**: checkouts from Shopify's current webhooks are kept (`fix/shopify-checkout-reference`, not
   deployed). Since API 2026-04 they carry no id, only a token, and every one would have been refused, so no
   checkout reminder could start and no browser be recognised by its checkout. They are now known by
