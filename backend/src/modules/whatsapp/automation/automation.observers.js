@@ -257,7 +257,7 @@ export async function observeOrders({ settings, owner, now = new Date() }) {
     .sort({ updatedAt: 1, _id: 1 })
     .limit(BATCH)
     .select(
-      'brand number customer placedAt shopifyUpdatedAt updatedAt financialStatus fulfillmentStatus cancelledAt',
+      'brand number customer buyer placedAt shopifyUpdatedAt updatedAt financialStatus fulfillmentStatus cancelledAt',
     )
     .lean();
   let events = 0;
@@ -271,7 +271,7 @@ export async function observeOrders({ settings, owner, now = new Date() }) {
     const customers = new Map(
       (
         await Customer.find({ _id: { $in: orders.map((order) => order.customer).filter(Boolean) } })
-          .select('phoneHash phoneMasked altPhoneHash altPhoneMasked')
+          .select('phoneHash phoneEnc phoneMasked altPhoneHash altPhoneEnc altPhoneMasked')
           .lean()
       ).map((customer) => [String(customer._id), customer]),
     );
@@ -297,19 +297,19 @@ export async function observeOrders({ settings, owner, now = new Date() }) {
         const phoneHashes = [customer.phoneHash, customer.altPhoneHash];
         await endForPurchase({ brand: order.brand, phoneHashes, at: order.placedAt }, now);
       }
-      const phone = customer ? orderPhone(order, customer) : null;
+      const phone = orderPhone(order, customer);
       for (const event of list) {
         events += 1;
-        if (!customer) continue; // nobody to message (order without a usable phone)
+        // Without a sure number the journey still starts, so the skipped message and its reason show.
         started += await enrol(
           {
             ...event,
             brand: order.brand,
             subject: 'order',
             order: order._id,
-            customer: customer._id,
-            phoneHash: phone?.phoneHash ?? null,
-            phoneMasked: phone?.phoneMasked ?? null,
+            customer: customer?._id ?? null,
+            phoneHash: phone.phoneHash ?? null,
+            phoneMasked: phone.phoneMasked ?? null,
           },
           { settings, now },
         );

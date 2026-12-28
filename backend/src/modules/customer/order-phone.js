@@ -1,31 +1,27 @@
 /**
- * Which of the customer's numbers belongs to an order. A customer has a main and a second number,
- * and the second one may be somebody else's (a gift's delivery address). When that person orders for
- * themselves, the order lands on the same customer, but a message about it must go to them.
+ * Whom a message about an order goes to: the buyer's own number (order.buyer, worked out from the
+ * Shopify order in integration/shopify/shopify.buyer.js), never the delivery person's. The number is
+ * read from the order's customer, whose main or second number it is.
  *
- * Returns { phoneHash, phoneEnc, phoneMasked, main } or null when the customer has none of the
- * order's numbers (then nobody is messaged: never a number that isn't on the order). Orders saved
- * without `phoneHashes` use the main number, as before.
+ * Returns { phoneHash, phoneEnc, phoneMasked, main, named }, or { issue } when nobody may be messaged:
+ * no valid number of the buyer, not clear whose number it is, or not one of the customer's numbers.
  */
 export function orderPhone(order, customer) {
-  if (!customer?.phoneHash) return null;
-  const main = {
-    phoneHash: customer.phoneHash,
-    phoneEnc: customer.phoneEnc,
-    phoneMasked: customer.phoneMasked,
-    main: true,
-  };
-  if (!order.phoneHashes?.length) return main;
-  for (const hash of order.phoneHashes) {
-    if (hash === customer.phoneHash) return main;
-    if (hash === customer.altPhoneHash) {
-      return {
-        phoneHash: customer.altPhoneHash,
-        phoneEnc: customer.altPhoneEnc,
-        phoneMasked: customer.altPhoneMasked,
-        main: false,
-      };
-    }
+  const buyer = order.buyer ?? {};
+  if (!buyer.phoneHash) return { issue: buyer.issue ?? 'buyer_unclear' };
+  const named = Boolean(buyer.named);
+  if (customer?.phoneEnc && buyer.phoneHash === customer.phoneHash) {
+    const { phoneHash, phoneEnc, phoneMasked } = customer;
+    return { phoneHash, phoneEnc, phoneMasked, main: true, named };
   }
-  return null;
+  if (customer?.altPhoneEnc && buyer.phoneHash === customer.altPhoneHash) {
+    return {
+      phoneHash: customer.altPhoneHash,
+      phoneEnc: customer.altPhoneEnc,
+      phoneMasked: customer.altPhoneMasked,
+      main: false,
+      named,
+    };
+  }
+  return { issue: 'buyer_not_on_customer' };
 }

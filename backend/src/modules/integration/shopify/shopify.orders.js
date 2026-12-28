@@ -24,6 +24,7 @@ import { Ticket } from '#modules/service/ticket.model.js';
 import { phoneHashFor } from '#utils/contact.js';
 import { istDay } from '#utils/days.js';
 import { escapeRegex } from '#utils/string.js';
+import { samePerson } from './shopify.buyer.js';
 import { ShopifySku } from './shopify.models.js';
 
 const DUPLICATE_KEY = 11000;
@@ -312,7 +313,11 @@ export async function upsertOrder(store, normalized) {
     brand: store.brand,
     number: normalized.number,
     customer: customer?._id ?? null,
-    phoneHashes: [normalized.contact.phone, normalized.contact.altPhone].filter(Boolean).map(phoneHashFor),
+    buyer: {
+      phoneHash: normalized.buyer.phone ? phoneHashFor(normalized.buyer.phone) : null,
+      named: customer?.name !== UNNAMED_CUSTOMER && samePerson(customer?.name, normalized.buyer.name),
+      issue: normalized.buyer.issue,
+    },
     placedAt: normalized.placedAt,
     placedDay: istDay(normalized.placedAt),
     shopifyUpdatedAt: normalized.updatedAt,

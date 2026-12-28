@@ -13,6 +13,7 @@
  */
 import { normalizeEmail } from '#utils/contact.js';
 import { normalizeCustomerPhone } from '#utils/phone.js';
+import { buyerOf } from './shopify.buyer.js';
 
 const text = (value, max) =>
   String(value ?? '')
@@ -117,6 +118,13 @@ export function fromWebhook(order) {
       emails: [order.email, order.contact_email, customer.email],
       customerName: [customer.first_name, customer.last_name].filter(Boolean).join(' '),
     }),
+    buyer: buyerOf({
+      orderPhone: order.phone,
+      customerPhone: customer.phone,
+      customerName: [customer.first_name, customer.last_name].filter(Boolean).join(' '),
+      billing: { name: addressOf(order.billing_address).name, phone: order.billing_address?.phone },
+      delivery: { name: addressOf(order.shipping_address).name, phone: order.shipping_address?.phone },
+    }),
     items: (order.line_items ?? []).map((line) => ({
       lineId: numericId(line.id),
       sku: text(line.sku, 80),
@@ -173,6 +181,12 @@ export function fromGraphql(order) {
       phones: [order.billingAddress?.phone, order.shippingAddress?.phone, order.phone],
       emails: [order.email],
       customerName: order.customer?.displayName,
+    }),
+    buyer: buyerOf({
+      orderPhone: order.phone,
+      customerName: order.customer?.displayName,
+      billing: { name: addressOf(order.billingAddress).name, phone: order.billingAddress?.phone },
+      delivery: { name: addressOf(order.shippingAddress).name, phone: order.shippingAddress?.phone },
     }),
     items: (order.lineItems?.nodes ?? []).map(fromGraphqlLine),
   };

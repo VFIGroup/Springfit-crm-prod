@@ -112,34 +112,38 @@ export function recipientOf(subject) {
   if (subject.kind === 'shopping') return shoppingRecipient(subject);
   const { customer, order } = subject;
   const phone = orderPhone(order, customer);
-  if (!phone?.phoneEnc) return null;
+  if (phone.issue) return null;
   return {
     brand: order.brand,
     phoneHash: phone.phoneHash,
     phoneEnc: phone.phoneEnc,
     phoneMasked: phone.phoneMasked,
-    // The second number may be another person's: not the customer's lead, not their name.
-    leadId: phone.main ? (customer.lead ?? null) : null,
+    // The buyer may be another person than the customer the order was filed under.
+    leadId: phone.main && phone.named ? (customer.lead ?? null) : null,
     customerId: customer._id,
-    name: phone.main ? customer.name : '',
+    name: phone.named ? customer.name : '',
   };
 }
+
+/** Why recipientOf() found nobody (a skip reason). */
+export const noRecipientReason = (subject) =>
+  (subject?.kind === 'order' && orderPhone(subject.order, subject.customer).issue) || 'no_phone';
 
 /** Values for the template's blanks (the same keys as the Template service's fields). */
 export async function templateSources(subject) {
   if (subject.kind === 'lead') return sourceValues(subject.lead, null);
   const { order, customer } = subject;
   const known = customer?.name === UNNAMED_CUSTOMER ? '' : customer?.name;
-  // An order from the customer's second number may be another person's: no name rather than a wrong one.
-  const theirs = subject.kind !== 'order' || Boolean(orderPhone(order, customer)?.main);
+  // An order's buyer may be another person than its customer: no name or city rather than a wrong one.
+  const theirs = subject.kind !== 'order' || Boolean(orderPhone(order, customer).named);
   const name = theirs ? known || subject.record?.name : '';
   const owner = customer?.lead ? await Lead.findById(customer.lead).select('assignedTo sale').lean() : null;
   const staff = owner?.assignedTo ? await User.findById(owner.assignedTo).select('name').lean() : null;
   const person = {
     'lead.name': oneLine(name, 100),
     'lead.first_name': oneLine(firstName(name), 60),
-    'lead.city': oneLine(customer?.city, 60),
-    'lead.pincode': oneLine(customer?.pincode, 10),
+    'lead.city': theirs ? oneLine(customer?.city, 60) : '',
+    'lead.pincode': theirs ? oneLine(customer?.pincode, 10) : '',
     'lead.interest': '',
     'brand.name': brandLabel(subject.brand),
     'staff.name': oneLine(staff?.name, 100),

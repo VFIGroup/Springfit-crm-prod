@@ -1400,6 +1400,7 @@ describe('WhatsApp automations: performance', () => {
         shopifyId: String(900_000 + i),
         number: `#P${i}`,
         customer: customer._id,
+        buyer: { phoneHash: customer.phoneHash, named: true, issue: null }, // as a saved order has it
         placedAt: now,
         placedDay: '2026-12-27',
         shopifyUpdatedAt: now,

@@ -36,7 +36,7 @@ import { templateMediaFor, whatsappMediaIdFor } from '../template-media.js';
 import { WhatsAppTemplate } from '../template.model.js';
 import * as graph from '../whatsapp.graph.js';
 import { chatIsReadOnly, recordAutomationMessage, templateSourceForBrand } from '../whatsapp.service.js';
-import { eligibility, marketingSkip, templateSources } from './automation.context.js';
+import { eligibility, marketingSkip, noRecipientReason, templateSources } from './automation.context.js';
 import { triggerInfo } from './automation.triggers.js';
 
 /** Meta echoes this back on every status webhook of the message (biz_opaque_callback_data). */
@@ -142,7 +142,7 @@ export async function prepareSend({ automation, step, subject, recipient }) {
       message: `${category.toLowerCase()} templates aren’t allowed for this trigger.`,
     };
   }
-  if (!recipient) return { skip: 'no_phone', template };
+  if (!recipient) return { skip: noRecipientReason(subject), template };
 
   const blocked = await eligibility({ brand: automation.brand, phoneHash: recipient.phoneHash, category });
   const sources = await templateSources(subject);

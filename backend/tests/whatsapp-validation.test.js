@@ -806,20 +806,20 @@ describe('Validation: order confirmations on WhatsApp', () => {
     );
   });
 
-  it('never a number that is not on the order, and orders from before keep the main number', async () => {
+  it('only the buyer’s number, and only while it is on the order’s customer', async () => {
     const { orderPhone } = await import('#modules/customer/order-phone.js');
-    const customer = {
-      phoneHash: 'a',
-      phoneEnc: 'A',
-      phoneMasked: 'a*',
-      altPhoneHash: 'b',
-      altPhoneEnc: 'B',
-    };
-    assert.equal(orderPhone({}, customer).phoneEnc, 'A');
-    assert.equal(orderPhone({ phoneHashes: ['a', 'b'] }, customer).phoneEnc, 'A');
-    assert.equal(orderPhone({ phoneHashes: ['z', 'b'] }, customer).phoneEnc, 'B');
-    assert.equal(orderPhone({ phoneHashes: ['z'] }, customer), null);
-    assert.equal(orderPhone({ phoneHashes: ['a'] }, null), null);
+    const customer = { phoneHash: 'a', phoneEnc: 'A', altPhoneHash: 'b', altPhoneEnc: 'B' };
+    const buyer = (phoneHash, rest) => ({ buyer: { phoneHash, named: true, issue: null, ...rest } });
+    assert.equal(orderPhone(buyer('a'), customer).phoneEnc, 'A');
+    assert.equal(orderPhone(buyer('b'), customer).phoneEnc, 'B');
+    assert.equal(orderPhone(buyer('b', { named: false }), customer).named, false);
+    assert.deepEqual(orderPhone(buyer('z'), customer), { issue: 'buyer_not_on_customer' });
+    assert.deepEqual(orderPhone(buyer('a'), null), { issue: 'buyer_not_on_customer' });
+    assert.deepEqual(orderPhone(buyer(null, { issue: 'no_buyer_phone' }), customer), {
+      issue: 'no_buyer_phone',
+    });
+    // Saved before the buyer was kept: nobody is guessed.
+    assert.deepEqual(orderPhone({}, customer), { issue: 'buyer_unclear' });
   });
 
   it('a buyer without a name gets the fallback; without a phone number nothing is sent', async () => {
@@ -836,6 +836,255 @@ describe('Validation: order confirmations on WhatsApp', () => {
       messages().map(({ to, values }) => [to, values[0]]),
       [[phone, 'there']],
     );
+  });
+
+  // Asha buys, Ravi receives. Ravi must never get Asha's order, nor Asha be greeted as Ravi.
+  const deliveredTo = (phone, name = 'Ravi Rao') => ({
+    name,
+    phone,
+    city: 'Pune',
+    zip: '411001',
+    address1: '2 Demo Road',
+  });
+  const billedTo = (phone, name = 'Asha Verma') => ({
+    name,
+    phone,
+    city: 'Mumbai',
+    zip: '400001',
+    address1: '1 Demo Road',
+  });
+  const asha = (phone = null) => ({ first_name: 'Asha', last_name: 'Verma', phone });
+  /** Places the order and runs the confirmation: { to: [[number, name]], skips: [reason] }. */
+  async function confirm(change, { brand = 'durfi', times = 1 } = {}) {
+    const order = { ...shopifyOrder({ phone: null }), phone: null, ...change };
+    for (let i = 0; i < times; i += 1) await shopify(brand, order);
+    await Promise.all([runAutomations(), runAutomations()]);
+    await runAutomations();
+    const saved = await m.Order.findOne({ number: order.name }).lean();
+    const sends = await m.WhatsAppAutomationSend.find({ order: saved._id }).lean();
+    return {
+      order,
+      to: messages()
+        .filter(({ values }) => values[1] === order.name)
+        .map(({ to, values }) => [to, values[0]]),
+      skips: sends.filter((send) => send.status === 'skipped').map((send) => send.skipReason),
+    };
+  }
+
+  describe('a gift: the buyer’s number and name, or nothing', () => {
+    it('1. the buyer’s number is only on the order, the receiver’s on the delivery address', async () => {
+      await confirmations('durfi');
+      const [buyer, receiver] = [nextPhone(), nextPhone()];
+      const { to, skips } = await confirm({
+        phone: buyer,
+        customer: asha(),
+        billing_address: billedTo(null),
+        shipping_address: deliveredTo(receiver),
+      });
+      assert.deepEqual([to, skips], [[[buyer, 'Asha']], []]);
+      // The journey belongs to the buyer too (a STOP ends it by this number).
+      assert.equal((await journeysOf(buyer)).length, 1);
+      assert.equal((await journeysOf(receiver)).length, 0);
+    });
+
+    it('2. no billing address, the buyer’s number is only on the Shopify customer', async () => {
+      await confirmations('durfi');
+      const [buyer, receiver] = [nextPhone(), nextPhone()];
+      const { to, skips } = await confirm({
+        customer: { ...asha(buyer), default_address: { phone: receiver } },
+        billing_address: null,
+        shipping_address: deliveredTo(receiver),
+      });
+      assert.deepEqual([to, skips], [[[buyer, 'there']], []]); // the CRM customer is called Ravi
+    });
+
+    it('3. only the receiver has a phone number', async () => {
+      await confirmations('durfi');
+      const receiver = nextPhone();
+      const { to, skips } = await confirm({
+        customer: { ...asha(), default_address: { phone: receiver } },
+        billing_address: billedTo(null),
+        shipping_address: deliveredTo(receiver),
+      });
+      assert.deepEqual([to, skips], [[], ['no_buyer_phone']]);
+    });
+
+    it('4. the buyer is abroad, the receiver in India', async () => {
+      await confirmations('durfi');
+      const { to, skips } = await confirm({
+        customer: asha(),
+        billing_address: billedTo('+447400123456'),
+        shipping_address: deliveredTo(nextPhone()),
+      });
+      assert.deepEqual([to, skips], [[['+447400123456', 'Asha']], []]);
+    });
+
+    it('5. the buyer’s number is not a valid number', async () => {
+      await confirmations('durfi');
+      const { to, skips } = await confirm({
+        phone: '12345',
+        customer: asha('12345'),
+        billing_address: billedTo('12345'),
+        shipping_address: deliveredTo(nextPhone()),
+      });
+      assert.deepEqual([to, skips], [[], ['no_buyer_phone']]);
+    });
+
+    it('6. the buyer is new, the receiver a customer with a second number already', async () => {
+      const [receiver, second, buyer] = [nextPhone(), nextPhone(), nextPhone()];
+      await shopify('durfi', {
+        ...shopifyOrder({ phone: receiver }),
+        customer: { first_name: 'Ravi', last_name: 'Rao', phone: receiver },
+        billing_address: billedTo(receiver, 'Ravi Rao'),
+        shipping_address: deliveredTo(second, 'Meera Rao'),
+      });
+      await confirmations('durfi');
+      const { to, skips } = await confirm({
+        phone: buyer,
+        customer: asha(buyer),
+        billing_address: billedTo(buyer),
+        shipping_address: deliveredTo(receiver),
+      });
+      assert.deepEqual([to, skips], [[], ['buyer_not_on_customer']]);
+    });
+
+    it('the receiver’s number typed everywhere, or the names disagree: skipped as unclear', async () => {
+      await confirmations('durfi');
+      const [one, two, three] = [nextPhone(), nextPhone(), nextPhone()];
+      const everywhere = await confirm({
+        phone: one,
+        customer: asha(one),
+        billing_address: billedTo(one),
+        shipping_address: deliveredTo(one),
+      });
+      const otherPayer = await confirm({
+        customer: asha(),
+        billing_address: billedTo(two, 'Ravi Rao'),
+        shipping_address: deliveredTo(two),
+      });
+      const nobodyNamed = await confirm({
+        customer: null,
+        billing_address: billedTo(three, 'Ravi Rao'),
+        shipping_address: deliveredTo(three),
+      });
+      for (const { to, skips } of [everywhere, otherPayer, nobodyNamed])
+        assert.deepEqual([to, skips], [[], ['buyer_unclear']]);
+    });
+
+    it('a guest’s name that Shopify took from the delivery address is not used', async () => {
+      await confirmations('durfi');
+      const buyer = nextPhone();
+      const { to } = await confirm({
+        phone: buyer,
+        customer: { first_name: 'Ravi', last_name: 'Rao' },
+        billing_address: billedTo(null, 'Ravi Rao'),
+        shipping_address: deliveredTo(nextPhone()),
+      });
+      assert.deepEqual(to, [[buyer, 'there']]);
+    });
+
+    it('the same through the catch-up, which reads fewer fields', async () => {
+      const { fromGraphql } = await import('#modules/integration/shopify/shopify.mapper.js');
+      const [buyer, receiver] = [nextPhone(), nextPhone()];
+      const node = (change) => ({
+        legacyResourceId: '1',
+        name: '#G1',
+        customer: { displayName: 'Asha Verma' },
+        billingAddress: { name: 'Asha Verma', phone: null },
+        shippingAddress: { name: 'Ravi Rao', phone: receiver },
+        ...change,
+      });
+      const of = (change) => fromGraphql(node(change)).buyer;
+      assert.deepEqual(of({ phone: buyer }), { phone: buyer, name: 'Asha Verma', issue: null });
+      assert.deepEqual(of({}), { phone: null, name: '', issue: 'no_buyer_phone' });
+      assert.deepEqual(of({ phone: receiver }), { phone: null, name: '', issue: 'buyer_unclear' });
+      // Shopify shows a nameless customer's email or number as the name.
+      assert.equal(of({ phone: receiver, customer: { displayName: 'asha@example.com' } }).phone, null);
+    });
+  });
+
+  it('a normal order and a guest checkout: billing and delivery are the buyer’s', async () => {
+    await confirmations('durfi');
+    const [member, guest] = [nextPhone(), nextPhone()];
+    const normal = await confirm({
+      phone: member,
+      customer: asha(member),
+      billing_address: billedTo(member),
+      shipping_address: deliveredTo(member, 'Asha Verma'),
+    });
+    // A guest: no phone on the Shopify customer or the order, only what was typed as the address.
+    const asGuest = await confirm({
+      customer: asha(),
+      billing_address: billedTo(guest),
+      shipping_address: deliveredTo(guest, 'Asha'),
+    });
+    assert.deepEqual([normal.to, normal.skips], [[[member, 'Asha']], []]);
+    assert.deepEqual([asGuest.to, asGuest.skips], [[[guest, 'Asha']], []]);
+  });
+
+  it('several numbers of the buyer: one message, to the number given for the order', async () => {
+    await confirmations('durfi');
+    const [forOrder, billing, delivery] = [nextPhone(), nextPhone(), nextPhone()];
+    const known = await confirm({
+      phone: forOrder,
+      customer: asha(billing),
+      billing_address: billedTo(billing),
+      shipping_address: deliveredTo(forOrder, 'Asha Verma'),
+    });
+    assert.deepEqual([known.to, known.skips], [[[forOrder, 'Asha']], []]);
+    // Three numbers: the customer keeps two, so the buyer's may not be there. Never another instead.
+    const three = await confirm({
+      phone: nextPhone(),
+      customer: asha(),
+      billing_address: billedTo(nextPhone()),
+      shipping_address: deliveredTo(delivery),
+    });
+    assert.deepEqual([three.to, three.skips], [[], ['buyer_not_on_customer']]);
+  });
+
+  it('the same Shopify event again and again: one message, or one recorded skip', async () => {
+    await confirmations('durfi');
+    const [buyer, receiver] = [nextPhone(), nextPhone()];
+    const gift = await confirm(
+      {
+        phone: buyer,
+        customer: asha(buyer),
+        billing_address: billedTo(buyer),
+        shipping_address: deliveredTo(receiver),
+      },
+      { times: 3 },
+    );
+    assert.deepEqual([gift.to, gift.skips], [[[buyer, 'Asha']], []]);
+    const unclear = await confirm(
+      {
+        customer: asha(),
+        billing_address: billedTo(null),
+        shipping_address: deliveredTo(nextPhone()),
+      },
+      { times: 3 },
+    );
+    assert.deepEqual([unclear.to, unclear.skips], [[], ['no_buyer_phone']]);
+    // A later version of both orders (paid, and now with a number) starts nothing new.
+    for (const { order } of [gift, unclear]) {
+      const later = { ...order, financial_status: 'paid', phone: nextPhone() };
+      later.updated_at = new Date(Date.now() + 5_000).toISOString();
+      await shopify('durfi', later, { topic: 'orders/updated' });
+    }
+    await runAutomations();
+    await runAutomations();
+    assert.equal(messages().length, 1);
+  });
+
+  it('the order keeps no number or name of the buyer, only a keyed hash', async () => {
+    const buyer = nextPhone();
+    const { order } = await confirm({
+      phone: buyer,
+      customer: asha(buyer),
+      billing_address: billedTo(buyer),
+    });
+    const saved = await m.Order.findOne({ number: order.name }).lean();
+    assert.deepEqual(saved.buyer, { phoneHash: hashOf(buyer), named: true, issue: null });
+    assert.doesNotMatch(JSON.stringify(saved), new RegExp(`${buyer.slice(3)}|Asha`));
   });
 });
 

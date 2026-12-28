@@ -335,8 +335,9 @@ Each brand has the approved Utility template `sms_app_order_create_updated…` (
 | 4 | This order's items | "see your order email" |
 
 One message per order: the order is stored once, a journey is unique per automation and order, a message per
-journey and step, and only one automation per brand can use the trigger. To which number: see
-[whatsapp-automations.md](whatsapp-automations.md).
+journey and step, and only one automation per brand can use the trigger. It goes to the buyer, never to the
+receiver of a gift; when that isn't clear it is skipped and the reason is recorded: see "Who gets a message
+about an order" in [whatsapp-automations.md](whatsapp-automations.md#who-gets-a-message-about-an-order).
 
 ## Changes
 

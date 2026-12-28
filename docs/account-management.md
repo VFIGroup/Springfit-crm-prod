@@ -648,6 +648,7 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
 - **2026-12-27**: Shopify checkouts for WhatsApp shopping reminders (`feature/whatsapp-commerce-automations`,
   off until `SHOPIFY_CHECKOUT_STORES` is set). `ShopifyProduct` also keeps each product's web address
   (`handle`) and its sizes' Shopify ids; `npm run shopify -- check` says whether checkouts are readable.
-- **2026-12-28**: Orders keep keyed hashes of their own phone numbers (`phoneHashes`, no numbers), so a
-  WhatsApp message about an order goes to the number on that order (`customer/order-phone.js`,
-  `fix/order-confirmation-recipient`, not deployed). Orders from before have none and work as they did.
+- **2026-12-28**: Orders keep who bought (`buyer`: a keyed hash of the buyer's own number, whether the
+  customer's name is theirs, or why it isn't clear; no number or name), so a WhatsApp message about an order
+  never goes to the receiver of a gift (`shopify/shopify.buyer.js`, `customer/order-phone.js`,
+  `fix/order-confirmation-recipient`). Which customer an order belongs to is unchanged.

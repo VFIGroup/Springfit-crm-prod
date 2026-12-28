@@ -426,6 +426,29 @@ to `messagesPerMinute` (default 60) anyway.
 - One automation per brand and trigger.
 - Conversions are last touch within 7 days.
 
+### Who gets a message about an order
+
+The buyer, or nobody. `integration/shopify/shopify.buyer.js` works out the buyer from the Shopify order (a
+webhook or the catch-up) whenever it is saved:
+
+- **Number:** the first valid one of the order's contact phone, the billing phone and the Shopify customer's
+  phone. Never the delivery phone or the customer's default address.
+  - The billing phone doesn't count when the billing name and the customer's name disagree.
+  - A number that is also on the delivery address counts only when the customer's own name is the name on
+    the delivery.
+- **Greeting:** the CRM customer's name, only when it is the buyer's name and that name is sure. Otherwise
+  the template's fallback ("there"), and no city or PIN code either.
+- **Skipped, with the reason in the automation's log:** `no_buyer_phone` (none, or not valid),
+  `buyer_unclear` (it may be the receiver's; also orders last changed before this was kept) and
+  `buyer_not_on_customer` (the CRM customer holds other numbers; it keeps two).
+
+The order stores only a keyed hash of the number, whether the name is the buyer's, and the reason (`buyer`).
+The number itself is read from the customer (`customer/order-phone.js`).
+
+Not detectable: a gift where every name and number on the order is the receiver's looks like the receiver's
+own order. Shopping reminders don't use these rules yet: a checkout's number can be the delivery phone. Fix
+that before switching them on.
+
 ### Cross-sell and win-back together
 
 Both use the trigger "Cross-sell and repeat purchase", and a brand has one automation per trigger, so
@@ -435,12 +458,10 @@ The earliest start is 1 day after payment (ConvertWay sends its cross-sell at on
 
 ## Changes
 
-- **2026-12-28**: messages about an order go to the number on that order (`fix/order-confirmation-recipient`,
-  not deployed). They went to the customer's main number, so when somebody whose number was another
-  customer's second number (a gift's delivery address) ordered for themselves, the other person got it.
-  Now: the order's own number, the buyer's first; without a name when it is the customer's second number;
-  nobody when the customer has none of the order's numbers. Orders keep only hashes of their numbers
-  (`phoneHashes`); older orders use the main number. A buyer without a name is no longer greeted "Online".
+- **2026-12-28**: messages about an order go only to the buyer (`fix/order-confirmation-recipient`). They
+  went to the customer's main number, which for a gift could be the receiver's. See "Who gets a message
+  about an order". A buyer without a name is no longer greeted "Online", and an order without a sure number
+  starts a journey whose skipped message shows why.
 - **2026-12-27**: final validation (`feature/marketing-final-validation`, not deployed). Three fixes:
   - Inactive leads: every check read the same oldest 200 leads, so with more than 200 in 30 days the rest
     never got a journey. Leads that already have theirs are now passed over.

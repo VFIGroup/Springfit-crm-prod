@@ -9,7 +9,7 @@ const { ObjectId } = mongoose.Schema.Types;
  *
  * It holds no contact details: the buyer's phone, email and address go (encrypted) on the
  * Customer. `customer` is null while the order has no usable phone number (flag `no_phone`).
- * `phoneHashes` only tells which of the customer's numbers this order came with (order-phone.js).
+ * `buyer` only tells which of the customer's numbers is the buyer's, for messages (order-phone.js).
  */
 const itemSchema = new mongoose.Schema(
   {
@@ -35,8 +35,12 @@ const orderSchema = new mongoose.Schema(
     shopifyId: { type: String, required: true },
     number: { type: String, required: true }, // "#1234", as the store shows it
     customer: { type: ObjectId, ref: 'Customer', default: null },
-    // Keyed hashes of the order's own numbers, the buyer's first. Missing on orders from before 2026-12-28.
-    phoneHashes: { type: [String], default: undefined },
+    // Who bought (integration/shopify/shopify.buyer.js). Missing on orders last changed before this was kept.
+    buyer: {
+      phoneHash: { type: String, default: null }, // keyed hash of the buyer's own number
+      named: { type: Boolean, default: false }, // the customer's name is the buyer's
+      issue: { type: String, default: null }, // why nobody can be messaged
+    },
     placedAt: { type: Date, required: true },
     placedDay: { type: String, required: true }, // IST "YYYY-MM-DD"
     // Shopify's updated_at of the version saved here: older deliveries are ignored.
