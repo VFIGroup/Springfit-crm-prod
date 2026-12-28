@@ -12,6 +12,8 @@ let server;
 let Lead;
 let InboundLead;
 let processInboundLeadsSoon;
+let decryptField;
+let mapWebsiteLead;
 let counter = 0;
 
 const submission = (overrides = {}) => ({
@@ -39,11 +41,16 @@ const send = (body, origin = 'https://www.sertaindia.com') =>
 describe('website leads', () => {
   before(async () => {
     server = await startTestServer({
-      env: { WEBSITE_ORIGIN_BRANDS: 'sertaindia.com=serta,https://www.springfit.com=springfit' },
+      env: {
+        WEBSITE_ORIGIN_BRANDS:
+          'sertaindia.com=serta,https://www.springfit.com=springfit,durfi.com=durfi,simmonsbeautyrest.in=simmons',
+      },
     });
     ({ Lead } = await import('#modules/lead/lead.model.js'));
     ({ InboundLead } = await import('#modules/integration/inbound-lead.model.js'));
     ({ processInboundLeadsSoon } = await import('#modules/integration/inbound-lead.worker.js'));
+    ({ decryptField } = await import('#utils/field-encryption.js'));
+    ({ mapWebsiteLead } = await import('#modules/integration/website/website.lead-mapper.js'));
   });
   after(() => server.stop());
   beforeEach(async () => {
@@ -141,6 +148,148 @@ describe('website leads', () => {
     await send(withPhone('98111 00044', { whatsapp: false, version: 1 })).expect(204);
     assert.notEqual((await consentOf('9811100044'))?.status, 'opted_in', 'not ticked');
     await AudienceConsentWording.deleteMany({});
+  });
+
+  // What the capture script sends for an SK form: the app's request, so the label is also the name.
+  const skFields = (entries) =>
+    [
+      ['customertags', '""'],
+      ['Form submitted from', 'https://www.example.com/pages/form'],
+      ...entries,
+      ['visitor_consent', '{"marketing":true,"analytics":true}'],
+    ].map(([label, value]) => ({ name: label, label, value }));
+
+  describe('forms whose phone field is labelled only “Contact”', () => {
+    const forms = [
+      {
+        form: 'Durfi custom mattress',
+        origin: 'https://www.durfi.com',
+        brand: 'durfi',
+        fields: [
+          ['Full Name', 'Asha Verma'],
+          ['Contact', '9876543210'],
+          ['customer_email', 'asha@example.com'],
+          ['Email', 'asha@example.com'],
+          ['City', 'Pune'],
+          ['Query', '72×36 mattress needed'],
+          ['customer_name', 'Asha Verma'],
+        ],
+      },
+      {
+        form: 'Durfi custom mattress, number with a leading 0 and no query',
+        origin: 'https://www.durfi.com',
+        brand: 'durfi',
+        fields: [
+          ['Full Name', 'Asha Verma'],
+          ['Contact', '09876543210'],
+          ['Email', 'asha@example.com'],
+          ['City', 'Pune'],
+        ],
+      },
+      {
+        form: 'Simmons client contact',
+        origin: 'https://www.simmonsbeautyrest.in',
+        brand: 'simmons',
+        fields: [
+          ['Full Name', 'Asha Verma'],
+          ['Email', 'asha@example.com'],
+          ['Contact', '+91 98765 43210'],
+          ['City', 'Pune'],
+          ['Type of Client', 'New_customer'],
+          ['Your Query', 'Which store is nearest?'],
+        ],
+      },
+    ];
+    for (const { form, origin, brand, fields } of forms) {
+      it(`${form}: becomes a lead`, async () => {
+        await send(submission({ fields: skFields(fields) }), origin).expect(204);
+        const lead = await waitForLead();
+        assert.equal(lead.brand, brand);
+        assert.equal(lead.name, 'Asha Verma');
+        assert.equal(lead.city, 'Pune');
+        assert.equal(decryptField(lead.phoneEnc), '+919876543210');
+        // The number is kept encrypted only, never as a plain form answer.
+        assert.ok(!JSON.stringify(lead).includes('9876543210'));
+      });
+    }
+
+    it('failed enquiries tried again keep their dates and make one lead per person', async () => {
+      const { LeadActivity } = await import('#modules/lead/lead-activity.model.js');
+      const { encryptField } = await import('#utils/field-encryption.js');
+      const days = ['2026-12-09T05:45:00Z', '2026-12-09T05:46:00Z', '2026-12-13T09:50:00Z'];
+      const phones = ['9876543210', '09876543210', '9876500000'];
+      await InboundLead.insertMany(
+        days.map((day, index) => ({
+          source: 'website',
+          externalId: `durfi.com:old-${index}`,
+          payload: { brand: 'durfi', site: 'durfi.com', pagePath: '/pages/custom-mattress' },
+          // As stored before `at` was kept (the first) and since.
+          dataEnc: encryptField(
+            JSON.stringify({
+              fields: skFields([
+                ['Full Name', 'Asha Verma'],
+                ['Contact', phones[index]],
+              ]),
+              ...(index > 0 && { at: day }),
+            }),
+          ),
+          status: 'pending',
+          nextAttemptAt: new Date(Date.now() - 10_000 + index * 1000),
+          createdAt: new Date(day),
+        })),
+      );
+      const deadline = Date.now() + 5000;
+      while ((await InboundLead.countDocuments({ status: 'done' })) < 3 && Date.now() < deadline) {
+        processInboundLeadsSoon();
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      }
+      const leads = await Lead.find({}).sort({ receivedAt: 1 }).lean();
+      assert.equal(leads.length, 2);
+      assert.equal(leads[0].receivedAt.toISOString(), '2026-12-09T05:45:00.000Z');
+      assert.equal(leads[0].lastEnquiryAt.toISOString(), '2026-12-09T05:46:00.000Z');
+      assert.equal(leads[0].enquiryCount, 2);
+      assert.equal(leads[1].receivedAt.toISOString(), '2026-12-13T09:50:00.000Z');
+      const entries = await LeadActivity.find({
+        lead: { $in: leads.map((lead) => lead._id) },
+        type: { $in: ['received', 're_enquired'] },
+      }).lean();
+      assert.deepEqual(
+        entries.map((entry) => entry.createdAt.toISOString()).sort(),
+        days.map((day) => new Date(day).toISOString()),
+      );
+    });
+
+    it('a “Contact” field that holds a name never takes the place of the phone field', () => {
+      const lead = mapWebsiteLead(
+        {
+          fields: skFields([
+            ['Contact', 'Asha Verma'],
+            ['Contact Person Name', 'Asha Verma'],
+            ['Phone', '9876543210'],
+          ]),
+        },
+        { brand: 'serta', sourceRef: 'x' },
+      );
+      assert.equal(lead.phone, '9876543210');
+      assert.ok(lead.formAnswers.some((a) => a.question === 'Contact' && a.answer === 'Asha Verma'));
+    });
+  });
+
+  it('still reads the phone labels of the other website forms', () => {
+    for (const [name, label] of [
+      ['Phone', 'Phone'],
+      ['contact[phone]', 'Phone number'],
+      ['contact[phone]', 'Your phone'],
+      ['contact[Mobile number]', 'Mobile number *'],
+      ['contact[Phone number]', 'Phone'],
+      ['Contact Number', 'Contact Number'],
+    ]) {
+      const fields = [
+        { name: 'Name', label: 'Name', value: 'Asha Verma' },
+        { name, label, value: '9876543210' },
+      ];
+      assert.equal(mapWebsiteLead({ fields }, { brand: 'serta', sourceRef: 'x' }).phone, '9876543210', label);
+    }
   });
 
   it('stores a submission sent twice only once', async () => {

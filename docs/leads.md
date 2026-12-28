@@ -161,6 +161,10 @@ An Admin can give the role (it holds nothing Admin lacks).
 
 ## Changes
 
+- **2026-12-28**: Website forms whose phone field is labelled only "Contact" (Durfi's custom mattress
+  page, Simmons contact and enquiry pages) become leads. They were kept in the queue as failed with
+  "Phone is required". Counts only when the field holds a phone number.
+  A website enquiry processed later (tried again) keeps the date it was sent.
 - **2026-12-22**: New lead status **Contacted** ("Spoke to the customer"), in place of
   **Interested**. Interested is retired, not deleted: it's no longer offered in Change status,
   the status filters or the pipeline charts, and the API refuses it as a new status. Its label

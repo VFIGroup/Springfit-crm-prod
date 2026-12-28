@@ -40,13 +40,23 @@ function standardKey(label, name) {
   return null;
 }
 
+/**
+ * A field called only "Contact" that holds a phone number (Durfi's custom mattress form and two
+ * Simmons forms). The value is checked too: "Contact" can also ask for a name.
+ */
+function isContactNumber(label, name, value) {
+  if (clean(label) !== 'contact' && clean(name) !== 'contact') return false;
+  const digits = String(value ?? '').replace(/[\s()+.-]/g, '');
+  return /^\d{10,15}$/.test(digits);
+}
+
 /** Turns the script's fields into { key, question, answer } for mapFormFields(). */
 export function toFormFields(fields = []) {
   return fields.map((field) => {
     const label = String(field.label ?? '').trim();
     const name = String(field.name ?? '').trim();
     const key =
-      standardKey(label, name) ||
+      (isContactNumber(label, name, field.value) ? 'phone_number' : standardKey(label, name)) ||
       clean(label || name)
         .replace(/[^a-z0-9]+/g, '_')
         .replace(/^_|_$/g, '') ||

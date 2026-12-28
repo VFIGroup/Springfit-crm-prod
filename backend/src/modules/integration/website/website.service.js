@@ -190,7 +190,12 @@ export async function processWebsiteLead(item) {
     throw new InboundLeadError('NO_DATA', "The lead's answers are missing.", { retryable: false });
   }
   const submission = JSON.parse(decryptField(item.dataEnc));
-  const result = await ingestInboundLead(mapWebsiteLead(submission, { brand, sourceRef: item.externalId }));
+  // When the visitor sent it, also when it is processed later (a retry after a problem).
+  const sentAt = submission.at ? new Date(submission.at) : item.createdAt;
+  const result = await ingestInboundLead({
+    ...mapWebsiteLead(submission, { brand, sourceRef: item.externalId }),
+    receivedAt: sentAt,
+  });
   if (result?.lead && submission.consent) {
     await safely('Website lead', () =>
       captureWebsiteConsent({
@@ -198,7 +203,7 @@ export async function processWebsiteLead(item) {
         leadId: result.lead,
         consent: submission.consent,
         reference: item.externalId,
-        capturedAt: submission.at ? new Date(submission.at) : (item.createdAt ?? new Date()),
+        capturedAt: sentAt,
         page: submission.page?.path,
       }),
     );
