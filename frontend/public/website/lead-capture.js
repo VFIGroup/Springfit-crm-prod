@@ -15,6 +15,10 @@
  * is the consent box. It is never sent as a form field; whether it was ticked goes along with the
  * exact words next to it, and the CRM only accepts words saved there for the brand. A box that was
  * already ticked when the page opened never counts. Without a box nothing changes.
+ *
+ * SK Form Builder draws its forms in a closed shadow root: no script on the page can see their fields
+ * or their box. There the answer is read from what SK sends, checked against the form's own settings,
+ * which SK leaves on the page.
  */
 (function () {
   "use strict";
@@ -195,6 +199,61 @@
     return found;
   }
 
+  function spaced(text) {
+    return String(text).replace(/\s+/g, " ").trim();
+  }
+
+  /**
+   * Is this tick box in the settings SK Form Builder leaves on the page, and not ticked from the start?
+   * Null when the page has no such box: then nothing is known about it.
+   */
+  function skBoxStartsEmpty(token, words) {
+    var scripts = document.querySelectorAll("script[sk-forms]");
+    for (var i = 0; i < scripts.length; i++) {
+      if (scripts[i].getAttribute("data-id") !== token) continue;
+      try {
+        var pages = JSON.parse(scripts[i].textContent).formData;
+        if (typeof pages === "string") pages = JSON.parse(pages);
+        for (var p = 0; p < pages.length; p++) {
+          var elements = pages[p].elements || [];
+          for (var e = 0; e < elements.length; e++) {
+            if (elements[e].type !== "single_checkbox") continue;
+            // The words may be formatted text ("<p>…</p>"). A parsed document runs nothing.
+            var label = new DOMParser().parseFromString(
+              String(elements[e].label || ""),
+              "text/html",
+            );
+            if (spaced(label.body.textContent) !== words) continue;
+            var start = elements[e].defaultValue;
+            return !start || start === "false" || start === "0";
+          }
+        }
+      } catch (error) {}
+    }
+    return null;
+  }
+
+  /**
+   * { whatsapp, text } from the answers of a submitted SK form: the box arrives as its own words with
+   * "true" or "false". Null when it has no box, or the box isn't in the form's settings.
+   */
+  function skConsent(entries) {
+    var token = "";
+    var box = null;
+    entries.forEach(function (entry) {
+      if (entry[0] === "token") token = String(entry[1]);
+      else if (!box && isConsentText(entry[0])) box = entry;
+    });
+    if (!box) return null;
+    var words = spaced(box[0]);
+    var startsEmpty = skBoxStartsEmpty(token, words);
+    if (startsEmpty === null) return null;
+    return {
+      whatsapp: startsEmpty && /^(true|yes|on|1)$/i.test(spaced(box[1])),
+      text: words.slice(0, 1024),
+    };
+  }
+
   function formName(form) {
     var named =
       form.getAttribute("data-form-name") || form.getAttribute("aria-label");
@@ -342,6 +401,9 @@
 
   var FORM_APP_SUBMIT =
     /formbuilder\.magento2extensions\.com\/api\/(?!verify|get|upload)|nerdy-apps\.com\/contact-form\/submit/i;
+  // SK's own submission. It also sends unfinished forms and field events, to other addresses: a tick
+  // there is not consent, because the visitor hasn't sent the form.
+  var SK_SUBMIT = /formbuilder\.magento2extensions\.com\/api\/saveResponse\b/i;
   var realFetch = window.fetch ? window.fetch.bind(window) : null;
 
   function entriesOf(body) {
@@ -393,7 +455,8 @@
       if (SKIP_PATH.test(location.pathname)) return;
       var fields = [];
       var container = null;
-      entriesOf(body).forEach(function (entry) {
+      var entries = entriesOf(body);
+      entries.forEach(function (entry) {
         var name = entry[0];
         var value = String(entry[1] || "").trim();
         if (
@@ -440,7 +503,8 @@
           name: name.slice(0, 200),
           id: ((container && container.id) || "").slice(0, 200),
         },
-        consentIn(rootByPhone(fields)),
+        (SK_SUBMIT.test(String(url)) && skConsent(entries)) ||
+          consentIn(rootByPhone(fields)),
       );
     } catch (e) {}
   }

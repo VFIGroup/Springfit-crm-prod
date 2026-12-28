@@ -157,7 +157,13 @@ WhatsApp and say how to stop; buttons are at most 20 characters and can't be "St
   forms, SK Form Builder and Nerdy forms. It sends `consent: { whatsapp, text: "<words next to it>" }`
   apart from the fields. It counts only if the visitor ticked the box (a pre-ticked box never counts)
   and the words are exactly one of the brand's `website_form` wordings; a form may send the `version`
-  too. Reference `website:<submission id>`. The websites themselves have no box yet.
+  too. Reference `website:<submission id>`.
+  - **SK Form Builder** (Springfit's contact form has a box since 2026-12-28) draws its forms in a
+    closed shadow root, so the script can't see the box on the page. It reads the answer from SK's own
+    submission instead (`api/saveResponse`: the box's words with `true` or `false`), and only when the
+    form's settings on the page (`script[sk-forms]`) have that box and don't tick it from the start.
+    Unfinished forms (`api/partialResponse/save`) never count. If SK changes any of this, leads still
+    arrive, without consent. Fixed 2026-12-28; ticks from before the fix is live were not recorded.
 - **Meta lead forms**: the lead is read with `custom_disclaimer_responses`; a ticked checkbox counts
   when a `meta_lead_form` wording with that checkbox key (and that form, or any form) was active when
   the lead was submitted. Reference `meta-lead:<lead id>`.
@@ -170,7 +176,7 @@ the checkbox field (`custom_disclaimer_responses`), the lead is read again witho
 
 ### Wording for each brand
 
-Prepared 2026-12-28, not saved in the CRM yet. Copy it exactly: the words next to a website box must be
+Prepared 2026-12-28. Copy it exactly: the words next to a website box must be
 the same as the saved wording, or its ticks don't count. Buttons of the WhatsApp request: “Yes, send
 offers” and “No, thanks”. The tick box is optional and never pre-ticked. `tests/consent-capture.test.js`
 reads this table.

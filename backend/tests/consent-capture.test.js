@@ -44,6 +44,27 @@ const nextPhone = () => `98${String(76500000 + (counter += 1))}`;
 
 const box = (attributes, checked) => `<input type="checkbox" ${attributes} ${checked ? 'checked' : ''}>`;
 
+const SK_TOKEN = '654e000000000001';
+const SK_API = 'https://formbuilder.magento2extensions.com/api';
+
+/** What SK's own code sends for a form (seen on Springfit's contact form, 2026-12-28). */
+function skAnswers({ window, root }) {
+  const form = new window.FormData();
+  const value = (selector) => root.querySelector(selector).value;
+  form.append('shop', 'demo.myshopify.com');
+  form.append('token', SK_TOKEN);
+  form.append('customertags', '""');
+  form.append('Form submitted from', window.location.href);
+  form.append('Full Name', value('#n'));
+  form.append('customer_phone', `+91${value('#p')}`);
+  form.append('Phone', `+91${value('#p')}`);
+  form.append('Message', value('#m'));
+  const tick = root.querySelector('input[type="checkbox"]');
+  if (tick) form.append(tick.parentElement.textContent.trim(), String(tick.checked));
+  form.append('customer_name', value('#n'));
+  return form;
+}
+
 const FORMS = {
   // A form in the theme (Shopify contact form).
   shopify: {
@@ -81,6 +102,50 @@ const FORMS = {
         method: 'POST',
         body: form,
       });
+    },
+  },
+  // SK Form Builder as it is now: the whole form is in a closed shadow root, which no script on the
+  // page can look into. Only its settings and the Submit button are in the page itself.
+  skClosed: {
+    html: ({ words, preTicked }) => {
+      const settings = [
+        { type: 'text', label: 'Full Name', id: 1 },
+        { type: 'tel', label: 'Phone', id: 2 },
+        { type: 'textarea', label: 'Message', id: 3 },
+      ];
+      if (words)
+        settings.push({
+          type: 'single_checkbox',
+          label: `<p>${words}</p>`,
+          required: false,
+          defaultValue: Boolean(preTicked),
+          id: 4,
+        });
+      const formData = JSON.stringify([{ id: 'page-1', elements: settings }]);
+      return `<h2>Contact us</h2><sk-form-main><sk-form>
+        <script type="application/json" sk-forms data-id="${SK_TOKEN}">${JSON.stringify({
+          form_token: SK_TOKEN,
+          formData,
+        })}</script>
+        <button type="submit" sk-submit-btn>Submit</button></sk-form></sk-form-main>`;
+    },
+    mount: ({ document }, { words, preTicked }) => {
+      const root = document.querySelector('sk-form').attachShadow({ mode: 'closed' });
+      root.innerHTML = `<div class="sk-form" sk-form-block><form class="sk-form">
+        <label for="n">Full Name</label><input id="n" name="Full_Name">
+        <label for="p">Phone</label><input id="p" name="Phone" type="tel">
+        <label for="m">Message</label><textarea id="m" name="Message"></textarea>
+        ${words ? `<div class="checkbox-wrapper">${box(`id="c" name="${words.replace(/[^a-zA-Z0-9]/g, '_')}" sk-single-checkbox`, preTicked)}<label for="c"><span><p>${words}</p></span></label></div>` : ''}
+      </form></div>`;
+      return root;
+    },
+    submit: (page) => {
+      const send = (path, body) => page.window.fetch(`${SK_API}/${path}`, { method: 'POST', body });
+      send('saveResponse', skAnswers(page));
+      const after = new page.window.FormData();
+      after.append('shop', 'demo.myshopify.com');
+      after.append('token', SK_TOKEN);
+      send('form/submit', after);
     },
   },
   // Nerdy Form Builder: `htmlFor` in the page, a ticked box sent as "name[]" with XMLHttpRequest.
@@ -134,11 +199,12 @@ async function visit(brand, kind, options = {}) {
     message = 'King size',
   } = options;
   const page = openPage(brand, FORMS[kind].html({ words, preTicked }));
-  const { document } = page;
-  document.querySelector('#n').value = 'Asha Verma';
-  document.querySelector('#p').value = phone;
-  document.querySelector('#m').value = message;
-  const tickBox = document.querySelector('input[type="checkbox"]');
+  const root = FORMS[kind].mount?.(page, { words, preTicked }) ?? page.document;
+  page.root = root;
+  root.querySelector('#n').value = 'Asha Verma';
+  root.querySelector('#p').value = phone;
+  root.querySelector('#m').value = message;
+  const tickBox = root.querySelector('input[type="checkbox"]');
   if (tickBox) tickBox.checked = tick;
   FORMS[kind].submit(page);
   return { page, sent: await Promise.all(page.sent) };
@@ -288,13 +354,27 @@ for (const brand of BRANDS) {
     }
 
     it('merged lead: website consent belongs to the number typed in the form', async () => {
-      const [main, second] = [nextPhone(), nextPhone()];
-      const lead = await mergedLead(brand, main, second);
-      const { sent } = await visit(brand, 'shopify', { phone: second });
-      const joined = await toCrm(brand, sent[0]);
-      assert.equal(String(joined._id), String(lead._id), 'no second lead');
-      assert.equal(await statusOf(brand, second), 'opted_in');
-      assert.equal(await statusOf(brand, main), 'unknown');
+      for (const kind of ['shopify', 'skClosed']) {
+        const [main, second] = [nextPhone(), nextPhone()];
+        const lead = await mergedLead(brand, main, second);
+        const { sent } = await visit(brand, kind, { phone: second });
+        const joined = await toCrm(brand, sent[0]);
+        assert.equal(String(joined._id), String(lead._id), 'no second lead');
+        assert.equal(await statusOf(brand, second), 'opted_in', kind);
+        assert.equal(await statusOf(brand, main), 'unknown', kind);
+      }
+    });
+
+    it('someone who sent STOP stays opted out when they tick the box, and still becomes a lead', async () => {
+      for (const kind of Object.keys(FORMS)) {
+        const phone = nextPhone();
+        await services.optOutByPhone({ brand, e164: `+91${phone}`, waMessageId: `stop-${phone}` });
+        const { sent } = await visit(brand, kind, { phone });
+        assert.equal(sent[0].consent.whatsapp, true, kind);
+        const lead = await toCrm(brand, sent[0]);
+        assert.equal(services.decryptField(lead.phoneEnc), `+91${phone}`);
+        assert.equal(await statusOf(brand, phone), 'opted_out', kind);
+      }
     });
 
     it('merged lead: Meta consent belongs to the number given in the lead form', async () => {
@@ -385,6 +465,38 @@ describe('consent from forms: what never counts, and never loses a lead', () => 
     const [sent] = await Promise.all(page.sent);
     assert.ok(sent.fields.some((field) => field.value === phone));
     assert.ok(!('consent' in sent));
+  });
+
+  it('SK form: a tick in a form that was not sent, or a box that is not in its settings', async () => {
+    const phone = nextPhone();
+    const words = WORDING.springfit.box;
+    const options = { phone, words };
+    // Ticked, then left: SK saves the unfinished form at another address.
+    const left = openPage('springfit', FORMS.skClosed.html(options));
+    left.root = FORMS.skClosed.mount(left, options);
+    left.root.querySelector('#p').value = phone;
+    left.root.querySelector('input[type="checkbox"]').checked = true;
+    left.window.fetch(`${SK_API}/partialResponse/save`, { method: 'POST', body: skAnswers(left) });
+    for (const sent of await Promise.all(left.sent)) assert.ok(!sent.consent?.whatsapp);
+
+    const { page } = await visit('springfit', 'skClosed', { ...options, tick: false });
+    page.document.querySelector('script[sk-forms]').remove();
+    page.root.querySelector('input[type="checkbox"]').checked = true;
+    page.root.querySelector('#p').value = nextPhone();
+    FORMS.skClosed.submit(page);
+    assert.equal(page.sent.length, 2, 'the lead is still sent');
+    assert.ok(!(await page.sent[1]).consent?.whatsapp);
+  });
+
+  it('SK form: its own answer counts, not a ticked box in another form with the same number', async () => {
+    const phone = nextPhone();
+    const { page } = await visit('springfit', 'skClosed', { phone: nextPhone(), tick: false });
+    page.document.body.insertAdjacentHTML('beforeend', FORMS.shopify.html({ words: WORDING.springfit.box }));
+    page.document.querySelector('form #p').value = phone;
+    page.document.querySelector('form #c').checked = true;
+    page.root.querySelector('#p').value = phone;
+    FORMS.skClosed.submit(page);
+    assert.equal((await page.sent[1]).consent.whatsapp, false);
   });
 
   it('sends once per enquiry, and again only when the box is ticked after a first try', async () => {
