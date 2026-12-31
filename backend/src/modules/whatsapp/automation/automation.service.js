@@ -9,6 +9,7 @@
  *   - People: journeys show a lead's name only to people who can open that lead, and a customer's
  *     name only with customer.view; everyone else sees the masked number. Never a full number.
  */
+import { CROSS_SELL } from '#constants/cross-sell.js';
 import { LEAD_BRANDS } from '#constants/leads.js';
 import { PERMISSIONS } from '#constants/permissions.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
@@ -54,6 +55,7 @@ import { forgetActiveAutomations } from './automation.observers.js';
 import { cancelRuns, quietUntil } from './automation.runner.js';
 import { shoppingStops } from './automation.shopping.js';
 import { automationProfile, prepareSend } from './automation.sender.js';
+import { canSuggest, isSuggestion, suggestionsOf } from './automation.suggest.js';
 import {
   automationSettingsDTO,
   brandEnabled,
@@ -722,6 +724,23 @@ async function readiness(automation, mode) {
           : `${label}’s website doesn’t send shopping events yet (STOREFRONT_TRACKING_KEYS and the pixel).`,
       );
     }
+  }
+  const suggests = sendSteps(automation.steps).some((step) =>
+    Object.values(step.send.mapping ?? {}).some((value) => isSuggestion(value.source)),
+  );
+  if (suggests) {
+    const label = brandLabel(automation.brand);
+    const allowed = canSuggest(automation);
+    const offers = allowed ? await suggestionsOf(automation.brand) : [];
+    add(
+      'suggestions',
+      offers.length,
+      offers.length
+        ? `Suggests the first of these a person hasn’t bought: ${offers.map((offer) => offer.label).join(', ')}.`
+        : allowed
+          ? `${label}’s store has no products to suggest in the CRM.`
+          : `This automation can’t suggest products: only cross-sell and win-back can, for ${Object.keys(CROSS_SELL).map(brandLabel).join(', ')}.`,
+    );
   }
   if (automation.trigger.type === 'order_delivered') {
     const label = brandLabel(automation.brand);

@@ -59,6 +59,7 @@ export const SKIP_REASONS = Object.freeze({
   frequency: 'Frequency limit reached',
   cooldown: 'Already messaged by this automation recently',
   missing_value: 'A template value is missing',
+  nothing_to_suggest: 'Already bought everything we would suggest',
   template_unavailable: 'Template not approved or not sendable',
   category_not_allowed: 'Template category not allowed for this trigger',
   read_only_chat: 'Another app (ConvertWay) owns this chat',

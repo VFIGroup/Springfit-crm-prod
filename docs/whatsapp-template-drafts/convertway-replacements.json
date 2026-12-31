@@ -2,18 +2,27 @@
   {
     "brand": "springfit",
     "use": "Cross-sell and repeat purchase",
-    "mapping": { "body:1": { "source": "lead.first_name", "fallback": "there" } },
+    "mapping": {
+      "body:1": { "source": "lead.first_name", "fallback": "there" },
+      "body:2": { "source": "suggest.category" },
+      "button:0": { "source": "suggest.link" }
+    },
     "draft": {
-      "name": "springfit_pillow_cross_sell",
+      "name": "springfit_cross_sell",
       "language": "en",
       "category": "MARKETING",
       "parameterFormat": "POSITIONAL",
       "header": { "format": "NONE" },
-      "body": "Hey {{1}} 👋\n\nThank you for choosing a Springfit mattress. 🛏️\nComplete your comfort with the right pillow.\n\nSoft or supportive, slim or plush: there’s a Springfit pillow for your sleep style.\n\nTeam *Springfit*",
+      "body": "Hey {{1}} 👋\n\nThank you for shopping with Springfit.\n\nMake your sleep even more comfortable with our {{2}}. Take a look below, or reply here if you’d like help choosing.\n\nTeam *Springfit*",
       "footer": "Reply STOP to opt out",
-      "samples": { "body:1": "Asha" },
+      "samples": { "body:1": "Asha", "body:2": "pillows" },
       "buttons": [
-        { "type": "URL", "text": "Shop pillows", "url": "https://www.springfit.com/collections/pillows" }
+        {
+          "type": "URL",
+          "text": "Take a look",
+          "url": "https://www.springfit.com/{{1}}",
+          "example": "collections/pillows"
+        }
       ]
     }
   },

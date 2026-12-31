@@ -8,6 +8,7 @@
  * Consent and the do-not-contact list are the Audience module's (consent.service.js
  * marketing-consent.js): automations keep no consent records of their own.
  */
+import { CROSS_SELL, SUGGESTING_TRIGGERS } from '#constants/cross-sell.js';
 import { LEAD_BRANDS } from '#constants/leads.js';
 import { UNNAMED_CUSTOMER } from '#constants/service.js';
 import { checkMarketingConsent } from '#modules/audience/marketing-consent.js';
@@ -18,7 +19,7 @@ import { orderPhone } from '#modules/customer/order-phone.js';
 import { Lead } from '#modules/lead/lead.model.js';
 import { User } from '#modules/user/user.model.js';
 import { WhatsAppConversation, WhatsAppMessage } from '../whatsapp.model.js';
-import { SHOPPING_SOURCES, sourceValues, VARIABLE_SOURCES } from '../template-fields.js';
+import { SHOPPING_SOURCES, sourceValues, SUGGESTION_SOURCES, VARIABLE_SOURCES } from '../template-fields.js';
 import {
   loadShoppingSubject,
   shoppingConditions,
@@ -66,6 +67,13 @@ export const AUTOMATION_VARIABLE_SOURCES = Object.freeze([
       }),
   })),
   ...SHOPPING_SOURCES.map((source) => ({ ...source, subjects: ['shopping'] })),
+  // Only these triggers and brands (automation.suggest.js).
+  ...SUGGESTION_SOURCES.map((source) => ({
+    ...source,
+    subjects: ['order'],
+    triggers: SUGGESTING_TRIGGERS,
+    brands: Object.keys(CROSS_SELL),
+  })),
 ]);
 
 const LEAD_FIELDS =

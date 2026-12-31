@@ -37,6 +37,7 @@ import { WhatsAppTemplate } from '../template.model.js';
 import * as graph from '../whatsapp.graph.js';
 import { chatIsReadOnly, recordAutomationMessage, templateSourceForBrand } from '../whatsapp.service.js';
 import { eligibility, marketingSkip, noRecipientReason, templateSources } from './automation.context.js';
+import { canSuggest, isSuggestion, suggestFor, suggestionValues } from './automation.suggest.js';
 import { triggerInfo } from './automation.triggers.js';
 
 /** Meta echoes this back on every status webhook of the message (biz_opaque_callback_data). */
@@ -49,6 +50,8 @@ export function parseCallback(value) {
 // Refusals Meta documents as "try again later" (the message was not accepted).
 const TRANSIENT_CODES = new Set([2, 131016]);
 const PAIR_RATE_LIMIT = 131056;
+// Fields holding a whole link: a button only takes the part after its own address.
+const LINK_SOURCES = ['shop.link', 'suggest.link'];
 
 function outcomeOf(error, kind) {
   if (kind === 'network') return 'unconfirmed';
@@ -158,6 +161,12 @@ export async function prepareSend({ automation, step, subject, recipient }) {
       if (slot.kind === 'url' && !mapping[slot.slot] && !overrides[slot.slot])
         mapping[slot.slot] = 'shop.link';
   }
+  // A suggestion: worked out only when the message has a blank for it.
+  let offer;
+  if (canSuggest(automation) && analysis.slots.some((slot) => isSuggestion(mapping[slot.slot]))) {
+    offer = await suggestFor(subject);
+    Object.assign(sources, suggestionValues(offer));
+  }
   const slots = resolveSlots(analysis, { brand: automation.brand, mapping, sources, overrides });
   const values = Object.fromEntries(
     slots.map((slot) => {
@@ -168,13 +177,14 @@ export async function prepareSend({ automation, step, subject, recipient }) {
 
   // Meta only takes the ending of a button's link: the link has to be on the button's own address.
   let linkProblem = null;
-  for (const slot of slots.filter((item) => item.kind === 'url' && item.source === 'shop.link')) {
+  for (const slot of slots.filter((item) => item.kind === 'url' && LINK_SOURCES.includes(item.source))) {
     if (slot.overridden) continue;
-    values[slot.slot] = linkEnding(slot.base, sources['shop.link']) ?? '';
+    const link = sources[slot.source];
+    values[slot.slot] = linkEnding(slot.base, link) ?? '';
     if (!values[slot.slot]) {
-      linkProblem = sources['shop.link']
-        ? `The button opens ${slot.base}…, which is not where the link back leads. Use a template whose button starts with the brand’s website.`
-        : 'There is no working link back to it.';
+      linkProblem = link
+        ? `The button opens ${slot.base}…, which is not where the link leads. Use a template whose button starts with the brand’s website.`
+        : 'There is no working link for the button.';
     }
   }
 
@@ -215,6 +225,7 @@ export async function prepareSend({ automation, step, subject, recipient }) {
     slots,
   };
   if (blocked) return { ...base, skip: blocked };
+  if (offer === null) return { ...base, skip: 'nothing_to_suggest' };
   if (problems.length) return { ...base, skip: 'missing_value', message: linkProblem ?? problems[0].message };
   return base;
 }

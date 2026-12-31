@@ -9,6 +9,13 @@ import { Skeleton } from '../../../components/ui/Skeleton'
 import { TemplatePreview } from './AutomationBits'
 import { OP_LABELS, STEP_LABELS, titleCase } from './automationFormat'
 
+// Some fields only make sense for some journeys, triggers (suggestions) or brands.
+const sourceFits = (source, triggerInfo, brand) =>
+  !triggerInfo ||
+  ((!source.subjects || source.subjects.includes(triggerInfo.subject)) &&
+    (!source.triggers || source.triggers.includes(triggerInfo.key)) &&
+    (!source.brands || source.brands.includes(brand)))
+
 function SendEditor({ step, onChange, templates, templatesLoading, triggerInfo, variableSources }) {
   const send = step.send ?? {}
   const template = templates.find((item) => item.id === send.templateId)
@@ -196,7 +203,7 @@ function ConditionEditor({ step, onChange, fields, ops }) {
 }
 
 /** The form for the selected step, with move and delete. */
-export function StepEditor({ step, problem, onChange, onDelete, onMove, canMove, meta, templates, templatesLoading, triggerInfo }) {
+export function StepEditor({ step, problem, onChange, onDelete, onMove, canMove, meta, templates, templatesLoading, triggerInfo, brand }) {
   if (!step) {
     return (
       <p className="text-[0.84375rem] text-muted">
@@ -218,7 +225,7 @@ export function StepEditor({ step, problem, onChange, onDelete, onMove, canMove,
       </div>
       {problem && <Alert tone="warning">{problem}</Alert>}
       {step.type === 'send' && (
-        <SendEditor step={step} onChange={onChange} templates={templates} templatesLoading={templatesLoading} triggerInfo={triggerInfo} variableSources={(meta?.variableSources ?? []).filter((source) => !source.subjects || !triggerInfo || source.subjects.includes(triggerInfo.subject))} />
+        <SendEditor step={step} onChange={onChange} templates={templates} templatesLoading={templatesLoading} triggerInfo={triggerInfo} variableSources={(meta?.variableSources ?? []).filter((source) => sourceFits(source, triggerInfo, brand))} />
       )}
       {step.type === 'wait' && <WaitEditor step={step} onChange={onChange} units={meta?.waitUnits ?? ['minutes', 'hours', 'days']} />}
       {step.type === 'condition' && <ConditionEditor step={step} onChange={onChange} fields={fields} ops={meta?.conditionOps ?? {}} />}

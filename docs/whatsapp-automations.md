@@ -456,9 +456,9 @@ time, dry runs, setup and access.
 Browser-tested the same way: from the made-up shop to both messages of a sequence, buying in between,
 preview, website code, settings, building a cart reminder, desktop, mobile (390 px) and dark.
 
-`backend/tests/whatsapp-convertway-parity.test.js` (18 tests): win-back (who crosses the line and when, bought again
-by order or shop sale, consent, STOP, do-not-contact, brands apart, switches, dry run), cross-sell at once and beside
-a win-back, order delivered (several parcels, webhook and catch-up, old deliveries, stores switched off, Shopify
+`backend/tests/whatsapp-convertway-parity.test.js` (23 tests): win-back (who crosses the line and when, bought again
+by order or shop sale, consent, STOP, do-not-contact, brands apart, switches, dry run), cross-sell at once and beside a win-back, what it
+suggests (by order, earlier purchases, stock), order delivered (several parcels, webhook and catch-up, old deliveries, stores switched off, Shopify
 errors, readiness), and the template drafts.
 
 **Performance** (in-memory MongoDB on a laptop): 10,000 new orders observed and enrolled in 11.3 s;
@@ -532,6 +532,20 @@ Two triggers, so a brand can have both, each with its own switch:
 Both are marketing, and both end when the person bought again: an order of the same customer or of the buyer's own
 number, or a sale on their lead (at least 7 days after the order; an earlier one is usually that same order).
 
+**Suggesting something they haven't bought.** Their messages can fill two template fields (Springfit only for now):
+"What they haven't bought yet" (`suggest.category`, e.g. "pillows") and "Link to it" (`suggest.link`). One generic
+template so fits every order. The list, its order and the words that tell a product's kind are in
+`backend/src/constants/cross-sell.js`; `automation.suggest.js` picks the first kind that
+
+- the person never bought from the brand: online orders (not cancelled or fully refunded), sales on their lead and
+  warranties all count, and every kind in a bundle;
+- the store sells now (an active product in the CRM's copy of the store's product list);
+- makes sense: mattress protectors only with a mattress or topper, no topper to someone with a mattress.
+
+Order for Springfit: pillows, mattress protectors, quilts, mattress toppers, cushions, mattresses. With nothing left,
+nothing is sent ("Already bought everything we would suggest"). An unknown product name excludes nothing. Order updates
+(utility) can't use the fields: the automation can't be switched on (check `suggestions`).
+
 ### Replacing ConvertWay's last flows
 
 Built 2026-12-31. Nothing is switched on by a deployment. The texts to submit are in
@@ -540,14 +554,17 @@ Built 2026-12-31. Nothing is switched on by a deployment. The texts to submit ar
 
 | ConvertWay | Trigger and settings | Steps | Template |
 | --- | --- | --- | --- |
-| Springfit cross-sell (on order) | Cross-sell and repeat purchase, 0 days; quiet hours 21:00–09:00 | If Order items contains "mattress" → If doesn't contain "topper" → If doesn't contain "pillow" → Send | `springfit_pillow_cross_sell` (marketing) |
+| Springfit cross-sell (on order) | Cross-sell and repeat purchase, 0 days; quiet hours 21:00–09:00 | Send: first name with fallback "there", "What they haven't bought yet", button "Link to it" | `springfit_cross_sell` (marketing) |
 | Springfit win-back (60 days, at 10:00) | Win-back, 60 days; quiet hours 21:00–10:00 | Send | `springfit_win_back` (marketing) |
 | Durfi browsing (at once) | Product browsing reminder, 10 minutes or more; quiet hours 21:00–09:00 | Send | `durfi_product_reminder` (marketing) |
-| Springfit order delivered | Order delivered; quiet hours 21:00–09:00 | Send | `order_delivered_28337` (utility, already approved): first name with fallback "there", order number |
+| Springfit order delivered (**stays off**, see below) | Order delivered; quiet hours 21:00–09:00 | Send | `order_delivered_28337` (utility, already approved): first name with fallback "there", order number |
 
-Different on purpose: only people with WhatsApp marketing consent get the first three; the cross-sell goes only to
-people who bought a mattress (ConvertWay's says "Enjoying your Springfit mattress?" to every buyer); the win-back
-text promises no offer, because there is none; no pictures (one can be added in the editor).
+**Order delivered stays off** until Shopify learns of deliveries (a courier link, or staff marking them): leave
+`SHOPIFY_DELIVERY_STORES` empty. Without it nothing is asked or saved, and the automation can't be switched on, not
+even as a dry run.
+
+Different on purpose: only people with WhatsApp marketing consent get the first three; the cross-sell fits what was
+bought (ConvertWay's says "Enjoying your Springfit mattress?" to every buyer, mostly of pillows); the win-back text promises no offer, because there is none; no pictures (one can be added in the editor).
 
 **Durfi's website**, on top of "Switching it on for a brand": `SHOPIFY_CHECKOUT_STORES` and
 `STOREFRONT_TRACKING_KEYS` each get Durfi's entry next to the ones already there, then the opt-out page, the
@@ -561,6 +578,7 @@ privacy policy text and the pixel, in that order.
     recorded on their lead; "Ordered again" in an If / else follows the same rule.
   - **Order delivered** is available, from Shopify's delivery times, for stores in `SHOPIFY_DELIVERY_STORES`
     (empty: off).
+  - Cross-sell and win-back can suggest a kind of product the person hasn't bought (Springfit).
   - Template drafts for Springfit and Durfi.
 
 - **2026-12-28**: guests are recognised by the number they type as the checkout's contact

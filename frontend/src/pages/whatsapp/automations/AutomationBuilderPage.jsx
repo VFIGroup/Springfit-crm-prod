@@ -317,6 +317,7 @@ function BuilderForm({ meta, automation }) {
                 templates={templateList}
                 templatesLoading={templates.isLoading}
                 triggerInfo={triggerInfo}
+                brand={form.brand}
                 canMove={{ up: where ? where.index > 0 : false, down: where ? where.index < where.length - 1 : false }}
                 onMove={moveStep}
                 onChange={(next) => setSteps((steps) => updateStep(steps, next.id, () => next))}

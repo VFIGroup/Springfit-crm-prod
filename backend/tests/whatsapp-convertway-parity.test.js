@@ -1,5 +1,5 @@
 /**
- * What replaces ConvertWay's last flows: cross-sell at once after an order, win-back a set number of days
+ * What replaces ConvertWay's last flows: cross-sell at once after an order (and what it suggests), win-back a set number of days
  * after the last order, and the "Order delivered" message from what Shopify knows about parcels. Also the
  * template drafts in docs/whatsapp-template-drafts, checked against Meta's rules as the editor has them.
  * Shopify and Meta are faked (no network); every id, name, number and secret is made up.
@@ -15,11 +15,14 @@ const APP_SECRET = 'test-main-app-secret';
 const TOKEN = 'brand-portfolio-token-000000';
 const STORE = 'durfi-demo.myshopify.com';
 const SERTA_STORE = 'serta-demo.myshopify.com';
+const SPRINGFIT_STORE = 'springfit-demo.myshopify.com';
 const STORE_SECRET = 'demo_secret_for_tests_only_1234567890';
 const DURFI = '2220002220002';
 const SERTA = '4440004440004';
+const SPRINGFIT = '3330003330003';
 const DURFI_ACCOUNT = '7770007770007';
 const SERTA_ACCOUNT = '7770007770008';
+const SPRINGFIT_ACCOUNT = '7770007770009';
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
@@ -66,6 +69,29 @@ const TEMPLATES = {
     tpl('503', 'delivered_note', 'UTILITY'),
   ],
   [SERTA_ACCOUNT]: [tpl('601', 'come_back', 'MARKETING')],
+  [SPRINGFIT_ACCOUNT]: [
+    {
+      ...tpl('701', 'cross_sell', 'MARKETING'),
+      components: [
+        {
+          type: 'BODY',
+          text: 'Hi {{1}}, have a look at our {{2}} too.',
+          example: { body_text: [['Asha', 'pillows']] },
+        },
+        {
+          type: 'BUTTONS',
+          buttons: [
+            {
+              type: 'URL',
+              text: 'Take a look',
+              url: 'https://www.springfit.test/{{1}}',
+              example: ['https://www.springfit.test/collections/pillows'],
+            },
+          ],
+        },
+      ],
+    },
+  ],
 };
 
 function shopifyAnswer(query, variables) {
@@ -137,6 +163,7 @@ async function order({
   fulfillment = null,
   cancelled = false,
   title = 'Durfi Ortho Mattress',
+  titles = [title],
   fulfillments,
   store = STORE,
   billing = {},
@@ -156,7 +183,13 @@ async function order({
     customer: { first_name: 'Asha', last_name: 'Verma', phone: billing.phone ?? phone },
     billing_address: { name: 'Asha Verma', phone, city: 'Pune', ...billing },
     ...(shipping && { shipping_address: shipping }),
-    line_items: [{ id: id * 10, sku: `SKU-${title}`, title, quantity: 1, price: '14999.00' }],
+    line_items: titles.map((name, index) => ({
+      id: id * 10 + index,
+      sku: `SKU-${name}`,
+      title: name,
+      quantity: 1,
+      price: '14999.00',
+    })),
     ...(fulfillments && { fulfillments }),
   };
   const raw = JSON.stringify(body);
@@ -196,10 +229,10 @@ async function patchSettings(body) {
   assert.equal(res.status, 200, JSON.stringify(res.body));
 }
 
-async function build(trigger, steps, { config: triggerConfig = {}, quietHours } = {}) {
+async function build(trigger, steps, { config: triggerConfig = {}, quietHours, brand = 'durfi' } = {}) {
   const created = await builder.api.post('/whatsapp/automations', {
-    name: `Durfi ${trigger}`,
-    brand: 'durfi',
+    name: `${brand} ${trigger}`,
+    brand,
     trigger: { type: trigger, config: triggerConfig },
     steps,
     quietHours: quietHours ?? { enabled: false, start: '21:00', end: '09:00' },
@@ -211,9 +244,9 @@ async function build(trigger, steps, { config: triggerConfig = {}, quietHours } 
   const approval = await approver.api.post(`/whatsapp/automations/${id}/approval`, { decision: 'approve' });
   assert.equal(approval.status, 200);
   await patchSettings({
-    brands: { durfi: { enabled: true } },
+    brands: { [brand]: { enabled: true } },
     triggers: { [trigger]: { enabled: true } },
-    convertway: { add: [{ brand: 'durfi', trigger, note: 'Checked: its flow is off' }] },
+    convertway: { add: [{ brand, trigger, note: 'Checked: its flow is off' }] },
   });
   return id;
 }
@@ -242,18 +275,19 @@ before(async () => {
       META_VERIFY_TOKEN: 'meta-verify-token-1234567890',
       WHATSAPP_VERIFY_TOKEN: 'whatsapp-verify-token-123456',
       WHATSAPP_ACCESS_TOKEN: 'main-system-user-token-000000',
-      WHATSAPP_NUMBER_BRANDS: `1110001110001=springfit,${DURFI}=durfi,${SERTA}=serta`,
+      WHATSAPP_NUMBER_BRANDS: `${SPRINGFIT}=springfit,${DURFI}=durfi,${SERTA}=serta`,
       WHATSAPP_WABA_ID: '9990009990009',
-      WHATSAPP_BRAND_TOKENS: `durfi=${TOKEN},serta=${TOKEN}`,
-      WHATSAPP_BRAND_APP_SECRETS: `durfi=${APP_SECRET},serta=${APP_SECRET}`,
-      WHATSAPP_SENDING_MODES: 'durfi=independent,serta=independent',
-      WHATSAPP_OUTBOUND_NUMBERS: `durfi=${DURFI},serta=${SERTA}`,
-      WHATSAPP_MESSAGING_ACCOUNTS: `durfi=${DURFI_ACCOUNT},serta=${SERTA_ACCOUNT}`,
+      WHATSAPP_BRAND_TOKENS: `springfit=${TOKEN},durfi=${TOKEN},serta=${TOKEN}`,
+      WHATSAPP_BRAND_APP_SECRETS: `springfit=${APP_SECRET},durfi=${APP_SECRET},serta=${APP_SECRET}`,
+      WHATSAPP_SENDING_MODES: 'springfit=independent,durfi=independent,serta=independent',
+      WHATSAPP_OUTBOUND_NUMBERS: `springfit=${SPRINGFIT},durfi=${DURFI},serta=${SERTA}`,
+      WHATSAPP_MESSAGING_ACCOUNTS: `springfit=${SPRINGFIT_ACCOUNT},durfi=${DURFI_ACCOUNT},serta=${SERTA_ACCOUNT}`,
       WHATSAPP_AUTOMATIONS_MODE: 'live',
-      SHOPIFY_STORES: `${STORE}=durfi,${SERTA_STORE}=serta`,
-      SHOPIFY_CLIENT_IDS: `${STORE}=democlientid00000001,${SERTA_STORE}=democlientid00000002`,
-      SHOPIFY_CLIENT_SECRETS: `${STORE}=${STORE_SECRET},${SERTA_STORE}=${STORE_SECRET}`,
+      SHOPIFY_STORES: `${STORE}=durfi,${SERTA_STORE}=serta,${SPRINGFIT_STORE}=springfit`,
+      SHOPIFY_CLIENT_IDS: `${STORE}=democlientid00000001,${SERTA_STORE}=democlientid00000002,${SPRINGFIT_STORE}=democlientid00000003`,
+      SHOPIFY_CLIENT_SECRETS: `${STORE}=${STORE_SECRET},${SERTA_STORE}=${STORE_SECRET},${SPRINGFIT_STORE}=${STORE_SECRET}`,
       SHOPIFY_DELIVERY_STORES: STORE,
+      WEBSITE_ORIGIN_BRANDS: 'www.springfit.test=springfit',
       SHOPIFY_API_ORIGIN: 'http://shopify.test',
     },
   });
@@ -262,6 +296,7 @@ before(async () => {
     import('#modules/lead/lead.model.js'),
     import('#modules/customer/customer.model.js'),
     import('#modules/customer/order.model.js'),
+    import('#modules/customer/warranty.model.js'),
     import('#modules/whatsapp/whatsapp.model.js'),
     import('#modules/audience/audience.model.js'),
     import('#modules/whatsapp/automation/automation.model.js'),
@@ -302,9 +337,12 @@ beforeEach(async () => {
   observers.forgetActiveAutomations();
   engine.resetEngineClock();
   runner.resetSendSlots();
-  await Promise.all([refreshBrandTemplates('durfi'), refreshBrandTemplates('serta')]);
+  await Promise.all(['springfit', 'durfi', 'serta'].map((brand) => refreshBrandTemplates(brand)));
   TPL = Object.fromEntries(
-    (await models.WhatsAppTemplate.find({ brand: 'durfi' }).lean()).map((row) => [row.name, String(row._id)]),
+    (await models.WhatsAppTemplate.find({ brand: { $ne: 'serta' } }).lean()).map((row) => [
+      row.name,
+      String(row._id),
+    ]),
   );
   graphCalls = [];
   await tick(); // starts watching
@@ -503,6 +541,224 @@ describe('Cross-sell: at once after a paid order', () => {
   });
 });
 
+describe('Cross-sell: suggests a kind of product they haven’t bought', () => {
+  const PRODUCTS = [
+    ['Silico Pillow', 'silico-pillow'],
+    ['Platinum Quilt', 'platinum-quilt'],
+    ['Platinum Protector', 'platinum-protector'],
+    ['Microfill Mattress Topper', 'microfill-topper'],
+    ['Silico Cushions', 'silico-cushion'],
+    ['Reactive Ortho Mattress', 'reactive-ortho'],
+  ];
+  const stock = (products = PRODUCTS, status = 'active') =>
+    models.ShopifyProduct.collection.insertMany(
+      products.map(([title, handle], index) => ({
+        brand: 'springfit',
+        store: SPRINGFIT_STORE,
+        shopifyId: `gid://shopify/Product/${status}-${index}`,
+        title,
+        handle,
+        status,
+      })),
+    );
+  const suggestStep = () => ({
+    id: 's1',
+    type: 'send',
+    send: {
+      templateId: TPL.cross_sell,
+      mapping: {
+        'body:1': { source: 'lead.first_name', fallback: 'there' },
+        'body:2': { source: 'suggest.category' },
+        'button:0': { source: 'suggest.link' },
+      },
+    },
+  });
+  const crossSell = (options) =>
+    activate('repeat_purchase', [suggestStep()], {
+      brand: 'springfit',
+      config: { delayDays: 0 },
+      ...options,
+    });
+  const bought = (titles, options) => order({ store: SPRINGFIT_STORE, titles, ...options });
+  /** Consent needs a known contact: an old order of theirs, of a kind that says nothing. */
+  async function person(titles = ['Gift Card'], options = {}) {
+    const phone = nextPhone();
+    await bought(titles, { phone, daysAgo: 200, ...options });
+    await consent(phone, 'opted_in', 'springfit');
+    return phone;
+  }
+  /** number -> [suggestion, where the button leads], from what reached Meta. */
+  const offered = () =>
+    Object.fromEntries(
+      messages().map(({ body }) => {
+        const part = (type) => body.template.components.find((item) => item.type === type);
+        return [
+          `+${String(body.to).replace(/^\+/, '')}`,
+          [part('body').parameters[1].text, part('button').parameters[0].text],
+        ];
+      }),
+    );
+
+  it('fits the order, whatever was bought', async () => {
+    await stock();
+    await crossSell();
+    const cases = [
+      [['Reactive Ortho Mattress'], ['pillows', 'collections/pillows']],
+      [
+        ['Gen X (73*42*6)', 'Silico Pillow'],
+        ['mattress protectors', 'products/platinum-protector'],
+      ],
+      [
+        ['Reactive Classic', 'Silico Pillow', 'Platinium Protector 72x66'],
+        ['quilts', 'collections/quilts'],
+      ],
+      [['Silico Pillow'], ['quilts', 'collections/quilts']],
+      [['Premium Duvet Quilt'], ['pillows', 'collections/pillows']],
+      [['Silico Cushions'], ['pillows', 'collections/pillows']],
+      [
+        ['Slim Chill Pillow', 'Platinum Quilt'],
+        ['mattress toppers', 'collections/toppers'],
+      ],
+      // A new mattress needs no topper.
+      [
+        ['ProActiv Back Mattress', 'Silico Pillow', 'Platinum Quilt', 'Platinum Protector'],
+        ['cushions', 'products/silico-cushion'],
+      ],
+      [
+        [
+          'Silico Pillow',
+          'Platinum Quilt',
+          'Silcofill Mattress Topper',
+          'Platinum Protector',
+          'Silico Cushions',
+        ],
+        ['mattresses', 'collections/mattress'],
+      ],
+      [['Something new'], ['pillows', 'collections/pillows']],
+    ];
+    const expected = {};
+    for (const [titles, offer] of cases) {
+      const phone = await person();
+      await bought(titles, { phone });
+      expected[phone] = offer;
+    }
+    await tick();
+    assert.deepEqual(offered(), expected);
+  });
+
+  it('leaves out what they bought earlier: online, in a shop or under warranty', async () => {
+    await stock();
+    await crossSell();
+    const online = await person(['Silico Pillow']);
+    await bought(['Silico Cushions'], { phone: online });
+    const shop = await person();
+    await models.Lead.collection.insertOne({
+      ...phoneFields(shop),
+      name: 'Asha Verma',
+      brand: 'springfit',
+      sale: { at: new Date(Date.now() - 90 * DAY), items: [{ name: 'Slim Chill Pillow' }] },
+      receivedAt: new Date(),
+    });
+    await bought(['Silico Cushions'], { phone: shop });
+    const covered = await person();
+    const customer = await models.Customer.findOne({ phoneHash: phoneFields(covered).phoneHash }).lean();
+    const warranty = (code, name, status) => ({
+      code,
+      customer: customer._id,
+      brand: 'springfit',
+      status,
+      productSnapshot: { name, category: 'other' },
+    });
+    await models.Warranty.collection.insertMany([
+      warranty('W1', 'Neck Medic Pillow', 'active'),
+      warranty('W2', 'Platinum Quilt', 'cancelled'), // entered by mistake
+    ]);
+    await bought(['Silico Cushions'], { phone: covered });
+    // These don't count as bought.
+    const cancelled = await person(['Silico Pillow'], { cancelled: true });
+    await bought(['Silico Cushions'], { phone: cancelled });
+    const refunded = await person(['Silico Pillow'], { financial: 'refunded' });
+    await bought(['Silico Cushions'], { phone: refunded });
+    const elsewhere = await person();
+    await order({ phone: elsewhere, titles: ['Durfi Pillow'], daysAgo: 100 });
+    await bought(['Silico Cushions'], { phone: elsewhere });
+    await tick();
+    const suggested = Object.fromEntries(Object.entries(offered()).map(([phone, [kind]]) => [phone, kind]));
+    assert.deepEqual(suggested, {
+      [online]: 'quilts',
+      [shop]: 'quilts',
+      [covered]: 'quilts',
+      [cancelled]: 'pillows',
+      [refunded]: 'pillows',
+      [elsewhere]: 'pillows',
+    });
+  });
+
+  it('suggests only what the store sells now, and sends nothing when nothing is left', async () => {
+    await stock([['Platinum Quilt', 'platinum-quilt']]);
+    await stock([['Silico Pillow', 'silico-pillow']], 'draft');
+    const id = await crossSell();
+    const cushions = await person();
+    await bought(['Silico Cushions'], { phone: cushions });
+    const quilts = await person();
+    const last = await bought(['Platinum Quilt'], { phone: quilts });
+    await tick();
+    assert.deepEqual(offered(), { [cushions]: ['quilts', 'collections/quilts'] });
+    const skipped = (await sendsOf(id)).filter((item) => item.status === 'skipped');
+    assert.deepEqual(
+      skipped.map((item) => [String(item.order), item.skipReason]),
+      [[String(last.row._id), 'nothing_to_suggest']],
+    );
+  });
+
+  it('still needs consent, honours STOP, and a dry run sends nothing', async () => {
+    await stock();
+    const id = await crossSell({ mode: 'dry_run' });
+    const agreed = await person();
+    await bought(['Silico Pillow'], { phone: agreed });
+    const stranger = await bought(['Silico Pillow']);
+    const stopped = await person();
+    await consent(stopped, 'opted_out', 'springfit');
+    const after = await bought(['Silico Pillow'], { phone: stopped });
+    await tick();
+    assert.equal(messages().length, 0);
+    const sends = await sendsOf(id);
+    assert.equal(sends.length, 3);
+    const outcome = (row) => {
+      const item = sends.find((one) => String(one.order) === String(row._id));
+      return item.skipReason ?? item.status;
+    };
+    assert.equal(outcome(stranger.row), 'no_consent');
+    assert.equal(outcome(after.row), 'opted_out');
+    assert.equal(sends.filter((item) => item.status === 'dry_run').length, 1);
+  });
+
+  it('can only be switched on for a trigger, brand and store that can suggest something', async () => {
+    const checkOf = async (id) => {
+      const { readiness } = (await builder.api.get(`/whatsapp/automations/${id}`)).body.data;
+      const check = readiness.dryRun.checks.find((item) => item.key === 'suggestions');
+      return { ready: readiness.dryRun.ready, ok: check?.ok, message: check?.message };
+    };
+    const id = await build('repeat_purchase', [suggestStep()], { brand: 'springfit' });
+    const empty = await checkOf(id);
+    assert.deepEqual([empty.ready, empty.ok], [false, false], 'no products known');
+    await stock();
+    const full = await checkOf(id);
+    assert.deepEqual([full.ready, full.ok], [true, true]);
+    assert.match(
+      full.message,
+      /pillows, mattress protectors, quilts, mattress toppers, cushions, mattresses/,
+    );
+    const update = await build('order_paid', [suggestStep()], { brand: 'springfit' });
+    assert.equal((await checkOf(update)).ok, false, 'an order update never suggests anything');
+    const plain = await build('repeat_purchase', [send('s1', 'pillow_offer')]);
+    assert.equal((await checkOf(plain)).ok, undefined, 'only asked when the message suggests something');
+    const { variableSources } = (await builder.api.get('/whatsapp/automations/meta')).body.data;
+    const source = variableSources.find((item) => item.key === 'suggest.category');
+    assert.deepEqual([source.triggers, source.brands], [['repeat_purchase', 'win_back'], ['springfit']]);
+  });
+});
+
 describe('Order delivered: from what Shopify knows', () => {
   const connected = () =>
     models.ShopifyStoreState.create([
@@ -670,8 +926,13 @@ describe('Template drafts for the ConvertWay replacements', () => {
       for (const button of draft.buttons) assert.ok(button.url.startsWith(sites[brand]), button.url);
       const definition = buildDefinition(draft);
       const { slots } = analyzeTemplate({ ...definition, status: 'APPROVED' });
-      const text = slots.filter((slot) => slot.kind === 'text').map((slot) => slot.slot);
-      assert.deepEqual(Object.keys(mapping), text, `${draft.name}: every blank has a value`);
+      // A shopping reminder's link button leads back by itself; every other blank is mapped.
+      const blanks = slots.filter((slot) => slot.kind === 'text' || triggers[index] !== 'browse_reminder');
+      assert.deepEqual(
+        Object.keys(mapping),
+        blanks.map((slot) => slot.slot),
+        `${draft.name}: every blank has a value`,
+      );
     });
   });
 });

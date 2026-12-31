@@ -35,7 +35,12 @@ export const SHOPPING_SOURCES = Object.freeze([
   { key: 'shop.total', label: 'Cart or checkout total', group: 'Shopping' },
   { key: 'shop.link', label: 'Link back to it', group: 'Shopping' },
 ]);
-const FILLABLE = [...VARIABLE_SOURCES, ...SHOPPING_SOURCES];
+/** Only for messages about an order that may suggest something else (automation.suggest.js). */
+export const SUGGESTION_SOURCES = Object.freeze([
+  { key: 'suggest.category', label: 'What they haven’t bought yet', group: 'Suggestion' },
+  { key: 'suggest.link', label: 'Link to it', group: 'Suggestion' },
+]);
+const FILLABLE = [...VARIABLE_SOURCES, ...SHOPPING_SOURCES, ...SUGGESTION_SOURCES];
 export const VARIABLE_SOURCE_KEYS = Object.freeze(VARIABLE_SOURCES.map((source) => source.key));
 
 const brandLabel = (key) => LEAD_BRANDS.find((brand) => brand.key === key)?.label ?? key ?? '';
