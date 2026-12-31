@@ -13,13 +13,13 @@
       "category": "MARKETING",
       "parameterFormat": "POSITIONAL",
       "header": { "format": "NONE" },
-      "body": "Hey {{1}} 👋\n\nThank you for shopping with Springfit.\n\nMake your sleep even more comfortable with our {{2}}. Take a look below, or reply here if you’d like help choosing.\n\nTeam *Springfit*",
+      "body": "Hi {{1}} 👋\n\nThank you for choosing Springfit!\n\nComplete your sleep experience with our range of {{2}}. Explore the collection below or reply to this message for personalised assistance.\n\nTeam Springfit",
       "footer": "Reply STOP to opt out",
       "samples": { "body:1": "Asha", "body:2": "pillows" },
       "buttons": [
         {
           "type": "URL",
-          "text": "Take a look",
+          "text": "Explore Collection",
           "url": "https://www.springfit.com/{{1}}",
           "example": "collections/pillows"
         }
@@ -36,11 +36,11 @@
       "category": "MARKETING",
       "parameterFormat": "POSITIONAL",
       "header": { "format": "NONE" },
-      "body": "Hey {{1}},\n\nIt’s been a while! We’ve missed adding comfort to your days.\n\nTake a look at our best-loved pillows, quilts and mattresses, or reply here if you’d like help choosing.\n\nTeam *Springfit*",
+      "body": "Hi {{1}} 👋\n\nIt’s been a while! Discover what’s new at Springfit and explore our range of mattresses, pillows and bedding essentials.\n\nWe’re here to help you find your perfect comfort.\n\nTeam Springfit",
       "footer": "Reply STOP to opt out",
       "samples": { "body:1": "Asha" },
       "buttons": [
-        { "type": "URL", "text": "Shop now", "url": "https://www.springfit.com/collections/best-seller" }
+        { "type": "URL", "text": "Shop Now", "url": "https://www.springfit.com/collections/best-seller" }
       ]
     }
   },
@@ -54,13 +54,13 @@
       "category": "MARKETING",
       "parameterFormat": "POSITIONAL",
       "header": { "format": "NONE" },
-      "body": "Want another look at the product you viewed on Durfi? You can see the details below or reply with a question.",
+      "body": "Hi there 👋\n\nStill thinking about the product you viewed on Durfi?\n\nTake another look or reply to this message if you need help choosing.",
       "footer": "Reply STOP to opt out",
       "samples": {},
       "buttons": [
         {
           "type": "URL",
-          "text": "View product",
+          "text": "View Product",
           "url": "https://www.durfi.com/{{1}}",
           "example": "products/original-ortho-memory-foam-mattress"
         }

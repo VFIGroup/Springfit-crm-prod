@@ -85,7 +85,7 @@ function SendEditor({ step, onChange, templates, templatesLoading, triggerInfo, 
               {template.slots.map((slot) => {
                 const own = send.mapping?.[slot.slot] ?? {}
                 return (
-                  <div key={slot.slot} className="grid gap-2 rounded-control border border-line-soft p-3 sm:grid-cols-2">
+                  <div key={slot.slot} className="grid gap-2 rounded-control border border-line-soft p-3 [overflow-wrap:anywhere] sm:grid-cols-2 *:min-w-0">
                     <FormField
                       id={`src-${step.id}-${slot.slot}`}
                       label={slot.label}

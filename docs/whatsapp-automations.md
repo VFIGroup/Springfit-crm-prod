@@ -550,7 +550,7 @@ nothing is sent ("Already bought everything we would suggest"). An unknown produ
 
 Built 2026-12-31. Nothing is switched on by a deployment. The texts to submit are in
 [whatsapp-template-drafts/convertway-replacements.json](whatsapp-template-drafts/convertway-replacements.json)
-(tested against Meta's rules); type them in WhatsApp → Templates → New template.
+(tested against Meta's rules); sent to Meta on 2026-12-31 with the wording the management chose.
 
 | ConvertWay | Trigger and settings | Steps | Template |
 | --- | --- | --- | --- |
@@ -580,6 +580,8 @@ privacy policy text and the pixel, in that order.
     (empty: off).
   - Cross-sell and win-back can suggest a kind of product the person hasn't bought (Springfit).
   - Template drafts for Springfit and Durfi.
+  - The sandbox has Springfit too (its two templates, a product of each kind and buyers). Long example links wrap in
+    the step editor.
 
 - **2026-12-28**: guests are recognised by the number they type as the checkout's contact
   (`fix/guest-buyer-number`, not deployed). A real test on Springfit's store showed it: Shopify sent no

@@ -14,7 +14,7 @@
  * present (that file could hold real credentials). Every id, number, name and secret is made up.
  */
 import { createHmac } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { startSandboxStore } from './automation-sandbox-store.js';
@@ -34,6 +34,7 @@ const DURFI = '2220002220002';
 const SERTA = '4440004440004';
 const DURFI_ACCOUNT = '7770007770007';
 const SERTA_ACCOUNT = '7770007770008';
+const SPRINGFIT_ACCOUNT = '7770007770009';
 
 const SHOP_DOMAIN = 'durfi-sandbox.myshopify.com';
 const SHOP_SECRET = 'sandbox-shop-secret-not-real-000000';
@@ -58,18 +59,19 @@ Object.assign(process.env, {
   WHATSAPP_ACCESS_TOKEN: 'sandbox-main-token-000000',
   WHATSAPP_NUMBER_BRANDS: `${SPRINGFIT}=springfit,${DURFI}=durfi,${SERTA}=serta`,
   WHATSAPP_WABA_ID: '9990009990009',
-  WHATSAPP_BRAND_TOKENS: 'durfi=sandbox-durfi-token-0000,serta=sandbox-serta-token-0000',
-  WHATSAPP_BRAND_APP_SECRETS: `durfi=${APP_SECRET},serta=${APP_SECRET}`,
-  WHATSAPP_SENDING_MODES: 'durfi=independent,serta=independent',
-  WHATSAPP_OUTBOUND_NUMBERS: `durfi=${DURFI},serta=${SERTA}`,
-  WHATSAPP_MESSAGING_ACCOUNTS: `durfi=${DURFI_ACCOUNT},serta=${SERTA_ACCOUNT}`,
+  WHATSAPP_BRAND_TOKENS:
+    'springfit=sandbox-springfit-token,durfi=sandbox-durfi-token-0000,serta=sandbox-serta-token-0000',
+  WHATSAPP_BRAND_APP_SECRETS: `springfit=${APP_SECRET},durfi=${APP_SECRET},serta=${APP_SECRET}`,
+  WHATSAPP_SENDING_MODES: 'springfit=independent,durfi=independent,serta=independent',
+  WHATSAPP_OUTBOUND_NUMBERS: `springfit=${SPRINGFIT},durfi=${DURFI},serta=${SERTA}`,
+  WHATSAPP_MESSAGING_ACCOUNTS: `springfit=${SPRINGFIT_ACCOUNT},durfi=${DURFI_ACCOUNT},serta=${SERTA_ACCOUNT}`,
   WHATSAPP_AUTOMATIONS_MODE: MODE,
   SHOPIFY_STORES: `${SHOP_DOMAIN}=durfi`,
   SHOPIFY_CLIENT_IDS: `${SHOP_DOMAIN}=sandboxclientid0001`,
   SHOPIFY_CLIENT_SECRETS: `${SHOP_DOMAIN}=${SHOP_SECRET}`,
   SHOPIFY_CHECKOUT_STORES: SHOP_DOMAIN,
   STOREFRONT_TRACKING_KEYS: 'durfi=sandbox-site-key-durfi-000000000001',
-  WEBSITE_ORIGIN_BRANDS: `${SHOP_SITE}=durfi`,
+  WEBSITE_ORIGIN_BRANDS: `${SHOP_SITE}=durfi,www.springfit.com=springfit`, // only for the links in messages
 });
 
 // ---- The network guard and fake Meta ----
@@ -172,7 +174,11 @@ const library = (prefix, brand) => [
     }),
   ),
 ];
-const TEMPLATES = { [DURFI_ACCOUNT]: library('81', 'Durfi'), [SERTA_ACCOUNT]: library('82', 'Serta') };
+const TEMPLATES = {
+  [DURFI_ACCOUNT]: library('81', 'Durfi'),
+  [SERTA_ACCOUNT]: library('82', 'Serta'),
+  [SPRINGFIT_ACCOUNT]: [], // the drafts in docs/whatsapp-template-drafts, below
+};
 
 function postWebhook(number, statuses) {
   const body = JSON.stringify({
@@ -276,6 +282,7 @@ const { LeadActivity } = await import('#modules/lead/lead-activity.model.js');
 const { AudienceContact } = await import('#modules/audience/audience.model.js');
 const { syncPhones } = await import('#modules/audience/audience.sync.js');
 const { phoneFields, nameKeysFor } = await import('#utils/contact.js');
+const { buildDefinition } = await import('#modules/whatsapp/template-editor.js');
 const { upsertOrder } = await import('#modules/integration/shopify/shopify.orders.js');
 const { fromWebhook } = await import('#modules/integration/shopify/shopify.mapper.js');
 const { refreshBrandTemplates } = await import('#modules/whatsapp/template-library.js');
@@ -303,7 +310,17 @@ await connectDatabase(mongod.getUri());
 await ensureDefaultRoles();
 const app = createApp();
 await new Promise((resolve) => app.listen(PORT, resolve));
-await Promise.all([refreshBrandTemplates('durfi'), refreshBrandTemplates('serta')]);
+// Springfit's cross-sell and win-back, as sent to Meta (here they count as approved).
+const drafts = JSON.parse(
+  readFileSync(
+    new URL('../../docs/whatsapp-template-drafts/convertway-replacements.json', import.meta.url),
+    'utf8',
+  ),
+).filter((item) => item.brand === 'springfit');
+drafts.forEach(({ draft }, index) =>
+  TEMPLATES[SPRINGFIT_ACCOUNT].push({ id: `83${index}`, status: 'APPROVED', ...buildDefinition(draft) }),
+);
+await Promise.all(['springfit', 'durfi', 'serta'].map((brand) => refreshBrandTemplates(brand)));
 
 // ---- Made-up people ----
 
@@ -401,10 +418,16 @@ const nameAt = (i) => `${FIRST[i % FIRST.length]} ${LAST[(i * 7) % LAST.length]}
 
 async function order(
   i,
-  { placedAt = new Date(), financial = 'pending', fulfillment = null, brand = 'durfi' } = {},
+  {
+    placedAt = new Date(),
+    financial = 'pending',
+    fulfillment = null,
+    brand = 'durfi',
+    product = PRODUCTS[i % PRODUCTS.length],
+  } = {},
 ) {
   const id = (orderId += 1);
-  const [title, price] = PRODUCTS[i % PRODUCTS.length];
+  const [title, price] = product;
   const name = nameAt(i);
   const number = nextPhone();
   const [first, ...rest] = name.split(' ');
@@ -479,6 +502,33 @@ for (let i = 0; i < 25; i += 1)
     fulfillment: i % 2 ? 'fulfilled' : null,
   });
 for (let i = 0; i < 12; i += 1) await lead(i);
+// Springfit: a product of each kind, and buyers of some, for "What they haven't bought yet".
+const SPRINGFIT_PRODUCTS = [
+  ['Demo Pillow', 999],
+  ['Demo Quilt', 2499],
+  ['Demo Protector', 1499],
+  ['Demo Mattress Topper', 4999],
+  ['Demo Cushions', 599],
+  ['Demo Ortho Mattress', 15999],
+];
+await ShopifyProduct.create(
+  SPRINGFIT_PRODUCTS.map(([title, price], index) => ({
+    store: 'springfit-sandbox.myshopify.com',
+    brand: 'springfit',
+    shopifyId: `gid://shopify/Product/${601 + index}`,
+    title,
+    handle: title.toLowerCase().replaceAll(' ', '-'),
+    status: 'active',
+    variants: [{ variantId: `${601 + index}1`, size: '', price }],
+  })),
+);
+for (const [index, product] of SPRINGFIT_PRODUCTS.entries())
+  await order(50 + index, {
+    brand: 'springfit',
+    product,
+    financial: 'paid',
+    placedAt: new Date(Date.now() - (index + 1) * 3_600_000),
+  });
 
 // ---- Automations in every state, built through the API like a person would ----
 
@@ -495,7 +545,7 @@ const TOTAL = { source: 'order.total' };
 const ITEMS = { source: 'order.items', fallback: 'new mattress' };
 
 await as.admin('PATCH', '/whatsapp/automations/settings', {
-  brands: { durfi: { enabled: true }, serta: { enabled: true } },
+  brands: { springfit: { enabled: true }, durfi: { enabled: true }, serta: { enabled: true } },
   triggers: {
     order_created: { enabled: true },
     order_shipped: { enabled: true },
