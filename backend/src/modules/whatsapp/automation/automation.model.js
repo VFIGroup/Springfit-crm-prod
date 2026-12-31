@@ -335,6 +335,7 @@ const orderStateSchema = new mongoose.Schema(
     financialStatus: { type: String, default: null },
     fulfillmentStatus: { type: String, default: null },
     cancelled: { type: Boolean, default: false },
+    delivered: { type: Boolean, default: false },
     firstSeenAt: { type: Date, default: Date.now },
   },
   { timestamps: true },

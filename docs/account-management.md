@@ -348,6 +348,9 @@ in any order):
   `checkouts/update`; the catch-up reads `abandonedCheckouts`. Kept as `ShopifyCheckout` for 90 days, for
   WhatsApp reminders only: a checkout never makes a customer, order or warranty. An order closes its
   checkout. See [whatsapp-automations.md](whatsapp-automations.md#shopping-reminders).
+- **Deliveries** (off by default): for stores in `SHOPIFY_DELIVERY_STORES` the catch-up asks which shipped orders
+  were delivered and keeps the time (`Order.deliveredAt`), for the WhatsApp message "Order delivered" only. See
+  [whatsapp-automations.md](whatsapp-automations.md#order-delivered).
 - **Servers without settings:** a server with no Shopify settings (the Mac's dev server) never
   takes deliveries or runs the catch-up.
 
@@ -360,6 +363,7 @@ SHOPIFY_CLIENT_SECRETS=<store>.myshopify.com=<client secret>,...
 SHOPIFY_API_VERSION=2026-10        # optional
 SHOPIFY_SYNC_MINUTES=180           # optional
 SHOPIFY_CHECKOUT_STORES=           # optional; stores whose checkouts are kept (shopping reminders)
+SHOPIFY_DELIVERY_STORES=           # optional; stores asked which orders were delivered
 SHOPIFY_WEBHOOK_URL=...            # optional; default CLIENT_URL + /api/v1/webhooks/shopify
 ```
 
@@ -576,6 +580,7 @@ be under 950 KB. All pages are checked at 390 px wide (no sideways scrolling).
 
 ## Changes
 
+- **2026-12-31**: Orders keep when they were delivered, for stores in `SHOPIFY_DELIVERY_STORES`.
 - **2026-12-27**: A restart waits for ticket escalation in progress.
 - **2026-12-15**: Customers, products, warranties and customer import. New permissions, Service
   Manager role (one-time grant), home page rule for service-only staff, shared helpers

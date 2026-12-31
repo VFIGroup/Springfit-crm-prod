@@ -8,6 +8,7 @@ import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { decryptField } from '#utils/field-encryption.js';
 import { ShopifyError, storeFor } from './shopify.client.js';
+import { deliveriesOn, deliveredByWebhook, recordDelivery } from './shopify.deliveries.js';
 import { orderDataProblem } from './shopify.errors.js';
 import { checkoutsOn, recordPurchase, saveCheckout, shoppingFeeds } from '../storefront/checkout.service.js';
 import { checkoutFromWebhook, fromWebhook } from './shopify.mapper.js';
@@ -96,6 +97,7 @@ async function handle(event) {
     });
   }
   const { outcome, order: orderId } = await upsertOrder(store, normalized);
+  if (deliveriesOn(store)) await recordDelivery(orderId, deliveredByWebhook(body));
   return { status: STATUS.DONE, outcome, order: orderId };
 }
 

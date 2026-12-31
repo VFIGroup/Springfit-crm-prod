@@ -6,7 +6,8 @@
  *     WEBHOOK_TOPICS), with the catch-up reading orders too. The app's scopes are read_orders,
  *     read_all_orders and read_customers (shopify.oauth.js). An order keeps: placed time, financial
  *     status, fulfilment status, cancelled time, total, items and the customer (order.model.js).
- *     It does NOT keep the payment method (COD), tracking numbers or shipment events.
+ *     It does NOT keep the payment method (COD) or tracking numbers. When a parcel was delivered is
+ *     kept for the stores in SHOPIFY_DELIVERY_STORES (shopify.deliveries.js), if Shopify knows it.
  *   - Checkouts, carts and browsing: from integration/storefront, only for the stores and websites
  *     switched on in the server settings. Each brand's switching on is checked (readiness).
  *   - CRM: leads keep status, follow-up time and last activity (lead.model.js); incoming WhatsApp
@@ -113,10 +114,9 @@ export const TRIGGERS = Object.freeze([
     group: 'shopify',
     subject: 'order',
     label: 'Order delivered',
-    description: 'The courier delivered the parcel.',
-    availability: A.NEEDS_INTEGRATION,
-    needs:
-      'Same as Out for delivery: needs tracking events from Shopify’s fulfillment events or the courier. Until then, use “Post-purchase feedback”, which counts days from shipping.',
+    description: 'Every parcel of the order is marked delivered in Shopify.',
+    availability: A.AVAILABLE,
+    note: 'Needs the store’s deliveries (SHOPIFY_DELIVERY_STORES on the server), and Shopify must know about them: it follows some couriers by itself, for the others someone presses “Mark as delivered” on the order. Until then nobody gets this message.',
     categories: ['UTILITY'],
     quietHoursDefault: true,
     config: {},
@@ -160,11 +160,24 @@ export const TRIGGERS = Object.freeze([
     group: 'shopify',
     subject: 'order',
     label: 'Cross-sell and repeat purchase',
-    description: 'Suggest something new a set number of days after a paid order, unless they ordered again.',
+    description:
+      'Suggest something new after a paid order, at once or a set number of days later, unless they ordered again.',
     availability: A.AVAILABLE,
     categories: ['MARKETING'],
     quietHoursDefault: true,
-    config: { delayDays: { min: 1, max: 365, default: 30 } },
+    config: { delayDays: { min: 0, max: 365, default: 30 } },
+  },
+  {
+    key: 'win_back',
+    group: 'shopify',
+    subject: 'order',
+    label: 'Win-back',
+    description: 'A customer hasn’t ordered for a set number of days since their last paid order.',
+    availability: A.AVAILABLE,
+    note: 'Also reaches people who ordered before this was switched on, on the day they reach that number of days. Nobody who passed it earlier gets a message.',
+    categories: ['MARKETING'],
+    quietHoursDefault: true,
+    config: { inactiveDays: { min: 7, max: 365, default: 60 } },
   },
 
   // ---- Shopping that hasn't become an order (automation.shopping.js) ----
@@ -300,7 +313,7 @@ export function triggerConfig(key, config = {}) {
   for (const [name, spec] of Object.entries(info?.config ?? {})) {
     const value = config?.[name];
     if ('default' in spec) {
-      const number = Number(value);
+      const number = value === null || value === '' ? NaN : Number(value);
       out[name] = Number.isFinite(number)
         ? Math.min(spec.max, Math.max(spec.min, Math.round(number)))
         : spec.default;

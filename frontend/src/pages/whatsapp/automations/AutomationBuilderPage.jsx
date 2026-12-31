@@ -74,10 +74,15 @@ function TriggerConfig({ info, config, onChange }) {
   )
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      {spec.delayDays && number('delayDays', info.key === 'post_purchase_feedback' ? 'Days after the order ships' : 'Days after a paid order', `${spec.delayDays.min}–${spec.delayDays.max} days`)}
+      {spec.delayDays && number('delayDays', info.key === 'post_purchase_feedback' ? 'Days after the order ships' : 'Days after a paid order', `${spec.delayDays.min}–${spec.delayDays.max} days${spec.delayDays.min === 0 ? '; 0 sends at once' : ''}`)}
       {spec.delayMinutes && number('delayMinutes', SHOPPING_DELAY[info.key] ?? 'Minutes to wait', `${spec.delayMinutes.min}–${spec.delayMinutes.max} minutes; more messages can follow with Wait steps`)}
       {spec.minutesBefore && number('minutesBefore', 'Minutes before the follow-up time', '0 sends at the follow-up time')}
-      {spec.inactiveDays && number('inactiveDays', 'Days without any activity', `${spec.inactiveDays.min}–${spec.inactiveDays.max} days; closed leads are left alone`)}
+      {spec.inactiveDays &&
+        number(
+          'inactiveDays',
+          info.key === 'win_back' ? 'Days since their last paid order' : 'Days without any activity',
+          `${spec.inactiveDays.min}–${spec.inactiveDays.max} days; ${info.key === 'win_back' ? 'a new order starts the count again' : 'closed leads are left alone'}`,
+        )}
       {spec.toStatuses && (
         <fieldset className="col-span-full flex flex-col gap-1.5">
           <legend className="mb-1 text-[0.8125rem] font-semibold text-ink">When the lead becomes (none = any change)</legend>

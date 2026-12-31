@@ -48,6 +48,8 @@ const orderSchema = new mongoose.Schema(
     financialStatus: { type: String, default: 'pending' },
     fulfillmentStatus: { type: String, default: 'unfulfilled' },
     cancelledAt: { type: Date, default: null },
+    // When its last parcel was delivered, for the stores in SHOPIFY_DELIVERY_STORES (shopify.deliveries.js).
+    deliveredAt: { type: Date, default: null },
     total: { type: Number, min: 0, default: 0 },
     currency: { type: String, default: 'INR' },
     items: { type: [itemSchema], default: [] },

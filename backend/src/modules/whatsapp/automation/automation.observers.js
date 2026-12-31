@@ -9,6 +9,7 @@
  *   messages  incoming WhatsApp messages (stored once per WhatsApp message id)
  *   shopping  checkouts, carts and product views nobody came back to (automation.shopping.js)
  *   inactive  a sweep for open leads nobody has worked on for a while
+ *   win-back  a sweep for customers whose last order is a set number of days ago
  *
  * No duplicates, whatever happens: a journey's dedupeKey (automation + event) is unique, so a
  * replayed Shopify webhook, the catch-up seeing a change the webhook already brought, or two servers
@@ -35,6 +36,7 @@ import {
   WhatsAppAutomationOrderState,
   WhatsAppAutomationRun,
 } from './automation.model.js';
+import { orderedAgain } from './automation.context.js';
 import { brandEnabled, triggerEnabled } from './automation.settings.js';
 import { endForPurchase, observeShoppingWindow, SHOPPING_TRIGGERS } from './automation.shopping.js';
 import { compile } from './automation.steps.js';
@@ -71,15 +73,19 @@ export function orderEvents(previous, order, { watchingSince }) {
   const shipped = SHIPPED_STATUSES.includes(order.fulfillmentStatus);
   const cancelled = Boolean(order.cancelledAt);
   const data = { placedAt: order.placedAt, number: order.number };
+  // Dated by the delivery itself, so one marked long afterwards is too old to message about.
+  const delivery = { trigger: 'order_delivered', key: `order:${id}:delivered`, at: order.deliveredAt, data };
   if (!previous) {
     // First time the observer meets this order. Only one placed since it started watching is new;
-    // an older order is taken as it is now, without events (it may be years old).
-    if (!(order.placedAt >= watchingSince)) return [];
+    // an older order is taken as it is now, without events (it may be years old), except for a
+    // delivery made since: that is news whenever the order was placed.
+    if (!(order.placedAt >= watchingSince)) return order.deliveredAt >= watchingSince ? [delivery] : [];
     events.push({ trigger: 'order_created', key: `order:${id}:created`, at: order.placedAt, data });
     if (paid) events.push({ trigger: 'order_paid', key: `order:${id}:paid`, at, data });
     if (shipped) events.push({ trigger: 'order_shipped', key: `order:${id}:shipped`, at, data });
     if (cancelled) events.push({ trigger: 'order_cancelled', key: `order:${id}:cancelled`, at, data });
     if (refunded) events.push({ trigger: 'order_refunded', key: `order:${id}:refunded`, at, data });
+    if (order.deliveredAt) events.push(delivery);
     return events;
   }
   if (
@@ -97,6 +103,7 @@ export function orderEvents(previous, order, { watchingSince }) {
   }
   if (cancelled && !previous.cancelled)
     events.push({ trigger: 'order_cancelled', key: `order:${id}:cancelled`, at, data });
+  if (order.deliveredAt && !previous.delivered) events.push(delivery);
   return events;
 }
 
@@ -257,7 +264,7 @@ export async function observeOrders({ settings, owner, now = new Date() }) {
     .sort({ updatedAt: 1, _id: 1 })
     .limit(BATCH)
     .select(
-      'brand number customer buyer placedAt shopifyUpdatedAt updatedAt financialStatus fulfillmentStatus cancelledAt',
+      'brand number customer buyer placedAt shopifyUpdatedAt updatedAt financialStatus fulfillmentStatus cancelledAt deliveredAt',
     )
     .lean();
   let events = 0;
@@ -287,6 +294,7 @@ export async function observeOrders({ settings, owner, now = new Date() }) {
             financialStatus: order.financialStatus,
             fulfillmentStatus: order.fulfillmentStatus,
             cancelled: Boolean(order.cancelledAt),
+            delivered: Boolean(order.deliveredAt),
           },
           $setOnInsert: { firstSeenAt: now },
         },
@@ -535,6 +543,73 @@ export async function sweepInactiveLeads({ settings, now = new Date() }) {
       if (mine >= MAX_PER_SWEEP) break;
     }
     if (batch.length && mine < MAX_PER_SWEEP) await startBatch();
+    started += mine;
+  }
+  return { started };
+}
+
+/**
+ * Customers who haven't come back: for each active win-back automation, those whose last order from the
+ * brand was paid and is `inactiveDays` old. The line has to be crossed after the automation was switched
+ * on, and at most `freshnessHours` ago: switching one on never sweeps up everybody who bought years ago.
+ * One journey per last order, ever; at most 200 new ones per automation per sweep.
+ */
+export async function sweepWinBack({ settings, now = new Date() }) {
+  let started = 0;
+  const automations = (await activeAutomations()).filter(
+    (automation) => automation.trigger.type === 'win_back',
+  );
+  for (const automation of automations) {
+    if (!brandEnabled(settings, automation.brand) || !triggerEnabled(settings, 'win_back')) continue;
+    const quietMs = triggerConfig('win_back', automation.trigger.config).inactiveDays * DAY;
+    const line = now.getTime() - quietMs;
+    const switchedOn = new Date(automation.activatedAt ?? now).getTime() - ACTIVATION_GRACE_MS;
+    const oldest = Math.max(line - settings.freshnessHours * HOUR, switchedOn - quietMs);
+    if (oldest >= line) continue;
+    const orders = await Order.find({
+      brand: automation.brand,
+      placedAt: { $gte: new Date(oldest), $lte: new Date(line) },
+      cancelledAt: null,
+      financialStatus: { $in: PAID_STATUSES },
+      customer: { $ne: null },
+    })
+      .select('brand number customer buyer placedAt')
+      .sort({ placedAt: 1, _id: 1 })
+      .lean();
+    const eventFor = (order) => ({
+      trigger: 'win_back',
+      key: `order:${order._id}:winback`,
+      at: new Date(order.placedAt.getTime() + quietMs),
+      brand: automation.brand,
+      subject: 'order',
+      order: order._id,
+      data: { placedAt: order.placedAt, number: order.number },
+    });
+    const have = new Set(
+      await WhatsAppAutomationRun.distinct('dedupeKey', {
+        dedupeKey: { $in: orders.map((order) => dedupeKeyOf(automation, 'win_back', eventFor(order))) },
+      }),
+    );
+    let mine = 0;
+    for (const order of orders) {
+      if (mine >= MAX_PER_SWEEP) break;
+      const event = eventFor(order);
+      if (have.has(dedupeKeyOf(automation, 'win_back', event))) continue;
+      const customer = await Customer.findById(order.customer)
+        .select('phoneHash phoneEnc phoneMasked altPhoneHash altPhoneEnc altPhoneMasked')
+        .lean();
+      if (!customer || (await orderedAgain({ kind: 'order', order, customer }))) continue;
+      const phone = orderPhone(order, customer);
+      mine += await enrol(
+        {
+          ...event,
+          customer: customer._id,
+          phoneHash: phone.phoneHash ?? null,
+          phoneMasked: phone.phoneMasked ?? null,
+        },
+        { settings, now },
+      );
+    }
     started += mine;
   }
   return { started };

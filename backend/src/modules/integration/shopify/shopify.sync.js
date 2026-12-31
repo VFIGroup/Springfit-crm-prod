@@ -10,6 +10,7 @@ import { Order } from '#modules/customer/order.model.js';
 import { phoneHashFor } from '#utils/contact.js';
 import { catchUpCheckouts, checkoutsOn } from '../storefront/checkout.service.js';
 import { shopifyGraphql, ShopifyError } from './shopify.client.js';
+import { catchUpDeliveries, deliveriesOn } from './shopify.deliveries.js';
 import { orderDataProblem } from './shopify.errors.js';
 import { fromGraphql, fromGraphqlLine, ORDER_FIELDS } from './shopify.mapper.js';
 import { ShopifyStoreState } from './shopify.models.js';
@@ -285,6 +286,16 @@ export async function catchUpStore(store, now = new Date()) {
         logger.error(
           { store: store.domain, code: error.code },
           `Shopify checkouts not read: ${error.message}`,
+        );
+      }
+    }
+    if (deliveriesOn(store)) {
+      try {
+        totals.delivered = await catchUpDeliveries(store, now);
+      } catch (error) {
+        logger.error(
+          { store: store.domain, code: error.code },
+          `Shopify deliveries not read: ${error.message}`,
         );
       }
     }

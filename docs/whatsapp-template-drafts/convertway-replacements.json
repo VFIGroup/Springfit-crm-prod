@@ -1,0 +1,61 @@
+[
+  {
+    "brand": "springfit",
+    "use": "Cross-sell and repeat purchase",
+    "mapping": { "body:1": { "source": "lead.first_name", "fallback": "there" } },
+    "draft": {
+      "name": "springfit_pillow_cross_sell",
+      "language": "en",
+      "category": "MARKETING",
+      "parameterFormat": "POSITIONAL",
+      "header": { "format": "NONE" },
+      "body": "Hey {{1}} 👋\n\nThank you for choosing a Springfit mattress. 🛏️\nComplete your comfort with the right pillow.\n\nSoft or supportive, slim or plush: there’s a Springfit pillow for your sleep style.\n\nTeam *Springfit*",
+      "footer": "Reply STOP to opt out",
+      "samples": { "body:1": "Asha" },
+      "buttons": [
+        { "type": "URL", "text": "Shop pillows", "url": "https://www.springfit.com/collections/pillows" }
+      ]
+    }
+  },
+  {
+    "brand": "springfit",
+    "use": "Win-back",
+    "mapping": { "body:1": { "source": "lead.first_name", "fallback": "there" } },
+    "draft": {
+      "name": "springfit_win_back",
+      "language": "en",
+      "category": "MARKETING",
+      "parameterFormat": "POSITIONAL",
+      "header": { "format": "NONE" },
+      "body": "Hey {{1}},\n\nIt’s been a while! We’ve missed adding comfort to your days.\n\nTake a look at our best-loved pillows, quilts and mattresses, or reply here if you’d like help choosing.\n\nTeam *Springfit*",
+      "footer": "Reply STOP to opt out",
+      "samples": { "body:1": "Asha" },
+      "buttons": [
+        { "type": "URL", "text": "Shop now", "url": "https://www.springfit.com/collections/best-seller" }
+      ]
+    }
+  },
+  {
+    "brand": "durfi",
+    "use": "Product browsing reminder",
+    "mapping": {},
+    "draft": {
+      "name": "durfi_product_reminder",
+      "language": "en",
+      "category": "MARKETING",
+      "parameterFormat": "POSITIONAL",
+      "header": { "format": "NONE" },
+      "body": "Want another look at the product you viewed on Durfi? You can see the details below or reply with a question.",
+      "footer": "Reply STOP to opt out",
+      "samples": {},
+      "buttons": [
+        {
+          "type": "URL",
+          "text": "View product",
+          "url": "https://www.durfi.com/{{1}}",
+          "example": "products/original-ortho-memory-foam-mattress"
+        }
+      ]
+    }
+  }
+]

@@ -10,7 +10,7 @@
 import crypto from 'node:crypto';
 import { logger } from '#config/logger.js';
 import { inBackground } from '#utils/background-work.js';
-import { observeAll, sweepInactiveLeads } from './automation.observers.js';
+import { observeAll, sweepInactiveLeads, sweepWinBack } from './automation.observers.js';
 import { claimDue, executeRun, recoverStale } from './automation.runner.js';
 import { loadAutomationSettings, serverMode } from './automation.settings.js';
 
@@ -44,6 +44,10 @@ export async function tick({ now = new Date(), force = false } = {}) {
     lastSweep = now.getTime();
     result.swept = await sweepInactiveLeads({ settings, now }).catch((error) => {
       logger.error({ err: error }, 'Automation inactive-lead sweep failed');
+      return null;
+    });
+    result.wonBack = await sweepWinBack({ settings, now }).catch((error) => {
+      logger.error({ err: error }, 'Automation win-back sweep failed');
       return null;
     });
   }

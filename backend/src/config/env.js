@@ -242,6 +242,20 @@ const shopMap = (what, valid, example) =>
       return map;
     });
 
+/** Comma-separated stores ("a.myshopify.com, b.myshopify.com") -> Set. */
+const shopList = z
+  .string()
+  .optional()
+  .transform((value, ctx) => {
+    const domains = splitList((value ?? '').toLowerCase());
+    const wrong = domains.find((domain) => !SHOP_DOMAIN.test(domain));
+    if (wrong) {
+      ctx.addIssue({ code: 'custom', message: `"${wrong}" should look like my-store.myshopify.com` });
+      return z.NEVER;
+    }
+    return new Set(domains);
+  });
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -552,18 +566,10 @@ const envSchema = z
     // ---- Shopping reminders (docs/whatsapp-automations.md → "Shopping reminders"). Both empty: off. ----
     // Stores whose checkouts the CRM receives (comma-separated, each also in SHOPIFY_STORES). The
     // catch-up then adds the checkouts/create and checkouts/update webhooks to those stores.
-    SHOPIFY_CHECKOUT_STORES: z
-      .string()
-      .optional()
-      .transform((value, ctx) => {
-        const domains = splitList((value ?? '').toLowerCase());
-        const wrong = domains.find((domain) => !SHOP_DOMAIN.test(domain));
-        if (wrong) {
-          ctx.addIssue({ code: 'custom', message: `"${wrong}" should look like my-store.myshopify.com` });
-          return z.NEVER;
-        }
-        return new Set(domains);
-      }),
+    SHOPIFY_CHECKOUT_STORES: shopList,
+    // Stores the CRM asks which orders were delivered (the same form), for the “Order delivered”
+    // automation. Empty: off. Needs no new permission; Shopify must know about the deliveries.
+    SHOPIFY_DELIVERY_STORES: shopList,
     // brand=key for each website with the shopping pixel. The key is in the page's code, so it is
     // not a secret: it only says which brand an event belongs to.
     STOREFRONT_TRACKING_KEYS: keyBrandMap,
@@ -615,13 +621,11 @@ const envSchema = z
         }
       }
     }
-    for (const domain of env.SHOPIFY_CHECKOUT_STORES) {
-      if (!env.SHOPIFY_STORES.has(domain)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['SHOPIFY_CHECKOUT_STORES'],
-          message: `${domain} is not in SHOPIFY_STORES`,
-        });
+    for (const key of ['SHOPIFY_CHECKOUT_STORES', 'SHOPIFY_DELIVERY_STORES']) {
+      for (const domain of env[key]) {
+        if (!env.SHOPIFY_STORES.has(domain)) {
+          ctx.addIssue({ code: 'custom', path: [key], message: `${domain} is not in SHOPIFY_STORES` });
+        }
       }
     }
     if (env.SHOPIFY_API_ORIGIN && env.NODE_ENV === 'production') {
@@ -795,6 +799,7 @@ export const config = Object.freeze({
     webhookUrl: env.SHOPIFY_WEBHOOK_URL ?? `${env.CLIENT_URL.replace(/\/$/, '')}/api/v1/webhooks/shopify`,
     apiOrigin: env.SHOPIFY_API_ORIGIN ?? null,
     checkoutStores: env.SHOPIFY_CHECKOUT_STORES,
+    deliveryStores: env.SHOPIFY_DELIVERY_STORES,
   },
 
   storefront: {

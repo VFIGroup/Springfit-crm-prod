@@ -208,7 +208,7 @@ export function ChecksList({ checks }) {
   return (
     <ul className="flex flex-col gap-1.5">
       {checks.map((check) => {
-        const soft = !check.ok && ['brand_switch', 'trigger_switch'].includes(check.key)
+        const soft = !check.ok && ['brand_switch', 'trigger_switch', 'deliveries_seen'].includes(check.key)
         return (
           <li key={check.key} className="flex items-start gap-2 text-[0.8125rem]">
             <span

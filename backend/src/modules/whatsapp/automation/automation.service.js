@@ -18,6 +18,7 @@ import { Order } from '#modules/customer/order.model.js';
 import { findLeadInScope, leadAccessFilter } from '#modules/lead/lead.access.js';
 import { Lead } from '#modules/lead/lead.model.js';
 import { config } from '#config/env.js';
+import { deliveriesFrom } from '#modules/integration/shopify/shopify.deliveries.js';
 import { shoppingFeeds } from '#modules/integration/storefront/checkout.service.js';
 import { buildPixelCode } from '#modules/integration/storefront/pixel-code.js';
 import { redactLink, websiteOf } from '#modules/integration/storefront/storefront.links.js';
@@ -86,6 +87,8 @@ const person = (actor) => ({ id: actor.id, name: actor.name });
 const can = (actor, permission) => hasPermission(actor, permission);
 const ATTRIBUTION_DAYS = 7;
 const DAY = 86_400_000;
+const DELIVERIES_SEEN_DAYS = 30;
+const HOLDS_BACK = ['brand_switch', 'trigger_switch', 'deliveries_seen'];
 const EDITABLE = [S.DRAFT, S.PENDING_APPROVAL, S.APPROVED, S.PAUSED];
 const DELIVERED_LIKE = [SEND_STATUSES.DELIVERED, SEND_STATUSES.READ];
 const SENT_LIKE = [SEND_STATUSES.SENT, SEND_STATUSES.DELIVERED, SEND_STATUSES.READ];
@@ -720,6 +723,28 @@ async function readiness(automation, mode) {
       );
     }
   }
+  if (automation.trigger.type === 'order_delivered') {
+    const label = brandLabel(automation.brand);
+    const on = deliveriesFrom(automation.brand);
+    add(
+      'deliveries',
+      on,
+      on
+        ? `The CRM asks ${label}’s store which orders were delivered.`
+        : `The CRM doesn’t ask ${label}’s store about deliveries yet (SHOPIFY_DELIVERY_STORES on the server).`,
+    );
+    const seen = await Order.exists({
+      brand: automation.brand,
+      deliveredAt: { $gte: new Date(Date.now() - DELIVERIES_SEEN_DAYS * DAY) },
+    });
+    add(
+      'deliveries_seen',
+      seen,
+      seen
+        ? `${label}’s store reports deliveries.`
+        : `${label}’s store reported no delivery in ${DELIVERIES_SEEN_DAYS} days, so nobody would get this message: orders have to be marked delivered in Shopify, by the courier or by hand.`,
+    );
+  }
   const server = serverMode();
   if (mode === AUTOMATION_MODES.LIVE) {
     add(
@@ -783,10 +808,8 @@ async function readiness(automation, mode) {
       ? `“${clash.name}” already uses this trigger for ${brandLabel(automation.brand)}. Archive it first (one per brand and trigger, so nobody gets two messages).`
       : 'No other automation uses this trigger for the brand.',
   );
-  // Switches only hold journeys back; everything else blocks.
-  const blocking = checks.filter(
-    (check) => !check.ok && !['brand_switch', 'trigger_switch'].includes(check.key),
-  );
+  // Switches, and a store that reports no deliveries, only hold journeys back; everything else blocks.
+  const blocking = checks.filter((check) => !check.ok && !HOLDS_BACK.includes(check.key));
   return { checks, ready: blocking.length === 0 };
 }
 

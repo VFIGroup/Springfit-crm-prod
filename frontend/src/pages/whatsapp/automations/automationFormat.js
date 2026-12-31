@@ -171,6 +171,7 @@ const minutesText = (minutes) => {
 export function describeTrigger(trigger, info) {
   const config = trigger?.config ?? {}
   if (!info) return trigger?.type ?? ''
+  if (info.key === 'repeat_purchase' && config.delayDays === 0) return 'At once after a paid order'
   if (config.delayDays) {
     return info.key === 'post_purchase_feedback'
       ? `${config.delayDays} days after the order ships`
@@ -180,6 +181,7 @@ export function describeTrigger(trigger, info) {
     return `${minutesText(config.delayMinutes ?? info.config?.delayMinutes?.default ?? 60)} ${SHOPPING_WAIT[info.key]}`
   }
   if (info.key === 'lead_follow_up') return `${config.minutesBefore ?? 60} minutes before a follow-up is due`
+  if (info.key === 'win_back') return `${config.inactiveDays ?? 60} days since their last order`
   if (info.key === 'lead_inactive') return `No activity for ${config.inactiveDays ?? 14} days`
   if (info.key === 'lead_status_changed') {
     return config.toStatuses?.length ? `Becomes ${config.toStatuses.map(titleCase).join(' or ')}` : 'Any status change'

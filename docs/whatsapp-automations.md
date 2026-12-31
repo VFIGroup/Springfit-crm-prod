@@ -63,10 +63,11 @@ fulfilment status, cancelled time, total, items and the customer.
 | Cancellation | Yes | The order gets a cancelled time |
 | Refund | Yes | Payment status becomes Refunded or Partly refunded |
 | Post-purchase feedback | Yes | N days (default 7) after the order ships |
-| Cross-sell / repeat purchase | Yes | N days (default 30) after a paid order; cancelled if they order again |
+| Cross-sell / repeat purchase | Yes | N days (default 30, 0 = at once) after a paid order; cancelled if they buy again |
+| Win-back | Yes | N days (default 60) since the customer's last paid order; checked every 10 minutes, at most 200 new journeys each time |
 | COD confirmation | **Needs integration** | The order's payment method isn't kept. Needs `payment_gateway_names` (webhook) / `paymentGatewayNames` (catch-up) stored on the order, and a way to record the buyer's answer |
 | Out for delivery | **Needs integration** | No shipment events. Needs the `fulfillment_events/create` webhook (or a courier integration) and storing shipment status |
-| Order delivered | **Needs integration** | Same as out for delivery (`delivered` shipment status) |
+| Order delivered | Yes, per store | Every parcel is marked delivered in Shopify. Many couriers aren't followed by Shopify: see [Order delivered](#order-delivered) |
 
 ### Shopping on the website
 
@@ -91,7 +92,7 @@ How these work, what they can't do and how to switch them on: [Shopping reminder
 | Customer anniversary | **No data** | Same as birthday |
 
 Each trigger lists the template categories it may send: order updates are **utility** only; feedback,
-new lead, follow-up, status change and keyword may be utility or marketing; repeat purchase,
+new lead, follow-up, status change and keyword may be utility or marketing; repeat purchase, win-back,
 inactive leads, the three shopping reminders (and, once available, birthday and anniversary) are marketing only.
 
 ## Steps
@@ -118,7 +119,7 @@ real lead or order.
 In this order; a failed check skips that message with a reason shown in Failures and skips:
 
 1. **Still applies**: an order cancelled or refunded since, a lead closed or moved on, a follow-up
-   moved, ordered again (repeat purchase). The journey ends.
+   moved, ordered again (cross-sell, win-back). The journey ends.
 2. **Too late**: due more than "give up after" hours ago (default 24), e.g. after downtime. Never
    sent late.
 3. **Quiet hours** (India time, per automation): waits until they end.
@@ -145,7 +146,8 @@ In this order; a failed check skips that message with a reason shown in Failures
 - **No historical enrolment.** The first time the engine runs it notes "from now on"; orders placed
   before that, and leads received before that, never start a journey. An automation only takes
   events after it was switched on, and none older than 48 hours (`freshnessHours`).
-  An order placed before watching started is never followed, not even when it ships later.
+  An order placed before watching started is never followed, not even when it ships later. Two exceptions by
+  design: a delivery made since then, and win-back, which looks at the last order's age.
 - **A long gap starts afresh.** If nothing was watched for over 2 hours (switched off, server down),
   watching starts again from now: what happened in between is never sent. A shorter gap (a restart, a
   deployment) is caught up.
@@ -454,13 +456,18 @@ time, dry runs, setup and access.
 Browser-tested the same way: from the made-up shop to both messages of a sequence, buying in between,
 preview, website code, settings, building a cart reminder, desktop, mobile (390 px) and dark.
 
+`backend/tests/whatsapp-convertway-parity.test.js` (18 tests): win-back (who crosses the line and when, bought again
+by order or shop sale, consent, STOP, do-not-contact, brands apart, switches, dry run), cross-sell at once and beside
+a win-back, order delivered (several parcels, webhook and catch-up, old deliveries, stores switched off, Shopify
+errors, readiness), and the template drafts.
+
 **Performance** (in-memory MongoDB on a laptop): 10,000 new orders observed and enrolled in 11.3 s;
 their 10,000 dry-run journeys ran in 94 s (about 9 ms each, every rule checked). Live sending is held
 to `messagesPerMinute` (default 60) anyway.
 
 ## Limitations
 
-- COD, out for delivery, delivered, birthday and anniversary need the
+- COD, out for delivery, birthday and anniversary need the
   integrations above.
 - "Shipped" means Shopify's fulfilment status; there is no tracking number or courier status.
 - Events while paused, or while off for over 2 hours, are not replayed.
@@ -491,14 +498,70 @@ The number itself is read from the customer (`customer/order-phone.js`).
 Not detectable: a gift where every name and number on the order is the receiver's looks like the receiver's
 own order. Shopping reminders pick the buyer by the same rules, plus one for guests ("Who can get one").
 
-### Cross-sell and win-back together
+### Order delivered
 
-Both use the trigger "Cross-sell and repeat purchase", and a brand has one automation per trigger, so
-they are one sequence: start 1 day after the paid order, If "Order items" contains the product → send
-the cross-sell, Wait 59 days, send the win-back. A new order (not cancelled), a refund or a STOP ends it.
-The earliest start is 1 day after payment (ConvertWay sends its cross-sell at once).
+- **Where the news comes from.** At every catch-up (`SHOPIFY_SYNC_MINUTES`, 3 hours) the CRM asks the stores in
+  `SHOPIFY_DELIVERY_STORES` about orders that are fulfilled, not cancelled, placed in the last 60 days and not
+  delivered yet. An order webhook whose parcels say "delivered" counts at once. The time is kept on the order
+  (`deliveredAt`), once. Reading deliveries needs only `read_orders`; Shopify's fulfillment webhooks would
+  need `read_fulfillments`, which the apps don't have.
+- **Shopify has to know.** It follows only some couriers by itself; Blue Dart, Delhivery, XpressBees and "Other"
+  aren't on [its list](https://help.shopify.com/en/manual/fulfillment/fulfilling-orders/single-fulfillment). For a
+  shipment it doesn't follow, someone presses **Mark as delivered** on the order, or a courier or shipping app
+  reports it. On 2026-12-31 none of Springfit's last 76 and Durfi's last 99 shipments had a delivery time.
+  `npm run shopify -- check` shows how many of the last 50 shipped orders have one, and the automation's checks
+  say when a store reported none in 30 days.
+- An order counts when it is completely fulfilled and every parcel arrived; cancelled parcels don't count.
+- The event is dated by the delivery: one from before the automation was switched on, or more than
+  `freshnessHours` old when it is first seen, starts nothing. The order itself may be older than the watching.
+- It is a utility message: no marketing consent needed, never to the do-not-contact list. Not sent when the order
+  was cancelled or fully refunded since.
+- **If nobody can mark deliveries:** use "Post-purchase feedback", some days after shipping, worded as a question
+  ("Has your order arrived?"), not as a fact.
+
+### Cross-sell and win-back
+
+Two triggers, so a brand can have both, each with its own switch:
+
+- **Cross-sell and repeat purchase** starts after the order is paid, 0 (at once) to 365 days later.
+- **Win-back** starts when a customer's last order from the brand is N days old (default 60), if it was paid and not
+  cancelled or refunded. A sweep every 10 minutes finds them, so people who ordered long before the automation
+  existed are reached on the day they cross the line. Nobody who crossed it before it was switched on is.
+  For a fixed time of day, set quiet hours to end then (e.g. 21:00–10:00).
+
+Both are marketing, and both end when the person bought again: an order of the same customer or of the buyer's own
+number, or a sale on their lead (at least 7 days after the order; an earlier one is usually that same order).
+
+### Replacing ConvertWay's last flows
+
+Built 2026-12-31. Nothing is switched on by a deployment. The texts to submit are in
+[whatsapp-template-drafts/convertway-replacements.json](whatsapp-template-drafts/convertway-replacements.json)
+(tested against Meta's rules); type them in WhatsApp → Templates → New template.
+
+| ConvertWay | Trigger and settings | Steps | Template |
+| --- | --- | --- | --- |
+| Springfit cross-sell (on order) | Cross-sell and repeat purchase, 0 days; quiet hours 21:00–09:00 | If Order items contains "mattress" → If doesn't contain "topper" → If doesn't contain "pillow" → Send | `springfit_pillow_cross_sell` (marketing) |
+| Springfit win-back (60 days, at 10:00) | Win-back, 60 days; quiet hours 21:00–10:00 | Send | `springfit_win_back` (marketing) |
+| Durfi browsing (at once) | Product browsing reminder, 10 minutes or more; quiet hours 21:00–09:00 | Send | `durfi_product_reminder` (marketing) |
+| Springfit order delivered | Order delivered; quiet hours 21:00–09:00 | Send | `order_delivered_28337` (utility, already approved): first name with fallback "there", order number |
+
+Different on purpose: only people with WhatsApp marketing consent get the first three; the cross-sell goes only to
+people who bought a mattress (ConvertWay's says "Enjoying your Springfit mattress?" to every buyer); the win-back
+text promises no offer, because there is none; no pictures (one can be added in the editor).
+
+**Durfi's website**, on top of "Switching it on for a brand": `SHOPIFY_CHECKOUT_STORES` and
+`STOREFRONT_TRACKING_KEYS` each get Durfi's entry next to the ones already there, then the opt-out page, the
+privacy policy text and the pixel, in that order.
 
 ## Changes
+
+- **2026-12-31**: replacements for ConvertWay's last flows (`feature/convertway-parity`, not deployed).
+  - New trigger **Win-back**, separate from cross-sell. It also reaches customers from before it was switched on.
+  - Cross-sell can go out at once (0 days). Both now also end on an order by the buyer's own number and on a sale
+    recorded on their lead; "Ordered again" in an If / else follows the same rule.
+  - **Order delivered** is available, from Shopify's delivery times, for stores in `SHOPIFY_DELIVERY_STORES`
+    (empty: off).
+  - Template drafts for Springfit and Durfi.
 
 - **2026-12-28**: guests are recognised by the number they type as the checkout's contact
   (`fix/guest-buyer-number`, not deployed). A real test on Springfit's store showed it: Shopify sent no

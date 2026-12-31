@@ -401,6 +401,8 @@ describe('WhatsApp automations: triggers are honest', () => {
       'order_refunded',
       'post_purchase_feedback',
       'repeat_purchase',
+      'win_back',
+      'order_delivered',
       'lead_created',
       'lead_follow_up',
       'lead_status_changed',
@@ -412,7 +414,7 @@ describe('WhatsApp automations: triggers are honest', () => {
     ]) {
       assert.equal(byKey[key].availability, 'available', key);
     }
-    for (const key of ['cod_confirmation', 'out_for_delivery', 'order_delivered']) {
+    for (const key of ['cod_confirmation', 'out_for_delivery']) {
       assert.equal(byKey[key].availability, 'needs_integration', key);
       assert.ok(byKey[key].needs.length > 40, `${key} says what it needs`);
     }
@@ -431,7 +433,7 @@ describe('WhatsApp automations: triggers are honest', () => {
     assert.equal(submit.status, 400);
     assert.equal(submit.body.code, 'AUTOMATION_TRIGGER_UNAVAILABLE');
     const enable = await admin.api.patch('/whatsapp/automations/settings', {
-      triggers: { order_delivered: { enabled: true } },
+      triggers: { out_for_delivery: { enabled: true } },
     });
     assert.equal(enable.status, 400);
     assert.equal(enable.body.code, 'AUTOMATION_TRIGGER_UNAVAILABLE');

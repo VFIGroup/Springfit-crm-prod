@@ -227,17 +227,7 @@ export async function conditionValues(subject, run, field) {
       : 0;
   }
   if (field === 'customer.ordered_again') {
-    values[field] = customer
-      ? Boolean(
-          await Order.exists({
-            customer: customer._id,
-            brand: order.brand,
-            _id: { $ne: order._id },
-            placedAt: { $gt: order.placedAt },
-            cancelledAt: null, // as in orderedAgain(): a cancelled order is no new purchase
-          }),
-        )
-      : false;
+    values[field] = await orderedAgain(subject);
   }
   return values;
 }
@@ -309,7 +299,11 @@ export function stillApplies(run, subject) {
         return cancelled ? null : 'The order is no longer cancelled.';
       case 'order_refunded':
         return REFUND_STATUSES.includes(order.financialStatus) ? null : 'The order is no longer refunded.';
+      case 'order_delivered':
+        if (cancelled || order.financialStatus === 'refunded') return 'The order was cancelled or refunded.';
+        return order.deliveredAt ? null : 'The order is no longer marked delivered.';
       case 'repeat_purchase':
+      case 'win_back':
         if (cancelled || REFUND_STATUSES.includes(order.financialStatus))
           return 'The order was cancelled or refunded.';
         return null; // "ordered again" is checked in the runner (needs a query)
@@ -341,16 +335,32 @@ export function stillApplies(run, subject) {
   }
 }
 
-/** For repeat purchase: did the customer order again from the brand after this order? */
+/** Triggers about "since that order": a new one ends the journey (checked before every message). */
+export const ENDS_ON_NEW_ORDER = Object.freeze(['repeat_purchase', 'win_back']);
+// A sale staff record soon after an online order is usually that same order.
+const OTHER_SALE_AFTER_MS = 7 * 86_400_000;
+
+/**
+ * For cross-sell and win-back: did they buy from the brand again after this order? By the customer it
+ * is filed under or the buyer's own number, or a sale recorded on their lead (a shop, a phone order).
+ */
 export async function orderedAgain(subject) {
   if (subject?.kind !== 'order' || !subject.customer) return false;
-  return Boolean(
-    await Order.exists({
-      customer: subject.customer._id,
-      brand: subject.order.brand,
-      _id: { $ne: subject.order._id },
-      placedAt: { $gt: subject.order.placedAt },
+  const { order, customer } = subject;
+  const buyer = order.buyer?.phoneHash;
+  const [ordered, sold] = await Promise.all([
+    Order.exists({
+      $or: [{ customer: customer._id }, ...(buyer ? [{ 'buyer.phoneHash': buyer }] : [])],
+      brand: order.brand,
+      _id: { $ne: order._id },
+      placedAt: { $gt: order.placedAt },
       cancelledAt: null,
     }),
-  );
+    Lead.exists({
+      phoneHash: buyer ?? customer.phoneHash,
+      brand: order.brand,
+      'sale.at': { $gte: new Date(order.placedAt.getTime() + OTHER_SALE_AFTER_MS) },
+    }),
+  ]);
+  return Boolean(ordered || sold);
 }

@@ -28,6 +28,7 @@ import {
 } from './automation.model.js';
 import {
   ENDS_JOURNEY,
+  ENDS_ON_NEW_ORDER,
   conditionValues,
   loadSubject,
   orderedAgain,
@@ -303,7 +304,7 @@ async function runSend({ automation, run, step, subject, settings, now, dryRun }
   }
 
   const recipient = recipientOf(subject);
-  if (run.trigger === 'repeat_purchase' && (await orderedAgain(subject))) {
+  if (ENDS_ON_NEW_ORDER.includes(run.trigger) && (await orderedAgain(subject))) {
     run.status = RUN_STATUSES.CANCELLED;
     run.endReason = 'no_longer_applies';
     note(run.journey, { stepId: step.id, type: 'end', outcome: 'cancelled', detail: 'They ordered again.' });

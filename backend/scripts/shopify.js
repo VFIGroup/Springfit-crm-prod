@@ -21,6 +21,7 @@ import { parseArgs } from 'node:util';
 import { config } from '#config/env.js';
 import { Order } from '#modules/customer/order.model.js';
 import { accessToken, shopifyGraphql, storeFor } from '#modules/integration/shopify/shopify.client.js';
+import { deliveriesOn, probeDeliveries } from '#modules/integration/shopify/shopify.deliveries.js';
 import { checkoutsOn, probeCheckouts } from '#modules/integration/storefront/checkout.service.js';
 import { callbackUrl, installUrl } from '#modules/integration/shopify/shopify.oauth.js';
 import { ShopifyEvent, ShopifySku, ShopifyStoreState } from '#modules/integration/shopify/shopify.models.js';
@@ -125,6 +126,17 @@ async function check() {
         info('Its recovery link is not on this brand’s own site (WEBSITE_ORIGIN_BRANDS).');
     } catch (error) {
       info(`Checkouts can’t be read: ${error.message}`);
+    }
+
+    // For the “Order delivered” automation: does Shopify know when parcels arrive?
+    try {
+      const { shipped, delivered } = await probeDeliveries(store);
+      const state = deliveriesOn(store) ? 'switched on' : 'not switched on (SHOPIFY_DELIVERY_STORES)';
+      ok(`Deliveries readable, ${state}: ${delivered} of the last ${shipped} shipped orders are delivered`);
+      if (shipped && !delivered)
+        info('Shopify isn’t told about deliveries: “Order delivered” would stay silent.');
+    } catch (error) {
+      info(`Deliveries can’t be read: ${error.message}`);
     }
 
     const { ours, others } = await listSubscriptions(store);
