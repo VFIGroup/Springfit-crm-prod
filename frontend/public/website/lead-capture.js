@@ -215,7 +215,8 @@
         var pages = JSON.parse(scripts[i].textContent).formData;
         if (typeof pages === "string") pages = JSON.parse(pages);
         for (var p = 0; p < pages.length; p++) {
-          var elements = pages[p].elements || [];
+          // Older SK forms list their fields directly, without pages.
+          var elements = pages[p].elements || [pages[p]];
           for (var e = 0; e < elements.length; e++) {
             if (elements[e].type !== "single_checkbox") continue;
             // The words may be formatted text ("<p>…</p>"). A parsed document runs nothing.

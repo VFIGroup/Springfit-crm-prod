@@ -107,7 +107,7 @@ const FORMS = {
   // SK Form Builder as it is now: the whole form is in a closed shadow root, which no script on the
   // page can look into. Only its settings and the Submit button are in the page itself.
   skClosed: {
-    html: ({ words, preTicked }) => {
+    html: ({ words, preTicked, flat }) => {
       const settings = [
         { type: 'text', label: 'Full Name', id: 1 },
         { type: 'tel', label: 'Phone', id: 2 },
@@ -121,7 +121,7 @@ const FORMS = {
           defaultValue: Boolean(preTicked),
           id: 4,
         });
-      const formData = JSON.stringify([{ id: 'page-1', elements: settings }]);
+      const formData = JSON.stringify(flat ? settings : [{ id: 'page-1', elements: settings }]);
       return `<h2>Contact us</h2><sk-form-main><sk-form>
         <script type="application/json" sk-forms data-id="${SK_TOKEN}">${JSON.stringify({
           form_token: SK_TOKEN,
@@ -170,6 +170,12 @@ const FORMS = {
       xhr.send(form);
     },
   },
+};
+
+// Older SK forms (two of Durfi's) list their fields directly in the settings, without pages.
+FORMS.skOlder = {
+  ...FORMS.skClosed,
+  html: (options) => FORMS.skClosed.html({ ...options, flat: true }),
 };
 
 /** Opens a page with the script running; `sent` collects what it sends to the CRM. */
