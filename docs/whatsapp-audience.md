@@ -164,6 +164,8 @@ WhatsApp and say how to stop; buttons are at most 20 characters and can't be "St
     form's settings on the page (`script[sk-forms]`) have that box and don't tick it from the start.
     Unfinished forms (`api/partialResponse/save`) never count. If SK changes any of this, leads still
     arrive, without consent. Fixed 2026-12-28; ticks from before the fix is live were not recorded.
+    Older SK forms (Durfi's "Custom Mattress" and "Warranty Registration") list their fields in the
+    settings without pages; both layouts are read.
 - **Meta lead forms**: the lead is read with `custom_disclaimer_responses`; a ticked checkbox counts
   when a `meta_lead_form` wording with that checkbox key (and that form, or any form) was active when
   the lead was submitted. Reference `meta-lead:<lead id>`.
@@ -510,6 +512,9 @@ opt-out file and an opt-in file waiting for Arjun.
 
 ## Changes
 
+- **2027-01-01**: the website script also reads the consent box in SK's older forms, whose settings list
+  the fields without pages (Durfi's "Custom Mattress" and "Warranty Registration"). A tick there was
+  lost before; neither form had the box yet.
 - **2026-12-28**: Website and Meta consent goes to the number typed in the form, not the lead's main
   number. The website script reads the consent box (never as a form field, never pre-ticked) and the
   CRM matches its exact words. Wording prepared for the five brands.
