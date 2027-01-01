@@ -383,6 +383,8 @@ export const moveLeadsSchema = {
     .object({
       to: z.enum(['person', 'team'], { error: 'Choose a teammate or the whole team' }),
       toUserId: objectId('Teammate').optional(),
+      // For someone in several teams: which team's leads to move (default: their main team).
+      teamId: objectId('Team').optional(),
     })
     .strict()
     .refine((body) => body.to !== 'person' || Boolean(body.toUserId), {

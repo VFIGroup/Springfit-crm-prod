@@ -48,6 +48,9 @@ export const titleField = z
   .trim()
   .max(100, 'Job title must be at most 100 characters');
 
+/** Teams someone is in besides their main one. */
+const otherTeamsField = z.array(objectId('Team')).max(10, 'Choose at most 10 other teams');
+
 // ---- Request schemas ----
 
 export const userIdSchema = { params: idParams('User id') };
@@ -73,6 +76,7 @@ export const createUserSchema = {
     roleId: objectId('Role'),
     teamId: objectId('Team').optional(),
     regionId: objectId('Region').optional(),
+    otherTeamIds: otherTeamsField.optional(),
     // Email them a "set your password" link (when email is set up). On unless turned off.
     sendWelcome: z.boolean().optional(),
   }),
@@ -92,6 +96,8 @@ export const updateUserSchema = {
       // null removes the user from their team / region
       teamId: objectId('Team').nullable().optional(),
       regionId: objectId('Region').nullable().optional(),
+      // Teams they are also in (the whole list; [] = only their main team).
+      otherTeamIds: otherTeamsField.optional(),
       isActive: z.boolean({ error: 'isActive must be true or false' }).optional(),
     }),
   ),

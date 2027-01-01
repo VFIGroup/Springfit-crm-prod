@@ -216,6 +216,10 @@ function TeamRow({ team, selection, canAssign, onPick, onMove, onMenu }) {
   const teamSelected = selection.onLeads && selection.team === team.id && !selection.owner
   const [expanded, setExpanded] = useState(holdsSelection)
   const color = team.brand ? brandColor(team.brand) : 'var(--color-line)'
+  const isPicked = (person) =>
+    selection.onLeads &&
+    selection.owner === person.id &&
+    (!person.severalTeams || !selection.team || selection.team === team.id)
 
   // A team picked elsewhere (a link, the Distribution console) opens to show its people.
   useEffect(() => {
@@ -282,8 +286,15 @@ function TeamRow({ team, selection, canAssign, onPick, onMove, onMenu }) {
                 key={person.id}
                 person={person}
                 canAssign={canAssign}
-                selected={selection.onLeads && selection.owner === person.id}
-                onSelect={() => onPick({ owner: selection.owner === person.id ? '' : person.id })}
+                selected={isPicked(person)}
+                // Someone in several teams: only the leads of this team.
+                onSelect={() =>
+                  onPick(
+                    isPicked(person)
+                      ? {}
+                      : { owner: person.id, ...(person.severalTeams && { team: team.id }) },
+                  )
+                }
                 onMove={() => onMove({ person, team })}
                 onMenu={onMenu}
               />
@@ -312,7 +323,8 @@ export function TeamsTree({ onNavigate, onBusyChange, className }) {
   const allSelected = selection.onLeads && !selection.team && !selection.owner && !mineSelected
   // Managers who also work leads themselves (in a team, e.g. a Sales Team Lead) get "My leads".
   const showMine = can(P.LEAD_UPDATE) && Boolean(user?.team)
-  const myOpen = list.flatMap((team) => team.people).find((person) => person.id === user?.id)?.open
+  const mine = list.flatMap((team) => team.people).filter((person) => person.id === user?.id)
+  const myOpen = mine.length > 0 ? mine.reduce((sum, person) => sum + person.open, 0) : undefined
 
   // Lets the collapsed sidebar's pop-out stay open while a menu or dialog is up.
   const busy = Boolean(moving) || menuOpen

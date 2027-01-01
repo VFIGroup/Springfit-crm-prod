@@ -69,7 +69,9 @@ function PersonRow({ person, selected, multi, isCurrent, onToggle }) {
           {isCurrent && <span className="font-normal text-muted"> · current owner</span>}
         </span>
         <span className="flex flex-wrap items-center gap-1.5">
-          <TeamTag team={person.team} />
+          {[person.team, ...(person.otherTeams ?? [])].filter(Boolean).map((team) => (
+            <TeamTag key={team.id} team={team} />
+          ))}
           {!person.inRotation && (
             <span className="rounded-md bg-neutral px-1.5 py-0.5 text-[0.6875rem] font-semibold text-neutral-ink">Paused</span>
           )}
@@ -112,9 +114,11 @@ export function AssignLeadsDialog({ leads, onClose, onDone }) {
   const teams = useMemo(() => {
     const byId = new Map()
     for (const person of people) {
-      if (!person.team) continue
-      if (!byId.has(person.team.id)) byId.set(person.team.id, { ...person.team, people: [] })
-      byId.get(person.team.id).people.push(person)
+      // Someone in several teams is listed in each.
+      for (const team of [person.team, ...(person.otherTeams ?? [])].filter(Boolean)) {
+        if (!byId.has(team.id)) byId.set(team.id, { ...team, people: [] })
+        byId.get(team.id).people.push(person)
+      }
     }
     return [...byId.values()].sort(
       (a, b) => Number(leadTeamIds.has(b.id)) - Number(leadTeamIds.has(a.id)) || a.name.localeCompare(b.name),

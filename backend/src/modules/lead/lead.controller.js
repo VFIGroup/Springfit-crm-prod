@@ -202,7 +202,7 @@ export async function moveLeadsFrom(req, res) {
   const result = await leadTeams.moveLeadsFrom(
     req.user,
     req.params.userId,
-    { to: req.body.to, toUserId: req.body.toUserId },
+    { to: req.body.to, toUserId: req.body.toUserId, teamId: req.body.teamId },
     getRequestInfo(req),
   );
   sendSuccess(res, { message: `${result.moved} leads moved`, data: result });

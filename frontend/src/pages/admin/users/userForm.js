@@ -1,6 +1,9 @@
 import { checkPhone } from '../../../lib/phone'
 import { formErrorsFrom } from '../../../lib/forms'
 
+/** Teams someone is in besides their main one: [{ id, name }]. */
+export const otherTeamsOf = (user) => (user?.otherTeams ?? []).map((entry) => entry.team).filter(Boolean)
+
 /** Form values for "Add user" / "Edit user". Ids are '' when nothing is selected. */
 export function userFormValues(user) {
   return {
@@ -10,6 +13,7 @@ export function userFormValues(user) {
     title: user?.title ?? '',
     roleId: user?.role?.id ?? '',
     teamId: user?.team?.id ?? '',
+    otherTeamIds: otherTeamsOf(user).map((team) => team.id),
     regionId: user?.region?.id ?? '',
   }
 }
@@ -38,6 +42,8 @@ const CODE_TO_FIELD = {
   TEAM_REQUIRED: 'teamId',
   INVALID_TEAM: 'teamId',
   TEAM_REGION_MISMATCH: 'teamId',
+  OTHER_TEAMS_NEED_TEAM: 'otherTeamIds',
+  INVALID_OTHER_TEAM: 'otherTeamIds',
   REGION_REQUIRED: 'regionId',
   INVALID_REGION: 'regionId',
 }
@@ -61,6 +67,7 @@ export function createUserPayload(values, password) {
     password,
     roleId: values.roleId,
     ...(values.teamId ? { teamId: values.teamId } : values.regionId && { regionId: values.regionId }),
+    ...(values.otherTeamIds.length > 0 && { otherTeamIds: values.otherTeamIds }),
   }
 }
 
@@ -75,6 +82,10 @@ export function updateUserPayload(original, values) {
     changes.roleId = values.roleId
     changes.teamId = nullIfEmpty(values.teamId)
     changes.regionId = nullIfEmpty(values.regionId)
+  }
+  const sorted = (ids) => [...ids].sort().join()
+  if (placementChanged || sorted(values.otherTeamIds) !== sorted(original.otherTeamIds)) {
+    changes.otherTeamIds = values.otherTeamIds
   }
   return changes
 }

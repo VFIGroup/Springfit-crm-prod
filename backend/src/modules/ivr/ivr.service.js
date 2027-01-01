@@ -33,6 +33,7 @@ import { NOTIFICATION_TYPES } from '#modules/notification/notification.model.js'
 import { notify } from '#modules/notification/notification.service.js';
 import { isOnline } from '#modules/notification/presence.js';
 import { Team } from '#modules/org/team.model.js';
+import { placementFor, teamsOf } from '#modules/user/user-teams.js';
 import { User } from '#modules/user/user.model.js';
 import { ApiError } from '#utils/api-error.js';
 import { inBackground } from '#utils/background-work.js';
@@ -631,7 +632,7 @@ export async function handOver(actor, leadId, { to, userId, note }) {
       team: { $ne: await ivrDeskId() },
       role: { $in: await leadWorkerRoleIds() },
     })
-      .select('name team region')
+      .select('name team otherTeams region')
       .populate('team', 'name')
       .lean();
     if (!target) {
@@ -685,6 +686,10 @@ export async function handOver(actor, leadId, { to, userId, note }) {
  * matches `guard`) meanwhile.
  */
 async function moveOffDesk(leadId, { target, actorId = null, origin, guard = {}, now = new Date() }) {
+  // Someone in several teams gets the call in the team of its brand.
+  const place =
+    target && (await placementFor(target, (await Lead.findById(leadId).select('brand').lean())?.brand));
+  if (place?.team) target.team = place.team; // the timeline names this team (handoverActivity)
   const set = {
     handedOverAt: now, // this is what takes it off the desk
     handedOverBy: actorId,
@@ -694,8 +699,8 @@ async function moveOffDesk(leadId, { target, actorId = null, origin, guard = {},
     ...(target
       ? {
           assignedTo: target._id,
-          team: target.team?._id ?? target.team ?? null,
-          region: target.region ?? null,
+          team: place.team?._id ?? null,
+          region: place.region,
           assignedAt: now,
           assignedBy: actorId,
         }
@@ -817,25 +822,28 @@ export async function linkAgent(actor, agentId, userId, requestInfo) {
 // Missed IVR (salespeople): missed calls of their brand, picked up as their own leads
 // ---------------------------------------------------------------------------------------------
 
-/** The brand whose missed calls this person sees (their team's), or null. */
-async function missedCallBrand(actor) {
-  if (!actor.teamId) return null;
-  const team = await Team.findById(actor.teamId).select('brand kind').lean();
-  return team?.brand ?? null;
+/** The brands whose missed calls this person sees (their teams'); none without a brand team. */
+async function missedCallBrands(actor) {
+  if (!actor.teamId) return [];
+  const teams = await teamsOf(await User.findById(actor.id).select('team otherTeams').lean());
+  return [...new Set(teams.map((team) => team.brand).filter(Boolean))];
 }
 
-const missedCondition = (brand, actor) => fresh({ ...OPEN_DESK, assignedTo: null, brand }, actor);
+const missedCondition = (brands, actor) =>
+  fresh({ ...OPEN_DESK, assignedTo: null, brand: { $in: brands } }, actor);
 
 /** How many missed calls wait for this person's team, or null if they have no brand team. */
 export async function missedCallCount(actor) {
-  const brand = await missedCallBrand(actor);
-  return brand ? Lead.countDocuments(missedCondition(brand, actor)) : null;
+  const brands = await missedCallBrands(actor);
+  return brands.length > 0 ? Lead.countDocuments(missedCondition(brands, actor)) : null;
 }
 
 export async function listMissedCalls(actor, { page, limit, search }) {
-  const brand = await missedCallBrand(actor);
-  if (!brand) return { leads: [], pagination: paginationMeta({ page, limit }, 0), brand: null };
-  const filter = { $and: [missedCondition(brand, actor), ...(search ? [searchCondition(search)] : [])] };
+  const brands = await missedCallBrands(actor);
+  if (brands.length === 0) {
+    return { leads: [], pagination: paginationMeta({ page, limit }, 0), brand: null, brands };
+  }
+  const filter = { $and: [missedCondition(brands, actor), ...(search ? [searchCondition(search)] : [])] };
   const [leads, total] = await Promise.all([
     Lead.find(filter)
       .sort({ 'lastIvrCall.at': -1, _id: -1 })
@@ -847,28 +855,32 @@ export async function listMissedCalls(actor, { page, limit, search }) {
   return {
     leads: leads.map((lead) => toLeadDTO(lead, actor)),
     pagination: paginationMeta({ page, limit }, total),
-    brand,
+    brand: brands[0],
+    brands,
   };
 }
 
 /** A salesperson picks up a missed call of their brand: it becomes their lead. */
 export async function pickUpMissedCall(actor, leadId) {
-  const brand = await missedCallBrand(actor);
-  if (!brand) {
+  const brands = await missedCallBrands(actor);
+  if (brands.length === 0) {
     throw ApiError.forbidden('Only people in a brand team can pick up missed calls.', {
       code: 'NO_BRAND_TEAM',
     });
   }
-  const person = await User.findById(actor.id).select('name team region').populate('team', 'name').lean();
+  const person = await User.findById(actor.id)
+    .select('name team otherTeams region')
+    .populate('team', 'name')
+    .lean();
   const lead = await moveOffDesk(leadId, {
     target: person,
     actorId: actor.id,
     origin: HANDOVERS.PICKED_UP,
-    guard: { assignedTo: null, brand },
+    guard: { assignedTo: null, brand: { $in: brands } },
   });
   if (!lead) {
     const current = await Lead.findById(leadId).select('source brand handedOverAt isOpen assignedTo').lean();
-    if (!current || current.source !== LEAD_SOURCES.IVR || current.brand !== brand) {
+    if (!current || current.source !== LEAD_SOURCES.IVR || !brands.includes(current.brand)) {
       throw ApiError.notFound('This call isn’t in your team’s missed calls.');
     }
     throw isOnIvrDesk(current) && current.isOpen && !current.assignedTo
@@ -924,7 +936,7 @@ export async function addMember(actor, userId, requestInfo) {
   const fromTeam = user.team?.name ?? null;
   await User.updateOne(
     { _id: user._id },
-    { $set: { team: deskId, region: null, inRotation: true, rotationPass: null } },
+    { $set: { team: deskId, otherTeams: [], region: null, inRotation: true, rotationPass: null } },
   );
   await audit(actor, { ivrDeskMemberAdded: user.name, fromTeam }, requestInfo);
   triggerIvrAssignment();

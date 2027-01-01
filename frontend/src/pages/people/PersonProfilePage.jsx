@@ -186,7 +186,12 @@ function ProfileHeader({ data }) {
                 </span>
               )}
             </Detail>
-            <Detail label="Team">{person ? (person.team?.name ?? 'No team') : null}</Detail>
+            <Detail label="Team">{person
+                ? [person.team, ...(person.otherTeams ?? [])]
+                    .filter(Boolean)
+                    .map((team) => team.name)
+                    .join(', ') || 'No team'
+                : null}</Detail>
             <Detail label="Region">{person ? (person.region?.name ?? '—') : null}</Detail>
             <Detail label="New leads">{person ? (person.inRotation ? 'Receiving' : 'Paused') : null}</Detail>
             <Detail label="Email">

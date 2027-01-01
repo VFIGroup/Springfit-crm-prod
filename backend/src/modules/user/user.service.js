@@ -15,7 +15,7 @@ import { TOKEN_TYPES } from '#modules/auth/one-time-token.model.js';
 import { issueToken, revokeTokens } from '#modules/auth/one-time-token.service.js';
 import { revokeAllSessions } from '#modules/auth/session.service.js';
 import { Region } from '#modules/org/region.model.js';
-import { Team } from '#modules/org/team.model.js';
+import { Team, TEAM_KINDS } from '#modules/org/team.model.js';
 import { getCachedRole } from '#modules/role/role.cache.js';
 import { getAssignableRole } from '#modules/role/role.service.js';
 import { emailService } from '#services/email/email.service.js';
@@ -23,6 +23,7 @@ import { canGrantRole, isInScope, scopeFilter } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
 import { escapeRegex } from '#utils/string.js';
+import { inTeam, otherTeamIds } from './user-teams.js';
 import { USER_PUBLIC_POPULATE, USER_STATUSES, User } from './user.model.js';
 
 // Users are "owned" by themselves: an own-scoped viewer only sees their own account.
@@ -40,6 +41,7 @@ const userSnapshot = (user) => ({
   title: user.title ?? null,
   role: String(user.role?._id ?? user.role),
   team: user.team ? String(user.team) : null,
+  otherTeams: otherTeamIds(user),
   region: user.region ? String(user.region) : null,
   isActive: user.isActive,
 });
@@ -124,6 +126,35 @@ async function resolvePlacement({ teamId, regionId, scope, current = {} }) {
   return { team, region };
 }
 
+/**
+ * Checks the teams someone is also in (see user-teams.js) and returns what to store. Repeats and the
+ * main team are dropped; people keep their turn in teams they were already in. New ones must be
+ * active sales teams inside the actor's scope.
+ */
+async function resolveOtherTeams(actor, { teamIds, mainTeam, current = [] }) {
+  const ids = [...new Set(teamIds.map(String))].filter((id) => !sameId(id, mainTeam));
+  if (ids.length === 0) return [];
+  const main = mainTeam && (await Team.findById(mainTeam).select('kind').lean());
+  if (!main || main.kind === TEAM_KINDS.IVR_DESK) {
+    throw ApiError.badRequest('Choose a main sales team first, then the other teams', {
+      code: 'OTHER_TEAMS_NEED_TEAM',
+    });
+  }
+  const teams = await Team.find({ _id: { $in: ids }, kind: { $ne: TEAM_KINDS.IVR_DESK } }).lean();
+  const byId = new Map(teams.map((team) => [String(team._id), team]));
+  return ids.map((id) => {
+    const existing = current.find((entry) => sameId(entry.team, id));
+    const team = byId.get(id);
+    if (!team || (!team.isActive && !existing)) {
+      throw ApiError.badRequest('One of the other teams does not exist or is inactive', {
+        code: 'INVALID_OTHER_TEAM',
+      });
+    }
+    if (!existing) assertPlacementInScope(actor, { team: team._id, region: team.region });
+    return typeof existing?.pass === 'number' ? { team: team._id, pass: existing.pass } : { team: team._id };
+  });
+}
+
 /** You can only place users inside your own scope (e.g. a region manager, only in their region). */
 function assertPlacementInScope(actor, placement) {
   if (!isInScope(actor, { _id: null, ...placement }, USER_SCOPE_FIELDS)) {
@@ -164,7 +195,7 @@ export async function getUserForActor(actor, userId) {
 export async function listUsers(actor, { page, limit, roleId, teamId, regionId, status, search }) {
   const conditions = [scopeFilter(actor, USER_SCOPE_FIELDS)];
   if (roleId) conditions.push({ role: roleId });
-  if (teamId) conditions.push({ team: teamId });
+  if (teamId) conditions.push(inTeam(teamId));
   if (regionId) conditions.push({ region: regionId });
   if (status) conditions.push(STATUS_FILTERS[status]);
   if (search) {
@@ -215,12 +246,14 @@ async function sendWelcomeEmail(user, actor) {
  * Returns { user, welcomeEmail: 'sent' | 'off' | 'failed' | 'not_asked' }.
  */
 export async function createUser(actor, input, requestInfo) {
-  const { name, email, phone, title, password, roleId, teamId, regionId, sendWelcome = true } = input;
+  const { name, email, phone, title, password, roleId, teamId, regionId } = input;
+  const { otherTeamIds: alsoIn = [], sendWelcome = true } = input;
 
   if (await User.exists({ email })) throw emailTaken();
   const role = await getAssignableRole(actor, roleId);
   const placement = await resolvePlacement({ teamId, regionId, scope: role.scope });
   assertPlacementInScope(actor, placement);
+  const otherTeams = await resolveOtherTeams(actor, { teamIds: alsoIn, mainTeam: placement.team });
 
   const user = await User.create({
     name,
@@ -231,6 +264,7 @@ export async function createUser(actor, input, requestInfo) {
     mustChangePassword: true,
     role: role._id,
     ...placement,
+    otherTeams,
     createdBy: actor.id,
   });
 
@@ -280,21 +314,32 @@ export async function updateUser(actor, userId, updates, requestInfo) {
   // Role, team and region are validated together, because the role's scope decides
   // whether a team or region is required.
   const roleChanged = updates.roleId && !sameId(updates.roleId, user.role);
-  const placementChanged = roleChanged || 'teamId' in updates || 'regionId' in updates;
+  const placementChanged =
+    roleChanged || 'teamId' in updates || 'regionId' in updates || 'otherTeamIds' in updates;
   if (placementChanged) {
     const role = roleChanged
       ? await getAssignableRole(actor, updates.roleId)
       : await getCachedRole(user.role);
-    const teamId = 'teamId' in updates ? updates.teamId : user.team;
+    let teamId = 'teamId' in updates ? updates.teamId : user.team;
+    let alsoIn = updates.otherTeamIds ?? otherTeamIds(user);
+    // Taken out of their main team only: another team they are in becomes the main one.
+    if (!teamId && !updates.otherTeamIds && alsoIn.length > 0) [teamId, ...alsoIn] = alsoIn;
     // A new team brings its own region; otherwise keep the current region unless one was sent.
-    const regionId = 'regionId' in updates ? updates.regionId : updates.teamId ? null : user.region;
+    const regionId =
+      'regionId' in updates ? updates.regionId : teamId && !sameId(teamId, user.team) ? null : user.region;
 
     const placement = await resolvePlacement({ teamId, regionId, scope: role.scope, current: user });
     assertPlacementInScope(actor, placement);
+    const otherTeams = await resolveOtherTeams(actor, {
+      teamIds: alsoIn,
+      mainTeam: placement.team,
+      current: user.otherTeams,
+    });
 
     if (roleChanged) user.role = role._id;
     user.team = placement.team;
     user.region = placement.region;
+    user.otherTeams = otherTeams;
   }
 
   if (updates.email && updates.email !== user.email) {

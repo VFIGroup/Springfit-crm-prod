@@ -35,6 +35,7 @@ import { NOTIFICATION_TYPES } from '#modules/notification/notification.model.js'
 import { notify } from '#modules/notification/notification.service.js';
 import { isOnline } from '#modules/notification/presence.js';
 import { Team } from '#modules/org/team.model.js';
+import { inTeam } from '#modules/user/user-teams.js';
 import { User } from '#modules/user/user.model.js';
 import { ApiError } from '#utils/api-error.js';
 import { inBackground } from '#utils/background-work.js';
@@ -583,9 +584,9 @@ export async function distributionIdle() {
 /** A team's members with their rotation position, presence, load and today's count. */
 async function describeTeam(team, settings, assignedToday) {
   const [members, workerRoles, pool] = await Promise.all([
-    User.find({ team: team._id, isActive: true })
+    User.find({ ...inTeam(team._id), isActive: true })
       .sort({ name: 1 })
-      .select('name title role inRotation distributionWeight lastAutoAssignedAt')
+      .select('name title role inRotation distributionWeight lastAutoAssignedAt otherTeams')
       .populate('role', 'name')
       .lean(),
     leadWorkerRoleIds(),
@@ -597,6 +598,10 @@ async function describeTeam(team, settings, assignedToday) {
   const capped = new Set(pool.entries.filter(pool.isAtCap).map((entry) => String(entry.id)));
   const onlineInRotation = pool.entries.filter((entry) => isOnline(entry.id));
   const cap = settings.maxOpenPerPerson ?? null;
+  // Someone in several teams: only what they got as part of this one.
+  const todayOf = (member) =>
+    assignedToday.get(member.otherTeams?.length > 0 ? `${idOf(member)}:${idOf(team)}` : String(member._id)) ??
+    0;
 
   return {
     id: idOf(team),
@@ -612,7 +617,7 @@ async function describeTeam(team, settings, assignedToday) {
     // Team load: open leads held by the people online now, against their combined limit.
     openOnline: onlineInRotation.reduce((sum, entry) => sum + (open.get(String(entry.id)) ?? 0), 0),
     capacity: cap ? cap * onlineInRotation.length : null,
-    assignedToday: members.reduce((sum, member) => sum + (assignedToday.get(String(member._id)) ?? 0), 0),
+    assignedToday: members.reduce((sum, member) => sum + todayOf(member), 0),
     members: members.map((member) => {
       const id = String(member._id);
       const position = order.indexOf(id);
@@ -626,7 +631,7 @@ async function describeTeam(team, settings, assignedToday) {
         online: isOnline(member._id),
         weight: member.distributionWeight ?? 1,
         open: open.get(id) ?? 0,
-        assignedToday: assignedToday.get(id) ?? 0,
+        assignedToday: todayOf(member),
         position: position === -1 ? null : position + 1,
         isNext: position === 0,
         atCap: capped.has(id),
@@ -709,7 +714,7 @@ export async function getOverview() {
       { $match: { outcome: DISTRIBUTION_OUTCOMES.ASSIGNED, at: { $gte: today } } },
       {
         $group: {
-          _id: { assignee: '$assignee', brand: '$brand' },
+          _id: { assignee: '$assignee', brand: '$brand', team: '$team' },
           count: { $sum: 1 },
           waited: { $sum: '$waitedMs' },
         },
@@ -727,13 +732,15 @@ export async function getOverview() {
     IvrCall.countDocuments({ startedAt: { $gte: today } }), // they go to the IVR desk, not the router
   ]);
 
-  const assignedToday = new Map();
+  const assignedToday = new Map(); // by person, and by "person:team"
   const assignedByBrand = new Map();
   let assignedTotal = 0;
   let waitedTotal = 0;
   for (const row of assignedRows) {
     const user = String(row._id.assignee);
-    assignedToday.set(user, (assignedToday.get(user) ?? 0) + row.count);
+    for (const key of [user, `${user}:${String(row._id.team)}`]) {
+      assignedToday.set(key, (assignedToday.get(key) ?? 0) + row.count);
+    }
     assignedByBrand.set(row._id.brand, (assignedByBrand.get(row._id.brand) ?? 0) + row.count);
     assignedTotal += row.count;
     waitedTotal += row.waited ?? 0;

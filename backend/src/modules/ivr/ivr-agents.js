@@ -18,7 +18,7 @@ const idOf = (value) => (value ? String(value._id ?? value) : null);
 const keyFor = (name) => String(name).trim().toLowerCase().replace(/\s+/g, ' ');
 const firstWord = (name) => keyFor(name).split(' ')[0];
 
-const PERSON_FIELDS = 'name team region';
+const PERSON_FIELDS = 'name team otherTeams region';
 
 /** Active people who can work leads (the only ones an agent may be matched to). */
 async function workers(filter = {}) {

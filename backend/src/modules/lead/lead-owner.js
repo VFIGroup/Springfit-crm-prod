@@ -2,8 +2,8 @@
  * Who handles a person who is already known, and telling them. See docs/leads.md ("Duplicates").
  *
  * - A returning customer (their earlier lead for the brand is closed, Sale or Junk) goes straight to
- *   that lead's owner, if they can still take it: active, a role that works leads, and not moved to
- *   another brand's team. Otherwise the new lead goes to the rotation as usual.
+ *   that lead's owner, if they can still take it: active, a role that works leads, and not only in
+ *   other brands' teams. Otherwise the new lead goes to the rotation as usual.
  * - The same goes for a new number with the email of an open lead (a possible duplicate).
  * - The owner hears about every repeat enquiry on their open lead (in the CRM and by email), at most
  *   once per lead every 12 hours, so repeated calls don't flood their inbox.
@@ -18,7 +18,7 @@ import { logger } from '#config/logger.js';
 import { NOTIFICATION_TYPES } from '#modules/notification/notification.model.js';
 import { notify } from '#modules/notification/notification.service.js';
 import { Role } from '#modules/role/role.model.js';
-import { Team } from '#modules/org/team.model.js';
+import { teamForBrand, teamsOf, placementFor } from '#modules/user/user-teams.js';
 import { User } from '#modules/user/user.model.js';
 import { LEAD_ACTIVITY_TYPES, LeadActivity } from './lead-activity.model.js';
 import { Lead } from './lead.model.js';
@@ -45,20 +45,22 @@ const dayFormat = new Intl.DateTimeFormat('en-IN', {
 export const samePerson = (phoneHash) => ({ $or: [{ phoneHash }, { 'altPhones.hash': phoneHash }] });
 
 /**
- * The owner, if they can take this brand's lead back: { _id, name, team, region }, else null.
+ * The owner, if they can take this brand's lead back: { _id, name, team, region }, else null. Someone
+ * in several teams gets it in the team of that brand.
  */
 export async function ownerWhoCanTakeBack(userId, brand) {
   if (!userId) return null;
-  const user = await User.findById(userId).select('name isActive role team region').lean();
+  const user = await User.findById(userId).select('name isActive role team otherTeams region').lean();
   if (!user?.isActive) return null;
   const role = await Role.findById(user.role).select('permissions').lean();
   const permissions = new Set(role?.permissions ?? []);
   if (!permissions.has(PERMISSIONS.LEAD_VIEW) || !permissions.has(PERMISSIONS.LEAD_UPDATE)) return null;
   if (user.team) {
-    const team = await Team.findById(user.team).select('brand').lean();
+    const team = teamForBrand(await teamsOf(user), brand);
     if (team?.brand && team.brand !== brand) return null; // moved to another brand's team
   }
-  return user;
+  const { team, region } = await placementFor(user, brand);
+  return { ...user, team: team?._id ?? null, region };
 }
 
 /** Timeline entry: the lead went to its known owner. */

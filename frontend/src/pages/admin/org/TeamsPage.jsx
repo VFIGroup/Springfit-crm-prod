@@ -29,6 +29,7 @@ import { Select } from '../../../components/ui/Select'
 import { Skeleton } from '../../../components/ui/Skeleton'
 import { Switch } from '../../../components/ui/Switch'
 import { P } from '../../../constants/permissions'
+import { otherTeamsOf } from '../users/userForm'
 import { AVATAR_TONES } from '../../../constants/tones'
 import { cn } from '../../../lib/cn'
 import { formatRelativeTime, plural } from '../../../lib/format'
@@ -131,8 +132,13 @@ function AddPeopleDialog({ team, onClose }) {
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState(() => new Set())
   const [saving, setSaving] = useState(false)
+  // Keep the team they are in and add this one, so they take both teams' leads.
+  const [keepTeam, setKeepTeam] = useState(false)
+  const canBeOther = team.kind !== 'ivr_desk'
   const users = useUsers({ status: 'active', limit: 100, ...(search.trim() && { search: search.trim() }) })
-  const candidates = (users.data?.users ?? []).filter((user) => user.team?.id !== team.id)
+  const candidates = (users.data?.users ?? []).filter(
+    (user) => user.team?.id !== team.id && !otherTeamsOf(user).some((other) => other.id === team.id),
+  )
 
   function toggle(id) {
     setSelected((current) => {
@@ -148,24 +154,32 @@ function AddPeopleDialog({ team, onClose }) {
     const moving = picked.filter((user) => user.team)
     const ok = await confirm({
       title: `Add ${plural(selected.size, 'person', 'people')} to ${team.name}?`,
-      body: moving.length
-        ? 'Anyone already in another team moves here and stops getting that team’s leads.'
-        : 'They’ll be part of this team and can get its leads.',
-      details: moving.map((user) => `${user.name} leaves ${user.team.name}`),
+      body: !moving.length
+        ? 'They’ll be part of this team and can get its leads.'
+        : keepTeam
+          ? 'Anyone already in another team stays there too, and gets leads from both.'
+          : 'Anyone already in another team moves here and stops getting that team’s leads.',
+      details: moving.map((user) =>
+        keepTeam ? `${user.name} stays in ${user.team.name} too` : `${user.name} leaves ${user.team.name}`,
+      ),
       confirmLabel: 'Add to team',
     })
     if (!ok) return
     setSaving(true)
     const failed = []
-    for (const id of selected) {
+    for (const user of picked) {
       try {
-        await updateUser.mutateAsync({ id, teamId: team.id })
+        await updateUser.mutateAsync(
+          keepTeam && user.team
+            ? { id: user.id, otherTeamIds: [...otherTeamsOf(user).map((other) => other.id), team.id] }
+            : { id: user.id, teamId: team.id },
+        )
       } catch (error) {
         failed.push(error.message)
       }
     }
     setSaving(false)
-    const added = selected.size - failed.length
+    const added = picked.length - failed.length
     if (added > 0) toast.success(`Added ${plural(added, 'person', 'people')} to ${team.name}`)
     if (failed.length > 0) toast.error(`Couldn't add ${plural(failed.length, 'person', 'people')}`, failed[0])
     onClose()
@@ -176,7 +190,11 @@ function AddPeopleDialog({ team, onClose }) {
       open
       onClose={onClose}
       title={`Add people to ${team.name}`}
-      description="People already in another team move to this one."
+      description={
+        keepTeam
+          ? 'People already in another team stay there and take leads for both.'
+          : 'People already in another team move to this one.'
+      }
       size="md"
       busy={saving}
       footer={
@@ -237,6 +255,15 @@ function AddPeopleDialog({ team, onClose }) {
             </ul>
           )}
         </div>
+        {canBeOther && (
+          <label className="flex cursor-pointer items-start gap-3 rounded-control bg-page/70 px-3.5 py-3">
+            <Checkbox checked={keepTeam} onChange={(event) => setKeepTeam(event.target.checked)} className="mt-0.5" />
+            <span className="flex flex-col gap-0.5">
+              <span className="text-[0.84375rem] font-semibold text-ink">Keep their current team too</span>
+              <span className="text-xs text-muted">They take leads for both teams, e.g. one person for two brands.</span>
+            </span>
+          </label>
+        )}
         {users.data?.pagination?.total > 100 && !search && (
           <p className="text-xs text-muted">Showing the first 100. Search to find others.</p>
         )}
@@ -329,7 +356,7 @@ function AutoAssignRow({ team, brandLabel, canManageOrg, rotationSize }) {
   )
 }
 
-function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filter }) {
+function TeamCard({ team, teamName, brandLabel, brands, canManageOrg, canManageUsers, filter }) {
   const toast = useToast()
   const confirm = useConfirm()
   const updateTeam = useUpdateTeam()
@@ -354,7 +381,7 @@ function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filt
     if (member.inRotation) {
       const ok = await confirm({
         title: `Pause ${member.name}?`,
-        body: 'They won’t get new leads from the rotation until you resume them. Their current leads stay with them.',
+        body: `They won’t get new leads from the rotation${member.otherTeamIds?.length > 0 ? ' in any of their teams' : ''} until you resume them. Their current leads stay with them.`,
         confirmLabel: 'Pause',
       })
       if (!ok) return
@@ -419,16 +446,23 @@ function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filt
   }
 
   async function remove(member) {
+    const staysElsewhere = member.otherTeamIds?.length > 0
     const ok = await confirm({
       title: `Remove ${member.name} from ${team.name}?`,
-      body: 'They stop getting this team’s leads. Leads they already have stay with them.',
+      body: staysElsewhere
+        ? 'They stop getting this team’s leads but stay in their other team. Leads they already have stay with them.'
+        : 'They stop getting this team’s leads. Leads they already have stay with them.',
       confirmLabel: 'Remove',
       tone: 'danger',
     })
     if (!ok) return
     setRemovingId(member.id)
     try {
-      await updateUser.mutateAsync({ id: member.id, teamId: null })
+      await updateUser.mutateAsync(
+        member.mainTeamId === team.id
+          ? { id: member.id, teamId: null }
+          : { id: member.id, otherTeamIds: member.otherTeamIds.filter((id) => id !== team.id) },
+      )
       toast.success(`${member.name} removed from ${team.name}`)
     } catch (removeError) {
       toast.error(`Couldn't remove ${member.name}`, removeError.message)
@@ -578,6 +612,11 @@ function TeamCard({ team, brandLabel, brands, canManageOrg, canManageUsers, filt
                 </span>
                 <span className="truncate text-xs text-muted">
                   {[
+                    member.otherTeamIds?.length > 0 &&
+                      `also in ${[member.mainTeamId, ...member.otherTeamIds]
+                        .filter((id) => id !== team.id)
+                        .map(teamName)
+                        .join(', ')}`,
                     member.title,
                     member.role?.name,
                     member.lastAutoAssignedAt && `last lead ${formatRelativeTime(member.lastAutoAssignedAt)}`,
@@ -708,6 +747,7 @@ export function TeamsPage() {
             <TeamCard
               key={team.id}
               team={team}
+              teamName={(id) => list.find((item) => item.id === id)?.name ?? 'another team'}
               brands={brands}
               brandLabel={label}
               canManageOrg={canManageOrg}

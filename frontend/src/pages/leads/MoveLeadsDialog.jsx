@@ -46,7 +46,7 @@ function Choice({ selected, onSelect, title, hint, disabled }) {
 /**
  * Moves every open lead of one person (for example someone away today) to their teammates: shared
  * evenly among those taking leads, or all to one chosen teammate. Each lead's timeline records it
- * and the receivers are notified.
+ * and the receivers are notified. For someone in several teams, only this team's leads move.
  */
 export function MoveLeadsDialog({ person, team, onClose }) {
   const toast = useToast()
@@ -63,7 +63,9 @@ export function MoveLeadsDialog({ person, team, onClose }) {
     setError('')
     try {
       const result = await move.mutateAsync(
-        mode === 'team' ? { userId: person.id, to: 'team' } : { userId: person.id, to: 'person', toUserId },
+        mode === 'team'
+          ? { userId: person.id, teamId: team.id, to: 'team' }
+          : { userId: person.id, teamId: team.id, to: 'person', toUserId },
       )
       const target = result.to.length === 1 ? result.to[0] : plural(result.to.length, 'teammate')
       toast.success(

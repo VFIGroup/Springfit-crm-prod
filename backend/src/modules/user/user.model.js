@@ -14,6 +14,7 @@ export const USER_STATUSES = Object.freeze({
 export const USER_PUBLIC_POPULATE = [
   { path: 'role', select: 'name slug scope isSystem' },
   { path: 'team', select: 'name' },
+  { path: 'otherTeams.team', select: 'name' },
   { path: 'region', select: 'name' },
 ];
 
@@ -34,6 +35,17 @@ const userSchema = new mongoose.Schema(
     mustChangePassword: { type: Boolean, default: false },
     role: { type: ObjectId, ref: 'Role', required: true, index: true },
     team: { type: ObjectId, ref: 'Team', default: null, index: true },
+    // Teams they are also in, e.g. one person taking two brands' leads (see user-teams.js). `pass` is
+    // their turn in that team's rotation, as rotationPass is for the main team (missing = not yet).
+    otherTeams: {
+      type: [
+        new mongoose.Schema(
+          { team: { type: ObjectId, ref: 'Team', required: true }, pass: Number },
+          { _id: false, id: false },
+        ),
+      ],
+      default: [],
+    },
     // Copied from the team when the user has one, so region-scoped queries need a single filter.
     region: { type: ObjectId, ref: 'Region', default: null, index: true },
     isActive: { type: Boolean, default: true },
@@ -73,6 +85,7 @@ const userSchema = new mongoose.Schema(
 
 userSchema.index({ createdAt: -1 });
 userSchema.index({ team: 1, isActive: 1, inRotation: 1, lastAutoAssignedAt: 1 });
+userSchema.index({ 'otherTeams.team': 1 });
 
 userSchema.virtual('status').get(function status() {
   return this.isActive ? USER_STATUSES.ACTIVE : USER_STATUSES.DEACTIVATED;

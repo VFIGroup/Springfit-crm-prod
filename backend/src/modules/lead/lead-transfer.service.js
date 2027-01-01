@@ -11,6 +11,7 @@
 import { LEAD_BRANDS } from '#constants/leads.js';
 import { NOTIFICATION_TYPES } from '#modules/notification/notification.model.js';
 import { markTransferNotificationsRead, notify } from '#modules/notification/notification.service.js';
+import { inAnyTeam, inTeam, teamIdsOf } from '#modules/user/user-teams.js';
 import { User } from '#modules/user/user.model.js';
 import { ApiError } from '#utils/api-error.js';
 import { LEAD_ACTIVITY_TYPES, LeadActivity } from './lead-activity.model.js';
@@ -120,12 +121,16 @@ export async function expireStaleTransfers(now = new Date()) {
 // ---------------------------------------------------------------------------
 // Asking
 
-/** Teammates this person can send a lead to (active, same team, can work leads, not themselves). */
+/** The teams this person is in (their main one and any others). */
+const myTeamIds = async (actor) =>
+  actor.teamId ? teamIdsOf(await User.findById(actor.id).select('team otherTeams').lean()) : [];
+
+/** Teammates this person can send a lead to (active, in a team of theirs, can work leads, not themselves). */
 export async function transferTargets(actor) {
   if (!actor.teamId) return [];
   const users = await User.find({
     _id: { $ne: actor.id },
-    team: actor.teamId,
+    ...inAnyTeam(await myTeamIds(actor)),
     isActive: true,
     role: { $in: await leadWorkerRoleIds() },
   })
@@ -153,19 +158,24 @@ export async function requestTransfer(actor, leadId, { toUserId, note }) {
   if (sameId(toUserId, actor.id)) {
     throw ApiError.badRequest('Choose a teammate, not yourself.', { code: 'INVALID_TRANSFER_TARGET' });
   }
+  const teamIds = await myTeamIds(actor);
   const target = await User.findOne({
     _id: toUserId,
-    team: actor.teamId,
+    ...inAnyTeam(teamIds),
     isActive: true,
     role: { $in: await leadWorkerRoleIds() },
   })
-    .select('name')
+    .select('name team otherTeams')
     .lean();
   if (!target) {
     throw ApiError.badRequest('That person is not an active member of your team who can take leads.', {
       code: 'INVALID_TRANSFER_TARGET',
     });
   }
+
+  // The team they share: the lead's own when both are in it.
+  const shared = teamIds.filter((id) => teamIdsOf(target).includes(id));
+  const team = shared.find((id) => sameId(id, lead.team)) ?? shared[0];
 
   await expireStaleTransfers();
   let transfer;
@@ -174,7 +184,7 @@ export async function requestTransfer(actor, leadId, { toUserId, note }) {
       lead: lead._id,
       from: actor.id,
       to: target._id,
-      team: actor.teamId,
+      team,
       note: note ?? '',
       expiresAt: new Date(Date.now() + TRANSFER_EXPIRY_MS),
     });
@@ -227,15 +237,17 @@ export async function acceptTransfer(actor, transferId) {
   const now = new Date();
 
   // The lead must still be the sender's and open; and the accepter still in the same team.
+  const inMain = sameId(actor.teamId, transfer.team);
+  const member = inMain || (await User.exists({ _id: actor.id, ...inTeam(transfer.team) }));
   const moved =
-    sameId(actor.teamId, transfer.team) &&
+    member &&
     (await Lead.findOneAndUpdate(
       { _id: transfer.lead._id, assignedTo: transfer.from._id, isOpen: true },
       {
         $set: {
           assignedTo: actor.id,
-          team: actor.teamId,
-          region: actor.regionId ?? null,
+          team: transfer.team,
+          region: inMain ? (actor.regionId ?? null) : null,
           assignedAt: now,
           assignedBy: transfer.from._id,
           lastActivityAt: now,

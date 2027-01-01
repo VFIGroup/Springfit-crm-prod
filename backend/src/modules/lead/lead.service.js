@@ -27,6 +27,7 @@ import { purchasesForPhoneHash } from '#modules/customer/order.service.js';
 import { isOnline } from '#modules/notification/presence.js';
 import { TEAM_KINDS, Team } from '#modules/org/team.model.js';
 import { getCachedRole } from '#modules/role/role.cache.js';
+import { inAnyTeam, inTeam, otherTeamIds, teamForBrand, teamsOf } from '#modules/user/user-teams.js';
 import { User } from '#modules/user/user.model.js';
 import { hasPermission, isInScope, scopeFilter } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
@@ -593,17 +594,17 @@ export async function listAssignees(actor, { search, teamId }) {
       team: { $in: salesTeams.map((team) => team._id) },
     },
   ];
-  if (teamId) conditions.push({ team: teamId });
+  if (teamId) conditions.push(inTeam(teamId));
   if (search) {
     const pattern = new RegExp(escapeRegex(search), 'i');
     const matchingTeams = salesTeams.filter((team) => pattern.test(team.name)).map((team) => team._id);
-    conditions.push({ $or: [{ name: pattern }, { email: pattern }, { team: { $in: matchingTeams } }] });
+    conditions.push({ $or: [{ name: pattern }, { email: pattern }, inAnyTeam(matchingTeams)] });
   }
 
   const users = await User.find({ $and: conditions })
     .sort({ name: 1 })
     .limit(MAX_ASSIGNEES)
-    .select('name team region role inRotation')
+    .select('name team otherTeams region role inRotation')
     .populate({ path: 'role', select: 'name' })
     .lean();
 
@@ -627,6 +628,10 @@ export async function listAssignees(actor, { search, teamId }) {
         name: user.name,
         role: user.role?.name ?? null,
         team: team ? teamDTO(team) : null,
+        otherTeams: otherTeamIds(user)
+          .map((id) => teamById.get(id))
+          .filter(Boolean)
+          .map(teamDTO),
         openLeads: loadById.get(String(user._id)) ?? 0,
         inRotation: user.inRotation !== false,
         online: isOnline(user._id),
@@ -649,12 +654,12 @@ export function reassignmentFilter(actor, ownerId, now = new Date()) {
   };
 }
 
-/** Checks a person can receive leads from this actor. Returns { id, name, team, region }. */
+/** Checks a person can receive leads from this actor. Returns { id, name, team, region, placeFor(brand) }. */
 export async function resolveAssignee(actor, userId) {
   const user = await User.findOne({
     $and: [{ _id: userId, isActive: true }, scopeFilter(actor, USER_SCOPE_FIELDS)],
   })
-    .select('name team region role')
+    .select('name team otherTeams region role')
     .lean();
   const role = user && (await getCachedRole(user.role));
   if (!user || !role || !LEAD_WORKER_PERMISSIONS.every((permission) => role.permissions.has(permission))) {
@@ -674,7 +679,15 @@ export async function resolveAssignee(actor, userId) {
       },
     );
   }
-  return { id: user._id, name: user.name, team: user.team ?? null, region: user.region ?? null };
+  // Someone in several teams gets each lead in the team of its brand.
+  const teams = await teamsOf(user);
+  const placeFor = (brand) => {
+    const team = teamForBrand(teams, brand);
+    return sameId(team?._id, user.team)
+      ? { team: user.team, region: user.region ?? null }
+      : { team: team._id, region: team.region ?? null };
+  };
+  return { id: user._id, name: user.name, team: user.team, region: user.region ?? null, placeFor };
 }
 
 async function resolveTeam(actor, teamId) {
@@ -746,7 +759,7 @@ export async function assignLeads(
   }
 
   const leads = await Lead.find({ $and: [{ _id: { $in: leadIds } }, guard || leadScopeFilter(actor)] })
-    .select('name assignedTo team region isHistory')
+    .select('name brand assignedTo team region isHistory')
     .populate([
       { path: 'assignedTo', select: 'name' },
       { path: 'team', select: 'name' },
@@ -792,7 +805,7 @@ export async function assignLeads(
       }
     } else {
       const target = people[index % people.length];
-      set = { assignedTo: target.id, team: target.team, region: target.region };
+      set = { assignedTo: target.id, ...target.placeFor(lead.brand) };
       if (sameId(lead.assignedTo?._id, set.assignedTo) && sameId(lead.team?._id, set.team)) {
         unchanged += 1;
         continue;

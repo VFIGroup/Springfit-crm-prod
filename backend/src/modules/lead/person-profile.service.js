@@ -77,10 +77,11 @@ async function findPerson(actor, userId) {
   const user = await User.findOne(
     self ? { _id: userId } : { $and: [{ _id: userId }, scopeFilter(actor, { ownerField: '_id' })] },
   )
-    .select('name title email role team region isActive inRotation lastLoginAt createdAt')
+    .select('name title email role team otherTeams region isActive inRotation lastLoginAt createdAt')
     .populate([
       { path: 'role', select: 'name' },
       { path: 'team', select: 'name brand kind' },
+      { path: 'otherTeams.team', select: 'name brand' },
       { path: 'region', select: 'name' },
     ])
     .lean();
@@ -297,6 +298,9 @@ export async function personProfile(actor, userId, { period = 'week' } = {}, now
       team: person.team
         ? { id: idOf(person.team), name: person.team.name, brand: person.team.brand ?? null }
         : null,
+      otherTeams: (person.otherTeams ?? [])
+        .filter((entry) => entry.team)
+        .map(({ team }) => ({ id: idOf(team), name: team.name, brand: team.brand ?? null })),
       region: person.region ? { id: idOf(person.region), name: person.region.name } : null,
       isActive: person.isActive !== false,
       online: isOnline(personId),

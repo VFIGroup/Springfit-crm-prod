@@ -5,6 +5,7 @@
 import { PERMISSIONS } from '#constants/permissions.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { diffChanges, recordAudit } from '#modules/audit/audit.service.js';
+import { inTeam, otherTeamIds, teamIdsOf } from '#modules/user/user-teams.js';
 import { User } from '#modules/user/user.model.js';
 import { triggerDistribution } from '#modules/distribution/distribution.service.js';
 import { leadWorkerRoleIds } from '#modules/lead/round-robin.service.js';
@@ -86,14 +87,20 @@ export async function updateRegion(actor, regionId, updates, requestInfo) {
 export async function listTeams(actor, { regionId } = {}) {
   const filter = regionId ? { region: regionId } : {};
   const withMembers = hasPermission(actor, PERMISSIONS.USER_VIEW);
-  const [teams, userCounts, members, workerRoles] = await Promise.all([
+  const [teams, userCounts, otherCounts, members, workerRoles] = await Promise.all([
     Team.find(filter).sort({ name: 1 }).populate('region', 'name'),
     countBy(User, 'team', { isActive: true }),
+    // People who are also in the team (user.otherTeams).
+    User.aggregate([
+      { $match: { isActive: true, 'otherTeams.0': { $exists: true } } },
+      { $unwind: '$otherTeams' },
+      { $group: { _id: '$otherTeams.team', count: { $sum: 1 } } },
+    ]).then((rows) => new Map(rows.map((row) => [String(row._id), row.count]))),
     withMembers
       ? User.find({ team: { $ne: null }, isActive: true })
           .sort({ name: 1 })
           .select(
-            'name title team role inRotation lastAutoAssignedAt distributionWeight rotationPass rotationTeam',
+            'name title team role inRotation lastAutoAssignedAt distributionWeight rotationPass rotationTeam otherTeams',
           )
           .populate('role', 'name')
           .lean()
@@ -104,9 +111,10 @@ export async function listTeams(actor, { regionId } = {}) {
 
   const membersByTeam = new Map();
   for (const user of members) {
-    const key = String(user.team);
-    if (!membersByTeam.has(key)) membersByTeam.set(key, []);
-    membersByTeam.get(key).push({
+    const mainTeam = String(user.team);
+    const turns = new Map((user.otherTeams ?? []).map((entry) => [String(entry.team), entry.pass]));
+    if (String(user.rotationTeam ?? '') === mainTeam) turns.set(mainTeam, user.rotationPass);
+    const member = {
       id: String(user._id),
       name: user.name,
       title: user.title ?? null,
@@ -116,17 +124,20 @@ export async function listTeams(actor, { regionId } = {}) {
       inRotation: user.inRotation !== false,
       lastAutoAssignedAt: user.lastAutoAssignedAt ?? null,
       weight: user.distributionWeight ?? 1,
+      // All their teams: the main one, and the ones they are also in.
+      mainTeamId: mainTeam,
+      otherTeamIds: otherTeamIds(user),
+    };
+    for (const key of teamIdsOf(user)) {
+      if (!membersByTeam.has(key)) membersByTeam.set(key, []);
       // Fair-turn counter in this team (lowest goes next); null = joins at the team's lowest.
-      turn:
-        String(user.rotationTeam ?? '') === key && typeof user.rotationPass === 'number'
-          ? user.rotationPass
-          : null,
-    });
+      membersByTeam.get(key).push({ ...member, turn: turns.get(key) ?? null });
+    }
   }
 
   return teams.map((team) => ({
     ...team.toJSON(),
-    userCount: userCounts.get(team.id) ?? 0,
+    userCount: (userCounts.get(team.id) ?? 0) + (otherCounts.get(team.id) ?? 0),
     ...(withMembers && { members: membersByTeam.get(team.id) ?? [] }),
   }));
 }
@@ -189,16 +200,23 @@ export async function updateTeam(actor, teamId, updates, requestInfo) {
 
 /**
  * Changes one member's place in the team's rotation: pause/resume (e.g. while on leave) and their
- * weight in a "weighted" team. Someone resumed rejoins at the team's current turn.
+ * weight in a "weighted" team. Someone resumed rejoins at the team's current turn. Both count for
+ * every team they are in.
  */
 export async function updateTeamMember(actor, teamId, userId, changes, requestInfo) {
-  const current = await User.findOne({ _id: userId, team: teamId }).select(
+  const current = await User.findOne({ _id: userId, ...inTeam(teamId) }).select(
     'name inRotation distributionWeight',
   );
   if (!current) throw ApiError.notFound('That person is not in this team');
 
   const set = { ...changes };
-  if (changes.inRotation === true && current.inRotation === false) set.rotationPass = null;
+  if (changes.inRotation === true && current.inRotation === false) {
+    set.rotationPass = null;
+    await User.updateOne(
+      { _id: userId, 'otherTeams.0': { $exists: true } },
+      { $unset: { 'otherTeams.$[].pass': 1 } },
+    );
+  }
   const user = await User.findByIdAndUpdate(userId, { $set: set }, { returnDocument: 'after' }).select(
     'name inRotation distributionWeight',
   );

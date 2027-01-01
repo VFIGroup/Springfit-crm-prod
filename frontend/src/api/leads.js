@@ -229,14 +229,14 @@ export function usePersonProfile(userId, period) {
   })
 }
 
-/** Moves every open lead of a person: { userId, to: 'team' } or { userId, to: 'person', toUserId }. */
+/** Moves a person's open leads in one team: { userId, teamId, to: 'team' } or { …, to: 'person', toUserId }. */
 export function useMoveLeads() {
   return useLeadMutation(({ userId, ...body }) =>
     api.post(`/leads/people/${userId}/move-leads`, body).then((res) => res.data),
   )
 }
 
-/** Missed IVR calls of the signed-in person's brand team, waiting to be picked up. */
+/** Missed IVR calls of the signed-in person's brand teams, waiting to be picked up. */
 export function useMissedIvr(query, { enabled = true } = {}) {
   return useQuery({
     queryKey: ['leads', 'missed-ivr', query],

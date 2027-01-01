@@ -8,13 +8,15 @@
  *
  * Turns use a "stride" counter per person (user.rotationPass): the lowest goes next and then moves
  * on by 1/weight (round robin: always 1). Someone who joins the team or is resumed starts at the
- * team's current lowest, so they take their turn without being flooded with leads.
+ * team's current lowest, so they take their turn without being flooded with leads. Someone who is
+ * also in another team (user.otherTeams) has a separate turn there (otherTeams.pass).
  *
  * Who is in the rotation: active members of the team, not paused (`inRotation`), whose role can
  * work leads (view + update). Optionally, people at the open-lead cap are skipped.
  */
 import { PERMISSIONS } from '#constants/permissions.js';
 import { Role } from '#modules/role/role.model.js';
+import { inTeam } from '#modules/user/user-teams.js';
 import { User } from '#modules/user/user.model.js';
 import { workingLeadsCondition } from './fresh-start.js';
 import { LEAD_ACTIVITY_TYPES, LeadActivity } from './lead-activity.model.js';
@@ -33,7 +35,7 @@ export async function leadWorkerRoleIds() {
 /** Filter for the people in a team's rotation. */
 export async function rotationFilter(teamId) {
   return {
-    team: teamId,
+    ...inTeam(teamId),
     isActive: true,
     inRotation: true,
     role: { $in: await leadWorkerRoleIds() },
@@ -77,31 +79,48 @@ function compareTurns(a, b) {
 export async function loadTeamPool(team, { maxOpenPerPerson = null, dryRun = false, isOnline = null } = {}) {
   const method = team.distributionMethod ?? 'round_robin';
   const members = await User.find(await rotationFilter(team._id))
-    .select('name team region distributionWeight rotationPass rotationTeam lastAutoAssignedAt')
+    .select('name team region distributionWeight rotationPass rotationTeam otherTeams lastAutoAssignedAt')
     .lean();
 
   const counted = method === 'fewest_open' || Boolean(maxOpenPerPerson);
   const open = counted ? await openLeadCounts(members.map((member) => member._id)) : new Map();
 
   // Members who already have a turn in this team, and the lowest turn among them.
-  const hasTurn = (member) =>
-    typeof member.rotationPass === 'number' && sameId(member.rotationTeam, team._id);
-  const passes = members.filter(hasTurn).map((member) => member.rotationPass);
+  const isMain = (member) => sameId(member.team, team._id);
+  const turnOf = (member) =>
+    isMain(member)
+      ? sameId(member.rotationTeam, team._id)
+        ? member.rotationPass
+        : null
+      : member.otherTeams?.find((entry) => sameId(entry.team, team._id))?.pass;
+  const hasTurn = (member) => typeof turnOf(member) === 'number';
+  const passes = members.filter(hasTurn).map(turnOf);
   const floor = passes.length > 0 ? Math.min(...passes) : 0;
-  const joiners = members.filter((member) => !hasTurn(member)).map((member) => member._id);
-  if (joiners.length > 0 && !dryRun) {
+  const joiners = members.filter((member) => !hasTurn(member));
+  const idsOf = (list) => list.map((member) => member._id);
+  const mainJoiners = idsOf(joiners.filter(isMain));
+  const otherJoiners = idsOf(joiners.filter((member) => !isMain(member)));
+  if (mainJoiners.length > 0 && !dryRun) {
     await User.updateMany(
-      { _id: { $in: joiners } },
+      { _id: { $in: mainJoiners } },
       { $set: { rotationPass: floor, rotationTeam: team._id } },
+    );
+  }
+  if (otherJoiners.length > 0 && !dryRun) {
+    await User.updateMany(
+      { _id: { $in: otherJoiners }, 'otherTeams.team': team._id },
+      { $set: { 'otherTeams.$.pass': floor } },
     );
   }
 
   const entries = members.map((member) => ({
     id: member._id,
     name: member.name,
-    region: member.region ?? null,
+    main: isMain(member),
+    // In another team, leads get that team's region (see assignFromPool).
+    region: isMain(member) ? (member.region ?? null) : null,
     weight: method === 'weighted' ? Math.min(5, Math.max(1, member.distributionWeight ?? 1)) : 1,
-    pass: hasTurn(member) ? member.rotationPass : floor,
+    pass: hasTurn(member) ? turnOf(member) : floor,
     open: open.get(String(member._id)) ?? 0,
     lastAutoAssignedAt: member.lastAutoAssignedAt ?? null,
     online: isOnline ? isOnline(member._id) : true,
@@ -136,10 +155,17 @@ export async function loadTeamPool(team, { maxOpenPerPerson = null, dryRun = fal
       entry.pass += step;
       entry.open += 1;
       entry.lastAutoAssignedAt = now;
-      await User.updateOne(
-        { _id: entry.id },
-        { $inc: { rotationPass: step }, $set: { lastAutoAssignedAt: now, rotationTeam: team._id } },
-      );
+      if (entry.main) {
+        await User.updateOne(
+          { _id: entry.id },
+          { $inc: { rotationPass: step }, $set: { lastAutoAssignedAt: now, rotationTeam: team._id } },
+        );
+      } else {
+        await User.updateOne(
+          { _id: entry.id, 'otherTeams.team': team._id },
+          { $inc: { 'otherTeams.$.pass': step }, $set: { lastAutoAssignedAt: now } },
+        );
+      }
     },
   };
 }

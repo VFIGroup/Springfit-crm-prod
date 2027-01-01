@@ -18,6 +18,8 @@ import { recordAudit } from '#modules/audit/audit.service.js';
 import { leadAccessFilter } from '#modules/lead/lead.access.js';
 import { Lead } from '#modules/lead/lead.model.js';
 import { Team } from '#modules/org/team.model.js';
+import { teamsOf } from '#modules/user/user-teams.js';
+import { User } from '#modules/user/user.model.js';
 import { effectiveScope, hasPermission } from '#utils/access-control.js';
 import { ApiError } from '#utils/api-error.js';
 import { encryptField } from '#utils/field-encryption.js';
@@ -96,8 +98,8 @@ export async function campaignBrandsFor(actor) {
     );
   }
   if (!actor.teamId) return [];
-  const team = await Team.findById(actor.teamId).select('brand').lean();
-  return team?.brand ? [team.brand] : [];
+  const teams = await teamsOf(await User.findById(actor.id).select('team otherTeams').lean());
+  return [...new Set(teams.map((team) => team.brand).filter(Boolean))];
 }
 
 async function assertBrand(actor, brand) {

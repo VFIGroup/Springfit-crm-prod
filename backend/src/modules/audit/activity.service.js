@@ -223,7 +223,14 @@ const SWITCH_LABEL = {
   passwordChangeCode: 'Code for password changes',
   emailSignIn: 'Sign in with an email code',
 };
-const USER_FIELDS = { name: 'name', email: 'email', phone: 'phone', team: 'team', region: 'region' };
+const USER_FIELDS = {
+  name: 'name',
+  email: 'email',
+  phone: 'phone',
+  team: 'team',
+  otherTeams: 'other teams',
+  region: 'region',
+};
 
 const clip = (text, length = 160) => {
   const value = String(text ?? '').trim();

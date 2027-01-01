@@ -1,4 +1,5 @@
 import { phoneInput } from '../../../lib/phone'
+import { Checkbox } from '../../../components/ui/Checkbox'
 import { FormField } from '../../../components/ui/FormField'
 import { Input } from '../../../components/ui/Input'
 import { Select } from '../../../components/ui/Select'
@@ -47,8 +48,30 @@ export function UserFormFields({ idPrefix, values, onChange, errors, roles, team
   function handleTeamChange(event) {
     const teamId = event.target.value
     const team = teams.find((candidate) => candidate.id === teamId)
-    onChange({ teamId, regionId: team ? (team.region?.id ?? '') : values.regionId })
+    onChange({
+      teamId,
+      regionId: team ? (team.region?.id ?? '') : values.regionId,
+      // The main team isn't listed twice; without a sales team there are no other teams.
+      otherTeamIds: team && team.kind !== 'ivr_desk' ? values.otherTeamIds.filter((item) => item !== teamId) : [],
+    })
   }
+
+  // Other teams: one person can take the leads of two brands.
+  const otherOptions =
+    selectedTeam && selectedTeam.kind !== 'ivr_desk'
+      ? teams.filter(
+          (team) =>
+            team.id !== values.teamId &&
+            team.kind !== 'ivr_desk' &&
+            (team.isActive || values.otherTeamIds.includes(team.id)),
+        )
+      : []
+  const toggleOther = (teamId) =>
+    onChange({
+      otherTeamIds: values.otherTeamIds.includes(teamId)
+        ? values.otherTeamIds.filter((item) => item !== teamId)
+        : [...values.otherTeamIds, teamId],
+    })
 
   const teamRequired = role?.scope === 'team'
   const regionRequired = role?.scope === 'region' && !values.teamId
@@ -148,6 +171,28 @@ export function UserFormFields({ idPrefix, values, onChange, errors, roles, team
             : teamOptions.map(teamOption)}
         </Select>
       </FormField>
+
+      {otherOptions.length > 0 && (
+        <fieldset className="flex flex-col gap-2 sm:col-span-2">
+          <legend className="mb-1 text-[0.8125rem] font-semibold text-ink-2">Also takes leads for (optional)</legend>
+          <div className="flex flex-wrap gap-2">
+            {otherOptions.map((team) => (
+              <label
+                key={team.id}
+                className="flex cursor-pointer items-center gap-2 rounded-xl border border-line px-3 py-2 text-[0.84375rem] text-ink hover:bg-page"
+              >
+                <Checkbox checked={values.otherTeamIds.includes(team.id)} onChange={() => toggleOther(team.id)} />
+                {team.name}
+                {team.isActive ? '' : ' (inactive)'}
+              </label>
+            ))}
+          </div>
+          <p className="text-[0.78125rem] text-muted">They get their turn in each of these teams too.</p>
+          {errors.otherTeamIds && (
+            <p role="alert" className="text-[0.78125rem] font-medium text-rose-ink">{errors.otherTeamIds}</p>
+          )}
+        </fieldset>
+      )}
 
       {showRegion && (
       <FormField

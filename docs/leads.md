@@ -26,7 +26,7 @@ A person is matched by **phone number + brand**. The phone number is compared by
    the old one (`previousLead`), and it goes **straight to the person who had the old one**, with an
    in-app notice and an **email** ("{name} is back"). This is called a **returning customer**.
    - Only if that person can still take it: their account is on, their role can view and update
-     leads, and they are not now in another brand's team. Otherwise the lead goes to the rotation as
+     leads, and one of their teams sells that brand (or has no brand). Otherwise the lead goes to the rotation as
      usual.
    - A returning IVR caller **skips the IVR desk**: the lead goes to the owner, marked "Phoned in: a
      returning customer".
@@ -65,6 +65,27 @@ On a lead, **Same person** shows **Merge into this lead** next to another open l
 - Refused: leads of different brands, a closed lead, or the same lead twice.
 
 `POST /leads/:id/merge` with `{ otherId }` (`lead-merge.service.js`).
+
+## One person, two brands
+
+Everyone has one **main team** (`user.team`) and can also be in **other teams** (`user.otherTeams`), for
+example one person for Durfi and Amore. Set it in Users → Edit → **Also takes leads for**, or in
+Teams → **Add people** with **Keep their current team too**.
+
+- **Distribution**: they take turns in each team, with a separate turn per team
+  (`user.rotationPass` for the main one, `otherTeams.pass` for the others). Pausing stops all their
+  teams, and the open-lead limit counts all their leads together.
+- **My leads** shows their leads of every brand; filter by brand as usual. **Missed IVR** lists the
+  missed calls of all their brands.
+- **A lead belongs to its brand's team** (`placementFor` / `teamForBrand` in `user/user-teams.js`),
+  however it reached them: distribution, by hand, a returning customer, a picked-up or answered call.
+- **Transfers** work with teammates of any of their teams.
+- **Managers** see them under each team, with only that team's leads. **Move leads** there moves only
+  that team's leads (`teamId`).
+- Other teams must be active sales teams (not the IVR desk), and **never widen what a role sees**: a
+  Team Lead still sees their main team only. Taken out of the main team, the next other team becomes
+  the main one. Joining the IVR desk clears them.
+- Changing teams doesn't move leads someone already has.
 
 ## When someone leaves
 
@@ -161,6 +182,8 @@ An Admin can give the role (it holds nothing Admin lacks).
 
 ## Changes
 
+- **2027-01-01**: One person can take the leads of two or more brands: other teams besides the main
+  one (see "One person, two brands").
 - **2026-12-28**: Website forms whose phone field is labelled only "Contact" (Durfi's custom mattress
   page, Simmons contact and enquiry pages) become leads. They were kept in the queue as failed with
   "Phone is required". Counts only when the field holds a phone number.

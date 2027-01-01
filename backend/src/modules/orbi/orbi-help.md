@@ -165,6 +165,7 @@ what. Update it when a screen changes (docs/orbi.md).
 - **Add user** on the Users tab creates an account. The person gets an email to set their own password, and you can also share the temporary password shown.
 - Switching a user off signs them out, and their open leads go back to the queue to be shared out again.
 - **Roles** decide what people can do (permissions) and how much they see (their own, their team's, their region's or everything). Teams and regions are on the **Teams** tab.
+- One person can take leads for two brands: edit the user and tick the other team under **Also takes leads for**, or use **Add people** on the Teams tab with **Keep their current team too**.
 
 ## activity | Activity logs | activity log, audit, who changed, who signed in, history of changes | audit.view
 

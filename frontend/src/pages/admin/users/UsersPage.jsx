@@ -24,6 +24,7 @@ import { focusRing } from '../../../lib/styles'
 import { AddUserDialog } from './AddUserDialog'
 import { UserStatusPill } from './UserBadges'
 import { UserDrawer } from './UserDrawer'
+import { otherTeamsOf } from './userForm'
 
 const PAGE_SIZE = 20
 const COLUMNS = ['User', 'Role', 'Team', 'Status', 'Last sign-in', '']
@@ -116,6 +117,11 @@ function UserRow({ user, isSelf, onOpen }) {
       </div>
       <div role="cell" className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate font-medium text-ink-2">{user.team?.name ?? '—'}</span>
+        {otherTeamsOf(user).map((team) => (
+          <span key={team.id} className="truncate text-xs text-muted">
+            + {team.name}
+          </span>
+        ))}
         {user.region && <span className="truncate text-xs text-muted">{user.region.name}</span>}
       </div>
       <div role="cell">

@@ -30,7 +30,7 @@ import { ResetPasswordDialog } from './ResetPasswordDialog'
 import { UserBadges } from './UserBadges'
 import { UserFormFields } from './UserFormFields'
 import { describeUserActivity } from './userActivity'
-import { updateUserPayload, userFormErrors, userFormValues, validateUserForm } from './userForm'
+import { otherTeamsOf, updateUserPayload, userFormErrors, userFormValues, validateUserForm } from './userForm'
 
 function DetailRow({ label, children }) {
   return (
@@ -150,6 +150,10 @@ function EditUserForm({ user, onDone }) {
       details.push(
         `Team: ${nameOf(teams.data ?? [], original.teamId, 'no team')} → ${nameOf(teams.data ?? [], values.teamId, 'no team')}`,
       )
+    }
+    const otherNames = (ids) => ids.map((id) => nameOf(teams.data ?? [], id)).join(', ') || 'none'
+    if (otherNames(values.otherTeamIds) !== otherNames(original.otherTeamIds)) {
+      details.push(`Also takes leads for: ${otherNames(original.otherTeamIds)} → ${otherNames(values.otherTeamIds)}`)
     }
     if (values.regionId !== original.regionId) {
       details.push(
@@ -332,6 +336,13 @@ export function UserDrawer({ userId, onClose }) {
                 </span>
               </DetailRow>
               <DetailRow label="Team">{user.team?.name ?? notSet}</DetailRow>
+              {otherTeamsOf(user).length > 0 && (
+                <DetailRow label="Also takes leads for">
+                  {otherTeamsOf(user)
+                    .map((team) => team.name)
+                    .join(', ')}
+                </DetailRow>
+              )}
               {user.region && <DetailRow label="Region">{user.region.name}</DetailRow>}
               <DetailRow label="Job title">{user.title || notSet}</DetailRow>
               <DetailRow label="Mobile">{user.phone || notSet}</DetailRow>

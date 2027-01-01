@@ -1,4 +1,4 @@
-const FIELD_NAMES = { name: 'name', email: 'email', phone: 'phone', team: 'team', region: 'region' }
+const FIELD_NAMES = { name: 'name', email: 'email', phone: 'phone', team: 'team', otherTeams: 'other teams', region: 'region' }
 
 const joinList = (items) =>
   items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
