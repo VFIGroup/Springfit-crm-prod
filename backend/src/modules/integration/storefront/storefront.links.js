@@ -62,6 +62,19 @@ const productIds = (line) =>
   ].filter(Boolean);
 
 /**
+ * The size's own price. When the size isn't known (an exported product list has no size ids), only a
+ * price that every size shares: another size's would be wrong in a message. Without a size named, the
+ * lowest one.
+ */
+function priceOf(product, size, variantId) {
+  if (size) return size.price ?? null;
+  const prices = (product.variants ?? []).map((item) => item.price).filter((price) => price > 0);
+  if (prices.length === 0) return null;
+  const lowest = Math.min(...prices);
+  return variantId && lowest !== Math.max(...prices) ? null : lowest;
+}
+
+/**
  * The lines the brand's store really sells now: [{ title, variant, quantity, price, handle,
  * variantId }]. Unknown, draft and archived products are left out.
  */
@@ -79,12 +92,11 @@ export async function knownLines(brand, lines = []) {
       .find(Boolean);
     if (!product) continue;
     const size = (product.variants ?? []).find((item) => item.variantId && item.variantId === line.variantId);
-    const prices = (product.variants ?? []).map((item) => item.price).filter((price) => price > 0);
     out.push({
       title: product.title,
       variant: size?.size ?? '',
       quantity: Math.max(1, line.quantity ?? 1),
-      price: size?.price ?? (prices.length ? Math.min(...prices) : null),
+      price: priceOf(product, size, line.variantId),
       handle: product.handle || (product.shopifyId.startsWith('handle:') ? product.shopifyId.slice(7) : ''),
       variantId: line.variantId ?? null,
     });

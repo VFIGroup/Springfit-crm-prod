@@ -329,7 +329,9 @@ and on 2026-12-28 [no checkout id in webhooks](https://shopify.dev/changelog/pos
 ### Limits
 
 - **Amore** (no API access): checkouts by hand-made webhooks only, no catch-up of missed ones, no
-  lookup of signed-in customers, products from the export file.
+  lookup of signed-in customers, products from the export file. That file has no size ids, so a size's price is only
+  known when all sizes cost the same: cart and browsing templates for Amore mustn't use the price or the
+  total (the message would be skipped as "missing value"). Checkout reminders have both, from the checkout.
 - Website events can be faked by anyone who reads the page's code (e.g. with a guessed customer id).
   They can't name a phone number, a link or a price: the worst case is a reminder about one of the
   brand's own products to someone who agreed to marketing, within every limit, or a reminder left out.
@@ -571,6 +573,10 @@ bought (ConvertWay's says "Enjoying your Springfit mattress?" to every buyer, mo
 privacy policy text and the pixel, in that order.
 
 ## Changes
+
+- **2027-01-01**: a cart or browsing reminder never gives another size's price. When the size isn't in the
+  store's product list (Amore's exported one), the price and total are left out, unless every size costs the same.
+  Before, the lowest price was used. Tests for a store without API access (webhooks only).
 
 - **2026-12-31**: replacements for ConvertWay's last flows (`feature/convertway-parity`, not deployed).
   - New trigger **Win-back**, separate from cross-sell. It also reaches customers from before it was switched on.

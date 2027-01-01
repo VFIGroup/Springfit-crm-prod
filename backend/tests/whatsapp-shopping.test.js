@@ -1790,6 +1790,84 @@ describe('Cart and browsing reminders', () => {
   });
 });
 
+/**
+ * A store the CRM can't read (Amore): its checkouts come from webhooks made by hand in the store's
+ * admin, its products from an export file (known by address only, sizes without ids), and every
+ * question to the store is refused.
+ */
+describe('A store without API access: webhooks and an exported product list only', () => {
+  const EXPORTED = { p: '21', vr: '211', h: 'hill-latex', q: 1 };
+  const exported = (handle, title, prices) => ({
+    store: STORE,
+    brand: 'durfi',
+    shopifyId: `handle:${handle}`,
+    title,
+    status: 'active',
+    variants: prices.map((price, i) => ({ size: `Size ${i + 1}`, price })),
+  });
+  beforeEach(async () => {
+    shopify = () => ({
+      errors: [{ message: 'Access denied', extensions: { code: 'ACCESS_DENIED' } }],
+    });
+    await models.ShopifyProduct.deleteMany({});
+    await models.ShopifyProduct.create([
+      exported('hill-latex', 'Hill Latex', [9000, 24000]),
+      exported('one-price-pillow', 'One Price Pillow', [999, 999]),
+    ]);
+  });
+
+  it('keeps a checkout, reminds with the store’s own link and price, and stops at the order', async () => {
+    await activate({ trigger: 'abandoned_checkout' });
+    await watchedSince();
+    const left = await abandonedCheckout();
+    await tick();
+    assert.deepEqual(bodyOf(sends()[0]).slice(1), ['Durfi Ortho', '₹14,999']);
+    assert.match(buttonOf(sends()[0]), /^9\/checkouts\/ac\/.+recover\?key=/);
+    const buyer = await abandonedCheckout();
+    await deliver('orders/create', orderBody({ phone: buyer.phone, checkoutToken: buyer.body.token }));
+    await watchedSince();
+    await tick();
+    assert.equal(sends().length, 1, 'whoever bought is not reminded');
+    assert.ok((await models.ShopifyCheckout.findOne(savedAs(buyer.body)).lean()).completedAt);
+    assert.equal(await models.ShopifyCheckout.countDocuments({ phoneHash: left.phoneHash }), 1);
+  });
+
+  it('knows a browser by its checkout, not by a customer id the store can’t be asked about', async () => {
+    await pixel({ e: 'view', l: [EXPORTED], u: '4321' });
+    assert.equal(await models.StorefrontVisitor.countDocuments(), 0);
+    const { token, phoneHash } = await knownVisitor();
+    await pixel({ e: 'view', l: [EXPORTED], c: token, u: '4321' });
+    const visitor = await models.StorefrontVisitor.findOne().lean();
+    assert.equal(visitor.phoneHash, phoneHash);
+    assert.equal(visitor.browse.line.handle, 'hill-latex');
+  });
+
+  it('never gives the price of another size: none when the size isn’t known', async () => {
+    const [latex, pillow] = await links.knownLines('durfi', [
+      { productId: '21', variantId: '211', handle: 'hill-latex', quantity: 1 },
+      { productId: '22', variantId: '221', handle: 'one-price-pillow', quantity: 2 },
+    ]);
+    assert.equal(latex.price, null, 'its sizes cost 9,000 and 24,000');
+    assert.equal(pillow.price, 999, 'every size costs the same');
+  });
+
+  it('reminds about the cart and the product with working links', async () => {
+    const steps = [send('s1', 'last_call', { 'body:1': NAME })];
+    await activate({ trigger: 'cart_reminder', steps });
+    await watchedSince();
+    const { token } = await knownVisitor();
+    await pixel({ e: 'cart', l: [EXPORTED], c: token });
+    await visitorIdle(70);
+    await watchedSince();
+    await tick();
+    assert.equal(buttonOf(sends()[0]), 'cart/211:1?storefront=true');
+    const [line] = await links.knownLines('durfi', [
+      { productId: '21', variantId: '211', handle: 'hill-latex', quantity: 1 },
+    ]);
+    assert.equal(links.productLink('durfi', line), 'https://durfi.test/products/hill-latex?variant=211');
+  });
+});
+
 describe('Shopping reminders: setup and access', () => {
   it('can’t be switched on for a brand whose store or website sends nothing', async () => {
     const serta = await models.WhatsAppTemplate.findOne({ brand: 'serta' }).lean();
