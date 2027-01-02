@@ -13,6 +13,7 @@ import {
   startAutomationEngine,
   stopAutomationEngine,
 } from '#modules/whatsapp/automation/automation.engine.js';
+import { startHistoryImports, stopHistoryImports } from '#modules/whatsapp/history/history.worker.js';
 import { connectDatabase, disconnectDatabase } from '#config/database.js';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
@@ -101,6 +102,8 @@ async function start() {
   startCampaignEngine();
   // WhatsApp automations: journeys from orders, leads and messages (nothing while WHATSAPP_AUTOMATIONS_MODE=off).
   startAutomationEngine();
+  // Old WhatsApp chats from ConvertWay: goes on with imports a restart cut off (never sends anything).
+  startHistoryImports();
   // Reads Google Ads lead form submissions every few minutes (once connected).
   if (startGoogleAdsReader()) {
     const { customerIds, pollIntervalMs } = config.google.ads;
@@ -206,6 +209,7 @@ async function start() {
       stopInboundLeadWorker(),
       stopCampaignEngine(),
       stopShopifyWorker(),
+      stopHistoryImports(),
     ]);
   }
 

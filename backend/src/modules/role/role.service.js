@@ -1,4 +1,4 @@
-import { PERMISSION_GROUPS } from '#constants/permissions.js';
+import { BUILT_IN_PERMISSIONS, PERMISSION_GROUPS } from '#constants/permissions.js';
 import { SCOPE_DESCRIPTIONS, SCOPE_RANK } from '#constants/scopes.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { diffChanges, recordAudit } from '#modules/audit/audit.service.js';
@@ -143,6 +143,11 @@ export async function getAssignableRole(actor, roleId) {
 }
 
 function assertCanGrant(actor, { permissions, scope }) {
+  if (permissions.some((permission) => BUILT_IN_PERMISSIONS.includes(permission))) {
+    throw ApiError.forbidden('Only Super Admin and Developer can have this permission', {
+      code: 'PERMISSION_NOT_GRANTABLE',
+    });
+  }
   const missing = permissions.filter((permission) => !actor.permissions.has(permission));
   if (missing.length > 0) {
     throw ApiError.forbidden(`You can't grant permissions you don't have: ${missing.join(', ')}`, {

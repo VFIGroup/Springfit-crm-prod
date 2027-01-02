@@ -76,6 +76,9 @@ const NewTicketPage = servicePage('NewTicketPage')
 const audiencePage = (name) => lazy(() => import('./pages/whatsapp/audience/routes').then((module) => ({ default: module[name] })))
 const AudiencePage = audiencePage('AudiencePage')
 const SegmentBuilderPage = audiencePage('SegmentBuilderPage')
+const WhatsAppSettingsPage = lazy(() =>
+  import('./pages/whatsapp/settings/routes').then((module) => ({ default: module.WhatsAppSettingsPage })),
+)
 
 function VisitRoute({ anyOf, children }) {
   return (
@@ -172,6 +175,7 @@ function App() {
         <Route path="/whatsapp/templates/new" element={<RequirePermission anyOf={[P.WHATSAPP_TEMPLATES]}><TemplateEditorPage /></RequirePermission>} />
         <Route path="/whatsapp/templates/drafts/:draftId" element={<RequirePermission anyOf={[P.WHATSAPP_TEMPLATES]}><TemplateEditorPage /></RequirePermission>} />
         <Route path="/whatsapp/ai" element={<RequirePermission anyOf={[P.AI_MANAGE]}><WhatsAppAiPage /></RequirePermission>} />
+        <Route path="/whatsapp/settings" element={<VisitRoute anyOf={[P.WHATSAPP_HISTORY_IMPORT]}><WhatsAppSettingsPage /></VisitRoute>} />
         <Route path="/whatsapp/audience" element={<VisitRoute anyOf={[P.AUDIENCE_VIEW]}><AudiencePage /></VisitRoute>} />
         <Route path="/whatsapp/audience/segments/new" element={<VisitRoute anyOf={[P.AUDIENCE_SEGMENT_CREATE]}><SegmentBuilderPage /></VisitRoute>} />
         <Route path="/whatsapp/audience/segments/:id" element={<VisitRoute anyOf={[P.AUDIENCE_VIEW]}><SegmentBuilderPage /></VisitRoute>} />

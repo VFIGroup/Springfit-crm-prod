@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { ALL_PERMISSIONS, DEVELOPER_PERMISSIONS } from '#constants/permissions.js';
+import { ALL_PERMISSIONS, BUILT_IN_PERMISSIONS, DEVELOPER_PERMISSIONS } from '#constants/permissions.js';
 import { startTestServer } from './helpers.js';
 
 let server;
@@ -68,7 +68,11 @@ describe('Default roles', () => {
     const res = await superAdmin.api.get('/roles/permissions');
     assert.equal(res.status, 200);
     const keys = res.body.data.groups.flatMap((group) => group.permissions.map((p) => p.key));
-    assert.deepEqual(keys.sort(), [...ALL_PERMISSIONS].sort());
+    // Permissions only the built-in roles have aren't offered in the role editor.
+    assert.deepEqual(
+      keys.sort(),
+      ALL_PERMISSIONS.filter((key) => !BUILT_IN_PERMISSIONS.includes(key)).sort(),
+    );
 
     assert.equal((await admin.api.get('/roles/permissions')).status, 200);
     const caller = await server.signedIn({ role: 'sales-exec' });

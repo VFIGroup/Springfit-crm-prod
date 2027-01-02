@@ -70,6 +70,8 @@ export const queryKeys = {
   whatsappInbox: (filters) => ['whatsapp', 'inbox', filters],
   whatsappChat: (leadId) => ['whatsapp', 'chat', leadId],
   whatsappTemplates: ['whatsapp', 'templates'],
+  // Imported ConvertWay chats. Not under ['whatsapp']: a live message changes nothing here.
+  chatHistory: ['whatsapp-history'],
   // Staff messages: everything under ['chat'] refreshes together.
   chat: ['chat'],
   chatConversations: ['chat', 'conversations'],

@@ -34,6 +34,7 @@ import { paginationMeta, skipFor } from '#utils/pagination.js';
 import { escapeRegex } from '#utils/string.js';
 import * as assistant from './ai/ai.service.js';
 import { aiModel } from '#constants/ai.js';
+import { historyCursor, historyMessageDTO, historyPage } from './history/history.store.js';
 import * as graph from './whatsapp.graph.js';
 import {
   classifyFailure,
@@ -869,6 +870,44 @@ async function applyPendingStatuses(waMessageId) {
 // ---- Reading ----
 
 /**
+ * One page of a person's chat with a brand, newest first (one more than PAGE_SIZE when there are
+ * more): live messages, and the ones imported from before the CRM (history/). Those are in their
+ * own collection, read only here. `before`: the id of a message of either kind.
+ */
+async function chatPage(lead, conversation, before) {
+  const liveFilter = conversation ? { conversation: conversation._id } : null;
+  let historyBefore = null;
+  if (before) {
+    const cursor = conversation
+      ? await WhatsAppMessage.findOne({ _id: before, conversation: conversation._id }).select('at').lean()
+      : null;
+    if (cursor) {
+      liveFilter.$or = [{ at: { $lt: cursor.at } }, { at: cursor.at, _id: { $lt: cursor._id } }];
+      historyBefore = { at: cursor.at };
+    } else {
+      historyBefore = await historyCursor(lead, before);
+      if (historyBefore && liveFilter) liveFilter.at = { $lt: historyBefore.at };
+    }
+  }
+  const [live, history] = await Promise.all([
+    liveFilter
+      ? WhatsAppMessage.find(liveFilter)
+          .sort({ at: -1, _id: -1 })
+          .limit(PAGE_SIZE + 1)
+          .populate('sentBy', 'name')
+          .lean()
+      : [],
+    historyPage(lead, { before: historyBefore, limit: PAGE_SIZE + 1 }),
+  ]);
+  if (history.length === 0) return live;
+  // Same second: the live message counts as the newer one (as the cursor above does).
+  const isHistory = new Set(history);
+  return [...live, ...history]
+    .sort((a, b) => b.at - a.at || Number(isHistory.has(a)) - Number(isHistory.has(b)))
+    .slice(0, PAGE_SIZE + 1);
+}
+
+/**
  * A lead's chat: the messages (newest PAGE_SIZE, or older ones before `before`, a message id)
  * and whether the viewer can reply now.
  */
@@ -877,21 +916,7 @@ export async function getLeadChat(actor, leadId, { before } = {}) {
   const conversation = await conversationForLead(lead);
   const phoneNumberId = conversation?.phoneNumberId ?? numberForBrand(lead.brand);
 
-  let messages = [];
-  if (conversation) {
-    const filter = { conversation: conversation._id };
-    if (before) {
-      const cursor = await WhatsAppMessage.findOne({ _id: before, conversation: conversation._id }).select(
-        'at',
-      );
-      if (cursor) filter.$or = [{ at: { $lt: cursor.at } }, { at: cursor.at, _id: { $lt: cursor._id } }];
-    }
-    messages = await WhatsAppMessage.find(filter)
-      .sort({ at: -1, _id: -1 })
-      .limit(PAGE_SIZE + 1)
-      .populate('sentBy', 'name')
-      .lean();
-  }
+  const messages = await chatPage(lead, conversation, before);
   const hasMore = messages.length > PAGE_SIZE;
   const connected = Boolean(
     config.whatsapp.enabled &&
@@ -934,7 +959,9 @@ export async function getLeadChat(actor, leadId, { before } = {}) {
     messages: await (async () => {
       const page = messages.slice(0, PAGE_SIZE).reverse();
       const quotes = conversation ? await quotesFor(page, conversation._id) : new Map();
-      return page.map((message) => toMessageDTO(message, quotes));
+      return page.map((message) =>
+        message.body ? historyMessageDTO(message) : toMessageDTO(message, quotes),
+      );
     })(),
     hasMore,
   };

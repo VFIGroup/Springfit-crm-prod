@@ -27,6 +27,8 @@ Each larger module has a doc in `docs/`. Read it before changing that module, an
   shopping reminders (checkouts, website code, activation per brand).
 - `docs/whatsapp-pricing.md`: what WhatsApp messages cost: Meta's rate cards, estimated, calculated and
   Meta-reported amounts, budgets, adding a new rate card.
+- `docs/whatsapp-history.md`: WhatsApp → Settings → Import chat history: old ConvertWay chats from CSV
+  exports (dry run, duplicates, rollback, space). `docs/whatsapp-history-media.md`: proposal for their files.
 - `docs/whatsapp-marketing.md`: templates, audience and campaigns together: opt-outs, roles, database,
   going live, rollback, the sandbox.
 - `docs/chat.md`: Messages, the staff chat: direct chats and groups, reactions, files, live delivery,

@@ -88,6 +88,9 @@ export const AUDIT_ACTIONS = Object.freeze({
   WHATSAPP_AUTOMATION_CONTROL: 'whatsapp.automation_control',
   WHATSAPP_AUTOMATION_SETTINGS: 'whatsapp.automation_settings',
   WHATSAPP_AUTOMATION_RUN: 'whatsapp.automation_run',
+  // WhatsApp → Settings → Import chat history: uploads, imports, rollbacks, decisions, chats opened
+  WHATSAPP_HISTORY_IMPORT: 'whatsapp.history_import',
+  WHATSAPP_HISTORY_VIEW: 'whatsapp.history_view',
 
   // Account management
   CUSTOMER_CONTACT_REVEAL: 'customer.contact_reveal',

@@ -828,6 +828,10 @@ now gap, one read per brand at a time, and the poll order.
 
 ## Changes
 
+- **2027-01-02**: **WhatsApp → Settings → Import chat history** (`feature/convertway-chat-history`, not
+  deployed), see [whatsapp-history.md](whatsapp-history.md). A lead's chat now also shows imported
+  ConvertWay messages (`origin: 'history'`), read-only and in order of time. They are kept apart from
+  the live messages, so unread counts, the 24-hour window, the AI and automations don't see them.
 - **2026-12-27**: Restarts no longer wait 10 s for open live streams, so fewer webhook calls are refused
   during a deploy; see "What happens during a restart" in `deploy/README.md`.
 - **2026-12-27**: WhatsApp costs have their own service and doc, [whatsapp-pricing.md](whatsapp-pricing.md)

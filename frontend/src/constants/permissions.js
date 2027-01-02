@@ -11,6 +11,8 @@ export const P = Object.freeze({
   WHATSAPP_MANAGE: 'whatsapp.manage',
   // WhatsApp templates: write, submit to Meta, edit, delete, map blanks, header files, analytics
   WHATSAPP_TEMPLATES: 'whatsapp.templates',
+  // WhatsApp → Settings → Import chat history: Super Admin and Developer, can't be given to other roles
+  WHATSAPP_HISTORY_IMPORT: 'whatsapp.history.import',
   // WhatsApp → Audience & Segments
   AUDIENCE_VIEW: 'audience.view',
   AUDIENCE_SEGMENT_CREATE: 'audience.segment.create',

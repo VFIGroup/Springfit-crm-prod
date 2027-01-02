@@ -79,6 +79,12 @@ what. Update it when a screen changes (docs/orbi.md).
 - **WhatsApp → Templates** lists each brand's message templates with WhatsApp's approval status and a preview.
 - People with permission to manage templates press **New template**, write it, and submit it. WhatsApp decides whether it is approved; only approved templates can be sent.
 
+## whatsapp-history | Importing old WhatsApp chats | import chat history, convertway history, old chats, csv, roll back import | whatsapp.history.import
+
+- **WhatsApp → Settings → Import chat history**: pick the brand, choose its ConvertWay CSV files and upload. Each file gets a dry run first; press **Import** when the preview is right.
+- Importing sends nothing, makes no leads and changes no consent. **Roll back** on a file takes its messages out again.
+- Old messages show in the lead's WhatsApp chat as **ConvertWay history**. **Imported chats** lists everyone, also people without a lead.
+
 ## whatsapp-audience | WhatsApp audience and segments | audience, segment, consent, opt out, stop, do not contact, import contacts, tags | audience.view
 
 - **WhatsApp → Audience & Segments** has the brand's contacts, segments (saved groups), tags, imports and the **Suppression list** (people who opted out or must not be contacted).

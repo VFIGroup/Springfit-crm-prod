@@ -22,6 +22,7 @@ import { sendSuccess } from '#utils/api-response.js';
 import { objectId, paginationQuery } from '#utils/validation.js';
 import { AI_LIMITS, AI_MODE_INFO, AI_MODEL_KEYS, CREDIT_PROVIDERS } from '#constants/ai.js';
 import * as credit from './ai/ai.credit.js';
+import historyRoutes from './history/history.routes.js';
 import * as assistant from './ai/ai.service.js';
 import { usageReport } from './ai/ai.usage.js';
 import * as service from './whatsapp.service.js';
@@ -313,6 +314,9 @@ router.post(
     sendSuccess(res, { message: result.ok ? 'Templates refreshed' : 'Refresh failed', data: { result } });
   },
 );
+
+// Importing old chats from ConvertWay (WhatsApp → Settings): Super Admin and Developer only.
+router.use('/history', historyRoutes);
 
 // Sending templates (lead access), header files, editor, analytics: each route has its own gate.
 router.use(templateRoutes);

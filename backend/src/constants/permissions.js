@@ -29,6 +29,8 @@ export const PERMISSIONS = Object.freeze({
   WHATSAPP_MANAGE: 'whatsapp.manage',
   // WhatsApp templates: write, submit to Meta, edit and delete them, and map their blanks.
   WHATSAPP_TEMPLATES: 'whatsapp.templates',
+  // WhatsApp → Settings → Import chat history (built-in roles only, see BUILT_IN_PERMISSIONS)
+  WHATSAPP_HISTORY_IMPORT: 'whatsapp.history.import',
 
   // WhatsApp → Audience & Segments (contacts, segments, tags, imports, consent and suppression).
   // Contacts follow the role's scope like leads (modules/audience/audience.access.js).
@@ -114,6 +116,15 @@ export const DEVELOPER_PERMISSIONS = Object.freeze([
   PERMISSIONS.LEAD_FRESH_START,
   PERMISSIONS.FEEDBACK_MANAGE,
   PERMISSIONS.WELCOME_SEND,
+]);
+
+/**
+ * Only for the built-in roles (Super Admin and Developer): not in the role editor, and no other
+ * role can be given them, not even by a Super Admin.
+ */
+export const BUILT_IN_PERMISSIONS = Object.freeze([
+  // Reads and brings in whole chat histories, customers without a lead included.
+  PERMISSIONS.WHATSAPP_HISTORY_IMPORT,
 ]);
 
 /**

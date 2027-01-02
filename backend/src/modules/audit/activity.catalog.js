@@ -96,6 +96,8 @@ const AUDIT_ENTRIES = {
     'sun',
   ],
   [AUDIT_ACTIONS.WHATSAPP_AUTOMATION_RUN]: ['Previewed or stopped a WhatsApp automation journey', 'settings'],
+  [AUDIT_ACTIONS.WHATSAPP_HISTORY_IMPORT]: ['Imported or rolled back WhatsApp chat history', 'data', 'sun'],
+  [AUDIT_ACTIONS.WHATSAPP_HISTORY_VIEW]: ['Opened an imported WhatsApp chat', 'data'],
 
   [AUDIT_ACTIONS.AUDIENCE_SEGMENT_CREATE]: ['Created an audience segment', 'data'],
   [AUDIT_ACTIONS.AUDIENCE_SEGMENT_UPDATE]: ['Changed an audience segment', 'data'],

@@ -148,6 +148,8 @@ export const NAV_SECTIONS = [
       { label: 'Audience & Segments', path: '/whatsapp/audience', icon: UsersIcon, permissions: ['audience.view'] },
       // The AI per brand, its costs, and how each brand sends (Developers).
       { label: 'AI assistant', path: '/whatsapp/ai', icon: SparkleIcon, permissions: ['ai.manage'] },
+      // Import chat history (Super Admin and Developer).
+      { label: 'Settings', path: '/whatsapp/settings', icon: SlidersIcon, permissions: ['whatsapp.history.import'] },
     ],
   },
   {

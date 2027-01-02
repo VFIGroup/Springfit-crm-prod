@@ -438,6 +438,12 @@ const envSchema = z
     // triggers enrol people and every step runs except the call to Meta. live: sends for real
     // (each brand and trigger still has its own switch, off until someone turns it on).
     WHATSAPP_AUTOMATIONS_MODE: z.enum(['off', 'dry_run', 'live']).default('off'),
+    // ---- Importing old chats from ConvertWay (docs/whatsapp-history.md) ----
+    // Rows stored per second (0: as fast as possible). Atlas Free allows 100 operations a second for
+    // everything together; raise this after an upgrade.
+    WHATSAPP_HISTORY_ROWS_PER_SECOND: z.coerce.number().int().min(0).max(10_000).default(50),
+    // Imports stop before the database gets bigger than this (MB). A full database stops the CRM.
+    WHATSAPP_HISTORY_MAX_DB_MB: z.coerce.number().int().min(1).max(1_000_000).default(400),
 
     // ---- AI assistant for WhatsApp (WhatsApp → AI assistant). Each provider is optional; the
     // models of a provider without a key can't be chosen. Keys never go in the database.
@@ -842,6 +848,10 @@ export const config = Object.freeze({
     },
     automations: {
       mode: env.WHATSAPP_AUTOMATIONS_MODE,
+    },
+    history: {
+      rowsPerSecond: env.WHATSAPP_HISTORY_ROWS_PER_SECOND,
+      maxDatabaseMb: env.WHATSAPP_HISTORY_MAX_DB_MB,
     },
   },
 

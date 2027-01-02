@@ -81,6 +81,9 @@ const TYPE_LABELS = {
   unsupported: 'This message can’t be shown here',
 }
 
+// What an imported message was, when it wasn't ordinary chat.
+const HISTORY_KINDS = { campaign: 'Campaign', flow: 'Automation' }
+
 const DAY_MS = 24 * 60 * 60 * 1000
 const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long' })
 const fullDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -136,7 +139,7 @@ function Meta({ message, overlay = false }) {
         'flex items-center gap-1 text-[0.6875rem] leading-none whitespace-nowrap',
         overlay ? 'rounded-full bg-black/45 px-1.5 py-1 text-white' : 'text-bubble-meta',
       )}
-      title={formatDateTime(message.at)}
+      title={[formatDateTime(message.at), message.history?.status].filter(Boolean).join(' · ')}
     >
       {formatTime(message.at)}
       <Ticks message={message} />
@@ -221,6 +224,27 @@ function Media({ message }) {
         </span>
       </span>
     </button>
+  )
+}
+
+/** A file in an imported message: a link to ConvertWay's copy, never loaded by itself. It can stop working. */
+function HistoryFile({ file, source }) {
+  return (
+    <a
+      href={file.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      referrerPolicy="no-referrer"
+      className={cn('my-1 flex w-64 max-w-full items-center gap-3 rounded-md bg-bubble-ink/[0.06] px-3 py-2.5', focusRing)}
+    >
+      <span className="flex size-9 flex-none items-center justify-center rounded-md bg-rose text-rose-ink">
+        <FileIcon size={18} />
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate text-[0.84375rem] font-medium">{TYPE_LABELS[file.kind] ?? 'File'}</span>
+        <span className="text-[0.71875rem] text-bubble-meta">Link to {source}, may no longer open</span>
+      </span>
+    </a>
   )
 }
 
@@ -333,10 +357,14 @@ function Bubble({ message, firstInGroup, senderLabel, customerName, canAct, onRe
   const closeReacting = useCallback(() => setReacting(false), [])
   const hasMedia = Boolean(message.media)
   const imageOnly = hasMedia && (message.type === 'image' || message.type === 'sticker') && !message.text
-  const label = !message.text && !hasMedia && !message.location ? (TYPE_LABELS[message.type] ?? 'Message') : null
+  const label =
+    !message.text && !hasMedia && !message.location && !message.history?.files.length
+      ? (TYPE_LABELS[message.type] ?? 'Message')
+      : null
   const hasText = Boolean(message.text || label)
   const reactions = [message.reactions?.customer, message.reactions?.business].filter(Boolean)
-  const actionable = canAct && message.status !== 'failed' && message.type !== 'unsupported'
+  const past = message.history ?? null // from ConvertWay, before the CRM: read-only
+  const actionable = canAct && !past && message.status !== 'failed' && message.type !== 'unsupported'
 
   return (
     <li
@@ -369,7 +397,11 @@ function Bubble({ message, firstInGroup, senderLabel, customerName, canAct, onRe
             />
           )}
 
-          {message.ai ? (
+          {past ? (
+            <span className="mb-0.5 block text-[0.75rem] font-semibold text-bubble-meta">
+              {[`${past.source} history`, HISTORY_KINDS[past.category], past.by].filter(Boolean).join(' · ')}
+            </span>
+          ) : message.ai ? (
             <span className="mb-0.5 flex items-center gap-1 text-[0.75rem] font-semibold text-bubble-meta">
               <SparkleIcon size={13} />
               AI · {message.ai.label}
@@ -411,6 +443,8 @@ function Bubble({ message, firstInGroup, senderLabel, customerName, canAct, onRe
               )}
             </div>
           )}
+
+          {past?.files.map((file) => <HistoryFile key={file.url} file={file} source={past.source} />)}
 
           {message.location && (
             <a
@@ -985,7 +1019,8 @@ export function WhatsAppChat({ leadId, leadName, brandLabel, className, live = t
   )
 
   const today = startOfDay(new Date(now))
-  const showMessages = chat && (chat.connected || chat.started)
+  // Imported history shows even if this number was never connected to the CRM.
+  const showMessages = chat && (chat.connected || chat.started || messages.length > 0)
 
   return (
     <div className={cn('flex min-h-0 flex-col overflow-hidden', className)}>
@@ -1025,35 +1060,17 @@ export function WhatsAppChat({ leadId, leadName, brandLabel, className, live = t
                   No messages yet
                 </p>
               ) : (
-                <ol aria-live="polite">
-                  {messages.map((message, index) => {
-                    const previous = messages[index - 1]
-                    const day = dayLabel(message.at, today)
-                    const newDay = !previous || day !== dayLabel(previous.at, today)
-                    const firstInGroup = newDay || previous.direction !== message.direction
-                    // Outgoing: name who sent it when it changes (several people may answer one chat).
-                    const senderChanged =
-                      message.direction === 'out' &&
-                      message.sentBy &&
-                      (firstInGroup || previous.sentBy?.id !== message.sentBy.id)
-                    return (
-                      <DayChip key={message.id} label={newDay ? day : null}>
-                        <Bubble
-                          message={message}
-                          firstInGroup={firstInGroup}
-                          senderLabel={senderChanged ? message.sentBy.name : null}
-                          customerName={customerName}
-                          canAct={canReply}
-                          onReply={startReply}
-                          onReact={onReact}
-                          onJump={jumpTo}
-                          flash={flashId === message.id}
-                          onRate={can(P.LEAD_UPDATE) ? onRate : null}
-                        />
-                      </DayChip>
-                    )
-                  })}
-                </ol>
+                <MessageList
+                  messages={messages}
+                  today={today}
+                  customerName={customerName}
+                  canAct={canReply}
+                  onReply={startReply}
+                  onReact={onReact}
+                  onJump={jumpTo}
+                  flashId={flashId}
+                  onRate={can(P.LEAD_UPDATE) ? onRate : null}
+                />
               )}
             </>
           )}
@@ -1101,6 +1118,60 @@ export function WhatsAppChat({ leadId, leadName, brandLabel, className, live = t
             {brandLabel}'s WhatsApp number is no longer connected, so replies can't be sent from the CRM.
           </p>
         ))}
+    </div>
+  )
+}
+
+/** The bubbles, with a date chip where the day changes. `actions`: what <Bubble> can do. */
+function MessageList({ messages, today, flashId = null, ...actions }) {
+  return (
+    <ol aria-live="polite">
+      {messages.map((message, index) => {
+        const previous = messages[index - 1]
+        const day = dayLabel(message.at, today)
+        const newDay = !previous || day !== dayLabel(previous.at, today)
+        const firstInGroup = newDay || previous.direction !== message.direction
+        // Outgoing: name who sent it when it changes (several people may answer one chat).
+        const senderChanged =
+          message.direction === 'out' && message.sentBy && (firstInGroup || previous.sentBy?.id !== message.sentBy.id)
+        return (
+          <DayChip key={message.id} label={newDay ? day : null}>
+            <Bubble
+              message={message}
+              firstInGroup={firstInGroup}
+              senderLabel={senderChanged ? message.sentBy.name : null}
+              flash={flashId === message.id}
+              {...actions}
+            />
+          </DayChip>
+        )
+      })}
+    </ol>
+  )
+}
+
+/** Messages to look at only (WhatsApp → Settings → Imported chats): no composer, nothing marked read. */
+export function ReadOnlyMessages({ messages, customerName, className, children }) {
+  const today = startOfDay(new Date(useNow()))
+  const listRef = useRef(null)
+  const fromBottom = useRef(0)
+  const firstId = messages[0]?.id
+  // Opens at the newest message; loading earlier ones keeps what's on screen where it was.
+  useLayoutEffect(() => {
+    const list = listRef.current
+    list.scrollTop = list.scrollHeight - list.clientHeight - fromBottom.current
+  }, [firstId])
+  return (
+    <div
+      ref={listRef}
+      onScroll={({ currentTarget: list }) => {
+        fromBottom.current = list.scrollHeight - list.clientHeight - list.scrollTop
+      }}
+      className={cn('overflow-y-auto bg-chat-wall py-3', className)}
+      style={WALL_STYLE}
+    >
+      {children}
+      <MessageList messages={messages} today={today} customerName={customerName} canAct={false} />
     </div>
   )
 }
