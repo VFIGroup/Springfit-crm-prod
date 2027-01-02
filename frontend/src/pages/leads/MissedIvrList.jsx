@@ -100,7 +100,7 @@ export function MissedIvrList({ page, size, search, now, onPage, onPicked }) {
                         <Pill tone={info.tone} title={last.byAi ? 'Open it after picking it up to see what they told the AI' : undefined}>
                           {last.byAi
                             ? last.callback
-                              ? 'AI: wants a call back'
+                              ? 'AI: needs a call back'
                               : 'AI answered, call back'
                             : last.status === 'answered'
                               ? 'Answered (not in CRM)'

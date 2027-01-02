@@ -35,7 +35,8 @@ const aiCallSchema = new mongoose.Schema(
     lead: { type: ObjectId, ref: 'Lead', default: null },
     // Incoming: MyOperator's record of the same call, and how the two were put together.
     ivrCall: { type: ObjectId, ref: 'IvrCall', default: null },
-    matchedBy: { type: String, enum: ['number', 'time', 'hand', null], default: null },
+    // number: Bolna saw it. number_given: the caller said it. hand: a person decided.
+    matchedBy: { type: String, enum: ['number', 'number_given', 'hand', null], default: null },
 
     executionId: { type: String, maxlength: 64, default: null }, // Bolna's id for the call
     agentId: { type: String, maxlength: 64, default: null },

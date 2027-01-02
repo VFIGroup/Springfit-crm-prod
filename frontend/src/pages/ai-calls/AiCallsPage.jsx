@@ -106,7 +106,7 @@ export function AiCallsPage() {
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Fact label="AI calls today" value={week.today} hint={`${week.week} in 7 days`} />
-            <Fact label="Want a call back" value={week.callbacks} hint="in 7 days" />
+            <Fact label="Need a call back" value={week.callbacks} hint="in 7 days" />
             <Fact label="Spent on calls" value={`$${week.usd.toFixed(2)}`} hint={`${plural(week.minutes, 'minute')} in 7 days, before GST`} />
             <Fact
               label="Left in Bolna’s wallet"

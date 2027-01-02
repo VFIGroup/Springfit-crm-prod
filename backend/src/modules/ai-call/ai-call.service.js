@@ -5,10 +5,13 @@ import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { recordAudit } from '#modules/audit/audit.service.js';
 import { startOfDayIST } from '#modules/distribution/office-hours.js';
 import { IvrCall } from '#modules/ivr/ivr-call.model.js';
+import { Lead } from '#modules/lead/lead.model.js';
 import { findLeadInScope } from '#modules/lead/lead.access.js';
 import { ApiError } from '#utils/api-error.js';
+import { phoneHashFor } from '#utils/contact.js';
 import { decryptField } from '#utils/field-encryption.js';
 import { paginationMeta, skipFor } from '#utils/pagination.js';
+import { maskE164 } from '#utils/phone.js';
 import { callLead, IN_PROGRESS, leadBlocked, outgoingBlocked } from './ai-call.engine.js';
 import { AI_CALL_RESULTS as RESULT, AI_CALL_STATES as STATE, AiCall } from './ai-call.model.js';
 import { candidatesFor, link, storedDetails } from './ai-call.results.js';
@@ -27,8 +30,8 @@ const LOW_WALLET_USD = 5;
 const idOf = (value) => (value ? String(value._id ?? value) : null);
 
 /** A call as the lead's Calls list shows it. Long numbers said on the call are hidden. */
-function toDTO(call) {
-  const { summary, answers = [], recordingUrl } = storedDetails(call);
+function toDTO(call, leadPhoneHash = null) {
+  const { summary, answers = [], recordingUrl, callbackPhone } = storedDetails(call);
   return {
     id: idOf(call),
     ai: true,
@@ -38,8 +41,19 @@ function toDTO(call) {
     endedAt: call.endedAt ?? null,
     duration: call.duration ?? null,
     callbackRequested: Boolean(call.callbackRequested),
+    // The number they asked to be called on. `same`: it is the lead's own.
+    callbackNumber: callbackPhone
+      ? {
+          phone: maskE164(callbackPhone),
+          same: leadPhoneHash ? phoneHashFor(callbackPhone) === leadPhoneHash : null,
+        }
+      : null,
     summary: hideNumbers(summary) || null,
-    answers: answers.map(({ label, value }) => ({ label, value: hideNumbers(value) })),
+    answers: answers.map(({ label, value }) => ({
+      label,
+      // "15000-20000" is a budget, not a phone number.
+      value: /budget|price/i.test(label) && !/\d{7,}/.test(value) ? value : hideNumbers(value),
+    })),
     hasTranscript: Boolean(call.transcriptEnc),
     hasRecording: Boolean(recordingUrl) && config.bolna.configured,
   };
@@ -47,11 +61,14 @@ function toDTO(call) {
 
 /** A lead's AI calls, newest first (access checked by the caller). Dry-run entries stay out. */
 export async function listAiCalls(leadId) {
-  const calls = await AiCall.find({ lead: leadId, state: { $ne: STATE.PLANNED } })
-    .sort({ startedAt: -1 })
-    .limit(50)
-    .lean();
-  return calls.map((call) => ({ ...toDTO(call), ivrCallId: idOf(call.ivrCall) }));
+  const [calls, lead] = await Promise.all([
+    AiCall.find({ lead: leadId, state: { $ne: STATE.PLANNED } })
+      .sort({ startedAt: -1 })
+      .limit(50)
+      .lean(),
+    Lead.findById(leadId).select('phoneHash').lean(),
+  ]);
+  return calls.map((call) => ({ ...toDTO(call, lead?.phoneHash), ivrCallId: idOf(call.ivrCall) }));
 }
 
 /** How many AI calls a lead has that MyOperator's own list doesn't already show. */
@@ -221,13 +238,13 @@ export async function listCalls({ page, limit, brand, view }) {
       .sort({ startedAt: -1 })
       .skip(skipFor({ page, limit }))
       .limit(limit)
-      .populate('lead', 'name phoneMasked')
+      .populate('lead', 'name phoneMasked phoneHash')
       .lean(),
     AiCall.countDocuments(filter),
   ]);
   const rows = await Promise.all(
     calls.map(async (call) => ({
-      ...toDTO(call),
+      ...toDTO(call, call.lead?.phoneHash),
       brand: call.brand,
       endReason: call.endReason ?? null,
       caller: call.callerMasked ?? null,

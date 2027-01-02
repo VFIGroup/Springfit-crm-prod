@@ -44,7 +44,7 @@ export function AiCallDetails({ lead, call, canUse }) {
         </span>
         {call.callbackRequested && (
           <Pill tone="rose" size="sm">
-            Wants a call back
+            Needs a call back
           </Pill>
         )}
       </div>
@@ -58,6 +58,11 @@ export function AiCallDetails({ lead, call, canUse }) {
             </div>
           ))}
         </dl>
+      )}
+      {call.callbackNumber && call.callbackNumber.same !== true && (
+        <p className="rounded-lg bg-sun px-3 py-2 text-[0.78125rem] text-sun-ink">
+          They asked to be called on another number, {call.callbackNumber.phone}. Listen to the recording for the full number.
+        </p>
       )}
       {!learned && call.status === 'answered' && <p className="text-[0.78125rem] text-muted">The AI noted nothing on this call.</p>}
       {(call.hasTranscript || (learned && canUse)) && (

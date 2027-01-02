@@ -20,7 +20,7 @@ const VIEWS = {
   not_matched: {
     label: 'Not matched',
     empty: 'Every call is on its customer',
-    hint: 'If two people call at the same moment and the CRM can’t tell them apart, the calls wait here.',
+    hint: 'Without a phone number that proves who called, the CRM doesn’t guess: the call waits here for someone to decide.',
   },
   planned: {
     label: 'Would call',
@@ -46,7 +46,7 @@ function Candidates({ call }) {
   }
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="text-[0.78125rem] text-muted">Who was it?</span>
+      <span className="text-[0.78125rem] text-muted">Who was it? These called at that time. Listen in Bolna if you aren’t sure.</span>
       {call.candidates.map((candidate) => (
         <Button key={candidate.ivrCallId} size="sm" variant="soft" className="h-8 rounded-lg px-3" disabled={match.isPending} onClick={() => choose(candidate)}>
           {candidate.name} · {candidate.phone} · {formatTime(candidate.startedAt)}
@@ -74,7 +74,7 @@ function Row({ call, brandLabel }) {
         </Pill>
         {call.callbackRequested && (
           <Pill tone="rose" size="sm">
-            Wants a call back
+            Needs a call back
           </Pill>
         )}
         <span className="text-[0.78125rem] text-muted">
@@ -84,6 +84,16 @@ function Row({ call, brandLabel }) {
       </div>
       {call.summary && <p className="text-[0.8125rem] text-ink-2">{call.summary}</p>}
       {call.status === 'failed' && call.endReason && <p className="text-[0.78125rem] text-rose-ink">{call.endReason}</p>}
+      {call.candidates && (
+        <p className="text-[0.78125rem] text-ink-2">
+          {[
+            ...call.answers.map(({ label, value }) => `${label}: ${value}`),
+            call.callbackNumber && `Call back on: ${call.callbackNumber.phone}`,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
+      )}
       {call.candidates && <Candidates call={call} />}
     </li>
   )

@@ -17,7 +17,7 @@ const LIMITS = { summary: 2000, transcript: 30_000, answers: 20, label: 80, valu
 
 const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 const meaningful = (value) =>
-  /^(null|none|n\/a|unknown|not (mentioned|provided))?$/i.test(value) ? '' : value;
+  /^(null|none|n\/?a|-|unknown|not (mentioned|provided|given))?\.?$/i.test(value) ? '' : value;
 
 /** Bolna leaves the time zone off some times; they are UTC. */
 function date(value) {
@@ -42,13 +42,16 @@ function answersFrom(extracted) {
       const choice = meaningful(text(item.objective, LIMITS.value));
       const value = meaningful(text(item.subjective, LIMITS.value)) || choice;
       const key = name.toLowerCase().replace(/[^a-z]/g, '');
-      // Bolna's own summary sits among the answers; it is shown as the summary.
-      if (!value || key === 'callsummary') continue;
+      if (!value) continue;
       answers.push({ key, label: name.trim().slice(0, LIMITS.label), value, choice });
     }
   }
   return answers.slice(0, LIMITS.answers);
 }
+
+// Shown in their own place, not among the answers.
+const SUMMARY_KEYS = ['callsummary', 'conversationsummary'];
+const CALLBACK_NUMBER_KEYS = ['callbackphonenumber', 'callbacknumber'];
 
 const isYes = (answer) => /^(yes|true|haan|ha)\b/i.test(answer?.choice || answer?.value || '');
 
@@ -83,6 +86,7 @@ export function parseExecution(execution) {
     : 0;
   const answers = answersFrom(execution.extracted_data);
   const named = (...keys) => answers.find((answer) => keys.includes(answer.key));
+  const shownApart = new Set([...SUMMARY_KEYS, ...CALLBACK_NUMBER_KEYS]);
   const final = FINAL.has(execution.status);
   const startedAt = date(execution.initiated_at) ?? date(execution.created_at) ?? new Date();
   const recordingUrl = text(telephony.recording_url, 1000);
@@ -101,13 +105,17 @@ export function parseExecution(execution) {
     duration,
     costCents: Number.isFinite(execution.total_cost) ? Math.max(0, execution.total_cost) : null,
     details: {
-      summary: text(execution.summary, LIMITS.summary),
-      answers: answers.map(({ label, value }) => ({ label, value })),
+      summary: text(execution.summary, LIMITS.summary) || (named(...SUMMARY_KEYS)?.value ?? ''),
+      // The number they asked to be called back on. They may also have been misheard.
+      callbackPhone: normalizePhone(named(...CALLBACK_NUMBER_KEYS)?.value ?? '') || null,
+      answers: answers
+        .filter(({ key }) => !shownApart.has(key))
+        .map(({ label, value }) => ({ label, value })),
       recordingUrl: recordingUrl.startsWith('https://') ? recordingUrl : null,
     },
     transcript,
     // What the CRM acts on. The question names are set in the agent (docs/ai-calls.md).
-    callbackRequested: isYes(named('callback', 'callbackneeded', 'callbackrequested')),
+    callbackRequested: isYes(named('followuprequired', 'callback', 'callbackneeded', 'callbackrequested')),
     doNotCall: isYes(named('donotcall')),
     name: named('customername', 'name')?.value ?? null,
     city: named('city')?.value ?? null,

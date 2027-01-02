@@ -140,7 +140,12 @@ export async function recordMyOperatorEvent(body, headers, log = logger) {
     payload: { brand, provider: 'myoperator', status: data.status, companyId: text(event.company_id, 40) },
     dataEnc: encryptField(JSON.stringify(data)),
   });
-  log.info({ queued, brand, status: data.status }, 'MyOperator call received');
+  // The steps the call went through, without names or numbers: shows where callers hang up, and how
+  // MyOperator reports a call the AI answered (docs/ai-calls.md).
+  const steps = (Array.isArray(call.legs) ? call.legs : [])
+    .slice(0, 12)
+    .map((leg) => [text(leg?.type, 20), text(leg?.result ?? leg?.dial_status, 20)].filter(Boolean).join(':'));
+  log.info({ queued, brand, status: data.status, steps }, 'MyOperator call received');
   return { queued };
 }
 

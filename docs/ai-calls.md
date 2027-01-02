@@ -35,14 +35,19 @@ Results are saved whatever the switch says, so no caller is lost.
 
 ## Matching a call to its customer
 
-MyOperator reports the customer's number for every call; Bolna may see theirs or only ours.
-`ai-call.results.js`, either side can report first:
+Only a phone number proves who called. A call is linked by itself (`ai-call.results.js`) when:
 
-1. Bolna has the customer's number: by number, and time.
-2. Otherwise by brand and time: after 3 minutes, and only if exactly one call fits both ways.
-3. Otherwise it waits under **Not matched**. Someone listens and chooses. It is never guessed.
+1. the number Bolna saw belongs to a customer of that brand; or
+2. the caller gave a call-back number, and MyOperator says that number was on the phone at that moment.
 
-A known caller with no MyOperator call (the Bolna number dialled directly) is linked after 15 minutes.
+Everything else waits under **AI calls → Not matched**, even if exactly one call fits the time: no
+number, a number nobody has, a second number two people share, two calls at once. The page suggests the
+calls that fit, and a person decides. The caller isn't lost meanwhile: MyOperator's own record puts
+them in Missed IVR or "to call back"; only the AI's notes wait.
+
+Either side can report first; the worker tries again for a day. A known customer who rang the Bolna
+number directly is linked after 15 minutes. If MyOperator doesn't say who answered (how it reports a
+fallback to a virtual user isn't documented), the match marks the call as answered by the AI.
 
 ## Who the AI may call
 
@@ -72,15 +77,18 @@ first, with their numbers. Don't set `BOLNA_MODE=live` before that is confirmed 
 1. **Bolna**: one Indian number and one incoming agent per brand (a second agent for outgoing calls).
    In each agent:
    - switch the **call summary** on;
-   - add the questions to extract. These names are acted on (case and spaces don't matter):
+   - add the questions to extract. These names are acted on (case, spaces and hyphens don't matter):
 
      | Name | Used for |
      | --- | --- |
-     | `Customer name`, `City` | Fill in an unnamed caller's name and an empty city |
-     | `Call back` (Yes / No) | Notifies the owner, tags the list |
-     | `Do not call` (Yes / No) | Stops AI calls to that number |
+     | `Customer Name`, `City` | Fill in an unnamed caller's name and an empty city |
+     | `Follow-up Required` or `Call back` (yes / no) | Notifies the owner, tags the list |
+     | `Callback Phone Number` | Matching (above). Shown masked, and only if it isn't the lead's own number. Never saved as the lead's number: it may be misheard |
+     | `Conversation Summary` | The summary, if Bolna's own is empty |
+     | `Do not call` (yes / no) | Stops AI calls to that number |
 
-     Any other question (Product, Reason, Interested…) is shown as it is.
+     Any other question (Product Interest, Budget, Purchase Intent…) is shown as it is. "NA" counts as
+     no answer.
    - **Webhook**: `https://<crm>/api/v1/webhooks/bolna`, with the header `x-crm-key` = `BOLNA_WEBHOOK_KEY`.
    - Don't choose GPT-4.1 mini: it stopped working on 31 December 2026.
 2. **Server** `backend/.env` (never on a computer: a dev server uses the live database, and its worker

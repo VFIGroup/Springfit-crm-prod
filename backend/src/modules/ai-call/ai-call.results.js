@@ -24,8 +24,6 @@ const MINUTE = 60 * 1000;
 /** MyOperator rings the AI a little after the customer's call began (greeting, staff rung first). */
 const RANG_BEFORE_MS = 10 * MINUTE;
 const CLOCK_SLACK_MS = MINUTE;
-/** Without the customer's number, both systems must have had time to report before we compare. */
-const SETTLE_MS = 3 * MINUTE;
 /** A known customer who rang the AI's number directly has no MyOperator call to wait for. */
 const DIRECT_AFTER_MS = 15 * MINUTE;
 const DUPLICATE_KEY = 11000;
@@ -136,65 +134,69 @@ async function notTaken(ivrCalls) {
   return ivrCalls.filter((call) => !ids.has(String(call._id)));
 }
 
-/** MyOperator calls an unmatched AI call could be (for matching by time, and for choosing by hand). */
+/**
+ * MyOperator calls the AI could have answered: the ones its user answered, and answered ones where
+ * MyOperator named nobody (how it reports a fallback to a virtual user isn't documented).
+ */
+const AI_MAY_HAVE_ANSWERED = { status: 'answered', $or: [{ byAi: true }, { agent: null }] };
+
+/** MyOperator calls an unmatched AI call could be, going by the time. Suggestions for a person. */
 export async function candidatesFor(aiCall) {
   const calls = await IvrCall.find({
+    ...AI_MAY_HAVE_ANSWERED,
     brand: aiCall.brand,
-    byAi: true,
     startedAt: windowFor(aiCall),
   }).lean();
   return (await notTaken(calls)).filter((call) => fits(aiCall, call));
 }
 
+/** This brand's leads with the number: as their own number, else the one lead that has it as a second. */
+async function leadsWithNumber(brand, hash) {
+  const own = await Lead.find({ brand, phoneHash: hash })
+    .sort({ isOpen: -1, updatedAt: -1 })
+    .select('_id')
+    .lean();
+  if (own.length) return own;
+  const second = await Lead.find({ brand, 'altPhones.hash': hash }).limit(2).select('_id').lean();
+  return second.length === 1 ? second : []; // a number two people share says nothing
+}
+
 /**
- * Finds the customer of a call the AI answered: by their number when Bolna was given it, else by
- * time, and then only when no other call could be meant. Never guesses: an unclear call stays in
- * the "Not matched" list. Tried again by the worker, as either side can report first.
+ * Finds the customer of a call the AI answered. Only a phone number proves who it was:
+ *
+ *   1. the number Bolna saw belongs to a customer of this brand; or
+ *   2. the number the caller gave for the call back is the one MyOperator says was calling then.
+ *
+ * Anything else, a matching time included, waits under "Not matched" for a person to decide.
+ * Tried again by the worker, as either side can report first.
  */
 export async function matchIncoming(aiCall, call = null, now = new Date()) {
-  let known = [];
-  if (aiCall.callerHash) {
-    known = await Lead.find({
-      brand: aiCall.brand,
-      $or: [{ phoneHash: aiCall.callerHash }, { 'altPhones.hash': aiCall.callerHash }],
-    })
-      .sort({ isOpen: -1, updatedAt: -1 })
-      .select('_id')
-      .lean();
-    const calls = known.length
-      ? await IvrCall.find({
-          lead: { $in: known.map((lead) => lead._id) },
-          startedAt: windowFor(aiCall),
-        })
-          .sort({ startedAt: -1 })
-          .lean()
-      : [];
-    const [own] = await notTaken(calls);
-    if (own) return link(aiCall, { lead: own.lead, ivrCall: own._id, by: 'number' }, call);
-  }
-
-  const waited = now - (aiCall.endedAt ?? aiCall.startedAt);
+  const known = aiCall.callerHash ? await leadsWithNumber(aiCall.brand, aiCall.callerHash) : [];
   if (known.length) {
+    const calls = await IvrCall.find({
+      ...AI_MAY_HAVE_ANSWERED,
+      lead: { $in: known.map((lead) => lead._id) },
+      startedAt: windowFor(aiCall),
+    })
+      .sort({ startedAt: -1 })
+      .lean();
+    const [own] = (await notTaken(calls)).filter((item) => fits(aiCall, item));
+    if (own) return link(aiCall, { lead: own.lead, ivrCall: own._id, by: 'number' }, call);
+    // They may have rung the AI's number directly, so MyOperator has nothing to report.
+    const waited = now - (aiCall.endedAt ?? aiCall.startedAt);
     return waited >= DIRECT_AFTER_MS ? link(aiCall, { lead: known[0]._id, by: 'number' }, call) : null;
   }
-  if (waited < SETTLE_MS) return null;
 
-  const [only, another] = await candidatesFor(aiCall);
-  if (!only || another) return null;
-  const others = await AiCall.find({
-    _id: { $ne: aiCall._id },
-    brand: aiCall.brand,
-    direction: 'incoming',
-    lead: null,
-    startedAt: {
-      $gte: new Date(only.startedAt.getTime() - CLOCK_SLACK_MS),
-      $lte: new Date(only.startedAt.getTime() + RANG_BEFORE_MS),
-    },
-  })
-    .select('startedAt endedAt')
-    .lean();
-  if (others.some((other) => fits(other, only))) return null;
-  return link(aiCall, { lead: only.lead, ivrCall: only._id, by: 'time' }, call);
+  const given = (call?.details ?? storedDetails(aiCall)).callbackPhone;
+  if (!given) return null;
+  const candidates = await candidatesFor(aiCall);
+  const callers = await Lead.find({
+    _id: { $in: candidates.map((item) => item.lead) },
+    phoneHash: phoneHashFor(given),
+  }).distinct('_id');
+  const same = candidates.filter((item) => callers.some((id) => id.equals(item.lead)));
+  if (same.length !== 1) return null;
+  return link(aiCall, { lead: same[0].lead, ivrCall: same[0]._id, by: 'number_given' }, call);
 }
 
 /** Puts a call with its customer. Returns the matched call, or null if something else got there first. */
@@ -210,7 +212,16 @@ export async function link(aiCall, { lead, ivrCall = null, by }, call = null) {
     if (error.code === DUPLICATE_KEY) return null;
     throw error;
   }
-  if (matched) await putOnLead(matched, call ?? storedDetails(matched));
+  if (!matched) return null;
+  if (ivrCall) {
+    // MyOperator may not have said that the AI answered: someone still has to call them back.
+    const answered = await IvrCall.findOneAndUpdate({ _id: ivrCall }, { $set: { byAi: true } }).lean();
+    await Lead.updateOne(
+      { _id: lead, 'lastIvrCall.at': answered?.startedAt },
+      { $set: { 'lastIvrCall.byAi': true } },
+    );
+  }
+  await putOnLead(matched, call ?? storedDetails(matched));
   return matched;
 }
 
@@ -270,7 +281,7 @@ async function putOnLead(aiCall, { name, city, doNotCall }) {
     const who = set.name ?? lead.name;
     await notify([lead.assignedTo], {
       type: NOTIFICATION_TYPES.AI_CALL_RESULT,
-      title: aiCall.callbackRequested ? `${who} wants a call back` : `The AI spoke to ${who}`,
+      title: aiCall.callbackRequested ? `${who} needs a call back` : `The AI spoke to ${who}`,
       body: `${brandLabel(aiCall.brand)} · see what they said on the lead`,
       lead: lead._id,
     });

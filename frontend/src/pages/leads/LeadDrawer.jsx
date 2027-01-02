@@ -288,7 +288,7 @@ function describeActivity(activity, lookups) {
             : spoke
               ? 'The AI answered their call'
               : 'The AI picked up, but they didn’t speak',
-        detail: [data.callback && 'Wants a call back', data.doNotCall && 'Asked not to be called by the AI again'].filter(Boolean).join(' · '),
+        detail: [data.callback && 'Needs a call back', data.doNotCall && 'Asked not to be called by the AI again'].filter(Boolean).join(' · '),
       }
     }
     case 'note':

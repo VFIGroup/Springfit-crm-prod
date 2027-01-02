@@ -23,7 +23,7 @@ const nextPhone = () => `+9198700${String(++counter).padStart(5, '0')}`;
 const ago = (ms) => new Date(Date.now() - ms);
 
 /** MyOperator reports an incoming call the AI's user answered (or `agent` did). */
-async function operatorCall({ phone, startedAt, seconds = 70, agent, key = OPERATOR_KEY } = {}) {
+async function operatorCall({ phone, startedAt, seconds = 70, agent, legs, key = OPERATOR_KEY } = {}) {
   const id = `in.${++counter}`;
   await request(server.app)
     .post(`${API}/webhooks/myoperator`)
@@ -43,7 +43,7 @@ async function operatorCall({ phone, startedAt, seconds = 70, agent, key = OPERA
         ended_at: new Date(startedAt.getTime() + seconds * 1000).toISOString(),
         duration: seconds,
         did: '+911140000000',
-        legs: [
+        legs: legs ?? [
           {
             type: 'agent',
             result: 'answered',
@@ -205,47 +205,146 @@ describe('Calls the AI answers', () => {
     assert.equal(String((await fresh(call)).lead), String((await leadOf(phone))._id));
   });
 
-  it('without the customer’s number, matches by time only when one call fits', async () => {
+  it('a matching time alone never links a call: it waits for a person', async () => {
     const phone = nextPhone();
     await operatorCall({ phone, startedAt: ago(10 * MINUTE), seconds: 75 });
-    const call = await bolnaCall({ caller: '+911140000000', startedAt: ago(10 * MINUTE - 15_000) });
-    assert.equal(call.matchedBy, 'time');
-    assert.equal(String(call.lead), String((await leadOf(phone))._id));
+    const call = await bolnaCall({ caller: null, startedAt: ago(10 * MINUTE - 15_000) });
+    await engine.matchWaiting(new Date(Date.now() + 60 * MINUTE));
+    assert.equal((await fresh(call)).lead, null);
+
+    const list = await boss.api.get('/ai-calls?view=not_matched').expect(200);
+    const [row] = list.body.data.calls;
+    assert.equal(row.candidates.length, 1, 'suggested, not decided');
+    const [{ ivrCallId }] = row.candidates;
+    await boss.api.post(`/ai-calls/${call._id}/match`).send({ ivrCallId }).expect(200);
+    const saved = await fresh(call);
+    assert.equal(String(saved.lead), String((await leadOf(phone))._id));
+    assert.equal(saved.matchedBy, 'hand');
   });
 
-  it('never guesses between two calls at the same moment; a person chooses', async () => {
+  it('holds a call whose number belongs to nobody we know, even if one call fits the time', async () => {
+    await operatorCall({ phone: nextPhone(), startedAt: ago(10 * MINUTE), seconds: 75 });
+    const call = await bolnaCall({ caller: nextPhone(), startedAt: ago(10 * MINUTE - 15_000) });
+    await engine.matchWaiting(new Date(Date.now() + 60 * MINUTE));
+    assert.equal((await fresh(call)).lead, null);
+  });
+
+  it('links by the call-back number only if MyOperator says that number was calling then', async () => {
+    const [first, second, elsewhere] = [nextPhone(), nextPhone(), nextPhone()];
+    await operatorCall({ phone: elsewhere, startedAt: ago(300 * MINUTE) });
+    await operatorCall({ phone: first, startedAt: ago(10 * MINUTE), seconds: 75 });
+    await operatorCall({ phone: second, startedAt: ago(10 * MINUTE - 5000), seconds: 72 });
+    const asked = (phone, ms) =>
+      bolnaCall({
+        caller: null,
+        startedAt: ago(10 * MINUTE - ms),
+        answers: { 'Callback Phone Number': phone.slice(3), 'Follow-up Required': ['', 'yes'] },
+      });
+    const call = await asked(second, 17_000);
+    assert.equal(String(call.lead), String((await leadOf(second))._id));
+    assert.equal(call.matchedBy, 'number_given');
+    // A real customer's number, but they weren't on the phone then.
+    assert.equal((await asked(elsewhere, 15_000)).lead, null);
+  });
+
+  it('holds a call when its number is the second number of two people', async () => {
+    const shared = nextPhone();
+    for (const phone of [nextPhone(), nextPhone()]) {
+      await operatorCall({ phone, startedAt: ago(300 * MINUTE) });
+      await models.Lead.updateOne(
+        { phoneHash: models.phoneHashFor(phone) },
+        { $set: { altPhones: [{ hash: models.phoneHashFor(shared) }] } },
+        { strict: false },
+      );
+    }
+    const call = await bolnaCall({ caller: shared, startedAt: ago(5 * MINUTE) });
+    await engine.matchWaiting(new Date(Date.now() + 60 * MINUTE));
+    assert.equal((await fresh(call)).lead, null);
+  });
+
+  it('reads the Durfi agent’s own questions', async () => {
+    const phone = nextPhone();
+    const other = nextPhone();
+    await operatorCall({ phone, startedAt: ago(5 * MINUTE) });
+    const call = await bolnaCall({
+      caller: phone,
+      startedAt: ago(5 * MINUTE),
+      summary: '',
+      answers: {
+        'Customer Name': 'NA',
+        City: 'Jaipur',
+        'Product Interest': 'Hybrid Pocket Spring, queen',
+        Budget: '15000-20000',
+        'Preferred Callback Time': `tomorrow 5 pm on ${other.slice(3)}`,
+        'Conversation Summary': 'Wants a queen mattress.',
+        'Enquiry Type': ['', 'Purchase'],
+        'Purchase Intent': ['', 'High'],
+        'Customer Sentiment': ['', 'Positive'],
+        'Follow-up Required': ['', 'yes'],
+        'Callback Phone Number': other.slice(3),
+      },
+    });
+    assert.equal(call.callbackRequested, true);
+    assert.equal((await leadOf(phone)).name, 'Phone caller', '"NA" is not a name');
+    const res = await boss.api.get(`/leads/${call.lead}/ivr-calls`).expect(200);
+    const { ai } = res.body.data.calls[0];
+    assert.equal(ai.summary, 'Wants a queen mattress.');
+    assert.equal(ai.callbackNumber.same, false);
+    assert.deepEqual(
+      ai.answers.map((answer) => answer.label),
+      [
+        'City',
+        'Product Interest',
+        'Budget',
+        'Preferred Callback Time',
+        'Enquiry Type',
+        'Purchase Intent',
+        'Customer Sentiment',
+        'Follow-up Required',
+      ],
+    );
+    assert.equal(ai.answers[2].value, '15000-20000', 'a budget is not a phone number');
+    assert.ok(!JSON.stringify(res.body).includes(other.slice(3)));
+  });
+
+  it('still asks for a call back when MyOperator doesn’t say who answered', async () => {
+    const phone = nextPhone();
+    await operatorCall({
+      phone,
+      startedAt: ago(5 * MINUTE),
+      legs: [{ type: 'fallback', result: 'answered' }],
+    });
+    assert.equal((await leadOf(phone)).lastIvrCall.byAi, undefined);
+    await bolnaCall({
+      caller: phone,
+      startedAt: ago(5 * MINUTE),
+      answers: { 'Follow-up Required': ['', 'yes'] },
+    });
+    const lead = await leadOf(phone);
+    assert.equal(lead.lastIvrCall.byAi, true);
+    assert.equal(lead.lastIvrCall.callback, true);
+  });
+
+  it('keeps two calls at the same moment apart; a person chooses', async () => {
     const [first, second] = [nextPhone(), nextPhone()];
     await operatorCall({ phone: first, startedAt: ago(10 * MINUTE), seconds: 75 });
     await operatorCall({ phone: second, startedAt: ago(10 * MINUTE - 5000), seconds: 72 });
     const a = await bolnaCall({ caller: null, startedAt: ago(10 * MINUTE - 15_000) });
     const b = await bolnaCall({ caller: null, startedAt: ago(10 * MINUTE - 17_000) });
-    await engine.matchWaiting();
-    assert.equal((await fresh(a)).lead, null);
-    assert.equal((await fresh(b)).lead, null);
-
     const list = await boss.api.get('/ai-calls?view=not_matched').expect(200);
-    assert.equal(list.body.data.calls.length, 2);
-    const row = list.body.data.calls.find((item) => item.id === String(a._id));
-    assert.equal(row.candidates.length, 2);
+    assert.equal(list.body.data.calls.find((item) => item.id === String(a._id)).candidates.length, 2);
     const wanted = await models.IvrCall.findOne({ lead: (await leadOf(first))._id }).lean();
     await boss.api
       .post(`/ai-calls/${a._id}/match`)
       .send({ ivrCallId: String(wanted._id) })
       .expect(200);
-    assert.equal(String((await fresh(a)).lead), String((await leadOf(first))._id));
     await boss.api
       .post(`/ai-calls/${b._id}/match`)
       .send({ ivrCallId: String(wanted._id) })
       .expect(409);
   });
 
-  it('waits before matching by time, and never crosses brands or staff calls', async () => {
-    await operatorCall({ phone: nextPhone(), startedAt: ago(2 * MINUTE) });
-    const early = await bolnaCall({ caller: null, startedAt: ago(2 * MINUTE - 15_000) });
-    assert.equal(early.lead, null, 'the other side may not have reported yet');
-
-    await models.IvrCall.deleteMany({});
-    await models.AiCall.deleteMany({});
+  it('never suggests another brand’s calls or ones staff answered', async () => {
     await operatorCall({ phone: nextPhone(), startedAt: ago(10 * MINUTE), seconds: 75, key: SERTA_KEY });
     await operatorCall({
       phone: nextPhone(),
@@ -253,8 +352,9 @@ describe('Calls the AI answers', () => {
       seconds: 75,
       agent: { uuid: 'person-1', name: 'Ravi MO' },
     });
-    const other = await bolnaCall({ caller: null, startedAt: ago(10 * MINUTE - 15_000) });
-    assert.equal(other.lead, null);
+    await bolnaCall({ caller: null, startedAt: ago(10 * MINUTE - 15_000) });
+    const list = await boss.api.get('/ai-calls?view=not_matched').expect(200);
+    assert.deepEqual(list.body.data.calls[0].candidates, []);
   });
 
   it('a second delivery changes nothing', async () => {
@@ -279,7 +379,7 @@ describe('Calls the AI answers', () => {
     assert.equal((await models.AiCall.findOne().lean()).result, 'answered');
   });
 
-  it('tells the owner only when the customer wants a call back', async () => {
+  it('tells the owner only when the customer needs a call back', async () => {
     const phone = nextPhone();
     await operatorCall({ phone, startedAt: ago(60 * MINUTE) });
     await models.Lead.updateMany({}, { $set: { assignedTo: owner.user._id, name: 'Asha Demo' } });
@@ -292,7 +392,7 @@ describe('Calls the AI answers', () => {
     const notices = await models.Notification.find({ user: owner.user._id }).lean();
     const ofAi = notices.filter((notice) => notice.type === 'ai_call_result');
     assert.equal(ofAi.length, 1);
-    assert.equal(ofAi[0].title, 'Asha Demo wants a call back');
+    assert.equal(ofAi[0].title, 'Asha Demo needs a call back');
     assert.ok(notices.some((notice) => /Answered by the AI/.test(notice.body)));
     assert.equal((await leadOf(phone)).name, 'Asha Demo', 'a known name is never changed');
   });
