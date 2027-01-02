@@ -209,6 +209,23 @@ describe('MyOperator calls', () => {
     assert.equal(await InboundLead.countDocuments({}), 0);
   });
 
+  it('keeps nothing of outgoing calls while calling from the CRM is not set up', async () => {
+    await send(summary({ number: '9876500001' })).expect(200);
+    const [lead] = await waitForLeads();
+    const { OutboundCall } = await import('#modules/ivr/outbound-call.model.js');
+    const res = await send(
+      summary({ number: '9876500001', direction: 'outgoing', category: 'outgoing' }),
+    ).expect(200);
+    assert.equal(res.body.ignored, 'direction outgoing');
+    assert.equal(await OutboundCall.countDocuments({}), 0);
+
+    const { api } = await server.signedIn({ role: 'super-admin' });
+    assert.deepEqual((await api.get('/leads/calling').expect(200)).body.data, { brands: [], linked: false });
+    const call = await api.post(`/leads/${lead._id}/call`).expect(409);
+    assert.equal(call.body.error?.code ?? call.body.code, 'CALLING_NOT_SET_UP');
+    assert.equal(await OutboundCall.countDocuments({}), 0);
+  });
+
   it('puts calls on the IVR desk (not the Leads tab), filterable by call result and department', async () => {
     await send(summary({ number: '9876500001' })).expect(200);
     await send(summary({ number: '9876500002', status: 'missed' })).expect(200);

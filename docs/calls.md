@@ -26,6 +26,9 @@ desk code (`backend/src/modules/ivr/`) and `docs/leads.md`.
   "Call out · Not answered", who called, from the CRM or the MyOperator app, talk time, and ▶ the
   recording.
 
+**Off until a brand is set up** (`MYOPERATOR_CALL_ACCOUNTS`, below): no Call button, and MyOperator's
+summaries of outgoing calls for that brand are ignored, as before.
+
 The Call button shows only when the lead's brand is set up (below), the person can update leads, and
 they are **linked to a MyOperator user** (IVR desk → Agents). Everyone else keeps the old Call.
 
@@ -50,8 +53,8 @@ they are **linked to a MyOperator user** (IVR desk → Agents). Everyone else ke
    activity log ("Called a customer from the CRM", `lead.call`).
 4. The caller's screen checks `GET /leads/:id/call/:callId` every 4 seconds until it ends. A call
    with no result after 15 minutes counts as "Didn't connect".
-5. MyOperator's `call.summary` webhook for an **outgoing** call (`direction: outgoing`, or category
-   `obd`) goes to `recordOutgoingCall()` instead of the lead queue. It **never makes a lead**:
+5. For a brand that is set up, MyOperator's `call.summary` webhook for an **outgoing** call
+   (`direction: outgoing`, or category `obd`) goes to `recordOutgoingCall()` instead of the lead queue. It **never makes a lead**:
    1. our `reference_id` came back → that call;
    2. else a call we placed to this number (same person) within ±15 minutes;
    3. else, for calls made **from the MyOperator app**, a new `OutboundCall` (`via: myoperator_app`)
@@ -145,3 +148,6 @@ MyOperator app, and no lead ever made from an outgoing call.
   Log call filled in when the call ends, outgoing calls (from the CRM or the MyOperator app) in the
   lead's Calls list with recordings. Waiting for the MyOperator setup (Calling API keys and a Peer to
   Peer campaign) before it can be switched on.
+- **2027-01-02**: Merged into main, still off. Outgoing-call summaries are kept only for brands in
+  `MYOPERATOR_CALL_ACCOUNTS` (before, calls from the MyOperator app would have been kept for every
+  brand), and the IVR agents page mentions calling from the CRM only once a brand is set up.

@@ -6,9 +6,10 @@
  * identifies the account, and so the brand (MYOPERATOR_WEBHOOK_KEYS).
  *
  * Every incoming call becomes a lead (answered, missed or voicemail), merged into the caller's
- * open lead for that brand if there is one. Outgoing calls (our people calling customers, from
- * the CRM or the MyOperator app) are kept on the customer's lead and never make a lead
- * (ivr-dial.js, docs/calls.md). Automated campaigns count only when they are a call placed from
+ * open lead for that brand if there is one. For brands set up for calling from the CRM
+ * (MYOPERATOR_CALL_ACCOUNTS), outgoing calls (our people calling customers, from the CRM or the
+ * MyOperator app) are kept on the customer's lead and never make a lead (ivr-dial.js,
+ * docs/calls.md); for other brands they are ignored. Automated campaigns count only when they are a call placed from
  * the CRM; OTP calls are ignored. MyOperator retries for 24 hours until it gets a 2xx, and may
  * deliver an event twice: the call id makes the second one a no-op.
  */
@@ -92,8 +93,13 @@ export async function recordMyOperatorEvent(body, headers, log = logger) {
   const category = call.category;
   let ignored;
   if (event.event_type !== 'call.summary') ignored = `event ${text(event.event_type, 40) ?? 'unknown'}`;
-  else if (category !== 'otp' && (direction === 'outgoing' || category === 'obd')) {
-    // A call to a customer: completes the call placed from the CRM, or is kept on their lead.
+  else if (
+    config.myOperator.callAccounts.has(brand) &&
+    category !== 'otp' &&
+    (direction === 'outgoing' || category === 'obd')
+  ) {
+    // A call to a customer: completes the call placed from the CRM, or is kept on their lead. Only
+    // for brands set up for calling from the CRM; for the others outgoing calls are ignored below.
     const result = await recordOutgoingCall(brand, event, { log, campaign: category === 'obd' });
     log.info({ brand, ...result }, 'MyOperator outgoing call');
     return { queued: false, outgoing: true, ...result };
