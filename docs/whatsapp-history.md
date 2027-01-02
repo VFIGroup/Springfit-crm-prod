@@ -142,4 +142,6 @@ the sandbox (`docs/whatsapp-marketing.md`).
 - **2027-01-02**: Tried with the 15 real files on a local database. Fixed: `65…` numbers read as Indian,
   JSON messages shown as code, `chat_bot` rows refused, rows with `\"` refused, "Delievered" not known,
   `'-` shown as a name. File names and places show in the chat.
+- **2027-01-02**: The 15 exports are imported on production: 45,065 messages, 20,499 people, 30 MB. 4,046 were
+  already in live chats, 209 wait for a decision, 24 have no valid number.
 - **2027-01-02**: First version. On production since 2 January 2027 (`d180d0a`).

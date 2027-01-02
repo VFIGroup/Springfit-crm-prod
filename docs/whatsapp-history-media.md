@@ -2,7 +2,7 @@
 
 The import ([whatsapp-history.md](whatsapp-history.md)) keeps links only. **Status: a script that copies the
 files to a folder is ready, and copied all 1,390 on 2 January 2027 (1.33 GB, encrypted disk, outside the
-repository). A second copy isn't made yet. Showing the copies in the CRM isn't built.**
+repository), with a second copy in the CRM's private S3 bucket. Showing the copies in the CRM isn't built.**
 
 ## Do the links stop working?
 
@@ -42,8 +42,9 @@ To start with one brand, put its exports in a folder of their own and run the sc
 
 ## Step 2: show the copies in the CRM (proposal)
 
-1. Put the files in the CRM's private S3 bucket, as live WhatsApp files are: encrypted, no public access,
-   opened through a short-lived link after checking that the person may see the chat.
+1. The files are in the CRM's private uploads bucket, under `convertway-media/<brand>/`: encrypted by S3,
+   refused without a signature, each checked by SHA-256. Open them as live WhatsApp files are: through a
+   short-lived link, after checking that the person may see the chat.
 2. Check the type from the content, not the name: photos, audio, video, PDF and Office files only.
 3. The chat shows the CRM's copy if there is one, otherwise the old link. Messages don't have to be
    imported again: the script's file name is made from the link, so each link finds its copy.
@@ -51,7 +52,12 @@ To start with one brand, put its exports in a folder of their own and run the sc
 
 MongoDB isn't affected much (about 0.3 MB).
 
+## Second copy in S3
+
+Not in the backups bucket: that one deletes by age. 1.33 GB costs about $0.03 a month. The bucket keeps
+versions, and the upload never replaces a file. The server's rights don't allow reading the bucket's own
+public-access setting, so it was checked from outside: opening a file without signing in is refused (403).
+
 ## Needs approval
 
-- A second copy of the files in S3.
 - Step 2: building it.
