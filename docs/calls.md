@@ -12,8 +12,12 @@ desk code (`backend/src/modules/ivr/`) and `docs/leads.md`.
 ## What staff see
 
 - **Lead details**: a **Call** button next to the phone number. While a call is on, it reads
-  "Calling…". The old way, **Call from my phone** (reveal the number, then the phone's dialler), is
-  still there as a fallback.
+  "Calling…". **Call from my phone** (the phone's own dialler) is still there as a fallback, once
+  the number is shown with the eye button.
+- **Call is always one tap**, for everyone. Nobody has to show the number first. Where calling from
+  the CRM isn't set up (the brand, or the person isn't linked), Call fetches the number and opens
+  the phone's dialler at once; the number also shows for 30 seconds, for people at a computer. This
+  is logged and counts towards the daily limit of numbers, like the eye button.
 - **Leads table**: a small phone button before the number does the same.
 - **Call bar** at the bottom of every page: "Calling Asha… Your phone rings first", then how it went
   ("Answered · Talk time 1m 04s") with **Log call**. It can be hidden; the call goes on.
@@ -30,7 +34,8 @@ desk code (`backend/src/modules/ivr/`) and `docs/leads.md`.
 summaries of outgoing calls for that brand are ignored, as before.
 
 The Call button shows only when the lead's brand is set up (below), the person can update leads, and
-they are **linked to a MyOperator user** (IVR desk → Agents). Everyone else keeps the old Call.
+they are **linked to a MyOperator user** (IVR desk → Agents). Everyone else calls from
+their own phone, also in one tap.
 
 ## How it works
 
@@ -96,7 +101,7 @@ MYOPERATOR_CALL_ACCOUNTS=springfit=<company id>|<Calling API key>|<secret key>|<
 MYOPERATOR_OBD_URL=https://obd-api.myoperator.co/obd-api-v1   # default; only change for testing
 ```
 
-A brand without an entry keeps the old Call button. Restart the backend after changing it.
+For a brand without an entry, Call opens the phone's dialler. Restart the backend after changing it.
 
 ### Switching it on for staff
 
@@ -151,3 +156,5 @@ MyOperator app, and no lead ever made from an outgoing call.
 - **2027-01-02**: Merged into main, still off. Outgoing-call summaries are kept only for brands in
   `MYOPERATOR_CALL_ACCOUNTS` (before, calls from the MyOperator app would have been kept for every
   brand), and the IVR agents page mentions calling from the CRM only once a brand is set up.
+- **2027-01-02**: Call no longer needs "Reveal number" first: one tap for everyone, in the same place,
+  whichever way it calls. Showing a number is now a small eye button.

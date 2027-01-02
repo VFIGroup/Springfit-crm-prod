@@ -59,18 +59,22 @@ const iconButton = cn(
   focusRing,
 )
 
+const inlineCall = cn(iconButton, 'size-6.5 bg-accent-tint text-accent-ink')
+
 /**
  * A lead's phone number, masked unless the viewer may see it.
  *
  * - `lead.phone.view`: the full number arrives from the server; shown with Call/Copy.
- * - `lead.phone.reveal`: the eye button asks the server for the number (logged, daily limit).
- *   The number stays on screen for 30 seconds, then is masked again. It's kept only in this
- *   component's state, never in the shared cache.
+ * - `lead.phone.reveal`: Call and the eye button ask the server for the number (logged, daily
+ *   limit). The number stays on screen for 30 seconds, then is masked again. It's kept only in
+ *   this component's state, never in the shared cache.
  * - neither: masked, with a lock.
  *
- * Call: where the lead's brand is set up for calling from the CRM and the person has a MyOperator
- * user, Call rings their phone first, then the customer (no reveal; the number never reaches the
- * browser). "Call from my phone" (reveal, then the phone's dialler) stays as a fallback. docs/calls.md
+ * Call is always one tap; nobody has to show the number first. Where the lead's brand is set up for
+ * calling from the CRM and the person has a MyOperator user, it rings their phone first, then the
+ * customer (the number never reaches the browser), and "Call from my phone" stays as a fallback once
+ * the number is shown. Everywhere else it fetches the number (logged like any reveal) and opens the
+ * phone's dialler. docs/calls.md
  *
  * @param {'inline'|'card'} variant  inline = table row, card = lead details
  */
@@ -92,6 +96,8 @@ export function PhoneReveal({ lead, variant = 'card' }) {
   const { active } = useCallState()
   const crmCall = canUpdate && calling.data?.linked && calling.data.brands.includes(lead.brand)
   const onThisCall = active?.leadId === lead.id
+  // Until we know which way this person calls, Call waits (a tap would reveal the number for nothing).
+  const callingUnknown = canUpdate && calling.isPending
 
   async function callFromCrm(event) {
     event.stopPropagation()
@@ -114,6 +120,7 @@ export function PhoneReveal({ lead, variant = 'card' }) {
     return () => clearTimeout(timer)
   }, [revealed])
 
+  /** Shows the number for 30 seconds. Resolves to it, or null if the server refused. */
   async function doReveal() {
     setConfirming(false)
     try {
@@ -123,9 +130,19 @@ export function PhoneReveal({ lead, variant = 'card' }) {
       if (data.remaining !== null && data.remaining <= LOW_REMAINING) {
         toast.success('Number revealed', `${data.remaining} reveals left in the next 24 hours.`)
       }
+      return data
     } catch (error) {
-      toast.error("Couldn't reveal the number", error.message)
+      toast.error("Couldn't get the number", error.message)
+      return null
     }
+  }
+
+  // One tap: get the number and open the dialler. It also shows for 30 seconds, for people at a
+  // computer without a dialler.
+  async function callFromPhone(event) {
+    event.stopPropagation()
+    const data = await doReveal()
+    if (data) window.location.href = `tel:${data.dial}`
   }
 
   function requestReveal(event) {
@@ -140,15 +157,15 @@ export function PhoneReveal({ lead, variant = 'card' }) {
   const confirm = confirming && (
     <ConfirmDialog
       open
-      title="Reveal this phone number?"
-      confirmLabel="Reveal number"
+      title="Show this phone number?"
+      confirmLabel="Show number"
       onClose={() => setConfirming(false)}
       onConfirm={() => {
         acknowledge()
         doReveal()
       }}
     >
-      Every reveal is recorded with your name. You can reveal up to{' '}
+      You don’t need this to call: just press Call. Showing a number is recorded with your name, up to{' '}
       <strong className="text-ink">{config.data?.limits.phoneRevealsPerDay ?? 'a limited number of'}</strong>{' '}
       different numbers in 24 hours. The number hides itself again after 30 seconds.
     </ConfirmDialog>
@@ -158,17 +175,34 @@ export function PhoneReveal({ lead, variant = 'card' }) {
   if (inline) {
     return (
       <span className="flex min-w-0 items-center gap-1" onClick={(event) => event.stopPropagation()}>
-        {crmCall && (
+        {crmCall ? (
           <button
             type="button"
             onClick={callFromCrm}
             disabled={placeCall.isPending || onThisCall}
             aria-label={`Call ${lead.name} (your phone rings first)`}
             title="Call (your phone rings first)"
-            className={cn(iconButton, 'size-6.5 bg-accent-tint text-accent-ink')}
+            className={inlineCall}
           >
             <PhoneIcon size={14} />
           </button>
+        ) : fullNumber ? (
+          <a href={`tel:${dial}`} aria-label={`Call ${lead.name}`} title="Call" className={inlineCall}>
+            <PhoneIcon size={14} />
+          </a>
+        ) : (
+          canReveal && (
+            <button
+              type="button"
+              onClick={callFromPhone}
+              disabled={callingUnknown || reveal.isPending}
+              aria-label={`Call ${lead.name}`}
+              title="Call"
+              className={inlineCall}
+            >
+              <PhoneIcon size={14} />
+            </button>
+          )
         )}
         <span
           className={cn(
@@ -179,23 +213,27 @@ export function PhoneReveal({ lead, variant = 'card' }) {
         >
           {fullNumber ?? lead.phone}
         </span>
-        {fullNumber ? (
-          <a href={`tel:${dial}`} aria-label={`Call ${lead.name}`} className={cn(iconButton, 'size-6.5')}>
+        {fullNumber && crmCall && (
+          <a
+            href={`tel:${dial}`}
+            aria-label={`Call ${lead.name} from my phone`}
+            title="Call from my phone"
+            className={cn(iconButton, 'size-6.5')}
+          >
             <PhoneIcon size={14} />
           </a>
-        ) : (
-          canReveal && (
-            <button
-              type="button"
-              onClick={requestReveal}
-              disabled={reveal.isPending}
-              aria-label={`Reveal ${lead.name}'s phone number`}
-              title="Reveal number (logged)"
-              className={cn(iconButton, 'size-6.5')}
-            >
-              <EyeIcon size={14} />
-            </button>
-          )
+        )}
+        {!fullNumber && canReveal && (
+          <button
+            type="button"
+            onClick={requestReveal}
+            disabled={reveal.isPending}
+            aria-label={`Show ${lead.name}'s phone number`}
+            title="Show number (logged)"
+            className={cn(iconButton, 'size-6.5')}
+          >
+            <EyeIcon size={14} />
+          </button>
         )}
         {revealed && <CountdownRing />}
         {confirm}
@@ -206,7 +244,7 @@ export function PhoneReveal({ lead, variant = 'card' }) {
   // ---- Lead details card ----
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      {crmCall && (
+      {crmCall ? (
         <Button
           size="sm"
           className="gap-2"
@@ -217,6 +255,18 @@ export function PhoneReveal({ lead, variant = 'card' }) {
           <PhoneIcon size={16} />
           {crmCallLabel}
         </Button>
+      ) : fullNumber ? (
+        <a href={`tel:${dial}`} className={buttonStyles({ size: 'sm', className: 'gap-2' })}>
+          <PhoneIcon size={16} />
+          Call
+        </a>
+      ) : (
+        canReveal && (
+          <Button size="sm" className="gap-2" onClick={callFromPhone} disabled={callingUnknown || reveal.isPending}>
+            <PhoneIcon size={16} />
+            Call
+          </Button>
+        )
       )}
       <span
         className={cn(
@@ -230,13 +280,12 @@ export function PhoneReveal({ lead, variant = 'card' }) {
 
       {fullNumber ? (
         <span className="flex items-center gap-2">
-          <a
-            href={`tel:${dial}`}
-            className={buttonStyles({ size: 'sm', variant: crmCall ? 'secondary' : 'primary', className: 'gap-2' })}
-          >
-            <PhoneIcon size={16} />
-            {crmCall ? 'Call from my phone' : 'Call'}
-          </a>
+          {crmCall && (
+            <a href={`tel:${dial}`} className={buttonStyles({ size: 'sm', variant: 'secondary', className: 'gap-2' })}>
+              <PhoneIcon size={16} />
+              Call from my phone
+            </a>
+          )}
           <CopyButton text={fullNumber} />
           {revealed && (
             <span className="flex items-center gap-1.5 text-xs text-muted">
@@ -250,13 +299,11 @@ export function PhoneReveal({ lead, variant = 'card' }) {
           type="button"
           onClick={requestReveal}
           disabled={reveal.isPending}
-          className={cn(
-            'inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl bg-accent-tint px-3.5 text-[0.8125rem] font-semibold text-accent-ink transition-colors hover:bg-lavender disabled:cursor-wait disabled:opacity-60',
-            focusRing,
-          )}
+          aria-label="Show number"
+          title="Show number (logged)"
+          className={iconButton}
         >
-          <EyeIcon size={16} />
-          {reveal.isPending ? 'Revealing…' : 'Reveal number'}
+          <EyeIcon size={17} />
         </button>
       ) : (
         <span className="inline-flex items-center gap-1.5 text-xs text-muted">
