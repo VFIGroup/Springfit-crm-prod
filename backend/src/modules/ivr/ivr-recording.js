@@ -10,6 +10,7 @@
  */
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { aiRecordingUrl } from '#modules/ai-call/ai-call.service.js';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { ApiError } from '#utils/api-error.js';
@@ -29,7 +30,7 @@ export const canPlayRecordings = (brand) => tokensFor(brand).length > 0;
 export const hasPlayableRecording = (call) => Boolean(call?.recordingFile) && canPlayRecordings(call.brand);
 
 const unavailable = () =>
-  new ApiError(502, "Couldn't get the recording from MyOperator. Try again in a minute.", {
+  new ApiError(502, "Couldn't get the recording. Try again in a minute.", {
     code: 'RECORDING_UNAVAILABLE',
   });
 
@@ -79,24 +80,24 @@ export async function recordingLink(brand, file) {
 }
 
 /** Streams the audio at `url` to the response. */
-async function streamAudio(res, url) {
+async function streamAudio(res, url, headers = {}) {
   const controller = new AbortController();
   const startTimer = setTimeout(() => controller.abort(), AUDIO_START_TIMEOUT_MS);
   const stop = () => controller.abort();
   res.once('close', stop);
   let upstream;
   try {
-    upstream = await fetch(url, { signal: controller.signal });
+    upstream = await fetch(url, { signal: controller.signal, headers });
   } catch (error) {
     res.off('close', stop);
-    logger.warn({ reason: error.name }, 'MyOperator recording: download failed');
+    logger.warn({ reason: error.name }, 'Call recording: download failed');
     throw unavailable();
   } finally {
     clearTimeout(startTimer);
   }
   if (!upstream.ok || !upstream.body) {
     res.off('close', stop);
-    logger.warn({ status: upstream.status }, 'MyOperator recording: download refused');
+    logger.warn({ status: upstream.status }, 'Call recording: download refused');
     throw unavailable();
   }
 
@@ -120,6 +121,15 @@ async function streamAudio(res, url) {
   }
 }
 
+/** A call with the Bolna AI. Our key goes only to Bolna itself, never to another address. */
+async function streamAiRecording(res, lead, callId) {
+  const url = await aiRecordingUrl(lead._id, callId);
+  if (url === undefined) throw ApiError.notFound('Call not found');
+  if (!url) throw ApiError.notFound('This call has no recording.', { code: 'NO_RECORDING' });
+  const ours = new URL(url).origin === new URL(config.bolna.apiUrl).origin;
+  await streamAudio(res, url, ours ? { Authorization: `Bearer ${config.bolna.apiKey}` } : {});
+}
+
 /**
  * Plays one call's recording (a call into the IVR, or one made from the CRM). `lead` was already
  * checked to be one the person can open.
@@ -127,7 +137,7 @@ async function streamAudio(res, url) {
 export async function streamCallRecording(res, lead, callId) {
   const find = (Model) => Model.findOne({ _id: callId, lead: lead._id }).select('brand recordingFile').lean();
   const call = (await find(IvrCall)) ?? (await find(OutboundCall));
-  if (!call) throw ApiError.notFound('Call not found');
+  if (!call) return streamAiRecording(res, lead, callId);
   if (!call.recordingFile) throw ApiError.notFound('This call has no recording.', { code: 'NO_RECORDING' });
   await streamAudio(res, await recordingLink(call.brand, call.recordingFile));
 }

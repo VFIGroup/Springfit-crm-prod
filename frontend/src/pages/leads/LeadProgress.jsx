@@ -94,7 +94,7 @@ function ChoiceChips({ label, options, value, onChange, tone = 'accent' }) {
  * Log a call (outcome + optional status change) or just change the status.
  * mode: 'call' | 'status' | 'sale' (correct a recorded sale: status stays Sale)
  */
-function UpdateLeadDialog({ lead, mode, lookups, onClose, initialOutcome = '' }) {
+function UpdateLeadDialog({ lead, mode, lookups, onClose, initialOutcome = '', draft }) {
   const formId = useId()
   const toast = useToast()
   const confirm = useConfirm()
@@ -105,8 +105,8 @@ function UpdateLeadDialog({ lead, mode, lookups, onClose, initialOutcome = '' })
   const editingSale = mode === 'sale'
 
   const [outcome, setOutcome] = useState(initialOutcome ?? '')
-  const [note, setNote] = useState('')
-  const [status, setStatus] = useState(mode === 'call' ? KEEP : editingSale ? 'sale' : '')
+  const [note, setNote] = useState(() => (draft?.note ?? '').slice(0, config?.limits.note ?? 1000))
+  const [status, setStatus] = useState(mode === 'call' ? KEEP : editingSale ? 'sale' : (draft?.status ?? ''))
   const [followUpAt, setFollowUpAt] = useState('')
   const [junkReason, setJunkReason] = useState('')
   const [junkNote, setJunkNote] = useState('')
@@ -371,12 +371,16 @@ export function LeadProgress({ lead, lookups }) {
   const now = useNow()
   const [mode, setMode] = useState(null)
   const [callOutcome, setCallOutcome] = useState('')
+  const [draft, setDraft] = useState(null)
   const { logRequest } = useCallState()
-  // A call placed from the CRM ended: open "Log call" with how it went filled in.
+  // A call placed from the CRM ended: open "Log call" with how it went filled in. Or "Use this
+  // result" on an AI call: open "Change status" with the remarks written.
   useEffect(() => {
     if (logRequest?.leadId !== lead.id || !lead.isOpen) return
-    setCallOutcome(takeLogRequest(lead.id) ?? '')
-    setMode('call')
+    const request = takeLogRequest(lead.id)
+    setCallOutcome(request?.outcome ?? '')
+    setDraft(request?.draft ?? null)
+    setMode(request?.draft ? 'status' : 'call')
   }, [logRequest, lead.id, lead.isOpen])
   const maxCalls = lookups.config?.maxCallAttempts ?? 6
   const calls = lead.callAttempts ?? 0
@@ -469,9 +473,11 @@ export function LeadProgress({ lead, lookups }) {
           mode={mode}
           lookups={lookups}
           initialOutcome={mode === 'call' ? callOutcome : ''}
+          draft={mode === 'status' ? draft : null}
           onClose={() => {
             setMode(null)
             setCallOutcome('')
+            setDraft(null)
           }}
         />
       )}

@@ -54,6 +54,8 @@ const AUDIT_ENTRIES = {
   [AUDIT_ACTIONS.LEAD_EXPORT]: ['Exported leads', 'data', 'sun'],
   [AUDIT_ACTIONS.LEAD_PHONE_REVEAL]: ['Revealed a lead’s phone', 'data'],
   [AUDIT_ACTIONS.LEAD_CALL]: ['Called a customer from the CRM', 'leads'],
+  [AUDIT_ACTIONS.AI_CALL_PLACE]: ['Asked the AI to call a customer', 'leads'],
+  [AUDIT_ACTIONS.AI_CALL_SETTINGS]: ['Changed the AI call settings', 'settings', 'sun'],
   [AUDIT_ACTIONS.CUSTOMER_CONTACT_REVEAL]: ['Revealed a customer’s contact', 'data'],
   [AUDIT_ACTIONS.CUSTOMER_IMPORT]: ['Imported customers', 'data'],
   [AUDIT_ACTIONS.AUDIT_EXPORT]: ['Downloaded activity logs', 'data', 'sun'],

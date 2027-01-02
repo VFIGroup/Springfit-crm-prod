@@ -1,10 +1,13 @@
 import { useEffect } from 'react'
 import { useIvrCalls } from '../../api/ivr'
+import { useAuth } from '../../auth/useAuth'
 import { Pill } from '../../components/ui/Pill'
 import { Skeleton } from '../../components/ui/Skeleton'
+import { P } from '../../constants/permissions'
 import { cn } from '../../lib/cn'
 import { formatDateTime, formatRelativeTime } from '../../lib/format'
-import { agentResult, callInfo, formatTalk, outgoingCallInfo } from './ivrFormat'
+import { AiCallDetails } from './AiCallDetails'
+import { AI_ANSWERED_INFO, agentResult, callInfo, formatTalk, outgoingCallInfo } from './ivrFormat'
 import { stopRecording } from './recordingStore'
 import { RecordingPlayer } from './RecordingPlayer'
 
@@ -21,8 +24,11 @@ function Fact({ label, children }) {
 /**
  * Every call with this customer, newest first. Calls in (IVR): result, talk time, who answered,
  * who the IVR rang. Calls out (from the CRM or the MyOperator app): result, talk time, who called.
+ * Calls with the AI also show what it learned (docs/ai-calls.md).
  */
-export function IvrCallHistory({ leadId }) {
+export function IvrCallHistory({ lead }) {
+  const leadId = lead.id
+  const canUse = useAuth().can(P.LEAD_UPDATE) && lead.isOpen
   const calls = useIvrCalls(leadId)
   useEffect(() => () => stopRecording(leadId), [leadId]) // closing the panel stops its recording
 
@@ -41,7 +47,13 @@ export function IvrCallHistory({ leadId }) {
     <ol className="flex flex-col gap-2">
       {calls.data.map((call, index) => {
         const outgoing = call.direction === 'outgoing'
-        const info = outgoing ? outgoingCallInfo(call.status) : callInfo(call.status)
+        const info = call.byAi
+          ? AI_ANSWERED_INFO
+          : outgoing || call.ai
+            ? outgoingCallInfo(call.status)
+            : callInfo(call.status)
+        // MyOperator's recording of a call the AI answered, or else Bolna's.
+        const recording = call.hasRecording ? call.id : call.ai?.hasRecording ? call.ai.id : null
         const talk = formatTalk(call.duration)
         const tried = (call.agentsTried ?? []).filter((agent) => agent.name)
         return (
@@ -65,14 +77,15 @@ export function IvrCallHistory({ leadId }) {
               </span>
             </div>
             <div className="flex flex-wrap gap-x-5 gap-y-1 text-[0.78125rem]">
-              <Fact label="Called by">{outgoing && (call.placedBy?.name ?? call.agentName)}</Fact>
-              <Fact label="From">{outgoing && (call.via === 'myoperator_app' ? 'MyOperator app' : 'the CRM')}</Fact>
+              <Fact label="Called by">{outgoing && !call.ai && (call.placedBy?.name ?? call.agentName)}</Fact>
+              <Fact label="From">{outgoing && !call.ai && (call.via === 'myoperator_app' ? 'MyOperator app' : 'the CRM')}</Fact>
               <Fact label="Answered by">{call.answeredBy}</Fact>
               <Fact label="Department">{call.department}</Fact>
               <Fact label="Number called">{call.calledNumber}</Fact>
               <Fact label="From">{call.location}</Fact>
             </div>
-            {call.hasRecording && <RecordingPlayer leadId={leadId} callId={call.id} />}
+            {call.ai && <AiCallDetails lead={lead} call={call.ai} canUse={canUse} />}
+            {recording && <RecordingPlayer leadId={leadId} callId={recording} />}
             {tried.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 text-[0.75rem]">
                 <span className="text-muted">Rang</span>

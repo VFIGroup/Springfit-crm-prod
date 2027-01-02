@@ -156,6 +156,49 @@ const callAccountsMap = z
   });
 
 /**
+ * "durfi=<incoming agent id>|<Bolna number>|<outgoing agent id>, …" -> Map { brand => agent }.
+ * The Bolna AI agents, one entry per brand (docs/ai-calls.md). The outgoing agent may be left out.
+ */
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const bolnaAgentsMap = z
+  .string()
+  .optional()
+  .transform((value, ctx) => {
+    const map = new Map();
+    for (const pair of (value ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)) {
+      const separator = pair.indexOf('=');
+      const brand = pair.slice(0, separator).trim();
+      const [incomingAgentId, number, outgoingAgentId = ''] = pair
+        .slice(separator + 1)
+        .split('|')
+        .map((part) => part.trim());
+      const valid =
+        separator > 0 &&
+        LEAD_BRAND_KEYS.includes(brand) &&
+        !map.has(brand) &&
+        UUID.test(incomingAgentId) &&
+        /^\+[1-9]\d{7,14}$/.test(number ?? '') &&
+        (!outgoingAgentId || (UUID.test(outgoingAgentId) && outgoingAgentId !== incomingAgentId));
+      if (!valid) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `Each entry should look like durfi=<incoming agent id>|+91XXXXXXXXXX|<outgoing agent id>, once per brand, with two different agents (brands: ${LEAD_BRAND_KEYS.join(', ')})`,
+        });
+        return z.NEVER;
+      }
+      map.set(brand, {
+        incomingAgentId: incomingAgentId.toLowerCase(),
+        number,
+        outgoingAgentId: outgoingAgentId.toLowerCase() || null,
+      });
+    }
+    return map;
+  });
+
+/**
  * "springfit=<token>, springfit=<token>, serta=<token>" -> Map { 'springfit' => [two tokens], … }.
  * MyOperator Calling API tokens (one per account) for fetching call recordings. A brand may have
  * several accounts; each recording is asked for with that brand's tokens in turn.
@@ -520,6 +563,16 @@ const envSchema = z
     // brand=<company id>|<Calling API key>|<secret key>|<public IVR id>: calling customers from the CRM.
     MYOPERATOR_CALL_ACCOUNTS: callAccountsMap,
     MYOPERATOR_OBD_URL: z.url().default('https://obd-api.myoperator.co/obd-api-v1'),
+
+    // ---- Bolna AI calls (docs/ai-calls.md). Only on the server: the Mac shares its database. ----
+    BOLNA_API_KEY: optional(z.string().min(10)),
+    // Our own secret, sent back by Bolna in the x-crm-key header of its webhook.
+    BOLNA_WEBHOOK_KEY: optional(z.string().min(24, 'BOLNA_WEBHOOK_KEY must be at least 24 characters')),
+    BOLNA_AGENTS: bolnaAgentsMap,
+    // Calls the AI places itself: off, dry_run (only lists who it would call) or live. Calls it
+    // answers are always recorded, whatever this says.
+    BOLNA_MODE: z.enum(['off', 'dry_run', 'live']).default('off'),
+    BOLNA_API_URL: z.url().default('https://api.bolna.ai'),
 
     // ---- Meta: pages connected through Facebook Login (Developer → Integrations). ----
     // For pages the System User can't be given (owned by a portfolio we can't access): someone
@@ -908,6 +961,15 @@ export const config = Object.freeze({
     apiTokens: env.MYOPERATOR_API_TOKENS,
     callAccounts: env.MYOPERATOR_CALL_ACCOUNTS,
     obdUrl: env.MYOPERATOR_OBD_URL,
+  },
+
+  bolna: {
+    configured: Boolean(env.BOLNA_API_KEY),
+    apiKey: env.BOLNA_API_KEY ?? null,
+    webhookKey: env.BOLNA_WEBHOOK_KEY ?? null,
+    agents: env.BOLNA_AGENTS,
+    mode: env.BOLNA_MODE,
+    apiUrl: env.BOLNA_API_URL.replace(/\/+$/, ''),
   },
 
   uploads: {

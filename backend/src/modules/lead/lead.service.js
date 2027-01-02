@@ -5,6 +5,7 @@
  * and every lead is serialized with toLeadDTO, which applies phone/email masking.
  */
 import { startOfDayIST } from '#modules/distribution/office-hours.js';
+import { countAiCalls } from '#modules/ai-call/ai-call.service.js';
 import { OutboundCall } from '#modules/ivr/outbound-call.model.js';
 import { config } from '#config/env.js';
 import {
@@ -305,7 +306,9 @@ export async function getLead(actor, leadId) {
     // The person's other leads (any brand) and possible duplicates, with Merge where allowed.
     samePersonLeads(actor, lead),
     // Calls to the customer (from the CRM or the MyOperator app), for the lead's Calls section.
-    OutboundCall.countDocuments({ lead: lead._id }),
+    Promise.all([OutboundCall.countDocuments({ lead: lead._id }), countAiCalls(lead._id)]).then(
+      ([staff, ai]) => staff + ai,
+    ),
   ]);
   return {
     ...toLeadDTO(lead, actor, { detail: true }),

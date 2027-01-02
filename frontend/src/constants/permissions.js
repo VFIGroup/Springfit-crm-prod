@@ -39,6 +39,8 @@ export const P = Object.freeze({
   AUTOMATION_ACTIVATE: 'automation.activate',
   AUTOMATION_MANAGE: 'automation.manage',
   AI_MANAGE: 'ai.manage',
+  // AI calls (Bolna): Super Admin and Developer, can't be given to other roles
+  AI_CALL_MANAGE: 'ai_call.manage',
   LEAD_FRESH_START: 'lead.fresh_start',
   LEAD_OLD_VIEW: 'lead.old.view',
   FEEDBACK_MANAGE: 'feedback.manage',

@@ -164,3 +164,5 @@ MyOperator app, and no lead ever made from an outgoing call.
 - **2027-01-02**: Talk time is the time with the customer, without the ringing (none for busy or missed
   calls). A call from the MyOperator app the customer didn't pick up reads "Not answered" instead of our
   side not picking up.
+- **2027-01-02**: Calls with the Bolna AI show in the lead's Calls list; Call is refused while the AI is
+  calling that customer (`docs/ai-calls.md`).

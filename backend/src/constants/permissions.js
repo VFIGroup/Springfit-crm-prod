@@ -24,6 +24,8 @@ export const PERMISSIONS = Object.freeze({
 
   // IVR desk: phone-call leads, worked apart from the Leads tab
   IVR_DESK_MANAGE: 'ivr.desk.manage',
+  // Bolna AI calls: switches per brand, limits, results, asking the AI to call a lead
+  AI_CALL_MANAGE: 'ai_call.manage',
 
   // WhatsApp: running it (automated messages, broadcasts, templates). Chats follow lead access.
   WHATSAPP_MANAGE: 'whatsapp.manage',
@@ -125,6 +127,8 @@ export const DEVELOPER_PERMISSIONS = Object.freeze([
 export const BUILT_IN_PERMISSIONS = Object.freeze([
   // Reads and brings in whole chat histories, customers without a lead included.
   PERMISSIONS.WHATSAPP_HISTORY_IMPORT,
+  // Lets software phone customers, and spends money on every call.
+  PERMISSIONS.AI_CALL_MANAGE,
 ]);
 
 /**

@@ -11,6 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
+import { aiIsCalling } from '#modules/ai-call/ai-call.service.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { recordAudit } from '#modules/audit/audit.service.js';
 import { findLeadInScope } from '#modules/lead/lead.access.js';
@@ -188,6 +189,12 @@ export async function placeCall(actor, leadId, requestInfo) {
     throw ApiError.tooManyRequests(
       `At most ${CALL_LIMITS.perHour} calls an hour from the CRM. Please wait a little.`,
     );
+  }
+
+  if (await aiIsCalling(lead._id)) {
+    throw ApiError.conflict('The AI is on the phone with this customer. Try again in a few minutes.', {
+      code: 'AI_CALL_IN_PROGRESS',
+    });
   }
 
   const account = accountFor(lead.brand, agent);

@@ -80,6 +80,8 @@ const WhatsAppSettingsPage = lazy(() =>
   import('./pages/whatsapp/settings/routes').then((module) => ({ default: module.WhatsAppSettingsPage })),
 )
 
+const AiCallsPage = lazy(() => import('./pages/ai-calls/AiCallsPage').then((module) => ({ default: module.AiCallsPage })))
+
 function VisitRoute({ anyOf, children }) {
   return (
     <RequirePermission anyOf={anyOf}>
@@ -118,6 +120,7 @@ const BUILT_PATHS = new Set([
   '/dashboard',
   '/leads',
   '/ivr',
+  '/ai-calls',
   '/distribution',
   '/notifications',
   '/messages',
@@ -170,6 +173,7 @@ function App() {
         />
         <Route path="/messages" element={<OpenRoute><MessagesPage /></OpenRoute>} />
         <Route path="/messages/:id" element={<OpenRoute><MessagesPage /></OpenRoute>} />
+        <Route path="/ai-calls" element={<VisitRoute anyOf={[P.AI_CALL_MANAGE]}><AiCallsPage /></VisitRoute>} />
         <Route path="/whatsapp" element={<RequirePermission anyOf={[P.LEAD_VIEW]}><WhatsAppInboxPage /></RequirePermission>} />
         <Route path="/whatsapp/templates" element={<RequirePermission anyOf={[P.WHATSAPP_MANAGE, P.WHATSAPP_TEMPLATES]}><WhatsAppTemplatesPage /></RequirePermission>} />
         <Route path="/whatsapp/templates/new" element={<RequirePermission anyOf={[P.WHATSAPP_TEMPLATES]}><TemplateEditorPage /></RequirePermission>} />

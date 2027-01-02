@@ -9,6 +9,7 @@ import backupRoutes from '#modules/backup/backup.routes.js';
 import chatRoutes from '#modules/chat/chat.routes.js';
 import { customerRouter, productRouter, warrantyRouter } from '#modules/customer/customer.routes.js';
 import shopifyAdminRoutes from '#modules/integration/shopify/shopify-admin.routes.js';
+import aiCallRoutes from '#modules/ai-call/ai-call.routes.js';
 import distributionRoutes from '#modules/distribution/distribution.routes.js';
 import integrationRoutes from '#modules/integration/integration.routes.js';
 import ivrRoutes from '#modules/ivr/ivr.routes.js';
@@ -44,6 +45,7 @@ router.use('/notifications', notificationRoutes);
 router.use('/transfers', transferRoutes);
 router.use('/distribution', distributionRoutes);
 router.use('/ivr', ivrRoutes);
+router.use('/ai-calls', aiCallRoutes);
 // WhatsApp → Audience & Segments (before /whatsapp, whose router requires lead access for everything).
 router.use('/whatsapp/audience', audienceRoutes);
 // WhatsApp → Campaigns (before /whatsapp, whose routes all need lead.view).

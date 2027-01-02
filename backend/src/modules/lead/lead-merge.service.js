@@ -12,6 +12,7 @@
  */
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
 import { recordAudit } from '#modules/audit/audit.service.js';
+import { AiCall } from '#modules/ai-call/ai-call.model.js';
 import { Customer } from '#modules/customer/customer.model.js';
 import { DistributionEvent } from '#modules/distribution/distribution-event.model.js';
 import { IvrCall } from '#modules/ivr/ivr-call.model.js';
@@ -112,6 +113,7 @@ export async function mergeLeads(actor, keepId, otherId, requestInfo) {
     LeadTransfer.updateMany({ lead: other._id }, move),
     IvrCall.updateMany({ lead: other._id }, move),
     OutboundCall.updateMany({ lead: other._id }, move),
+    AiCall.updateMany({ lead: other._id }, move),
     WhatsAppConversation.updateMany({ lead: other._id }, move),
     Ticket.updateMany({ lead: other._id }, move),
     Customer.updateMany({ lead: other._id }, move),

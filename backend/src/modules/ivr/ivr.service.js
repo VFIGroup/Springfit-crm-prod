@@ -15,6 +15,7 @@
  * - Missed calls nobody has wait in the Missed IVR list of the brand's sales team, where a
  *   salesperson picks one up as their own lead.
  */
+import { listAiCalls } from '#modules/ai-call/ai-call.service.js';
 import { logger } from '#config/logger.js';
 import { LEAD_BRANDS, LEAD_DESKS, LEAD_SOURCES, isOnIvrDesk, onIvrDesk } from '#constants/leads.js';
 import { AUDIT_ACTIONS } from '#modules/audit/audit-log.model.js';
@@ -57,6 +58,7 @@ export const IVR_TOPIC = 'ivr';
 const DESK = onIvrDesk();
 const OPEN_DESK = { ...DESK, isOpen: true };
 const BATCH_SIZE = 200;
+const AI_LABEL = 'Answered by the AI';
 const VIA = { ROTATION: 'ivr_desk', TAKEN: 'ivr_take', ASSIGNED: 'ivr_assign' };
 
 /** After the fresh start: only new-start leads (for this person, or for everyone when no one is given). */
@@ -114,7 +116,11 @@ async function noteCallOnLead(leadId, call) {
   await Lead.updateOne({ _id: leadId }, { $inc: { ivrCallCount: 1 } });
   await Lead.updateOne(
     { _id: leadId, $or: [{ 'lastIvrCall.at': null }, { 'lastIvrCall.at': { $lte: call.startedAt } }] },
-    { $set: { lastIvrCall: { status: call.status, at: call.startedAt } } },
+    {
+      $set: {
+        lastIvrCall: { status: call.status, at: call.startedAt, ...(call.byAi && { byAi: true }) },
+      },
+    },
   );
 }
 
@@ -141,13 +147,21 @@ export async function afterIvrCall(result, call) {
         { brands: [lead.brand], at: call.startedAt, companyId },
       )
     : null;
+  // Someone still has to call them back: the AI only asks what they need.
+  const byAi = Boolean(agent?.isAi);
   try {
-    await IvrCall.create({ ...fields, agent: agent?._id ?? null, lead: lead._id, brand: lead.brand });
+    await IvrCall.create({
+      ...fields,
+      agent: agent?._id ?? null,
+      lead: lead._id,
+      brand: lead.brand,
+      ...(byAi && { byAi }),
+    });
   } catch (error) {
     if (error.code === 11000) return; // this call is already stored
     throw error;
   }
-  await noteCallOnLead(lead._id, call);
+  await noteCallOnLead(lead._id, { ...call, byAi });
 
   const repeat = result.outcome === 'merged';
   publish({
@@ -173,7 +187,7 @@ export async function afterIvrCall(result, call) {
     await notify([lead.assignedTo], {
       type: NOTIFICATION_TYPES.LEAD_ASSIGNED,
       title: `${lead.name} called again`,
-      body: `${CALL_LABELS[call.status]} · ${brandLabel(lead.brand)}`,
+      body: `${byAi ? AI_LABEL : CALL_LABELS[call.status]} · ${brandLabel(lead.brand)}`,
       lead: lead._id,
       data: { desk: isOnIvrDesk(lead) ? LEAD_DESKS.IVR : null, repeatCall: true },
     });
@@ -186,10 +200,15 @@ export async function afterIvrCall(result, call) {
  * or the MyOperator app). Access is checked by the caller (findLeadInScope).
  */
 export async function listCalls(leadId) {
-  const [calls, outgoing] = await Promise.all([
+  const [calls, outgoing, aiCalls] = await Promise.all([
     IvrCall.find({ lead: leadId }).sort({ startedAt: -1 }).limit(200).lean(),
     listOutboundCalls(leadId),
+    listAiCalls(leadId),
   ]);
+  // A call the AI answered is one call in two systems: shown once, with what the AI learned.
+  const aiFor = new Map(aiCalls.filter((call) => call.ivrCallId).map((call) => [call.ivrCallId, call]));
+  const shown = new Set(calls.map(idOf));
+  const aiOnly = aiCalls.filter((call) => !shown.has(call.ivrCallId)).map((call) => ({ ...call, ai: call }));
   const incoming = calls.map((call) => ({
     id: idOf(call),
     direction: 'incoming',
@@ -205,8 +224,10 @@ export async function listCalls(leadId) {
     notes: call.notes ?? [],
     backfilled: call.backfilled === true,
     hasRecording: hasPlayableRecording(call), // the file name itself stays on the server
+    ...(call.byAi && { byAi: true }),
+    ...(aiFor.has(idOf(call)) && { ai: aiFor.get(idOf(call)) }),
   }));
-  return [...incoming, ...outgoing]
+  return [...incoming, ...outgoing, ...aiOnly]
     .sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt))
     .slice(0, 200);
 }
@@ -325,7 +346,7 @@ export const IVR_VIEWS = Object.freeze([
  */
 const TO_CALL_BACK = {
   ...OPEN_DESK,
-  'lastIvrCall.status': { $in: CALL_BACK_STATUSES },
+  $or: [{ 'lastIvrCall.status': { $in: CALL_BACK_STATUSES } }, { 'lastIvrCall.byAi': true }],
   $expr: { $lt: [{ $ifNull: ['$lastCallAt', new Date(0)] }, '$lastIvrCall.at'] },
 };
 
@@ -810,6 +831,9 @@ export async function getAgents() {
 export async function linkAgent(actor, agentId, userId, requestInfo) {
   const agent = await IvrAgent.findById(agentId).lean();
   if (!agent) throw ApiError.notFound('Agent not found');
+  if (agent.isAi && userId) {
+    throw ApiError.badRequest('This is the AI, not a person.', { code: 'AI_AGENT' });
+  }
   const person = userId ? await linkablePerson(userId) : null;
   if (userId && !person) {
     throw ApiError.badRequest('Pick an active person who can work leads.', { code: 'INVALID_PERSON' });

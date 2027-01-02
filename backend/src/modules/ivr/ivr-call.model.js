@@ -29,6 +29,8 @@ const ivrCallSchema = new mongoose.Schema(
     answeredBy: { type: String, trim: true, maxlength: 120, default: null },
     // The MyOperator agent who answered (see ivr-agent.model.js), linked to a CRM person there.
     agent: { type: ObjectId, ref: 'IvrAgent', default: null },
+    // Answered by the Bolna AI, not by a person (docs/ai-calls.md).
+    byAi: { type: Boolean },
     // Every agent the call rang, in order: { name, result } (answered, not_answered, busy…).
     agentsTried: {
       type: [{ _id: false, name: { type: String, maxlength: 120 }, result: { type: String, maxlength: 40 } }],

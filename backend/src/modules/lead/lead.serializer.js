@@ -69,7 +69,14 @@ export function toLeadDTO(lead, viewer, { detail = false } = {}) {
     handedOverBy: ref(lead.handedOverBy),
     ivrHandover: lead.ivrHandover ?? null,
     ivrCallCount: lead.ivrCallCount ?? 0,
-    lastIvrCall: lead.lastIvrCall?.at ? { status: lead.lastIvrCall.status, at: lead.lastIvrCall.at } : null,
+    lastIvrCall: lead.lastIvrCall?.at
+      ? {
+          status: lead.lastIvrCall.status,
+          at: lead.lastIvrCall.at,
+          // The AI answered it, and whether the customer asked for a call back. docs/ai-calls.md
+          ...(lead.lastIvrCall.byAi && { byAi: true, callback: Boolean(lead.lastIvrCall.callback) }),
+        }
+      : null,
     // Another open lead of this brand has the same email (lead-owner.js): probably the same person.
     duplicateOf: idOf(lead.duplicateOf),
     // What was sold (lead-sale.service.js) and the Customer the buyer became.

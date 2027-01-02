@@ -134,7 +134,9 @@ function AgentRow({ agent, lookups, onLink }) {
             {plural(agent.waiting, 'answered call')} waiting
           </Pill>
         )}
-        {agent.user ? (
+        {agent.isAi ? (
+          <span className="text-[0.8125rem] text-muted">The AI, not a person: its calls wait for a call back</span>
+        ) : agent.user ? (
           <>
             <span className="flex items-center gap-2">
               <Avatar name={agent.user.name} userId={agent.user.id} tone={toneFor(agent.user.id)} size="sm" />
@@ -192,7 +194,7 @@ export function AgentLinks() {
     team: person.team ? { name: person.team } : null,
   }))
   const list = agents.data?.agents ?? []
-  const unlinked = list.filter((agent) => !agent.user).length
+  const unlinked = list.filter((agent) => !agent.user && !agent.isAi).length
   // Calling customers from the CRM is off until a brand is set up (docs/calls.md).
   const canCallOut = (useCallingStatus().data?.brands.length ?? 0) > 0
 

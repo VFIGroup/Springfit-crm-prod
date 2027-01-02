@@ -18,6 +18,7 @@ import {
   WAITING_THRESHOLDS_MINUTES,
   isOnIvrDesk,
 } from '#constants/leads.js';
+import * as aiCalls from '#modules/ai-call/ai-call.service.js';
 import * as calling from '#modules/ivr/ivr-dial.js';
 import { canUseIvrDesk } from '#modules/ivr/ivr-desk.js';
 import { streamCallRecording } from '#modules/ivr/ivr-recording.js';
@@ -131,6 +132,17 @@ export async function callingStatus(req, res) {
 }
 
 /** Rings the person's phone, then the customer (MyOperator click to call). */
+/** Asks the Bolna AI to call this lead. */
+export async function placeAiCall(req, res) {
+  const call = await aiCalls.placeAiCall(req.user, req.params.id, getRequestInfo(req));
+  sendSuccess(res, { statusCode: 201, message: 'The AI is calling them now.', data: { call } });
+}
+
+export async function getAiTranscript(req, res) {
+  res.set('Cache-Control', 'no-store');
+  sendSuccess(res, { data: await aiCalls.getTranscript(req.user, req.params.id, req.params.callId) });
+}
+
 export async function placeCall(req, res) {
   const { call, unconfirmed } = await calling.placeCall(req.user, req.params.id, getRequestInfo(req));
   sendSuccess(res, {

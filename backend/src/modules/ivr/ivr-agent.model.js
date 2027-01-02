@@ -23,6 +23,8 @@ const ivrAgentSchema = new mongoose.Schema(
     brands: { type: [String], default: [] },
     // The MyOperator accounts (company ids) the agent was seen in: calls from the CRM go through it.
     companyIds: { type: [{ type: String, maxlength: 40 }], default: [] },
+    // The Bolna AI's own user in MyOperator: never a CRM person.
+    isAi: { type: Boolean, default: false },
     answered: { type: Number, default: 0, min: 0 },
     lastSeenAt: { type: Date, default: null },
     user: { type: ObjectId, ref: 'User', default: null },

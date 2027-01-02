@@ -7,7 +7,7 @@ import { Pagination } from '../../components/ui/Pagination'
 import { Pill } from '../../components/ui/Pill'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { formatDateTime } from '../../lib/format'
-import { callInfo } from '../ivr/ivrFormat'
+import { lastCallInfo } from '../ivr/ivrFormat'
 import { formatAgo } from './leadFormat'
 
 const GRID =
@@ -82,7 +82,7 @@ export function MissedIvrList({ page, size, search, now, onPage, onPicked }) {
           ) : (
             leads.map((lead, index) => {
               const last = lead.lastIvrCall
-              const info = callInfo(last?.status)
+              const info = lastCallInfo(last)
               return (
                 <div key={lead.id} role="row" className={`${GRID} border-b border-line-soft py-3 text-[0.84375rem]`}>
                   <span role="cell" className="text-xs text-muted tabular-nums">
@@ -94,10 +94,18 @@ export function MissedIvrList({ page, size, search, now, onPage, onPicked }) {
                       {[lead.phone, lead.city].filter(Boolean).join(' · ')}
                     </span>
                   </div>
-                  <div role="cell" className="flex min-w-0 items-center gap-1.5">
+                  <div role="cell" className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
                     {last ? (
                       <>
-                        <Pill tone={info.tone}>{last.status === 'answered' ? 'Answered (not in CRM)' : info.label}</Pill>
+                        <Pill tone={info.tone} title={last.byAi ? 'Open it after picking it up to see what they told the AI' : undefined}>
+                          {last.byAi
+                            ? last.callback
+                              ? 'AI: wants a call back'
+                              : 'AI answered, call back'
+                            : last.status === 'answered'
+                              ? 'Answered (not in CRM)'
+                              : info.label}
+                        </Pill>
                         <span className="text-[0.75rem] whitespace-nowrap text-muted" title={formatDateTime(last.at)}>
                           {formatAgo(last.at, now)}
                         </span>

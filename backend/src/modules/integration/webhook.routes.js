@@ -7,6 +7,7 @@
  * delivery comes from the same few Meta addresses).
  */
 import { Router } from 'express';
+import bolnaRoutes from './bolna/bolna.routes.js';
 import googleWebhookRoutes from './google/google.routes.js';
 import metaWebhookRoutes from './meta/meta.routes.js';
 import myOperatorRoutes from './myoperator/myoperator.routes.js';
@@ -21,6 +22,7 @@ router.use('/meta', metaWebhookRoutes);
 router.use('/google', googleWebhookRoutes);
 router.use('/website', websiteRoutes);
 router.use('/myoperator', myOperatorRoutes);
+router.use('/bolna', bolnaRoutes);
 router.use('/shopify', shopifyRoutes);
 router.use('/storefront', storefrontRoutes);
 router.use('/whatsapp', whatsappRoutes);

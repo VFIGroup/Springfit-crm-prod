@@ -14,6 +14,7 @@ import {
   stopAutomationEngine,
 } from '#modules/whatsapp/automation/automation.engine.js';
 import { startHistoryImports, stopHistoryImports } from '#modules/whatsapp/history/history.worker.js';
+import { startAiCallWorker, stopAiCallWorker } from '#modules/ai-call/ai-call.engine.js';
 import { connectDatabase, disconnectDatabase } from '#config/database.js';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
@@ -104,6 +105,8 @@ async function start() {
   startAutomationEngine();
   // Old WhatsApp chats from ConvertWay: goes on with imports a restart cut off (never sends anything).
   startHistoryImports();
+  // Bolna AI calls: results, matching, and calls it places (nothing without BOLNA_API_KEY).
+  startAiCallWorker();
   // Reads Google Ads lead form submissions every few minutes (once connected).
   if (startGoogleAdsReader()) {
     const { customerIds, pollIntervalMs } = config.google.ads;
@@ -204,6 +207,7 @@ async function start() {
     stopConsentPrompts();
     stopAutomationEngine();
     stopShopifySync();
+    stopAiCallWorker();
     return Promise.all([
       stopGoogleAdsReader(),
       stopInboundLeadWorker(),

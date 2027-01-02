@@ -187,6 +187,8 @@ is described in `docs/calls.md`. Logging a call (Log call, call count, 6 calls â
 
 ## Changes
 
+- **2027-01-02**: Calls with the AI on a lead, and callers the AI answered in Missed IVR
+  (`docs/ai-calls.md`). Off until set up.
 - **2027-01-01**: One person can take the leads of two or more brands: other teams besides the main
   one (see "One person, two brands").
 - **2026-12-28**: Website forms whose phone field is labelled only "Contact" (Durfi's custom mattress

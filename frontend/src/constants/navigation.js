@@ -78,6 +78,8 @@ export const NAV_SECTIONS = [
         permissions: ['ivr.desk.manage', 'ivr.desk.work'],
         count: { key: 'ivrCallBacks', style: 'pill', suffix: 'missed', tone: 'rose' },
       },
+      // Calls the Bolna AI answers and places, per brand (Super Admin and Developer). docs/ai-calls.md
+      { label: 'AI calls', path: '/ai-calls', icon: SparkleIcon, permissions: ['ai_call.manage'] },
       // Sales people: one item for their chats. People with campaigns, templates or audiences get the WhatsApp section below.
       {
         label: 'WhatsApp',

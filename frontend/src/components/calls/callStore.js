@@ -6,7 +6,9 @@ import { useSyncExternalStore } from 'react'
  * a reload forgets it (the call itself still shows in the lead's Call history). docs/calls.md
  *
  *   active:     { leadId, leadName, callId } while a call is on, and after it ends until dismissed
- *   logRequest: { leadId, outcome } once a call ends: that lead's "Log call" opens, outcome filled in
+ *   logRequest: { leadId, outcome } once a call ends: that lead's "Log call" opens, outcome filled in;
+ *               { leadId, draft: { status, note } } from "Use this result" on an AI call: "Change status"
+ *               opens with that filled in (docs/ai-calls.md)
  */
 let state = { active: null, logRequest: null }
 const listeners = new Set()
@@ -26,12 +28,14 @@ export const useCallState = () => useSyncExternalStore(subscribe, () => state)
 export const startCall = (active) => set({ active, logRequest: null })
 export const endCall = () => set({ active: null })
 export const requestLog = (leadId, outcome) => set({ logRequest: { leadId, outcome } })
-/** The lead's Log call window took the request: the bar's job is done too. */
+/** An AI call's result goes on the lead. Not a logged call: nobody on the staff has called yet. */
+export const requestStatus = (leadId, draft) => set({ logRequest: { leadId, draft } })
+/** The lead's window took the request. After a logged call the bar's job is done too. */
 export function takeLogRequest(leadId) {
   if (state.logRequest?.leadId !== leadId) return null
-  const { outcome } = state.logRequest
-  set({ logRequest: null, active: state.active?.leadId === leadId ? null : state.active })
-  return outcome
+  const { outcome, draft } = state.logRequest
+  set({ logRequest: null, active: !draft && state.active?.leadId === leadId ? null : state.active })
+  return { outcome, draft }
 }
 
 /** The "Log call" outcome a finished call stands for (none when nobody spoke to the customer). */

@@ -32,6 +32,8 @@ export const NOTIFICATION_TYPES = Object.freeze({
   TICKET_VISIT_UPDATE: 'ticket_visit_update',
   TICKET_VISIT_REPORTED: 'ticket_visit_reported',
   TICKET_VISIT_MISSED: 'ticket_visit_missed',
+  // The AI finished a call with one of this person's customers.
+  AI_CALL_RESULT: 'ai_call_result',
   WHATSAPP_MESSAGE: 'whatsapp_message',
   WHATSAPP_AI_ALERT: 'whatsapp_ai_alert',
 });

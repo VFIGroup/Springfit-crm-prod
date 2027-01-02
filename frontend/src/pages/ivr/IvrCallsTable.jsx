@@ -11,7 +11,7 @@ import { focusRing } from '../../lib/styles'
 import { brandColor } from '../distribution/distributionFormat'
 import { PhoneReveal } from '../leads/PhoneReveal'
 import { formatAgo, formatDuration, minutesSince, toneFor } from '../leads/leadFormat'
-import { callInfo } from './ivrFormat'
+import { lastCallInfo } from './ivrFormat'
 import { stopRecording } from './recordingStore'
 import { RecordingButton } from './RecordingPlayer'
 
@@ -22,14 +22,14 @@ const GRID =
 /** Waiting for a call back: how long since their missed call. */
 function needsCallBack(lead) {
   const last = lead.lastIvrCall
-  if (!lead.isOpen || !last || last.status === 'answered') return false
+  if (!lead.isOpen || !last || (last.status === 'answered' && !last.byAi)) return false
   return !lead.lastCallAt || new Date(lead.lastCallAt) < new Date(last.at)
 }
 
 function LastCallCell({ lead, now }) {
   const last = lead.lastIvrCall
   if (!last) return <span className="text-muted">—</span>
-  const info = callInfo(last.status)
+  const info = lastCallInfo(last)
   const waiting = needsCallBack(lead)
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">

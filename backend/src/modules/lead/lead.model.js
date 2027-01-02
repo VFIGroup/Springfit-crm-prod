@@ -99,7 +99,13 @@ const leadSchema = new mongoose.Schema(
     ivrCallCount: { type: Number, default: 0, min: 0 },
     lastIvrCall: {
       type: new mongoose.Schema(
-        { status: { type: String, default: null }, at: { type: Date, default: null } },
+        {
+          status: { type: String, default: null },
+          at: { type: Date, default: null },
+          // Answered by the Bolna AI, and the caller asked for a call back (modules/ai-call).
+          byAi: { type: Boolean },
+          callback: { type: Boolean },
+        },
         { _id: false },
       ),
       default: undefined,

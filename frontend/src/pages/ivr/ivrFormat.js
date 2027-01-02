@@ -18,6 +18,10 @@ export const OUTGOING_CALL_INFO = {
 }
 export const outgoingCallInfo = (status) => OUTGOING_CALL_INFO[status] ?? callInfo(status)
 
+/** Calls the AI answered, and the ones it placed. A missed call the AI took still needs a call back. */
+export const AI_ANSWERED_INFO = { label: 'Answered by AI', tone: 'lavender', dot: 'bg-accent' }
+export const lastCallInfo = (last) => (last?.byAi ? AI_ANSWERED_INFO : callInfo(last?.status))
+
 /** What the IVR did with each agent it rang. */
 const AGENT_RESULTS = {
   answered: 'answered',
@@ -47,7 +51,7 @@ export const IVR_VIEW_INFO = {
   },
   to_call_back: {
     label: 'To call back',
-    hint: 'Missed calls nobody has called back yet, longest waiting first',
+    hint: 'Missed calls, and calls the AI answered, that nobody has called back yet. Longest waiting first',
     empty: 'Nobody is waiting for a call back.',
     badgeTone: 'bg-rose text-rose-ink',
   },

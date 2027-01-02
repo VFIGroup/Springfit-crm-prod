@@ -37,6 +37,8 @@ Each larger module has a doc in `docs/`. Read it before changing that module, an
   drafts, CRM help, voice, cost limits, who can use it, privacy.
 - `docs/calls.md`: calling customers from the CRM through MyOperator (click to call), the call bar,
   outgoing calls on the lead, setup.
+- `docs/ai-calls.md`: the Bolna AI that answers calls and calls new enquiries, per brand: switches,
+  matching, who may be called, setup.
 - `docs/profile-photos.md`: profile photos (set, change, remove your own; where they show).
 - `docs/backups.md`: automatic backups to S3, restore tests, keys, retention, alerts, Developer →
   Backups. `docs/disaster-recovery.md`: getting the CRM back after a loss.

@@ -38,6 +38,9 @@ export const AUDIT_ACTIONS = Object.freeze({
   LEAD_PHONE_REVEAL: 'lead.phone_reveal',
   // Called a customer from the CRM (MyOperator click to call)
   LEAD_CALL: 'lead.call',
+  // Bolna AI calls: asked the AI to call a lead; switches and limits
+  AI_CALL_PLACE: 'ai_call.place',
+  AI_CALL_SETTINGS: 'ai_call.settings',
   LEAD_BULK_ASSIGN: 'lead.bulk_assign',
   DISTRIBUTION_UPDATE: 'lead.distribution_update',
   // Developer → Fresh start (started or undone)

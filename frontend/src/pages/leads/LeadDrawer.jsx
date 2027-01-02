@@ -12,6 +12,7 @@ import {
   NoteIcon,
   PhoneIcon,
   RefreshIcon,
+  SparkleIcon,
   TagIcon,
   TransferIcon,
   UserPlusIcon,
@@ -31,6 +32,7 @@ import { Textarea } from '../../components/ui/Textarea'
 import { P } from '../../constants/permissions'
 import { cn } from '../../lib/cn'
 import { formatDateTime, formatRelativeTime } from '../../lib/format'
+import { AiCallButton } from './AiCallButton'
 import { LeadProgress } from './LeadProgress'
 import { PhoneReveal } from './PhoneReveal'
 import { TransferLeadDialog } from './TransferLeadDialog'
@@ -186,6 +188,7 @@ const ACTIVITY_STYLE = {
   transfer_expired: { icon: ClockIcon, tile: 'bg-neutral text-neutral-ink' },
   handed_over: { icon: TransferIcon, tile: 'bg-sky text-sky-ink' },
   merged: { icon: UsersIcon, tile: 'bg-sun text-sun-ink' },
+  ai_call: { icon: SparkleIcon, tile: 'bg-lavender text-lavender-ink' },
 }
 
 const TRANSFER_CANCEL_TEXT = {
@@ -274,6 +277,19 @@ function describeActivity(activity, lookups) {
         other.enquiryCount > 1 && `${other.enquiryCount} enquiries`,
       ]
       return { title: `Merged with another lead for ${other.name ?? 'the same person'}`, detail: detail.filter(Boolean).join(' · ') }
+    }
+    case 'ai_call': {
+      const spoke = data.result === 'answered'
+      const results = { not_answered: 'no answer', busy: 'busy', failed: 'didn’t connect' }
+      return {
+        title:
+          data.direction === 'outgoing'
+            ? `The AI called: ${spoke ? 'they spoke' : (results[data.result] ?? data.result)}`
+            : spoke
+              ? 'The AI answered their call'
+              : 'The AI picked up, but they didn’t speak',
+        detail: [data.callback && 'Wants a call back', data.doNotCall && 'Asked not to be called by the AI again'].filter(Boolean).join(' · '),
+      }
     }
     case 'note':
       return { title: 'Note', note: data.text }
@@ -610,6 +626,7 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
               {(canAssign || canTransfer || deskActions) && (
                 <div className="flex flex-none gap-1.5">
                   {deskActions?.(lead)}
+                  <AiCallButton lead={lead} />
                   {canTransfer && (
                     <Button
                       variant={canAssign && !lead.assignedTo ? 'ghost' : 'soft'}
@@ -676,7 +693,7 @@ export function LeadDrawer({ leadId, lookups, onClose, onAssign, deskActions, no
 
           {ivrCalls > 0 && (
             <Section title={ivrCalls === 1 ? 'Call' : `Calls · ${ivrCalls}`}>
-              <IvrCallHistory leadId={lead.id} />
+              <IvrCallHistory lead={lead} />
             </Section>
           )}
 

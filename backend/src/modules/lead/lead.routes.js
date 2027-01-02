@@ -157,6 +157,14 @@ router.post(
   validate(leadIdSchema),
   leadController.placeCall,
 );
+// Calls with the Bolna AI. docs/ai-calls.md
+router.post(
+  '/:id/ai-call',
+  requirePermission(PERMISSIONS.AI_CALL_MANAGE),
+  validate(leadIdSchema),
+  leadController.placeAiCall,
+);
+router.get('/:id/ai-calls/:callId/transcript', validate(ivrRecordingSchema), leadController.getAiTranscript);
 router.get('/:id/call/:callId', validate(ivrRecordingSchema), leadController.getPlacedCall);
 router.post(
   '/:id/reveal-phone',

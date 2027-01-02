@@ -7,6 +7,7 @@
  *   linked by hand on the IVR desk. Only people who can work leads are matched.
  * - Giving the agent's calls to that person is ivr.service.js's job (it owns the desk's leads).
  */
+import { config } from '#config/env.js';
 import { leadWorkerRoleIds } from '#modules/lead/round-robin.service.js';
 import { User } from '#modules/user/user.model.js';
 import { normalizePhone } from '#utils/phone.js';
@@ -17,6 +18,17 @@ const DUPLICATE_KEY = 11000;
 const idOf = (value) => (value ? String(value._id ?? value) : null);
 const keyFor = (name) => String(name).trim().toLowerCase().replace(/\s+/g, ' ');
 const firstWord = (name) => keyFor(name).split(' ')[0];
+
+/**
+ * Is this MyOperator agent the Bolna AI? Known by its number (the brand's Bolna number), or by the
+ * name we give it there: "AI – Durfi" (docs/ai-calls.md).
+ */
+function isAiAgent({ name, contact }) {
+  if (config.bolna.agents.size === 0) return false;
+  const phone = normalizePhone(contact);
+  if (phone && [...config.bolna.agents.values()].some((agent) => agent.number === phone)) return true;
+  return /^AI\s*[-–—:]/i.test(name ?? '');
+}
 
 const PERSON_FIELDS = 'name team otherTeams region';
 
@@ -51,6 +63,7 @@ export async function recordAgent(info, { brands = [], count = 1, at = new Date(
   if (uuid) set.uuid = uuid;
   if (info.email) set.email = info.email.toLowerCase();
   if (info.contact) set.contact = info.contact;
+  if (isAiAgent({ name, contact: info.contact })) set.isAi = true;
   const update = {
     $set: set,
     $addToSet: {
@@ -99,7 +112,7 @@ async function autoMatch(agent) {
  * @returns {Promise<{ user: object, newlyMatched: boolean } | null>}
  */
 export async function personForAgent(agent) {
-  if (!agent) return null;
+  if (!agent || agent.isAi) return null;
   if (agent.user) {
     const [user] = await workers({ _id: agent.user });
     return user ? { user, newlyMatched: false } : null;
@@ -145,12 +158,13 @@ export async function listAgents({ waitingFor } = {}) {
   return Promise.all(
     agents.map(async (agent) => {
       const word = firstWord(agent.name);
-      const suggestions = agent.user
-        ? []
-        : people
-            .filter((person) => firstWord(person.name) === word)
-            .slice(0, 3)
-            .map((person) => ({ id: idOf(person), name: person.name, team: person.team?.name ?? null }));
+      const suggestions =
+        agent.user || agent.isAi
+          ? []
+          : people
+              .filter((person) => firstWord(person.name) === word)
+              .slice(0, 3)
+              .map((person) => ({ id: idOf(person), name: person.name, team: person.team?.name ?? null }));
       return {
         id: idOf(agent),
         name: agent.name,
@@ -160,6 +174,7 @@ export async function listAgents({ waitingFor } = {}) {
         lastSeenAt: agent.lastSeenAt ?? null,
         user: agent.user ? { id: idOf(agent.user), name: agent.user.name } : null,
         matchedBy: agent.matchedBy ?? null,
+        isAi: Boolean(agent.isAi),
         suggestions,
         waiting: waitingFor ? await waitingFor(agent._id) : 0,
       };
