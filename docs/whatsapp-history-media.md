@@ -1,8 +1,8 @@
 # Keeping the photos and files of old ConvertWay chats
 
 The import ([whatsapp-history.md](whatsapp-history.md)) keeps links only. **Status: a script that copies the
-files to a folder is ready and tested, but hasn't downloaded anything. Showing the copies in the CRM isn't
-built.**
+files to a folder is ready, and copied all 1,390 on 2 January 2027 (1.33 GB, encrypted disk, outside the
+repository). A second copy isn't made yet. Showing the copies in the CRM isn't built.**
 
 ## Do the links stop working?
 
@@ -22,7 +22,7 @@ Checked on 2 January 2027 with the 15 real exports: 1,390 files, each in one mes
 - **Treat the links as customer data**: a link is enough to open the file. Don't share or publish them.
 - Nothing says how long ConvertWay keeps them after a plan ends. Treat **every link as at risk** from that day.
 
-In size, from the sample: about 1 to 1.5 GB, most of it PDFs. The exact size is known after copying.
+One Springfit file is empty (0 bytes) at ConvertWay too.
 
 ## Step 1: copy them before the plans end
 
@@ -53,5 +53,5 @@ MongoDB isn't affected much (about 0.3 MB).
 
 ## Needs approval
 
-- Step 1: downloading the files, and where to keep them.
-- Step 2: building it, and uploading the files to S3.
+- A second copy of the files in S3.
+- Step 2: building it.

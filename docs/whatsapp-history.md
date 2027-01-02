@@ -142,4 +142,4 @@ the sandbox (`docs/whatsapp-marketing.md`).
 - **2027-01-02**: Tried with the 15 real files on a local database. Fixed: `65…` numbers read as Indian,
   JSON messages shown as code, `chat_bot` rows refused, rows with `\"` refused, "Delievered" not known,
   `'-` shown as a name. File names and places show in the chat.
-- **2027-01-02**: First version (branch `feature/convertway-chat-history`, not deployed).
+- **2027-01-02**: First version. On production since 2 January 2027 (`d180d0a`).
