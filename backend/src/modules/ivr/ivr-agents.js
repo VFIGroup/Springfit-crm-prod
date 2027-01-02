@@ -32,9 +32,10 @@ async function workers(filter = {}) {
  * Stores (or updates) the agent behind answered calls and returns it.
  *
  * @param {{ name: string, uuid?: string, email?: string, contact?: string }} info
- * @param {{ brands?: string[], count?: number, at?: Date }} seen  calls answered, and when
+ * @param {{ brands?: string[], count?: number, at?: Date, companyId?: string }} seen  calls answered,
+ *   when, and the MyOperator account (company id) it came from
  */
-export async function recordAgent(info, { brands = [], count = 1, at = new Date() } = {}) {
+export async function recordAgent(info, { brands = [], count = 1, at = new Date(), companyId } = {}) {
   const name = info?.name?.trim();
   if (!name) return null;
   const nameKey = keyFor(name);
@@ -52,7 +53,10 @@ export async function recordAgent(info, { brands = [], count = 1, at = new Date(
   if (info.contact) set.contact = info.contact;
   const update = {
     $set: set,
-    $addToSet: { brands: { $each: brands.filter(Boolean) } },
+    $addToSet: {
+      brands: { $each: brands.filter(Boolean) },
+      ...(companyId && { companyIds: companyId }),
+    },
     $inc: { answered: count },
     $max: { lastSeenAt: at },
   };
@@ -60,7 +64,13 @@ export async function recordAgent(info, { brands = [], count = 1, at = new Date(
     if (agent)
       return await IvrAgent.findOneAndUpdate({ _id: agent._id }, update, { returnDocument: 'after' }).lean();
     return (
-      await IvrAgent.create({ ...set, brands: brands.filter(Boolean), answered: count, lastSeenAt: at })
+      await IvrAgent.create({
+        ...set,
+        brands: brands.filter(Boolean),
+        companyIds: companyId ? [companyId] : [],
+        answered: count,
+        lastSeenAt: at,
+      })
     ).toObject();
   } catch (error) {
     if (error.code !== DUPLICATE_KEY || !uuid) throw error;

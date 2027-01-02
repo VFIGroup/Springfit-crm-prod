@@ -18,6 +18,7 @@ import {
   WAITING_THRESHOLDS_MINUTES,
   isOnIvrDesk,
 } from '#constants/leads.js';
+import * as calling from '#modules/ivr/ivr-dial.js';
 import { canUseIvrDesk } from '#modules/ivr/ivr-desk.js';
 import { streamCallRecording } from '#modules/ivr/ivr-recording.js';
 import { listCalls, listMissedCalls, missedCallCount, pickUpMissedCall } from '#modules/ivr/ivr.service.js';
@@ -122,6 +123,28 @@ export async function listActivity(req, res) {
 export async function listIvrCalls(req, res) {
   const lead = await findLeadInScope(req.user, req.params.id);
   sendSuccess(res, { data: { calls: await listCalls(lead._id) } });
+}
+
+/** Which brands can be called from the CRM, and whether this person is set up to call. */
+export async function callingStatus(req, res) {
+  sendSuccess(res, { data: await calling.callingStatus(req.user) });
+}
+
+/** Rings the person's phone, then the customer (MyOperator click to call). */
+export async function placeCall(req, res) {
+  const { call, unconfirmed } = await calling.placeCall(req.user, req.params.id, getRequestInfo(req));
+  sendSuccess(res, {
+    statusCode: 201,
+    message: unconfirmed
+      ? 'MyOperator didn’t answer in time. If your phone rings, pick up; if not, try again in a minute.'
+      : 'Your phone will ring first. Pick up and we’ll connect the customer.',
+    data: { call, unconfirmed },
+  });
+}
+
+/** One call placed from the CRM, so the caller's screen knows when it ends. */
+export async function getPlacedCall(req, res) {
+  sendSuccess(res, { data: { call: await calling.getCall(req.user, req.params.id, req.params.callId) } });
 }
 
 /** One call's recording, streamed from MyOperator (audio, not JSON). Same access as the calls. */

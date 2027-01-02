@@ -118,6 +118,44 @@ const keyBrandMap = z
   });
 
 /**
+ * "springfit=<companyId>|<api key>|<secret key>|<public IVR id>, serta=…" -> Map { brand => [account] }.
+ * MyOperator click to call (OBD API), one entry per MyOperator account. A brand may have several
+ * accounts; a call goes through the account its caller belongs to. See docs/calls.md.
+ */
+const callAccountsMap = z
+  .string()
+  .optional()
+  .transform((value, ctx) => {
+    const map = new Map();
+    for (const pair of (value ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)) {
+      const separator = pair.indexOf('=');
+      const brand = pair.slice(0, separator).trim();
+      const [companyId, apiKey, secret, publicIvrId] = pair
+        .slice(separator + 1)
+        .split('|')
+        .map((part) => part.trim());
+      const valid = (text) => /^[A-Za-z0-9._-]{4,256}$/.test(text ?? '');
+      if (
+        separator < 1 ||
+        !LEAD_BRAND_KEYS.includes(brand) ||
+        ![companyId, apiKey, secret, publicIvrId].every(valid)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `Each entry should look like springfit=<company id>|<Calling API key>|<secret key>|<public IVR id> (brands: ${LEAD_BRAND_KEYS.join(', ')})`,
+        });
+        return z.NEVER;
+      }
+      if (!map.has(brand)) map.set(brand, []);
+      map.get(brand).push({ companyId, apiKey, secret, publicIvrId });
+    }
+    return map;
+  });
+
+/**
  * "springfit=<token>, springfit=<token>, serta=<token>" -> Map { 'springfit' => [two tokens], … }.
  * MyOperator Calling API tokens (one per account) for fetching call recordings. A brand may have
  * several accounts; each recording is asked for with that brand's tokens in turn.
@@ -479,6 +517,9 @@ const envSchema = z
     // brand=<Calling API token> for each MyOperator account, to play call recordings in the CRM.
     // Empty: calls still arrive, but recordings can't be played.
     MYOPERATOR_API_TOKENS: brandTokensMap,
+    // brand=<company id>|<Calling API key>|<secret key>|<public IVR id>: calling customers from the CRM.
+    MYOPERATOR_CALL_ACCOUNTS: callAccountsMap,
+    MYOPERATOR_OBD_URL: z.url().default('https://obd-api.myoperator.co/obd-api-v1'),
 
     // ---- Meta: pages connected through Facebook Login (Developer → Integrations). ----
     // For pages the System User can't be given (owned by a portfolio we can't access): someone
@@ -865,6 +906,8 @@ export const config = Object.freeze({
     enabled: env.MYOPERATOR_WEBHOOK_KEYS.size > 0,
     keyBrands: env.MYOPERATOR_WEBHOOK_KEYS,
     apiTokens: env.MYOPERATOR_API_TOKENS,
+    callAccounts: env.MYOPERATOR_CALL_ACCOUNTS,
+    obdUrl: env.MYOPERATOR_OBD_URL,
   },
 
   uploads: {

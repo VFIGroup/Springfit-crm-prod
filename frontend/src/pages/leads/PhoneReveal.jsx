@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
+import { useCallingStatus, usePlaceCall } from '../../api/ivr'
 import { useLeadConfig, useRevealPhone } from '../../api/leads'
 import { useAuth } from '../../auth/useAuth'
+import { startCall, useCallState } from '../../components/calls/callStore'
 import { EyeIcon, LockIcon, PhoneIcon } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
+import { Button } from '../../components/ui/Button'
 import { buttonStyles } from '../../components/ui/button-styles'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { CopyButton } from '../../components/ui/CopyButton'
@@ -65,6 +68,10 @@ const iconButton = cn(
  *   component's state, never in the shared cache.
  * - neither: masked, with a lock.
  *
+ * Call: where the lead's brand is set up for calling from the CRM and the person has a MyOperator
+ * user, Call rings their phone first, then the customer (no reveal; the number never reaches the
+ * browser). "Call from my phone" (reveal, then the phone's dialler) stays as a fallback. docs/calls.md
+ *
  * @param {'inline'|'card'} variant  inline = table row, card = lead details
  */
 export function PhoneReveal({ lead, variant = 'card' }) {
@@ -77,6 +84,28 @@ export function PhoneReveal({ lead, variant = 'card' }) {
 
   const canReveal = lead.contactMasked && (can(P.LEAD_PHONE_REVEAL) || can(P.LEAD_PHONE_VIEW))
   const inline = variant === 'inline'
+
+  // Calling from the CRM (MyOperator click to call)
+  const canUpdate = can(P.LEAD_UPDATE)
+  const calling = useCallingStatus({ enabled: canUpdate })
+  const placeCall = usePlaceCall()
+  const { active } = useCallState()
+  const crmCall = canUpdate && calling.data?.linked && calling.data.brands.includes(lead.brand)
+  const onThisCall = active?.leadId === lead.id
+
+  async function callFromCrm(event) {
+    event.stopPropagation()
+    try {
+      const data = await placeCall.mutateAsync(lead.id)
+      startCall({ leadId: lead.id, leadName: lead.name, callId: data.call.id })
+      if (data.unconfirmed) {
+        toast.info('Waiting for MyOperator', 'If your phone rings, pick up. If not, try again in a minute.')
+      }
+    } catch (error) {
+      toast.error('Couldn’t start the call', error.message)
+    }
+  }
+  const crmCallLabel = placeCall.isPending ? 'Starting…' : onThisCall ? 'Calling…' : 'Call'
 
   // Mask again after 30 seconds.
   useEffect(() => {
@@ -129,6 +158,18 @@ export function PhoneReveal({ lead, variant = 'card' }) {
   if (inline) {
     return (
       <span className="flex min-w-0 items-center gap-1" onClick={(event) => event.stopPropagation()}>
+        {crmCall && (
+          <button
+            type="button"
+            onClick={callFromCrm}
+            disabled={placeCall.isPending || onThisCall}
+            aria-label={`Call ${lead.name} (your phone rings first)`}
+            title="Call (your phone rings first)"
+            className={cn(iconButton, 'size-6.5 bg-accent-tint text-accent-ink')}
+          >
+            <PhoneIcon size={14} />
+          </button>
+        )}
         <span
           className={cn(
             'truncate text-xs tabular-nums',
@@ -165,6 +206,18 @@ export function PhoneReveal({ lead, variant = 'card' }) {
   // ---- Lead details card ----
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      {crmCall && (
+        <Button
+          size="sm"
+          className="gap-2"
+          onClick={callFromCrm}
+          disabled={placeCall.isPending || onThisCall}
+          title="Your phone rings first, then the customer"
+        >
+          <PhoneIcon size={16} />
+          {crmCallLabel}
+        </Button>
+      )}
       <span
         className={cn(
           'text-[0.9375rem] font-semibold tracking-wide tabular-nums',
@@ -177,9 +230,12 @@ export function PhoneReveal({ lead, variant = 'card' }) {
 
       {fullNumber ? (
         <span className="flex items-center gap-2">
-          <a href={`tel:${dial}`} className={buttonStyles({ size: 'sm', className: 'gap-2' })}>
+          <a
+            href={`tel:${dial}`}
+            className={buttonStyles({ size: 'sm', variant: crmCall ? 'secondary' : 'primary', className: 'gap-2' })}
+          >
             <PhoneIcon size={16} />
-            Call
+            {crmCall ? 'Call from my phone' : 'Call'}
           </a>
           <CopyButton text={fullNumber} />
           {revealed && (

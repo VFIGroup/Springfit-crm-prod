@@ -35,6 +35,8 @@ Each larger module has a doc in `docs/`. Read it before changing that module, an
   the AI writing helper.
 - `docs/orbi.md`: Orbi, the AI helper on every page: data questions with charts, people, message
   drafts, CRM help, voice, cost limits, who can use it, privacy.
+- `docs/calls.md`: calling customers from the CRM through MyOperator (click to call), the call bar,
+  outgoing calls on the lead, setup.
 - `docs/profile-photos.md`: profile photos (set, change, remove your own; where they show).
 - `docs/backups.md`: automatic backups to S3, restore tests, keys, retention, alerts, Developer →
   Backups. `docs/disaster-recovery.md`: getting the CRM back after a loss.

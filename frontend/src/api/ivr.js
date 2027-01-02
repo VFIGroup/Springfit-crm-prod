@@ -96,3 +96,44 @@ export function useLinkIvrAgent() {
     api.patch(`/ivr/agents/${agentId}`, { userId }).then((res) => ({ ...res.data.agent, message: res.message })),
   )
 }
+
+// ---------------------------------------------------------------------------------------------
+// Calling customers from the CRM (MyOperator click to call). docs/calls.md
+// ---------------------------------------------------------------------------------------------
+
+/** { brands, linked }: brands that can be called from the CRM, and whether this person can call. */
+export function useCallingStatus({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: queryKeys.callingStatus,
+    queryFn: ({ signal }) => api.get('/leads/calling', { signal }).then((res) => res.data),
+    staleTime: 5 * 60_000,
+    enabled,
+  })
+}
+
+/** Rings the person's phone, then the customer. Resolves to { call, unconfirmed }. */
+export function usePlaceCall() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (leadId) => api.post(`/leads/${leadId}/call`).then((res) => res.data),
+    onSuccess: (_data, leadId) => queryClient.invalidateQueries({ queryKey: queryKeys.lead(leadId) }),
+  })
+}
+
+/** One placed call, checked every few seconds until it ends. */
+export function usePlacedCall(leadId, callId) {
+  const queryClient = useQueryClient()
+  return useQuery({
+    queryKey: queryKeys.placedCall(callId),
+    queryFn: async ({ signal }) => {
+      const call = await api.get(`/leads/${leadId}/call/${callId}`, { signal }).then((res) => res.data.call)
+      if (call.ended) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.ivrCalls(leadId) })
+        queryClient.invalidateQueries({ queryKey: queryKeys.lead(leadId) })
+      }
+      return call
+    },
+    enabled: Boolean(leadId && callId),
+    refetchInterval: (query) => (query.state.data?.ended ? false : 4000),
+  })
+}

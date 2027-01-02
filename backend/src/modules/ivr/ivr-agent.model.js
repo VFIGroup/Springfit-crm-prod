@@ -21,6 +21,8 @@ const ivrAgentSchema = new mongoose.Schema(
     email: { type: String, trim: true, lowercase: true, maxlength: 254, default: null },
     contact: { type: String, trim: true, maxlength: 32, default: null }, // the agent's own phone (staff)
     brands: { type: [String], default: [] },
+    // The MyOperator accounts (company ids) the agent was seen in: calls from the CRM go through it.
+    companyIds: { type: [{ type: String, maxlength: 40 }], default: [] },
     answered: { type: Number, default: 0, min: 0 },
     lastSeenAt: { type: Date, default: null },
     user: { type: ObjectId, ref: 'User', default: null },

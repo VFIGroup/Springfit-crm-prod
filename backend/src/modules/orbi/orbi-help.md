@@ -26,11 +26,12 @@ what. Update it when a screen changes (docs/orbi.md).
 - **Junk**: closed, with a reason: did not enquire, budget issue, long-time mattress, not reachable (6 calls), or other (with a note).
 - To change it, open the lead and press **Change status** (needs permission to update leads).
 
-## calls | Logging a call | log call, call, called, not answered, busy, outcome | lead.view
+## calls | Logging a call | log call, call, called, not answered, busy, outcome, call customer, click to call, myoperator | lead.view
 
 - Open the lead and press **Log call**.
 - Pick what happened: Connected, Not answered, Busy, Switched off / not reachable, or Wrong number. You can change the status and set a call-back time in the same step, then **Save call**.
 - Calls you log count on the Dashboard and in your performance.
+- Calling from the CRM (once your brand is set up and you're linked on the IVR desk): press **Call** next to the number. Your own phone rings first; pick up and the customer is connected, seeing the brand's number. When the call ends, **Log call** opens with the outcome filled in. The call, talk time and recording show under **Calls** on the lead. **Call from my phone** still works the old way.
 
 ## followups | Follow-ups and call-backs | follow up, call back, reminder, due, overdue | lead.view
 

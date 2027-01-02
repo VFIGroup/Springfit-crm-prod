@@ -6,14 +6,18 @@
  * identifies the account, and so the brand (MYOPERATOR_WEBHOOK_KEYS).
  *
  * Every incoming call becomes a lead (answered, missed or voicemail), merged into the caller's
- * open lead for that brand if there is one. Outgoing calls (agents calling customers),
- * automated campaigns and OTP calls are ignored. MyOperator retries for 24 hours until it gets
- * a 2xx, and may deliver an event twice: the call id makes the second one a no-op.
+ * open lead for that brand if there is one. For brands set up for calling from the CRM
+ * (MYOPERATOR_CALL_ACCOUNTS), outgoing calls (our people calling customers, from the CRM or the
+ * MyOperator app) are kept on the customer's lead and never make a lead (ivr-dial.js,
+ * docs/calls.md); for other brands they are ignored. Automated campaigns count only when they are a call placed from
+ * the CRM; OTP calls are ignored. MyOperator retries for 24 hours until it gets a 2xx, and may
+ * deliver an event twice: the call id makes the second one a no-op.
  */
 import { timingSafeEqual } from 'node:crypto';
 import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { LEAD_SOURCES } from '#constants/leads.js';
+import { recordOutgoingCall } from '#modules/ivr/ivr-dial.js';
 import { afterIvrCall, callFromMyOperator } from '#modules/ivr/ivr.service.js';
 import { ApiError } from '#utils/api-error.js';
 import { decryptField, encryptField } from '#utils/field-encryption.js';
@@ -74,7 +78,7 @@ function whoAnswered(legs) {
  * Checks and queues one webhook delivery. Returns what happened; throws 401 for a wrong key.
  * Never logs phone numbers.
  *
- * @returns {Promise<{ queued: boolean, ignored?: string }>}
+ * @returns {Promise<{ queued: boolean, ignored?: string, outgoing?: boolean }>}
  */
 export async function recordMyOperatorEvent(body, headers, log = logger) {
   const brand = brandForKey(headers[KEY_HEADER]);
@@ -89,7 +93,17 @@ export async function recordMyOperatorEvent(body, headers, log = logger) {
   const category = call.category;
   let ignored;
   if (event.event_type !== 'call.summary') ignored = `event ${text(event.event_type, 40) ?? 'unknown'}`;
-  else if (direction !== 'incoming') ignored = `direction ${text(direction, 20) ?? 'unknown'}`;
+  else if (
+    config.myOperator.callAccounts.has(brand) &&
+    category !== 'otp' &&
+    (direction === 'outgoing' || category === 'obd')
+  ) {
+    // A call to a customer: completes the call placed from the CRM, or is kept on their lead. Only
+    // for brands set up for calling from the CRM; for the others outgoing calls are ignored below.
+    const result = await recordOutgoingCall(brand, event, { log, campaign: category === 'obd' });
+    log.info({ brand, ...result }, 'MyOperator outgoing call');
+    return { queued: false, outgoing: true, ...result };
+  } else if (direction !== 'incoming') ignored = `direction ${text(direction, 20) ?? 'unknown'}`;
   else if (IGNORED_CATEGORIES.has(category)) ignored = `category ${category}`;
   const callerNumber = text(call.customer_number ?? event.customer_identifier, 32);
   if (!ignored && !callerNumber) ignored = 'no caller number';
@@ -182,7 +196,7 @@ export async function processMyOperatorCall(item) {
   // The call's own record (call history) and the IVR desk's rotation. The lead is already safe:
   // a failure here is logged, never retried (retrying would add the call to the lead twice).
   try {
-    await afterIvrCall(result, callFromMyOperator(data, item.externalId));
+    await afterIvrCall(result, callFromMyOperator(data, item.externalId, item.payload?.companyId ?? null));
   } catch (error) {
     logger.error({ err: error, brand }, 'Could not record the IVR call on the desk');
   }

@@ -36,6 +36,8 @@ export const AUDIT_ACTIONS = Object.freeze({
   // Used by the Lead module
   LEAD_EXPORT: 'lead.export',
   LEAD_PHONE_REVEAL: 'lead.phone_reveal',
+  // Called a customer from the CRM (MyOperator click to call)
+  LEAD_CALL: 'lead.call',
   LEAD_BULK_ASSIGN: 'lead.bulk_assign',
   DISTRIBUTION_UPDATE: 'lead.distribution_update',
   // Developer → Fresh start (started or undone)

@@ -6,6 +6,7 @@ import { IntegrationAlerts } from '../components/IntegrationAlerts'
 import { AppHeader } from '../components/AppHeader'
 import { MobileMenu } from '../components/MobileNav'
 import { OrbiLauncher } from '../components/orbi/OrbiLauncher'
+import { CallBar } from '../components/calls/CallBar'
 import { FirstLoginTour } from '../components/tour/FirstLoginTour'
 import { Sidebar } from '../components/Sidebar'
 import { useAppUpdate } from '../hooks/useAppUpdate'
@@ -113,6 +114,8 @@ export function AppLayout() {
 
       {/* Orbi, the helper: a floating button and its window, above every page (fixed, outside <main>). */}
       <OrbiLauncher />
+      {/* A call placed from the CRM: how it's going, then "Log call". */}
+      <CallBar />
       <FirstLoginTour />
     </div>
   )

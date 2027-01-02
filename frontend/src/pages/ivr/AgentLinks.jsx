@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useIvrAgents, useLinkIvrAgent } from '../../api/ivr'
+import { useCallingStatus, useIvrAgents, useLinkIvrAgent } from '../../api/ivr'
 import { AlertIcon, CheckCircleIcon, PhoneIcon } from '../../components/icons'
 import { useToast } from '../../components/toast/useToast'
 import { useConfirm } from '../../components/confirm/useConfirm'
@@ -193,6 +193,8 @@ export function AgentLinks() {
   }))
   const list = agents.data?.agents ?? []
   const unlinked = list.filter((agent) => !agent.user).length
+  // Calling customers from the CRM is off until a brand is set up (docs/calls.md).
+  const canCallOut = (useCallingStatus().data?.brands.length ?? 0) > 0
 
   return (
     <Card className="gap-0 px-0 py-0">
@@ -201,8 +203,8 @@ export function AgentLinks() {
         title="IVR agents"
         subtitle={
           unlinked > 0
-            ? `${plural(unlinked, 'agent')} not linked yet. Until then, the calls they answer wait in the sales teams’ Missed IVR lists.`
-            : 'Each agent’s answered calls go straight to the CRM person they are linked to.'
+            ? `${plural(unlinked, 'agent')} not linked yet. Until then, the calls they answer wait in the sales teams’ Missed IVR lists${canCallOut ? ', and they can’t call customers from the CRM' : ''}.`
+            : `Each agent’s answered calls go straight to the CRM person they are linked to${canCallOut ? ', who can also call customers from the CRM' : ''}.`
         }
       />
       {agents.isPending ? (

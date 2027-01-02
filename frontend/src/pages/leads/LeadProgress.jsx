@@ -1,7 +1,8 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useChangeStatus, useLogCall } from '../../api/leads'
 import { useAuth } from '../../auth/useAuth'
 import { AlertIcon, BagIcon, ClockIcon, PencilIcon, PhoneIcon, RefreshIcon, TagIcon } from '../../components/icons'
+import { takeLogRequest, useCallState } from '../../components/calls/callStore'
 import { useToast } from '../../components/toast/useToast'
 import { useConfirm } from '../../components/confirm/useConfirm'
 import { Button } from '../../components/ui/Button'
@@ -93,7 +94,7 @@ function ChoiceChips({ label, options, value, onChange, tone = 'accent' }) {
  * Log a call (outcome + optional status change) or just change the status.
  * mode: 'call' | 'status' | 'sale' (correct a recorded sale: status stays Sale)
  */
-function UpdateLeadDialog({ lead, mode, lookups, onClose }) {
+function UpdateLeadDialog({ lead, mode, lookups, onClose, initialOutcome = '' }) {
   const formId = useId()
   const toast = useToast()
   const confirm = useConfirm()
@@ -103,7 +104,7 @@ function UpdateLeadDialog({ lead, mode, lookups, onClose }) {
   const mutation = mode === 'call' ? logCall : changeStatus
   const editingSale = mode === 'sale'
 
-  const [outcome, setOutcome] = useState('')
+  const [outcome, setOutcome] = useState(initialOutcome ?? '')
   const [note, setNote] = useState('')
   const [status, setStatus] = useState(mode === 'call' ? KEEP : editingSale ? 'sale' : '')
   const [followUpAt, setFollowUpAt] = useState('')
@@ -369,6 +370,14 @@ export function LeadProgress({ lead, lookups }) {
   const { can, user } = useAuth()
   const now = useNow()
   const [mode, setMode] = useState(null)
+  const [callOutcome, setCallOutcome] = useState('')
+  const { logRequest } = useCallState()
+  // A call placed from the CRM ended: open "Log call" with how it went filled in.
+  useEffect(() => {
+    if (logRequest?.leadId !== lead.id || !lead.isOpen) return
+    setCallOutcome(takeLogRequest(lead.id) ?? '')
+    setMode('call')
+  }, [logRequest, lead.id, lead.isOpen])
   const maxCalls = lookups.config?.maxCallAttempts ?? 6
   const calls = lead.callAttempts ?? 0
   const outcomes = Object.fromEntries((lookups.config?.callOutcomes ?? []).map((item) => [item.key, item.label]))
@@ -454,7 +463,18 @@ export function LeadProgress({ lead, lookups }) {
         </p>
       )}
 
-      {mode && <UpdateLeadDialog lead={lead} mode={mode} lookups={lookups} onClose={() => setMode(null)} />}
+      {mode && (
+        <UpdateLeadDialog
+          lead={lead}
+          mode={mode}
+          lookups={lookups}
+          initialOutcome={mode === 'call' ? callOutcome : ''}
+          onClose={() => {
+            setMode(null)
+            setCallOutcome('')
+          }}
+        />
+      )}
     </div>
   )
 }
