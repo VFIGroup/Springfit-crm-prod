@@ -50,6 +50,7 @@ const aiCallSchema = new mongoose.Schema(
     attempt: { type: Number, default: 1 },
     placedBy: { type: ObjectId, ref: 'User', default: null }, // null: placed by the rule
 
+    // The customer's number: the one Bolna saw (incoming) or was given to dial (outgoing).
     callerHash: { type: String, default: null },
     callerMasked: { type: String, default: null },
 
@@ -59,6 +60,8 @@ const aiCallSchema = new mongoose.Schema(
     costCents: { type: Number, default: null, min: 0 }, // US cents, as Bolna bills it
 
     callbackRequested: { type: Boolean, default: false },
+    // Did they ask not to be called? null: Bolna's result doesn't say, so the AI won't call them.
+    doNotCall: { type: Boolean, default: null },
     detailsEnc: { type: String, default: null }, // { summary, answers: [{ label, value }], recordingUrl }
     transcriptEnc: { type: String, default: null }, // removed after TRANSCRIPT_DAYS
   },
@@ -80,12 +83,13 @@ aiCallSchema.index(
   { unique: true, partialFilterExpression: { ivrCall: { $type: 'objectId' } } },
 );
 aiCallSchema.index({ lead: 1, startedAt: -1 });
+aiCallSchema.index({ callerHash: 1 }, { partialFilterExpression: { callerHash: { $type: 'string' } } });
 aiCallSchema.index({ state: 1, startedAt: -1 });
 aiCallSchema.index({ brand: 1, direction: 1, startedAt: -1 });
 
 export const AiCall = mongoose.model('AiCall', aiCallSchema);
 
-/** People who told the AI not to call them. Applies to every brand; only AI calls are stopped. */
+/** Numbers the AI must never call again: they said so. For every brand; staff may still call. */
 const optOutSchema = new mongoose.Schema(
   {
     phoneHash: { type: String, required: true, unique: true },

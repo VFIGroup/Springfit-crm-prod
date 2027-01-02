@@ -262,7 +262,7 @@ describe('Calls the AI answers', () => {
     assert.equal((await fresh(call)).lead, null);
   });
 
-  it('reads the Durfi agent’s own questions', async () => {
+  it('reads the Durfi agent’s twelve questions', async () => {
     const phone = nextPhone();
     const other = nextPhone();
     await operatorCall({ phone, startedAt: ago(5 * MINUTE) });
@@ -282,9 +282,11 @@ describe('Calls the AI answers', () => {
         'Customer Sentiment': ['', 'Positive'],
         'Follow-up Required': ['', 'yes'],
         'Callback Phone Number': other.slice(3),
+        'Do Not Call': ['', 'No'],
       },
     });
     assert.equal(call.callbackRequested, true);
+    assert.equal(call.doNotCall, false);
     assert.equal((await leadOf(phone)).name, 'Phone caller', '"NA" is not a name');
     const res = await boss.api.get(`/leads/${call.lead}/ivr-calls`).expect(200);
     const { ai } = res.body.data.calls[0];
@@ -301,6 +303,7 @@ describe('Calls the AI answers', () => {
         'Purchase Intent',
         'Customer Sentiment',
         'Follow-up Required',
+        'Do Not Call',
       ],
     );
     assert.equal(ai.answers[2].value, '15000-20000', 'a budget is not a phone number');

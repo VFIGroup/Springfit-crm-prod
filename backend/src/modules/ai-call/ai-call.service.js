@@ -18,6 +18,7 @@ import { candidatesFor, link, storedDetails } from './ai-call.results.js';
 import {
   AI_CALL_LIMITS,
   brandSwitches,
+  callingAgent,
   loadAiCallSettings,
   updateAiCallSettings,
 } from './ai-call.settings.js';
@@ -41,6 +42,7 @@ function toDTO(call, leadPhoneHash = null) {
     endedAt: call.endedAt ?? null,
     duration: call.duration ?? null,
     callbackRequested: Boolean(call.callbackRequested),
+    doNotCall: call.doNotCall === true,
     // The number they asked to be called on. `same`: it is the lead's own.
     callbackNumber: callbackPhone
       ? {
@@ -111,8 +113,8 @@ export async function placeAiCall(actor, leadId, requestInfo) {
   if (config.bolna.mode !== 'live') {
     throw ApiError.conflict('Calls by the AI aren’t switched on yet.', { code: 'AI_CALLING_OFF' });
   }
-  if (!config.bolna.agents.get(lead.brand)?.outgoingAgentId) {
-    throw ApiError.conflict('This brand has no AI agent for placing calls yet.', {
+  if (!callingAgent(lead.brand)) {
+    throw ApiError.conflict('This brand has no AI agent with a Bolna number for placing calls yet.', {
       code: 'AI_AGENT_MISSING',
     });
   }
@@ -209,8 +211,9 @@ export async function getOverview(now = new Date()) {
         key,
         label,
         number: agent?.number ?? null,
-        canAnswer: Boolean(agent),
-        canCall: Boolean(agent?.outgoingAgentId),
+        hasAgents: { incoming: Boolean(agent), outgoing: Boolean(agent?.outgoingAgentId) },
+        canAnswer: Boolean(agent?.number),
+        canCall: Boolean(callingAgent(key)),
         staffCallsKnown: config.myOperator.callAccounts.has(key),
         incoming,
         outgoing,
@@ -296,7 +299,7 @@ export async function saveSettings(actor, body, requestInfo) {
 export async function aiCallProblems(now = new Date()) {
   if (!config.bolna.configured || config.bolna.agents.size === 0) return [];
   const day = { startedAt: { $gte: new Date(now - DAY) } };
-  const [settings, noMoney, failed, unmatched] = await Promise.all([
+  const [settings, noMoney, failed, unmatched, unsaid, stopUnknown] = await Promise.all([
     loadAiCallSettings(),
     AiCall.exists({ ...day, endReason: /balance/i }),
     AiCall.countDocuments({ ...day, result: RESULT.FAILED }),
@@ -306,6 +309,8 @@ export async function aiCallProblems(now = new Date()) {
       state: STATE.DONE,
       lead: null,
     }),
+    AiCall.countDocuments({ ...day, state: STATE.DONE, result: RESULT.ANSWERED, doNotCall: null }),
+    AiCall.countDocuments({ state: STATE.DONE, lead: null, callerHash: null, doNotCall: true }),
   ]);
   const problems = [];
   const { wallet } = settings;
@@ -321,6 +326,21 @@ export async function aiCallProblems(now = new Date()) {
       key: 'bolna-unreachable',
       title: 'The CRM can’t reach Bolna',
       detail: `${wallet.error}. AI calls may still be answered, but their results are late.`,
+    });
+  }
+  if (unsaid > 0) {
+    problems.push({
+      key: 'bolna-do-not-call',
+      title: `${unsaid} AI ${unsaid === 1 ? 'call' : 'calls'} came without a “Do Not Call” answer`,
+      detail:
+        'Check in Bolna that the agent has the “Do Not Call” question and that its extractions work. Until then the AI won’t call these people again.',
+    });
+  }
+  if (stopUnknown > 0) {
+    problems.push({
+      key: 'bolna-do-not-call-unmatched',
+      title: `${stopUnknown} ${stopUnknown === 1 ? 'person' : 'people'} asked not to be called, but the CRM doesn’t know who`,
+      detail: 'Open AI calls → Not matched and choose who it was. The AI calls none of the possible callers.',
     });
   }
   if (failed >= 3) {

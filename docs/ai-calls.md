@@ -49,6 +49,26 @@ Either side can report first; the worker tries again for a day. A known customer
 number directly is linked after 15 minutes. If MyOperator doesn't say who answered (how it reports a
 fallback to a virtual user isn't documented), the match marks the call as answered by the AI.
 
+## "Don't call me again"
+
+When a customer tells the AI not to call (the `Do Not Call` question, either agent), no AI call to
+them may follow, for any brand:
+
+- **Saved first.** The number goes into `AiCallOptOut` as soon as Bolna reports the answer, before the
+  call is stored or matched, even if the call isn't over or the customer isn't a lead yet. Bolna
+  finishes its answers 2 to 3 minutes after the call; until the result is in, that person isn't called.
+- **Calls waiting at Bolna** for that number are taken out of its queue. One already ringing can't be.
+- **Checked just before every AI call**, by hand too, against all numbers we have for the person.
+- **Only a clear no counts as no.** Anything unclear blocks the number.
+- **No answer at all** (the question is missing, or Bolna's extraction failed): the AI doesn't call
+  that person again, and the system monitor warns.
+- **Nobody knows who asked** (no number, not matched): the AI calls none of the people it could have
+  been until someone decides under Not matched. If MyOperator has no call that fits and they left no
+  number, nobody can be blocked; the monitor keeps warning.
+
+The owner is told, and the call shows **Asked not to be called**. It stops AI calls only: staff can
+still call, WhatsApp is separate, and there is no button to undo it.
+
 ## Who the AI may call
 
 Checked in the query and again just before dialling (`ai-call.engine.js`):
@@ -56,7 +76,8 @@ Checked in the query and again just before dialling (`ai-call.engine.js`):
 - open, Fresh, from Meta, Google or the website, received after the brand was switched on;
 - 30 minutes old or more, and **never more than 7 days** (TRAI, fixed in code);
 - not called by staff (Log call, MyOperator, the CRM), not History, Hotel, IVR or WhatsApp;
-- not on any do-not-contact list, and never said "don't call me" to the AI (all brands);
+- not on any do-not-contact list, never said "don't call me" to the AI (above), and not on the phone
+  with it now;
 - 10:00 to 19:00 India time, at most 2 tries 3 hours apart, 2 calls at once, within the calls per day
   and minutes per month set on the page.
 
@@ -74,8 +95,8 @@ first, with their numbers. Don't set `BOLNA_MODE=live` before that is confirmed 
 
 ## Setup
 
-1. **Bolna**: one Indian number and one incoming agent per brand (a second agent for outgoing calls).
-   In each agent:
+1. **Bolna**: one Indian number per brand and two agents, one for incoming and one for outgoing calls.
+   Connect the number to the incoming agent. In **both** agents:
    - switch the **call summary** on;
    - add the questions to extract. These names are acted on (case, spaces and hyphens don't matter):
 
@@ -85,21 +106,26 @@ first, with their numbers. Don't set `BOLNA_MODE=live` before that is confirmed 
      | `Follow-up Required` or `Call back` (yes / no) | Notifies the owner, tags the list |
      | `Callback Phone Number` | Matching (above). Shown masked, and only if it isn't the lead's own number. Never saved as the lead's number: it may be misheard |
      | `Conversation Summary` | The summary, if Bolna's own is empty |
-     | `Do not call` (yes / no) | Stops AI calls to that number |
+     | `Do Not Call` (yes / no) | Required. Stops AI calls to them for good (above) |
 
-     Any other question (Product Interest, Budget, Purchase Intent…) is shown as it is. "NA" counts as
-     no answer.
-   - **Webhook**: `https://<crm>/api/v1/webhooks/bolna`, with the header `x-crm-key` = `BOLNA_WEBHOOK_KEY`.
-   - Don't choose GPT-4.1 mini: it stopped working on 31 December 2026.
+     The rest (`Product Interest`, `Budget`, `Preferred Callback Time`, `Enquiry Type`,
+     `Purchase Intent`, `Customer Sentiment`) is shown as it is, and so is any other question. "NA"
+     counts as no answer.
+   - **Webhook** (Extractions tab): `https://<crm>/api/v1/webhooks/bolna`, **Add headers** on, header
+     `x-crm-key` = `BOLNA_WEBHOOK_KEY`, all statuses.
+   - Don't choose GPT-4.1 mini, for the extractions either: it stopped working on 31 December 2026.
 2. **Server** `backend/.env` (never on a computer: a dev server uses the live database, and its worker
    would run too):
 
    ```
    BOLNA_API_KEY=
    BOLNA_WEBHOOK_KEY=
-   BOLNA_AGENTS=durfi=<incoming agent id>|+91...|<outgoing agent id, optional>
+   BOLNA_AGENTS=durfi=<incoming agent id>|+91...|<outgoing agent id>
    BOLNA_MODE=off
    ```
+
+   Before the number is bought, leave it empty (`<id>||<id>`): results are read, but neither switch
+   can be turned on. An agent id can be used only once.
 
    `BOLNA_MODE` is for calls the AI **places**: `off`, `dry_run` (lists who it would call) or `live`.
 3. **MyOperator**: add the Bolna number as a user named `AI – Durfi`, and make the call flows. The CRM
@@ -126,8 +152,7 @@ through the CRM. Bolna is sent the phone number, name, brand, product and city, 
 
 `backend/src/modules/ai-call/`, `integration/bolna/`, and the edits in `modules/ivr/`.
 `frontend/src/pages/ai-calls/`, `pages/ivr/AiCallDetails.jsx`, `pages/leads/AiCallButton.jsx`.
-`backend/tests/ai-call-incoming.test.js`, `ai-call-outgoing.test.js`, with `fake-bolna.js`: nothing is
-really called.
+`backend/tests/ai-call-*.test.js`, with `fake-bolna.js`: nothing is really called.
 
 Not yet confirmed on a real call: which number Bolna sees on a forwarded call, and whether our
 reference (`crm_ref`) comes back in the result.
@@ -135,3 +160,6 @@ reference (`crm_ref`) comes back in the result.
 ## Changes
 
 - **2027-01-02**: First version, switched off.
+- **2027-01-02**: Both agents and all twelve questions. "Do Not Call" counts from the moment Bolna
+  reports it, for callers nobody could match too. One AI call per person at a time, across brands. The
+  agents can be connected before the number is bought.

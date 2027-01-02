@@ -32,6 +32,12 @@ export function resetAiCallSettingsCache() {
   cached = null;
 }
 
+/** The brand's agent for placing calls, if it has one and a number to call from. Else null. */
+export function callingAgent(brand) {
+  const agent = config.bolna.agents.get(brand);
+  return agent?.outgoingAgentId && agent.number ? agent : null;
+}
+
 /** A brand's switches, all off unless someone changed them. */
 export function brandSwitches(settings, brand) {
   const saved = settings.brands instanceof Map ? settings.brands.get(brand) : settings.brands?.[brand];
@@ -58,12 +64,14 @@ export async function updateAiCallSettings(actor, body, requestInfo) {
     const now = brandSwitches(before, brand);
     const agent = config.bolna.agents.get(brand);
     const next = { ...now, ...wanted };
-    if (next.incoming !== 'off' && next.incoming !== now.incoming && !agent) {
-      throw ApiError.badRequest('This brand has no AI agent yet.', { code: 'AI_AGENT_MISSING' });
+    if (next.incoming !== 'off' && next.incoming !== now.incoming && !agent?.number) {
+      throw ApiError.badRequest('This brand has no AI agent with a Bolna number yet.', {
+        code: 'AI_AGENT_MISSING',
+      });
     }
     if (next.outgoing && !now.outgoing) {
-      if (!agent?.outgoingAgentId) {
-        throw ApiError.badRequest('This brand has no AI agent for placing calls yet.', {
+      if (!callingAgent(brand)) {
+        throw ApiError.badRequest('This brand has no AI agent with a Bolna number for placing calls yet.', {
           code: 'AI_AGENT_MISSING',
         });
       }

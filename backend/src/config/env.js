@@ -157,7 +157,8 @@ const callAccountsMap = z
 
 /**
  * "durfi=<incoming agent id>|<Bolna number>|<outgoing agent id>, …" -> Map { brand => agent }.
- * The Bolna AI agents, one entry per brand (docs/ai-calls.md). The outgoing agent may be left out.
+ * The Bolna AI agents, one entry per brand (docs/ai-calls.md). The outgoing agent may be left out,
+ * and so may the number until it is bought ("durfi=<id>||<id>"): then neither can be switched on.
  */
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const bolnaAgentsMap = z
@@ -165,35 +166,35 @@ const bolnaAgentsMap = z
   .optional()
   .transform((value, ctx) => {
     const map = new Map();
+    const used = new Set(); // an agent belongs to one brand, or its calls would go to the wrong one
     for (const pair of (value ?? '')
       .split(',')
       .map((item) => item.trim())
       .filter(Boolean)) {
       const separator = pair.indexOf('=');
       const brand = pair.slice(0, separator).trim();
-      const [incomingAgentId, number, outgoingAgentId = ''] = pair
+      const [incomingAgentId, number = '', outgoingAgentId = ''] = pair
         .slice(separator + 1)
         .split('|')
-        .map((part) => part.trim());
+        .map((part) => part.trim().toLowerCase());
+      const ids = [incomingAgentId, outgoingAgentId].filter(Boolean);
       const valid =
         separator > 0 &&
         LEAD_BRAND_KEYS.includes(brand) &&
         !map.has(brand) &&
         UUID.test(incomingAgentId) &&
-        /^\+[1-9]\d{7,14}$/.test(number ?? '') &&
-        (!outgoingAgentId || (UUID.test(outgoingAgentId) && outgoingAgentId !== incomingAgentId));
+        ids.every((id) => UUID.test(id) && !used.has(id)) &&
+        incomingAgentId !== outgoingAgentId &&
+        (!number || /^\+[1-9]\d{7,14}$/.test(number));
       if (!valid) {
         ctx.addIssue({
           code: 'custom',
-          message: `Each entry should look like durfi=<incoming agent id>|+91XXXXXXXXXX|<outgoing agent id>, once per brand, with two different agents (brands: ${LEAD_BRAND_KEYS.join(', ')})`,
+          message: `Each entry should look like durfi=<incoming agent id>|+91XXXXXXXXXX|<outgoing agent id>, once per brand, every agent id used once (brands: ${LEAD_BRAND_KEYS.join(', ')})`,
         });
         return z.NEVER;
       }
-      map.set(brand, {
-        incomingAgentId: incomingAgentId.toLowerCase(),
-        number,
-        outgoingAgentId: outgoingAgentId.toLowerCase() || null,
-      });
+      for (const id of ids) used.add(id);
+      map.set(brand, { incomingAgentId, number: number || null, outgoingAgentId: outgoingAgentId || null });
     }
     return map;
   });

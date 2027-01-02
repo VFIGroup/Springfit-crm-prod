@@ -17,7 +17,7 @@ import { nameKeysFor, phoneHashFor } from '#utils/contact.js';
 import { decryptField, encryptField } from '#utils/field-encryption.js';
 import { maskE164 } from '#utils/phone.js';
 import { AI_CALL_RESULTS as RESULT, AI_CALL_STATES as STATE, AiCall, AiCallOptOut } from './ai-call.model.js';
-import { getExecution } from './bolna.client.js';
+import { getExecution, stopBolnaCall } from './bolna.client.js';
 import { parseExecution } from './bolna.result.js';
 
 const MINUTE = 60 * 1000;
@@ -73,12 +73,50 @@ async function recordFor(call) {
   }
 }
 
+/**
+ * Never let the AI call these numbers again, from this moment: saved first, then calls to them still
+ * waiting at Bolna are taken out of its queue (one that already rings can't be stopped).
+ */
+async function stopCalling(phoneHashes, aiCallId = null) {
+  const hashes = [...new Set(phoneHashes.filter(Boolean))];
+  if (!hashes.length) return;
+  await AiCallOptOut.bulkWrite(
+    hashes.map((phoneHash) => ({
+      updateOne: { filter: { phoneHash }, update: { $setOnInsert: { aiCall: aiCallId } }, upsert: true },
+    })),
+    { ordered: false },
+  ).catch((error) => {
+    if (error.code !== DUPLICATE_KEY) throw error; // saved by another delivery at the same moment
+  });
+  const waiting = await AiCall.find({
+    _id: { $ne: aiCallId },
+    direction: 'outgoing',
+    callerHash: { $in: hashes },
+    state: { $in: [STATE.PLACING, STATE.UNCONFIRMED, STATE.ACTIVE] },
+    executionId: { $ne: null },
+  })
+    .select('executionId')
+    .lean();
+  await Promise.all(waiting.map((call) => stopBolnaCall(call.executionId)));
+}
+
 /** Reads a call from Bolna and stores what is new. Returns { ignored } or { done }. */
 export async function syncExecution(executionId) {
   const call = parseExecution(await getExecution(executionId));
   const record = await recordFor(call);
+  // Before anything else, and whoever the call turns out to belong to. Calls placed by hand in Bolna
+  // have no record here, but the request counts all the same.
+  if (call.doNotCall && call.brand) {
+    const phone = customerNumber(call.callerPhone);
+    await stopCalling([phone && phoneHashFor(phone), record?.callerHash], record?._id);
+  }
   if (!record) return { ignored: true };
-  if (!call.final) return { done: false };
+  if (!call.final) {
+    if (record.direction === 'incoming' && !record.callerHash && customerNumber(call.callerPhone)) {
+      await AiCall.updateOne({ _id: record._id }, { $set: callerFields(call) });
+    }
+    return { done: false };
+  }
   const saved = await AiCall.findOneAndUpdate(
     { _id: record._id, state: { $ne: STATE.DONE } },
     {
@@ -92,23 +130,63 @@ export async function syncExecution(executionId) {
         duration: call.duration,
         costCents: call.costCents,
         callbackRequested: call.callbackRequested,
-        detailsEnc: encryptJson({
-          ...call.details,
-          // Kept for the customer's record until the call is matched.
-          name: call.name,
-          city: call.city,
-          doNotCall: call.doNotCall,
-        }),
+        doNotCall: call.doNotCall,
+        // Name and city are kept for the customer's record until the call is matched.
+        detailsEnc: encryptJson({ ...call.details, name: call.name, city: call.city }),
         transcriptEnc: call.transcript ? encryptField(call.transcript) : null,
       },
     },
     { returnDocument: 'after' },
   );
-  if (!saved) return { done: true }; // already recorded
+  if (!saved) {
+    await addLateAnswers(record._id, call);
+    return { done: true };
+  }
   logger.info({ brand: saved.brand, direction: saved.direction, result: saved.result }, 'AI call finished');
   if (saved.direction === 'outgoing') await putOnLead(saved, call);
   else await matchIncoming(saved, call);
   return { done: true };
+}
+
+/** A call already recorded without its answers, in case Bolna sends them with a later delivery. */
+async function addLateAnswers(id, call) {
+  if (call.doNotCall === null) return;
+  const updated = await AiCall.findOneAndUpdate(
+    { _id: id, doNotCall: { $in: call.doNotCall ? [null, false] : [null] } },
+    {
+      $set: {
+        doNotCall: call.doNotCall,
+        callbackRequested: call.callbackRequested,
+        detailsEnc: encryptJson({ ...call.details, name: call.name, city: call.city }),
+      },
+    },
+    { returnDocument: 'after' },
+  );
+  if (updated?.doNotCall && updated.lead) {
+    const lead = await Lead.findById(updated.lead).select('phoneHash').lean();
+    await stopCalling([lead?.phoneHash], updated._id);
+  }
+}
+
+/**
+ * Of these numbers' owners, did one perhaps ask not to be called, on a call nobody could match yet?
+ * Nobody knows who it was, so the AI calls none of the people it could have been until someone says.
+ */
+export async function mayHaveRefused(phoneHashes) {
+  const calls = await AiCall.find({
+    direction: 'incoming',
+    state: STATE.DONE,
+    lead: null,
+    callerHash: null,
+    doNotCall: true,
+  }).lean();
+  for (const call of calls) {
+    const given = storedDetails(call).callbackPhone;
+    if (given && phoneHashes.includes(phoneHashFor(given))) return true;
+    const callers = (await candidatesFor(call)).map((candidate) => candidate.lead);
+    if (await Lead.exists({ _id: { $in: callers }, phoneHash: { $in: phoneHashes } })) return true;
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -237,10 +315,13 @@ export function storedDetails(aiCall) {
 const isName = (value) =>
   typeof value === 'string' && value.length <= LEAD_LIMITS.name && /^\p{L}[\p{L}\p{M} .'-]+$/u.test(value);
 
-async function putOnLead(aiCall, { name, city, doNotCall }) {
+async function putOnLead(aiCall, { name, city }) {
   const lead = await Lead.findById(aiCall.lead).select('name city assignedTo phoneHash lastIvrCall').lean();
   if (!lead) return;
   const answered = aiCall.result === RESULT.ANSWERED;
+  const doNotCall = aiCall.doNotCall === true;
+  // First: the rest can fail, this must not be lost.
+  if (doNotCall) await stopCalling([lead.phoneHash, aiCall.callerHash], aiCall._id);
 
   const set = { lastActivityAt: new Date() };
   // Only fills in what nobody knew; never changes what staff or the customer's form said.
@@ -257,13 +338,6 @@ async function putOnLead(aiCall, { name, city, doNotCall }) {
     );
   }
 
-  if (answered && doNotCall) {
-    await AiCallOptOut.updateOne(
-      { phoneHash: lead.phoneHash },
-      { $setOnInsert: { aiCall: aiCall._id } },
-      { upsert: true },
-    );
-  }
   await LeadActivity.create({
     lead: lead._id,
     type: LEAD_ACTIVITY_TYPES.AI_CALL,
@@ -272,16 +346,21 @@ async function putOnLead(aiCall, { name, city, doNotCall }) {
       direction: aiCall.direction,
       result: aiCall.result,
       ...(aiCall.callbackRequested && { callback: true }),
-      ...(answered && doNotCall && { doNotCall: true }),
+      ...(doNotCall && { doNotCall: true }),
     },
     createdAt: aiCall.endedAt ?? aiCall.startedAt,
   });
   // A caller the AI answered was already announced when MyOperator reported the call.
-  if (lead.assignedTo && answered && (aiCall.callbackRequested || aiCall.direction === 'outgoing')) {
+  const news = doNotCall || (answered && (aiCall.callbackRequested || aiCall.direction === 'outgoing'));
+  if (lead.assignedTo && news) {
     const who = set.name ?? lead.name;
     await notify([lead.assignedTo], {
       type: NOTIFICATION_TYPES.AI_CALL_RESULT,
-      title: aiCall.callbackRequested ? `${who} needs a call back` : `The AI spoke to ${who}`,
+      title: doNotCall
+        ? `${who} asked not to be called again`
+        : aiCall.callbackRequested
+          ? `${who} needs a call back`
+          : `The AI spoke to ${who}`,
       body: `${brandLabel(aiCall.brand)} · see what they said on the lead`,
       lead: lead._id,
     });

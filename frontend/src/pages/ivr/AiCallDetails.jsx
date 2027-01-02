@@ -47,6 +47,11 @@ export function AiCallDetails({ lead, call, canUse }) {
             Needs a call back
           </Pill>
         )}
+        {call.doNotCall && (
+          <Pill tone="rose" size="sm">
+            Asked not to be called
+          </Pill>
+        )}
       </div>
       {call.summary && <p className="text-[0.8125rem] leading-relaxed text-ink-2">{call.summary}</p>}
       {call.answers.length > 0 && (

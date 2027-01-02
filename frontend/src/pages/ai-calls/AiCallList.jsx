@@ -77,6 +77,11 @@ function Row({ call, brandLabel }) {
             Needs a call back
           </Pill>
         )}
+        {call.doNotCall && (
+          <Pill tone="rose" size="sm">
+            Asked not to be called
+          </Pill>
+        )}
         <span className="text-[0.78125rem] text-muted">
           {[call.direction === 'outgoing' ? 'Call out' : 'Call in', brandLabel, formatTalk(call.duration)].filter(Boolean).join(' · ')}
         </span>

@@ -99,6 +99,7 @@ export function fakeBolna() {
       );
       return json({ message: 'done', status: 'queued', execution_id: call.id });
     }
+    if (/^\/call\/[^/]+\/stop$/.test(url.pathname)) return json({ status: 'stopped' });
     if (url.pathname === '/user/me') return json({ wallet: 42.5 });
     if (url.pathname.endsWith('/executions')) {
       return json({ data: [...bolna.calls.values()].map(({ id, status }) => ({ id, status })) });

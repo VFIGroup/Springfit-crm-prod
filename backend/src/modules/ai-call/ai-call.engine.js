@@ -15,9 +15,9 @@ import { withJobLease } from '#modules/system/job-lease.model.js';
 import { inBackground } from '#utils/background-work.js';
 import { decryptField } from '#utils/field-encryption.js';
 import { AI_CALL_RESULTS as RESULT, AI_CALL_STATES as STATE, AiCall, AiCallOptOut } from './ai-call.model.js';
-import { matchIncoming, syncExecution } from './ai-call.results.js';
-import { brandSwitches, loadAiCallSettings, saveWallet } from './ai-call.settings.js';
-import { getExecution, getWallet, listExecutions, placeBolnaCall } from './bolna.client.js';
+import { matchIncoming, mayHaveRefused, syncExecution } from './ai-call.results.js';
+import { brandSwitches, callingAgent, loadAiCallSettings, saveWallet } from './ai-call.settings.js';
+import { getExecution, getWallet, listExecutions, placeBolnaCall, stopBolnaCall } from './bolna.client.js';
 import { normalizePhone } from '#utils/phone.js';
 
 const MINUTE = 60 * 1000;
@@ -32,6 +32,8 @@ export const ENQUIRY_DAYS = 7;
 export const MAX_ATTEMPTS = 2;
 const RETRY_AFTER_MS = 3 * HOUR;
 const AT_ONCE = 2;
+/** Bolna had the call but never told us how it went: they may have spoken, and said no. */
+const NO_RESULT = 'no result from Bolna';
 /** Written or digital enquiries only, as TRAI asks. */
 const SOURCES = [LEAD_SOURCES.META, LEAD_SOURCES.GOOGLE, LEAD_SOURCES.WEBSITE];
 /** Calls where staff reached for the customer, whatever came of it. */
@@ -86,9 +88,20 @@ export async function leadBlocked(lead, now, { byHand = false } = {}) {
   if (now - lead.receivedAt > ENQUIRY_DAYS * DAY) {
     return `The enquiry is more than ${ENQUIRY_DAYS} days old, so the rules don’t allow an AI call.`;
   }
-  const [optedOut, suppressed, calls, staffCall] = await Promise.all([
-    AiCallOptOut.exists({ phoneHash: lead.phoneHash }),
-    AudienceContact.exists({ phoneHash: lead.phoneHash, 'suppression.active': true }),
+  // Every number we have for them, and every brand: a "no" counts for the person, not the lead.
+  const numbers = [lead.phoneHash, ...(lead.altPhones ?? []).map((phone) => phone.hash)];
+  const person = { $or: [{ lead: lead._id }, { callerHash: { $in: numbers } }] };
+  const [optedOut, suppressed, maybeRefused, onThePhone, unsaid, calls, staffCall] = await Promise.all([
+    AiCallOptOut.exists({ phoneHash: { $in: numbers } }),
+    AudienceContact.exists({ phoneHash: { $in: numbers }, 'suppression.active': true }),
+    mayHaveRefused(numbers),
+    // Until a call's result is in, nobody knows whether they asked not to be called.
+    AiCall.exists({ ...person, state: { $in: IN_PROGRESS } }),
+    AiCall.exists({
+      $and: [person, { $or: [{ result: RESULT.ANSWERED }, { endReason: NO_RESULT }] }],
+      state: STATE.DONE,
+      doNotCall: null,
+    }),
     AiCall.find({ lead: lead._id, direction: 'outgoing', state: { $ne: STATE.PLANNED } })
       .sort({ startedAt: -1 })
       .select('state result startedAt')
@@ -96,7 +109,13 @@ export async function leadBlocked(lead, now, { byHand = false } = {}) {
     OutboundCall.exists({ lead: lead._id, status: { $in: byHand ? ['dialing'] : STAFF_TRIED } }),
   ]);
   if (optedOut || suppressed) return 'This person asked not to be called.';
-  if (calls.some((call) => IN_PROGRESS.includes(call.state))) return 'The AI is already calling this person.';
+  if (maybeRefused) {
+    return 'This may be the person who asked the AI not to be called. Decide it under AI calls → Not matched first.';
+  }
+  if (onThePhone) return 'The AI is already on a call with this person.';
+  if (unsaid) {
+    return 'The AI called this person, but Bolna didn’t report whether they want no more calls. Call them yourself.';
+  }
   if (calls.some((call) => call.result === RESULT.ANSWERED)) return 'The AI already spoke to this person.';
   if (calls.length >= MAX_ATTEMPTS) return `The AI already tried ${MAX_ATTEMPTS} times.`;
   if (calls[0] && now - calls[0].startedAt < RETRY_AFTER_MS) return 'The AI tried less than 3 hours ago.';
@@ -116,7 +135,7 @@ export async function leadBlocked(lead, now, { byHand = false } = {}) {
  * AiCall, or null if another call to this lead is being placed.
  */
 export async function callLead(lead, { actor = null, now = new Date() } = {}) {
-  const agent = config.bolna.agents.get(lead.brand);
+  const agent = callingAgent(lead.brand);
   const live = config.bolna.mode === 'live';
   const reference = randomUUID();
   const earlier = await AiCall.countDocuments({
@@ -133,7 +152,10 @@ export async function callLead(lead, { actor = null, now = new Date() } = {}) {
       agentId: agent.outgoingAgentId,
       reference,
       state: live ? STATE.PLACING : STATE.PLANNED,
-      lock: `${live ? 'call' : 'dry'}:${lead._id}`,
+      // One call per person, also if they have a lead with two brands.
+      lock: live ? `call:${lead.phoneHash}` : `dry:${lead._id}`,
+      callerHash: lead.phoneHash,
+      callerMasked: lead.phoneMasked ?? null,
       attempt: earlier + 1,
       placedBy: actor?.id ?? null,
       startedAt: now,
@@ -167,6 +189,10 @@ export async function callLead(lead, { actor = null, now = new Date() } = {}) {
           endedAt: new Date(),
           lock: null,
         };
+  // They may have said no on another call in the seconds this took.
+  if (answer.executionId && (await AiCallOptOut.exists({ phoneHash: lead.phoneHash }))) {
+    await stopBolnaCall(answer.executionId);
+  }
   // Bolna's webhook can be faster than its answer; then the call is already further along.
   const saved = await AiCall.findOneAndUpdate(
     { _id: record._id, state: STATE.PLACING },
@@ -183,7 +209,7 @@ export async function callNewEnquiries(now = new Date()) {
   const brands = [...config.bolna.agents.keys()].filter(
     (brand) =>
       brandSwitches(settings, brand).outgoing &&
-      config.bolna.agents.get(brand).outgoingAgentId &&
+      callingAgent(brand) &&
       config.myOperator.callAccounts.has(brand),
   );
   if (!brands.length || (await outgoingBlocked(settings, now))) return 0;
@@ -259,10 +285,13 @@ export async function refreshActive(now = new Date()) {
   for (const call of calls) {
     try {
       const { done } = await syncExecution(call.executionId);
-      if (!done && now - call.startedAt > DAY) await giveUp(call._id, 'no result from Bolna');
+      if (!done && now - call.startedAt > DAY) await giveUp(call._id, NO_RESULT);
     } catch (error) {
       logger.warn({ reason: error.message }, 'AI call: could not read its result');
-      if (error.status === 404 || now - call.startedAt > DAY) await giveUp(call._id, 'no result from Bolna');
+      if (error.status === 404 && call.direction === 'incoming') {
+        // Only a webhook ever spoke of it (Bolna's "Send test"): there is no such call.
+        await AiCall.deleteOne({ _id: call._id, state: STATE.ACTIVE, lead: null });
+      } else if (error.status === 404 || now - call.startedAt > DAY) await giveUp(call._id, NO_RESULT);
     }
   }
 }

@@ -57,9 +57,11 @@ function BrandRow({ brand, mode, saving, onChange }) {
     )
   }
 
-  const whyNoCalls = !brand.canCall
+  const whyNoCalls = !brand.hasAgents.outgoing
     ? 'No calling agent yet'
-    : !brand.staffCallsKnown
+    : !brand.canCall
+      ? 'Needs a Bolna number first'
+      : !brand.staffCallsKnown
       ? 'Needs calling from the CRM first, so the AI can see who staff already called'
       : null
 
@@ -70,7 +72,7 @@ function BrandRow({ brand, mode, saving, onChange }) {
           <span className="size-2 flex-none rounded-full" style={{ background: brandColor(brand.key) }} aria-hidden="true" />
           {brand.label}
         </span>
-        <span className="text-[0.75rem] text-muted tabular-nums">{brand.number ?? 'No AI number yet'}</span>
+        <span className="text-[0.75rem] text-muted tabular-nums">{brand.number ?? (brand.hasAgents.incoming ? 'Agent connected, no number yet' : 'No AI agent yet')}</span>
       </div>
 
       <div className="flex flex-col gap-1.5">
