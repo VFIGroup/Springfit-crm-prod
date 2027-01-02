@@ -295,6 +295,38 @@ export function htmlToText(input) {
   return { text: stack[0].text, files, html };
 }
 
+/** A place on the map from an export, or null. */
+function placeOf(value) {
+  const [latitude, longitude] = [Number(value?.latitude), Number(value?.longitude)];
+  if (!value || !(Math.abs(latitude) <= 90) || !(Math.abs(longitude) <= 180)) return null;
+  const words = (text) => (typeof text === 'string' ? cleanMessage(text).text.slice(0, 300) || null : null);
+  return { latitude, longitude, name: words(value.name), address: words(value.address) };
+}
+
+/**
+ * ConvertWay exports everything but plain text as JSON: {"type":"image","media_url":"…","text":"…"}.
+ * -> { type, text, url, name, location }, or null when it is an ordinary message (also one that
+ * only looks like JSON: it then shows as it was written).
+ */
+export function unpackMessage(raw) {
+  const input = String(raw ?? '').trim();
+  if (!input.startsWith('{"') || !input.endsWith('}') || input.length > MAX_INPUT) return null;
+  let data;
+  try {
+    data = JSON.parse(input);
+  } catch {
+    return null;
+  }
+  if (typeof data.type !== 'string' || !('media_url' in data)) return null;
+  return {
+    type: data.type,
+    text: typeof data.text === 'string' ? data.text : '',
+    url: safeUrl(data.media_url),
+    name: typeof data.original_name === 'string' ? data.original_name : '',
+    location: placeOf(data.location),
+  };
+}
+
 /**
  * A message as exported -> { text, files, repaired, broken, html, cut }. `files`: links to photos
  * and documents, in order, each once. `type` is the export's own message type, if it has one.

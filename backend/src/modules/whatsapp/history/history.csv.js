@@ -32,13 +32,18 @@ function separatorOf(text) {
  * RFC 4180 (quotes, "" inside quotes, line breaks inside quotes), fed in pieces:
  *   reader.push(text) and reader.end() return the finished rows as arrays of cells.
  * A quote in the middle of an unquoted cell is an ordinary character.
+ *
+ * ConvertWay writes its files with PHP, which doesn't double a quote after a backslash: {"a":"5\" x"}
+ * becomes "{""a"":""5\" x""}". So an odd run of quotes after a backslash doesn't close the cell,
+ * unless the cell could really end there (a comma or line break follows and it isn't JSON).
  */
 export function createCsvReader() {
   let separator = null;
   let waiting = ''; // until the whole first line is in, to find the separator
   let row = [];
   let field = '';
-  let state = 'start'; // start of a cell | plain | quoted | quote (maybe closing)
+  let state = 'start'; // start of a cell | plain | quoted | quote (maybe closing) | slash (quotes after a \)
+  let quotes = 0;
   let skipNewline = false;
   let count = 0;
   let openedAt = 0;
@@ -65,8 +70,21 @@ export function createCsvReader() {
         skipNewline = false;
         if (char === '\n') continue;
       }
+      if (state === 'slash') {
+        if (char === '"') {
+          quotes += 1;
+          continue;
+        }
+        const ends = char === separator || char === '\n' || char === '\r';
+        const literal = quotes % 2 === 1 && (!ends || field.startsWith('{"'));
+        field += '"'.repeat(literal ? (quotes + 1) / 2 : Math.floor(quotes / 2));
+        state = literal || quotes % 2 === 0 ? 'quoted' : 'plain';
+      }
       if (state === 'quoted') {
-        if (char === '"') state = 'quote';
+        if (char === '"' && field.endsWith('\\')) {
+          state = 'slash';
+          quotes = 1;
+        } else if (char === '"') state = 'quote';
         else field += char;
         if (field.length > MAX_FIELD)
           throw new CsvError(
@@ -109,11 +127,12 @@ export function createCsvReader() {
     },
     end() {
       const rows = separator ? [] : this.push('\n');
+      if (state !== 'quoted' && (field !== '' || row.length > 0 || state !== 'start'))
+        rows.push(...read('\n'));
       if (state === 'quoted')
         throw new CsvError(
           `The quote opened in row ${openedAt} is never closed, so the rest of the file can't be read.`,
         );
-      if (field !== '' || row.length > 0 || state !== 'start') rows.push(...read('\n'));
       return rows;
     },
   };

@@ -16,7 +16,7 @@ export const IMPORT_STATUS = {
 }
 
 /** `flow` in the CRM, `custom_flow` in the file. */
-export const CATEGORY_LABEL = { chat: 'Chat', campaign: 'Campaign', flow: 'Automation', custom_flow: 'Automation' }
+export const CATEGORY_LABEL = { chat: 'Chat', campaign: 'Campaign', flow: 'Automation', custom_flow: 'Automation', bot: 'Chatbot', chat_bot: 'Chatbot' }
 
 /** ConvertWay's own names, for the counts per kind. */
 export const ROW_KIND = {
@@ -24,6 +24,7 @@ export const ROW_KIND = {
   whatsapp_chat_outgoing: 'Replies by staff',
   campaign: 'Campaigns',
   custom_flow: 'Automations',
+  chat_bot: 'Chatbot',
 }
 
 export const FILE_LABEL = { image: 'Photo', video: 'Video', audio: 'Audio', document: 'Document' }

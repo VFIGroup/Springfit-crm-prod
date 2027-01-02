@@ -361,3 +361,128 @@ describe('Rows', () => {
     ]);
   });
 });
+
+// Made-up messages in the exact shape of ConvertWay's own files (seen on 2027-01-02).
+describe('ConvertWay’s own files', () => {
+  const COLUMNS = '\ufeff"Message type",Message,"Sent to",Date,Status,Country,Category,"Replied By"\n';
+  const FILE = 'https://files.example.com/conversation/user-media/1700000000000';
+  const settings = { dateOrder: 'day_first', timezone: 'Asia/Kolkata', withCountryCode: true };
+  /** PHP's way: quotes are doubled, except after a backslash. */
+  const php = (value) => `"${value.replace(/\\?"/g, (found) => (found === '"' ? '""' : found))}"`;
+  const line = (
+    message,
+    { phone = '919876500001', by = "'-", category = 'whatsapp_chat_incoming', status = 'sent' } = {},
+  ) => `whatsapp,${php(message)},${phone},"2026-12-24 19:57:01",${status},India,${category},"${by}"\n`;
+  const read = (text, size = text.length) => {
+    const reader = createCsvReader();
+    const rows = [];
+    for (let i = 0; i < text.length; i += size) rows.push(...reader.push(text.slice(i, i + size)));
+    rows.push(...reader.end());
+    const header = readHeader(rows[0].cells);
+    return rows.slice(1).map(({ cells }) => readRow(cells, header, settings));
+  };
+  const json = (data) => JSON.stringify({ type: 'text', media_url: '', text: '', topic: '', ...data });
+
+  it('reads quotes after a backslash, wherever the file is cut into pieces', () => {
+    const caption = 'He said "Growth", then "bye", ok';
+    const file =
+      COLUMNS +
+      line(json({ type: 'image', media_url: `${FILE}.jpeg`, text: caption })) +
+      line(json({ type: 'document', media_url: `${FILE}.pdf`, text: 'ends with a "quote"' })) +
+      line('plain text with a \\" inch sign') +
+      line('the next row');
+    for (const size of [file.length, 1, 7]) {
+      const rows = read(file, size);
+      assert.deepEqual(
+        rows.map((row) => row.message?.text),
+        [caption, 'ends with a "quote"', 'plain text with a \\" inch sign', 'the next row'],
+      );
+      assert.equal(rows[0].message.files[0].kind, 'image');
+    }
+  });
+
+  it('still reads files that double every quote', () => {
+    const message = json({ type: 'image', media_url: `${FILE}.jpeg`, text: 'a "b", c "d"' });
+    const row = `whatsapp,"${message.replace(/"/g, '""')}",919876500001,"2026-12-24 19:57:01",sent,India,whatsapp_chat_incoming,"'-"\n`;
+    const slash = `whatsapp,"ends in a slash\\",919876500001,"2026-12-24 19:57:01",sent,India,whatsapp_chat_incoming,"'-"\n`;
+    const [first, second] = read(COLUMNS + row + slash);
+    assert.equal(first.message.text, 'a "b", c "d"');
+    assert.equal(second.message.text, 'ends in a slash\\');
+  });
+
+  it('turns JSON messages into photos, files, places and words', () => {
+    const rows = read(
+      COLUMNS +
+        line(json({ type: 'image', media_url: `${FILE}.jpeg` })) +
+        line(
+          JSON.stringify({
+            type: 'application/pdf',
+            media_url: `${FILE}.pdf`,
+            original_name: 'Price list (2).pdf',
+          }),
+          {
+            category: 'whatsapp_chat_outgoing',
+            by: 'Anita  Rao',
+            status: 'Delievered',
+          },
+        ) +
+        line(
+          json({ type: 'location', location: { latitude: 28.61, longitude: 77.2, name: 'Made-up store' } }),
+        ) +
+        line(json({ type: 'unsupported' })) +
+        line(json({ type: 'interactive', text: 'Know more\n' })) +
+        line(json({ type: 'image', text: 'Qty - 1\nMattress - 999.00 INR\n', products: {} })) +
+        line(json({ type: 'sticker', media_url: `${FILE}.webp` })) +
+        line(json({ type: 'document', media_url: `${FILE}.bin` })) +
+        line('{"not":"theirs"}') +
+        line('{"type":"image" broken'),
+    ).map((row) => row.message);
+    assert.deepEqual(
+      rows.map(({ kind, text, files }) => [kind, text, files.map((file) => file.kind).join()]),
+      [
+        ['image', '', 'image'],
+        ['document', '', 'document'],
+        ['location', '', ''],
+        ['unsupported', '', ''],
+        ['text', 'Know more', ''],
+        ['text', 'Qty - 1\nMattress - 999.00 INR', ''],
+        ['sticker', '', 'image'],
+        ['document', '', 'document'],
+        ['text', '{"not":"theirs"}', ''],
+        ['text', '{"type":"image" broken', ''],
+      ],
+    );
+    assert.equal(rows[1].files[0].name, 'Price list (2).pdf');
+    assert.equal(rows[1].status, 'delivered');
+    assert.equal(rows[1].by, 'Anita Rao');
+    assert.deepEqual(rows[2].location, {
+      latitude: 28.61,
+      longitude: 77.2,
+      name: 'Made-up store',
+      address: null,
+    });
+  });
+
+  it('never keeps an unsafe link from JSON', () => {
+    const [{ message }] = read(COLUMNS + line(json({ type: 'image', media_url: 'javascript:alert(1)' })));
+    assert.deepEqual(message.files, []);
+    assert.equal(message.kind, 'image');
+  });
+
+  it("knows the chatbot, and that '- is nobody", () => {
+    const [bot, campaign] = read(
+      COLUMNS +
+        line('Welcome!', { category: 'chat_bot', by: 'Bot', status: 'Read' }) +
+        line('<p>Sale</p>', { category: 'campaign' }),
+    );
+    assert.deepEqual([bot.message.dir, bot.message.cat, bot.message.by], ['out', 'bot', '']);
+    assert.deepEqual([campaign.message.dir, campaign.message.by], ['out', '']);
+  });
+
+  it('reads 65… as Singapore, not as an Indian mobile, when the file has country codes', () => {
+    assert.equal(readPhone('6591234567', 'India', { withCountryCode: true }).e164, '+6591234567');
+    assert.equal(readPhone('919876500001', 'India', { withCountryCode: true }).e164, '+919876500001');
+    assert.ok(readPhone('9876500001', 'India', { withCountryCode: true }).problem);
+    assert.equal(readPhone('9876500001', 'India').e164, '+919876500001');
+  });
+});

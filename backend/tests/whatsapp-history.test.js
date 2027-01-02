@@ -445,7 +445,9 @@ describe('In the chat', () => {
       [second.status, second.history.by, second.history.category, second.history.source],
       ['read', 'Anita Rao', 'chat', 'ConvertWay'],
     );
-    assert.deepEqual(photo.history.files, [{ kind: 'image', url: 'https://cdn.example.com/a.jpg' }]);
+    assert.deepEqual(photo.history.files, [
+      { kind: 'image', url: 'https://cdn.example.com/a.jpg', name: null },
+    ]);
     assert.deepEqual([photo.type, photo.status, photo.history.status], ['image', null, 'expired']);
     assert.equal(live.origin, null);
     assert.deepEqual([campaign.status, campaign.history.category], ['failed', 'campaign']);

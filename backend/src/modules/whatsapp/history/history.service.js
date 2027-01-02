@@ -361,7 +361,7 @@ export async function listReview(importId, { reason, ...query }) {
         category: item.fields.cat,
         at: item.fields.at,
         text: body.text?.slice(0, 600) ?? null,
-        files: (body.files ?? []).map(([kind, url]) => ({ kind, url })),
+        files: (body.files ?? []).map(([kind, url, name = null]) => ({ kind, url, name })),
         live: live.get(String(item.live)) ?? null,
       };
     }),

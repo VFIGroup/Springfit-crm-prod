@@ -49,6 +49,7 @@ export const messageKey = (brand, phoneHash, message) =>
       comparableText(message.text),
       ...message.files.map((file) => fileAddress(file.url)),
       message.text || message.files.length ? '' : message.kind,
+      ...(message.location ? [message.location.latitude, message.location.longitude] : []),
     ].join('|')}`,
   );
 export const messageId = (key, nth) =>
@@ -119,7 +120,7 @@ export function historyMessageDTO(message) {
     text: body.text || null,
     filename: null,
     voice: false,
-    location: null,
+    location: body.location ?? null,
     media: null,
     template: null,
     referral: null,
@@ -141,7 +142,7 @@ export function historyMessageDTO(message) {
       // Its status in ConvertWay when the CRM has no such status.
       status: message.st ? null : body.status || null,
       // Links to ConvertWay's copies, not files of ours: they can stop working.
-      files: (body.files ?? []).map(([kind, url]) => ({ kind, url })),
+      files: (body.files ?? []).map(([kind, url, name = null]) => ({ kind, url, name })),
     },
   };
 }

@@ -112,9 +112,9 @@ const messageSchema = new mongoose.Schema(
     at: { type: Date, required: true },
     seq: { type: Number, required: true }, // order among messages of the same second
     dir: { type: String, enum: ['in', 'out'], required: true },
-    cat: { type: String, enum: ['chat', 'campaign', 'flow'], required: true },
+    cat: { type: String, enum: ['chat', 'campaign', 'flow', 'bot'], required: true },
     st: { type: String, default: null },
-    // Encrypted { text, files: [[kind, url]], by, kind, status }, compressed when that helps.
+    // Encrypted { text, files: [[kind, url, name]], location, by, kind, status }, compressed when that helps.
     body: { type: Bytes, required: true },
   },
   { versionKey: false },

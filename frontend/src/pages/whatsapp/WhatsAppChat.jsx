@@ -82,7 +82,7 @@ const TYPE_LABELS = {
 }
 
 // What an imported message was, when it wasn't ordinary chat.
-const HISTORY_KINDS = { campaign: 'Campaign', flow: 'Automation' }
+const HISTORY_KINDS = { campaign: 'Campaign', flow: 'Automation', bot: 'Chatbot' }
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long' })
@@ -241,7 +241,7 @@ function HistoryFile({ file, source }) {
         <FileIcon size={18} />
       </span>
       <span className="flex min-w-0 flex-col">
-        <span className="truncate text-[0.84375rem] font-medium">{TYPE_LABELS[file.kind] ?? 'File'}</span>
+        <span className="truncate text-[0.84375rem] font-medium">{file.name || (TYPE_LABELS[file.kind] ?? 'File')}</span>
         <span className="text-[0.71875rem] text-bubble-meta">Link to {source}, may no longer open</span>
       </span>
     </a>

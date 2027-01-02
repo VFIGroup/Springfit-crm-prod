@@ -38,6 +38,23 @@ rollback, and fails if anything calls the network.
 **Imported chats** lists everyone in the files, also people without a lead. Opening one is logged, as
 are all import steps (Admin → Activity logs).
 
+## What ConvertWay's files look like
+
+Checked on the 15 real exports of 2 January 2027 (five brands, 4 October to 2 January, 49,344 rows):
+
+- The file name doesn't say the brand. Every file is one brand's; its own website and name in the
+  messages show which. Pick the brand by hand: the importer never guesses it.
+- Times are India time, to the second, newest first (`2026-12-24 19:57:01`).
+- "Sent to" is always the customer, on incoming rows too. Numbers have the country code and no plus.
+  The Country column says "India" for nearly everyone, so in such a file it isn't used: `65…` is
+  Singapore, not an Indian mobile.
+- "Category" says the kind: `whatsapp_chat_incoming`, `whatsapp_chat_outgoing`, `campaign`,
+  `custom_flow`, `chat_bot`. Delivered is spelled "Delievered"; nobody is `'-`.
+- Photos, files, places, carts and button answers are JSON: `{"type":"image","media_url":"…","text":"…"}`.
+  `unsupported` (reactions, polls and the like) has no content: it shows as "can't be shown".
+- Quotes after a backslash aren't doubled (PHP's way), which ordinary CSV programs misread. Don't open
+  and save the files in Excel first.
+
 ## Rules
 
 - **People**: matched by phone number (E.164) **within the brand**. The same number in two brands is two
@@ -96,7 +113,10 @@ Measured with `scripts/whatsapp-history-perf.js` (made-up files, the real import
 | Opening a chat      | 0.4 ms, slowest 1.1 ms           |
 | Rolling back 33,333 | 1.8 s without the speed limit    |
 
-About **0.52 MB per 1,000 messages**. Real texts can be longer or shorter: the dry run measures each
+The 15 real files: 49,320 messages and 22,000 people take **29 MB** (20 MB messages, 8 MB people), and the
+dry runs said 28. Importing them takes about 16 minutes at the normal speed.
+
+About **0.52 to 0.58 MB per 1,000 messages**. Real texts can be longer or shorter: the dry run measures each
 file. Atlas Free holds 512 MB for everything, and a full database stops the whole CRM, so:
 
 - an import won't start, and stops, when the CRM's database would pass
@@ -114,9 +134,12 @@ links), `history.rows.js` (a row → a message), `history.match.js` (live duplic
 `history.routes.js` (`/api/v1/whatsapp/history`). Frontend: `pages/whatsapp/settings/`,
 `api/chatHistory.js`; the chat bubbles are in `pages/whatsapp/WhatsAppChat.jsx`.
 
-Tests: `tests/whatsapp-history-parse.test.js`, `tests/whatsapp-history.test.js`. To see the screens, run
+Tests: `tests/whatsapp-history-parse.test.js`, `tests/whatsapp-history.test.js`, `tests/whatsapp-history-media.test.js`. To see the screens, run
 the sandbox (`docs/whatsapp-marketing.md`).
 
 ## Changes
 
+- **2027-01-02**: Tried with the 15 real files on a local database. Fixed: `65…` numbers read as Indian,
+  JSON messages shown as code, `chat_bot` rows refused, rows with `\"` refused, "Delievered" not known,
+  `'-` shown as a name. File names and places show in the chat.
 - **2027-01-02**: First version (branch `feature/convertway-chat-history`, not deployed).

@@ -1,44 +1,52 @@
-# Proposal: keeping the photos and files of old ConvertWay chats
+# Keeping the photos and files of old ConvertWay chats
 
-**Status: not built, not approved.** The import ([whatsapp-history.md](whatsapp-history.md)) keeps the
-links only. This is how the files themselves could be kept.
+The import ([whatsapp-history.md](whatsapp-history.md)) keeps links only. **Status: a script that copies the
+files to a folder is ready and tested, but hasn't downloaded anything. Showing the copies in the CRM isn't
+built.**
 
 ## Do the links stop working?
 
-Not known yet: it depends on where ConvertWay's links point, and no real file has been through the dry
-run. The dry run lists every host and what its links say:
+Checked on 2 January 2027 with the 15 real exports: 1,390 files, each in one message.
 
-| The dry run says                        | What it means                                              |
-| --------------------------------------- | ---------------------------------------------------------- |
-| "WhatsApp's own links"                  | Meta's links stop after about 5 minutes: already dead      |
-| "The last one stops …" (signed links)   | The date in the link: copy before it                       |
-| "No end date in the link"               | Works as long as ConvertWay keeps the file, maybe not after the plan ends |
+| Brand     | Files |
+| --------- | ----- |
+| Springfit | 615   |
+| Serta     | 463   |
+| Durfi     | 125   |
+| Amore     | 103   |
+| Simmons   | 84    |
 
-A link without an end date is no promise. Assume files can go when a brand's ConvertWay plan ends.
-Links like these usually open for anyone who has them, without signing in.
+- All are in ConvertWay's own Amazon storage. None is a Meta link.
+- No link has an end date, and Amazon reports no planned deletion. A sample of 54 from October to January
+  all still opened (only their headers were asked for).
+- **Treat the links as customer data**: a link is enough to open the file. Don't share or publish them.
+- Nothing says how long ConvertWay keeps them after a plan ends. Treat **every link as at risk** from that day.
 
-## Proposed way
+In size, from the sample: about 1 to 1.5 GB, most of it PDFs. The exact size is known after copying.
 
-1. **Try one brand's sample by hand**: 20 links of each host and age, to learn what still opens, types
-   and sizes. This gives the real storage figure.
-2. **A separate job**, started by a Super Admin or Developer for one import, never part of the import:
-   - only hosts on a short list approved after step 1, https only, no private or internal addresses
-     (also checked after each redirect), at most 3 redirects;
-   - no cookies or CRM credentials sent; at most 16 MB and 30 seconds a file, 2 at a time;
-   - the type is checked from the file's content, not its name. Photos, audio, video, PDF and Office
-     files only; anything else is skipped and reported.
-3. **Stored in the CRM's private S3 bucket**, as live WhatsApp files are: encrypted, no public access, a
-   random name without phone number or customer name, opened through a short-lived link after checking
-   that the person may see the chat. The same file sent to many people (a campaign picture) is stored once.
-4. The chat shows the CRM's copy if there is one, otherwise the old link. Rolling an import back also
-   deletes its copies, unless another message uses them.
-5. A report: copied, no longer available, skipped.
+## Step 1: copy them before the plans end
 
-MongoDB would hold about 200 bytes a file, so this doesn't change the database size much. S3 cost depends
-on the sample.
+`node scripts/whatsapp-history-media.js <folder with the CSVs>` counts; `--save <new folder>` downloads. It
+asks ConvertWay's storage only (other links in messages are often spam and are never opened), follows no
+redirects, can be run again for what is missing, and writes `manifest.csv` with a checksum for each file.
+No phone numbers are in the names or the manifest.
 
-## Needed first
+- Save to an encrypted disk, outside the repository. Then keep a second copy in the private S3 bucket.
+- Order: the brand whose plan ends first. Springfit's ends on 5 January 2027. All five at once is simplest.
+- Files sent after the export need a new export and another run.
 
-- A dry run of the real files (hosts and end dates).
-- Approval to open the links: it is a request to ConvertWay's or its storage provider's servers.
-- Doing it **before** the brand's ConvertWay plan ends.
+## Step 2: show the copies in the CRM (proposal)
+
+1. Put the files in the CRM's private S3 bucket, as live WhatsApp files are: encrypted, no public access,
+   opened through a short-lived link after checking that the person may see the chat.
+2. Check the type from the content, not the name: photos, audio, video, PDF and Office files only.
+3. The chat shows the CRM's copy if there is one, otherwise the old link. Messages don't have to be
+   imported again: the script's file name is made from the link, so each link finds its copy.
+4. Rolling an import back also deletes its copies, unless another message uses them.
+
+MongoDB isn't affected much (about 0.3 MB).
+
+## Needs approval
+
+- Step 1: downloading the files, and where to keep them.
+- Step 2: building it, and uploading the files to S3.

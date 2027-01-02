@@ -3,7 +3,7 @@
  */
 import { getCountries, getCountryCallingCode } from 'libphonenumber-js/max';
 import { normalizePhone } from '#utils/phone.js';
-import { cleanMessage } from './history.text.js';
+import { cleanMessage, fileKind, unpackMessage } from './history.text.js';
 
 // ---- Dates ----
 
@@ -110,8 +110,11 @@ export function countryCode(value) {
   return BY_NAME.get(text.toLowerCase());
 }
 
-/** { e164 } or { problem }. */
-export function readPhone(value, country) {
+/**
+ * { e164 } or { problem }. `withCountryCode`: the whole file writes numbers as WhatsApp does, country
+ * code first and no plus. The Country column says "India" for nearly everyone there, so it can't help.
+ */
+export function readPhone(value, country, { withCountryCode = false } = {}) {
   const text = String(value ?? '')
     .trim()
     .replace(/^['=]?"?|"$/g, '')
@@ -125,7 +128,8 @@ export function readPhone(value, country) {
         'The phone number was shortened by a spreadsheet program (like 9.19E+11). Use the original export file',
     };
   }
-  const e164 = normalizePhone(text, countryCode(country));
+  const international = withCountryCode && /^\d+$/.test(text);
+  const e164 = international ? normalizePhone(`+${text}`) : normalizePhone(text, countryCode(country));
   return e164 ? { e164 } : { problem: 'Not a valid phone number' };
 }
 
@@ -137,6 +141,7 @@ export const CATEGORIES = Object.freeze({
   whatsapp_chat_outgoing: { dir: 'out', cat: 'chat' },
   campaign: { dir: 'out', cat: 'campaign' },
   custom_flow: { dir: 'out', cat: 'flow' },
+  chat_bot: { dir: 'out', cat: 'bot' },
 });
 const asCategory = (value) => {
   const key = String(value ?? '')
@@ -150,6 +155,7 @@ const STATUSES = {
   sent: 'sent',
   accepted: 'sent',
   delivered: 'delivered',
+  delievered: 'delivered', // ConvertWay's spelling
   read: 'read',
   seen: 'read',
   opened: 'read',
@@ -191,7 +197,7 @@ const DAY = 24 * 60 * 60 * 1000;
  * A row's cells -> { message } or { problem }.
  * @param {string[]} cells
  * @param {{ columns: object, width: number }} header
- * @param {{ dateOrder: string, timezone: string, now?: number }} settings
+ * @param {{ dateOrder: string, timezone: string, withCountryCode?: boolean, now?: number }} settings
  */
 export function readRow(cells, header, settings) {
   const { columns, width } = header;
@@ -201,7 +207,7 @@ export function readRow(cells, header, settings) {
   if (cells.length <= last || cells.slice(width).some((value) => value.trim() !== '')) {
     return { problem: `The row has ${cells.length} columns instead of ${width}` };
   }
-  // The four categories are looked for in both columns; the other one is the kind of message.
+  // The categories are looked for in both columns; the other one is the kind of message.
   const category = asCategory(cell('category')) ?? asCategory(cell('type'));
   if (!category && cells.length > width) {
     return { problem: `The row has ${cells.length} columns instead of ${width}` };
@@ -219,7 +225,7 @@ export function readRow(cells, header, settings) {
       : cell('category')
     : cell('type');
 
-  const phone = readPhone(cell('phone'), cell('country'));
+  const phone = readPhone(cell('phone'), cell('country'), settings);
   if (phone.problem) return { problem: phone.problem };
   const read = readDate(cell('date'));
   const at = toInstant(read, settings);
@@ -229,9 +235,12 @@ export function readRow(cells, header, settings) {
     return { problem: 'The date is in the future or before 2015: check the day/month order' };
   }
   const { dir, cat } = CATEGORIES[category];
-  const body = cleanMessage(cells[columns.message], type);
+  const packed = unpackMessage(cells[columns.message]);
+  const { location = null, ...body } = packed
+    ? cleanPacked(packed)
+    : cleanMessage(cells[columns.message], type);
   // A photo or document can come without its link: kept, as "Photo". An empty text is nothing.
-  const kind = body.files[0]?.kind ?? mediaKind(type);
+  const kind = packed ? packedKind(packed.type, body) : (body.files[0]?.kind ?? mediaKind(type));
   if (!body.text && !kind) return { problem: 'The message is empty' };
   return {
     message: {
@@ -243,14 +252,38 @@ export function readRow(cells, header, settings) {
       kind: kind ?? 'text',
       status: readStatus(cell('status'), dir),
       rawStatus: cell('status').slice(0, 40),
-      by: dir === 'out' ? repairBy(cell('repliedBy')) : '',
+      by: dir === 'out' && cat !== 'bot' ? repairBy(cell('repliedBy')) : '',
+      location,
       ...body,
     },
   };
 }
 
-/** "-", "NA" and "null" mean nobody. */
+// ---- Messages exported as JSON ----
+
+/** What a JSON message is, when it isn't plain text: "image/png", "sticker", "location", "system"… */
+function packedKind(type, { text, files }) {
+  if (/^(unsupported|system)$/i.test(type)) return text ? null : 'unsupported';
+  // Carts and button answers only have words, whatever their type says.
+  if (text && files.length === 0) return null;
+  return mediaKind(type) ?? files[0]?.kind ?? 'unsupported';
+}
+
+function cleanPacked({ type, text, url, name, location }) {
+  const body = cleanMessage(text);
+  if (url) {
+    const title = cleanMessage(name).text.replace(/\s+/g, ' ').slice(0, 150);
+    const kind = fileKind(url) ?? { sticker: 'image' }[mediaKind(type)] ?? mediaKind(type) ?? 'document';
+    body.files = [
+      { kind, url, ...(title && { name: title }) },
+      ...body.files.filter((file) => file.url !== url),
+    ];
+  }
+  return { ...body, location };
+}
+
+/** "-", "'-", "NA" and "null" mean nobody. */
 function repairBy(value) {
   const name = cleanMessage(value).text.replace(/\s+/g, ' ').slice(0, 80);
-  return /^(-+|n\/?a|null|undefined|none)$/i.test(name) ? '' : name;
+  return /^('?-+|n\/?a|null|undefined|none)$/i.test(name) ? '' : name;
 }

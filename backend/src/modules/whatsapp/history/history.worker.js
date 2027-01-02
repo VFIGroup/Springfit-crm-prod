@@ -95,6 +95,7 @@ async function inspect(doc) {
 
 async function inspectAs(doc, encoding) {
   const hash = createHash('sha256');
+  const phones = { indian: 0, all: 0 };
   const dates = { dayFirst: 0, monthFirst: 0, numeric: 0, seconds: 0 };
   const orders = ['day_first', 'month_first'].map((dateOrder) => ({
     dateOrder,
@@ -113,6 +114,9 @@ async function inspectAs(doc, encoding) {
         continue;
       }
       rows += 1;
+      const phone = (cells[header.columns.phone] ?? '').trim();
+      if (phone) phones.all += 1;
+      if (/^91[6-9]\d{9}$/.test(phone)) phones.indian += 1;
       const read = readDate(cells[header.columns.date]);
       if (!read) continue;
       if (read.hasSeconds && read.s !== 0) dates.seconds += 1;
@@ -145,6 +149,8 @@ async function inspectAs(doc, encoding) {
     // Day and month can't be told apart, or the file mixes both.
     mixedDates: dates.dayFirst > 0 && dates.monthFirst > 0,
     hasSeconds: dates.seconds > 0,
+    // Numbers are written with their country code and no plus: 65… is Singapore, not an Indian mobile.
+    withCountryCode: phones.indian > phones.all / 2,
     newestFirst: order.down > order.up,
     sha256: hash.digest('hex'),
   };
@@ -195,7 +201,11 @@ const bump = (counts, key, by = 1) => {
  */
 async function run(doc, { write }) {
   const { file } = doc;
-  const settings = { timezone: doc.settings.timezone, dateOrder: file.dateOrder };
+  const settings = {
+    timezone: doc.settings.timezone,
+    dateOrder: file.dateOrder,
+    withCountryCode: file.withCountryCode,
+  };
   const result = emptyResult();
   const state = {
     write,
@@ -423,7 +433,10 @@ function prepare(doc, row, message, state, note) {
 
 const contentOf = (message) => ({
   ...(message.text && { text: message.text }),
-  ...(message.files.length && { files: message.files.map(({ kind, url }) => [kind, url]) }),
+  ...(message.files.length && {
+    files: message.files.map(({ kind, url, name }) => (name ? [kind, url, name] : [kind, url])),
+  }),
+  ...(message.location && { location: message.location }),
   ...(message.kind !== 'text' && { kind: message.kind }),
   ...(message.by && { by: message.by }),
   ...(message.dir === 'out' && !message.status && message.rawStatus && { status: message.rawStatus }),
