@@ -4,7 +4,7 @@ import { Pill } from '../../components/ui/Pill'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { cn } from '../../lib/cn'
 import { formatDateTime, formatRelativeTime } from '../../lib/format'
-import { agentResult, callInfo, formatTalk } from './ivrFormat'
+import { agentResult, callInfo, formatTalk, outgoingCallInfo } from './ivrFormat'
 import { stopRecording } from './recordingStore'
 import { RecordingPlayer } from './RecordingPlayer'
 
@@ -18,7 +18,10 @@ function Fact({ label, children }) {
   )
 }
 
-/** Every call from this caller, newest first: result, talk time, who answered, who the IVR rang. */
+/**
+ * Every call with this customer, newest first. Calls in (IVR): result, talk time, who answered,
+ * who the IVR rang. Calls out (from the CRM or the MyOperator app): result, talk time, who called.
+ */
 export function IvrCallHistory({ leadId }) {
   const calls = useIvrCalls(leadId)
   useEffect(() => () => stopRecording(leadId), [leadId]) // closing the panel stops its recording
@@ -37,9 +40,10 @@ export function IvrCallHistory({ leadId }) {
   return (
     <ol className="flex flex-col gap-2">
       {calls.data.map((call, index) => {
-        const info = callInfo(call.status)
+        const outgoing = call.direction === 'outgoing'
+        const info = outgoing ? outgoingCallInfo(call.status) : callInfo(call.status)
         const talk = formatTalk(call.duration)
-        const tried = call.agentsTried.filter((agent) => agent.name)
+        const tried = (call.agentsTried ?? []).filter((agent) => agent.name)
         return (
           <li
             key={call.id}
@@ -50,7 +54,10 @@ export function IvrCallHistory({ leadId }) {
           >
             <div className="flex flex-wrap items-center gap-2">
               <span className={cn('size-2 flex-none rounded-full', info.dot)} aria-hidden="true" />
-              <span className="text-[0.84375rem] font-semibold text-ink">{info.label}</span>
+              <span className="text-[0.84375rem] font-semibold text-ink">
+                <span className="font-normal text-muted">{outgoing ? 'Call out · ' : 'Call in · '}</span>
+                {info.label}
+              </span>
               {talk && <Pill tone="plain" size="sm" className="border border-line">{talk}</Pill>}
               {index === 0 && <Pill tone={info.tone} size="sm">Latest</Pill>}
               <span className="ml-auto text-xs text-muted" title={formatDateTime(call.startedAt)}>
@@ -58,6 +65,8 @@ export function IvrCallHistory({ leadId }) {
               </span>
             </div>
             <div className="flex flex-wrap gap-x-5 gap-y-1 text-[0.78125rem]">
+              <Fact label="Called by">{outgoing && (call.placedBy?.name ?? call.agentName)}</Fact>
+              <Fact label="From">{outgoing && (call.via === 'myoperator_app' ? 'MyOperator app' : 'the CRM')}</Fact>
               <Fact label="Answered by">{call.answeredBy}</Fact>
               <Fact label="Department">{call.department}</Fact>
               <Fact label="Number called">{call.calledNumber}</Fact>
@@ -81,7 +90,7 @@ export function IvrCallHistory({ leadId }) {
                 ))}
               </div>
             )}
-            {call.notes.length > 0 && (
+            {call.notes?.length > 0 && (
               <p className="rounded-xl rounded-tl-sm bg-page px-3 py-2 text-[0.8125rem] whitespace-pre-wrap text-ink-2">
                 {call.notes.join('\n')}
               </p>

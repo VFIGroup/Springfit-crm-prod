@@ -50,6 +50,7 @@ import {
 } from './ivr-agents.js';
 import { backfillIvrCalls } from './ivr-backfill.js';
 import { hasPlayableRecording, latestRecordings } from './ivr-recording.js';
+import { listOutboundCalls } from './ivr-dial.js';
 import { canManageIvrDesk, getIvrDesk, ivrDeskId } from './ivr-desk.js';
 
 export const IVR_TOPIC = 'ivr';
@@ -89,9 +90,10 @@ export function callStatusFor(myOperatorStatus) {
 const validDate = (value) => (value && !Number.isNaN(Date.parse(value)) ? new Date(value) : null);
 
 /** The IvrCall fields for one MyOperator call (see myoperator.service.js for `data`). */
-export function callFromMyOperator(data, callId) {
+export function callFromMyOperator(data, callId, companyId = null) {
   return {
     callId,
+    companyId, // not stored on the call: which MyOperator account the agent is in (ivr-agents.js)
     status: callStatusFor(data.status),
     startedAt: validDate(data.startedAt) ?? new Date(),
     endedAt: validDate(data.endedAt),
@@ -130,11 +132,14 @@ export async function afterIvrCall(result, call) {
     .lean();
   if (!lead) return;
 
-  const { agentInfo, ...fields } = call;
+  const { agentInfo, companyId, ...fields } = call;
   const answered = call.status === IVR_CALL_STATUSES.ANSWERED && call.answeredBy;
   if (await IvrCall.exists({ callId: call.callId })) return; // a retried webhook
   const agent = answered
-    ? await recordAgent({ name: call.answeredBy, ...agentInfo }, { brands: [lead.brand], at: call.startedAt })
+    ? await recordAgent(
+        { name: call.answeredBy, ...agentInfo },
+        { brands: [lead.brand], at: call.startedAt, companyId },
+      )
     : null;
   try {
     await IvrCall.create({ ...fields, agent: agent?._id ?? null, lead: lead._id, brand: lead.brand });
@@ -176,11 +181,18 @@ export async function afterIvrCall(result, call) {
   if (isOnIvrDesk(lead) && !lead.assignedTo && lead.isOpen) await triggerIvrAssignment();
 }
 
-/** A lead's calls, newest first. Access is checked by the caller (findLeadInScope). */
+/**
+ * A lead's calls, newest first: calls into the IVR and calls made to the customer (from the CRM
+ * or the MyOperator app). Access is checked by the caller (findLeadInScope).
+ */
 export async function listCalls(leadId) {
-  const calls = await IvrCall.find({ lead: leadId }).sort({ startedAt: -1 }).limit(200).lean();
-  return calls.map((call) => ({
+  const [calls, outgoing] = await Promise.all([
+    IvrCall.find({ lead: leadId }).sort({ startedAt: -1 }).limit(200).lean(),
+    listOutboundCalls(leadId),
+  ]);
+  const incoming = calls.map((call) => ({
     id: idOf(call),
+    direction: 'incoming',
     status: call.status,
     startedAt: call.startedAt,
     endedAt: call.endedAt ?? null,
@@ -194,6 +206,9 @@ export async function listCalls(leadId) {
     backfilled: call.backfilled === true,
     hasRecording: hasPlayableRecording(call), // the file name itself stays on the server
   }));
+  return [...incoming, ...outgoing]
+    .sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt))
+    .slice(0, 200);
 }
 
 // ---------------------------------------------------------------------------------------------

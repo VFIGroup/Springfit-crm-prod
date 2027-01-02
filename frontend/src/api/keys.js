@@ -64,6 +64,9 @@ export const queryKeys = {
   ivrHandoverTargets: ['ivr', 'handover-targets'],
   ivrAgents: ['ivr', 'agents'],
   ivrCalls: (leadId) => ['leads', 'ivr-calls', leadId],
+  // Calling from the CRM (MyOperator click to call)
+  callingStatus: ['calling', 'status'],
+  placedCall: (callId) => ['calling', 'call', callId],
   // WhatsApp chats: everything under ['whatsapp'] refreshes when a message arrives.
   whatsapp: ['whatsapp'],
   whatsappSummary: ['whatsapp', 'summary'],

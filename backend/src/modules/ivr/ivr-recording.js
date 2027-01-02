@@ -14,6 +14,7 @@ import { config } from '#config/env.js';
 import { logger } from '#config/logger.js';
 import { ApiError } from '#utils/api-error.js';
 import { IvrCall } from './ivr-call.model.js';
+import { OutboundCall } from './outbound-call.model.js';
 
 export const RECORDING_LINK_API = 'https://developers.myoperator.co/recordings/link';
 const LINK_TIMEOUT_MS = 15_000;
@@ -119,9 +120,13 @@ async function streamAudio(res, url) {
   }
 }
 
-/** Plays one call's recording. `lead` was already checked to be one the person can open. */
+/**
+ * Plays one call's recording (a call into the IVR, or one made from the CRM). `lead` was already
+ * checked to be one the person can open.
+ */
 export async function streamCallRecording(res, lead, callId) {
-  const call = await IvrCall.findOne({ _id: callId, lead: lead._id }).select('brand recordingFile').lean();
+  const find = (Model) => Model.findOne({ _id: callId, lead: lead._id }).select('brand recordingFile').lean();
+  const call = (await find(IvrCall)) ?? (await find(OutboundCall));
   if (!call) throw ApiError.notFound('Call not found');
   if (!call.recordingFile) throw ApiError.notFound('This call has no recording.', { code: 'NO_RECORDING' });
   await streamAudio(res, await recordingLink(call.brand, call.recordingFile));

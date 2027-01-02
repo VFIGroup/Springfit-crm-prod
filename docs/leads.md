@@ -180,6 +180,11 @@ their own brand team they also get **My leads** (a tab on the Leads page and the
 `lead.view` + `lead.update`). No Add lead, export, delete, distribution settings or user management.
 An Admin can give the role (it holds nothing Admin lacks).
 
+## Calling customers
+
+Calling from the CRM through MyOperator (the Call button, the call bar, outgoing calls on the lead)
+is described in `docs/calls.md`. Logging a call (Log call, call count, 6 calls → Junk) is unchanged.
+
 ## Changes
 
 - **2027-01-01**: One person can take the leads of two or more brands: other teams besides the main
@@ -213,3 +218,5 @@ An Admin can give the role (it holds nothing Admin lacks).
   Execs can no longer add leads by hand.
 - **2026-12-21**: New role **Sales Team Lead (all teams)**: all teams' leads team-wise and
   person-wise, assign and transfer, plus their own leads (Mine) and their team's rotation.
+- **2026-12-22**: Leads can be called from the CRM through MyOperator (`docs/calls.md`); the lead's
+  Calls list shows calls out as well as calls in, and Log call opens filled in when a call ends.

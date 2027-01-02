@@ -47,6 +47,8 @@ router.use(authenticate, requirePermission(PERMISSIONS.LEAD_VIEW));
 
 // Fixed paths first, so they aren't read as an :id
 router.get('/config', leadController.getConfig);
+// Calling customers from the CRM (MyOperator click to call): which brands, and is this person set up.
+router.get('/calling', leadController.callingStatus);
 // Developer → Fresh start
 const freshStart = requirePermission(PERMISSIONS.LEAD_FRESH_START);
 router.get('/fresh-start', freshStart, leadController.freshStartStatus);
@@ -148,6 +150,14 @@ router.post(
   validate(requestTransferSchema),
   leadController.requestTransfer,
 );
+// Call the customer through MyOperator: rings the person's phone first. docs/calls.md
+router.post(
+  '/:id/call',
+  requirePermission(PERMISSIONS.LEAD_UPDATE),
+  validate(leadIdSchema),
+  leadController.placeCall,
+);
+router.get('/:id/call/:callId', validate(ivrRecordingSchema), leadController.getPlacedCall);
 router.post(
   '/:id/reveal-phone',
   requireAnyPermission(PERMISSIONS.LEAD_PHONE_REVEAL, PERMISSIONS.LEAD_PHONE_VIEW),
