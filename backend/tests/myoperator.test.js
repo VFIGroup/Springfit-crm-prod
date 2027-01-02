@@ -220,7 +220,11 @@ describe('MyOperator calls', () => {
     assert.equal(await OutboundCall.countDocuments({}), 0);
 
     const { api } = await server.signedIn({ role: 'super-admin' });
-    assert.deepEqual((await api.get('/leads/calling').expect(200)).body.data, { brands: [], linked: false });
+    assert.deepEqual((await api.get('/leads/calling').expect(200)).body.data, {
+      brands: [],
+      linked: false,
+      callable: [],
+    });
     const call = await api.post(`/leads/${lead._id}/call`).expect(409);
     assert.equal(call.body.error?.code ?? call.body.code, 'CALLING_NOT_SET_UP');
     assert.equal(await OutboundCall.countDocuments({}), 0);

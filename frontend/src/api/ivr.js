@@ -101,7 +101,7 @@ export function useLinkIvrAgent() {
 // Calling customers from the CRM (MyOperator click to call). docs/calls.md
 // ---------------------------------------------------------------------------------------------
 
-/** { brands, linked }: brands that can be called from the CRM, and whether this person can call. */
+/** { brands, linked, callable }: brands set up for calling, and those this person can call for. */
 export function useCallingStatus({ enabled = true } = {}) {
   return useQuery({
     queryKey: queryKeys.callingStatus,

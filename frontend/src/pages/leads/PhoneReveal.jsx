@@ -71,10 +71,10 @@ const inlineCall = cn(iconButton, 'size-6.5 bg-accent-tint text-accent-ink')
  * - neither: masked, with a lock.
  *
  * Call is always one tap; nobody has to show the number first. Where the lead's brand is set up for
- * calling from the CRM and the person has a MyOperator user, it rings their phone first, then the
- * customer (the number never reaches the browser), and "Call from my phone" stays as a fallback once
- * the number is shown. Everywhere else it fetches the number (logged like any reveal) and opens the
- * phone's dialler. docs/calls.md
+ * calling from the CRM and the person has a MyOperator user for that brand, it rings their phone
+ * first, then the customer (the number never reaches the browser), and "Call from my phone" stays as
+ * a fallback once the number is shown. Everywhere else it fetches the number (logged like any
+ * reveal) and opens the phone's dialler. docs/calls.md
  *
  * @param {'inline'|'card'} variant  inline = table row, card = lead details
  */
@@ -94,7 +94,7 @@ export function PhoneReveal({ lead, variant = 'card' }) {
   const calling = useCallingStatus({ enabled: canUpdate })
   const placeCall = usePlaceCall()
   const { active } = useCallState()
-  const crmCall = canUpdate && calling.data?.linked && calling.data.brands.includes(lead.brand)
+  const crmCall = canUpdate && Boolean(calling.data?.callable?.includes(lead.brand))
   const onThisCall = active?.leadId === lead.id
   // Until we know which way this person calls, Call waits (a tap would reveal the number for nothing).
   const callingUnknown = canUpdate && calling.isPending

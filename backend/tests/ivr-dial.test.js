@@ -136,9 +136,41 @@ describe('Calling customers from the CRM (MyOperator click to call)', () => {
 
   it('says which brands can call and whether the person is set up', async () => {
     const res = await caller.api.get('/leads/calling').expect(200);
-    assert.deepEqual(res.body.data, { brands: ['springfit'], linked: true });
+    assert.deepEqual(res.body.data, { brands: ['springfit'], linked: true, callable: ['springfit'] });
     const newcomer = await server.signedIn({ role: 'sales-exec', name: 'New Demo' });
-    assert.equal((await newcomer.api.get('/leads/calling')).body.data.linked, false);
+    const none = (await newcomer.api.get('/leads/calling')).body.data;
+    assert.deepEqual([none.linked, none.callable], [false, []]);
+  });
+
+  it('only calls for a brand the person has a MyOperator user in', async () => {
+    const callable = async () => (await caller.api.get('/leads/calling')).body.data.callable;
+    const agent = { uuid: 'agent-uuid-1' };
+    const lead = await leadFor(caller);
+    // Another brand's user: MyOperator would refuse, so nothing is dialled.
+    for (const other of [
+      { companyIds: ['company-serta'], brands: ['serta'] },
+      { companyIds: [], brands: ['serta'] },
+    ]) {
+      await IvrAgent.updateOne(agent, { $set: other });
+      assert.deepEqual(await callable(), []);
+      const res = await caller.api.post(`/leads/${lead.id}/call`).expect(409);
+      assert.equal(res.body.error?.code ?? res.body.code, 'NOT_A_CALLER');
+    }
+    assert.equal(dials.length, 0);
+    // Seen only in this brand's calls so far, account not known yet: fine.
+    await IvrAgent.updateOne(agent, { $set: { companyIds: [], brands: ['springfit'] } });
+    assert.deepEqual(await callable(), ['springfit']);
+    // Two users: the one for the lead's brand places the call.
+    await IvrAgent.create({
+      uuid: 'agent-uuid-serta',
+      name: 'Ravi Serta',
+      nameKey: 'ravi serta',
+      user: caller.user._id,
+      companyIds: ['company-serta'],
+      brands: ['serta'],
+    });
+    await caller.api.post(`/leads/${lead.id}/call`).expect(201);
+    assert.equal(dials[0].body.user_id, 'agent-uuid-1');
   });
 
   it('asks MyOperator to ring the person, then the customer, without giving the browser the number', async () => {
@@ -240,6 +272,37 @@ describe('Calling customers from the CRM (MyOperator click to call)', () => {
     const call = await OutboundCall.findById(placed.id).lean();
     assert.equal(call.status, 'not_answered');
     assert.equal(await OutboundCall.countDocuments({}), 1);
+  });
+
+  it('tells talk time from ringing, and a customer who didn’t pick up from our side not picking up', async () => {
+    const { outgoingStatus, talkSeconds } = await import('#modules/ivr/ivr-dial.js');
+    const read = (call) => [outgoingStatus(call), talkSeconds(call, outgoingStatus(call))];
+    // From the MyOperator app our person is "connected", never "answered".
+    const ours = { type: 'agent', result: 'connected', dial_status: '', talk_duration: 40 };
+    const customer = (result, dial, talk) => ({
+      type: 'customer',
+      result,
+      dial_status: dial,
+      talk_duration: talk,
+    });
+    const answered = { status: 'bridged', duration: 37, legs: [ours, customer('answered', 'ANSWER', 20)] };
+    assert.deepEqual(read(answered), ['answered', 20]);
+    const noAnswer = {
+      status: 'missed',
+      duration: 40,
+      legs: [ours, customer('not_answered', 'NOANSWER', null)],
+    };
+    assert.deepEqual(read(noAnswer), ['not_answered', 0]);
+    const busy = { status: 'missed', duration: 61, legs: [ours, customer('not_answered', 'BUSY', null)] };
+    assert.deepEqual(read(busy), ['busy', 0]);
+    // From the CRM, when our person's phone rang out.
+    const missedByUs = {
+      status: 'missed',
+      duration: 30,
+      legs: [{ type: 'agent', result: 'not_answered', dial_status: 'NOANSWER' }],
+    };
+    assert.deepEqual(read(missedByUs), ['agent_missed', 0]);
+    assert.deepEqual(read({ status: 'bridged', duration: 64 }), ['answered', 64]); // no legs sent
   });
 
   it('keeps calls made from the MyOperator app on the lead, and never makes a lead', async () => {

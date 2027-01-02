@@ -31,7 +31,7 @@ what. Update it when a screen changes (docs/orbi.md).
 - Open the lead and press **Log call**.
 - Pick what happened: Connected, Not answered, Busy, Switched off / not reachable, or Wrong number. You can change the status and set a call-back time in the same step, then **Save call**.
 - Calls you log count on the Dashboard and in your performance.
-- Calling from the CRM (once your brand is set up and you're linked on the IVR desk): press **Call** next to the number. Your own phone rings first; pick up and the customer is connected, seeing the brand's number. When the call ends, **Log call** opens with the outcome filled in. The call, talk time and recording show under **Calls** on the lead. Brand not set up, or not linked? **Call** opens your phone's dialler instead. Either way it is one tap: you don't have to show the number first (the eye button shows it, if you need it).
+- Calling from the CRM (once your brand is set up and you're linked on the IVR desk): press **Call** next to the number. Your own phone rings first; pick up and the customer is connected, seeing the brand's number. When the call ends, **Log call** opens with the outcome filled in. The call, talk time and recording show under **Calls** on the lead. Brand not set up, or you have no MyOperator user for that brand? **Call** opens your phone's dialler instead. Either way it is one tap: you don't have to show the number first (the eye button shows it, if you need it).
 
 ## followups | Follow-ups and call-backs | follow up, call back, reminder, due, overdue | lead.view
 

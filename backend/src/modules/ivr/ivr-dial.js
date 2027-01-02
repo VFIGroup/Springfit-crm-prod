@@ -37,21 +37,38 @@ const text = (value, max = 200) =>
 /** Brands whose MyOperator account is set up for calling from the CRM. */
 export const callingBrands = () => [...config.myOperator.callAccounts.keys()];
 
-/** The MyOperator agents linked to this person, best match for the brand first. */
-async function agentsFor(userId, brand) {
-  const agents = await IvrAgent.find({ user: userId, uuid: { $type: 'string' } }).lean();
+const linkedAgents = (userId) => IvrAgent.find({ user: userId, uuid: { $type: 'string' } }).lean();
+
+/**
+ * How well a MyOperator agent fits a brand's account; 0 = it's another brand's user, which
+ * MyOperator would refuse. The account is known from calls the agent answered; until then the brand
+ * it was seen in decides, and an agent we know nothing about yet may try.
+ */
+function fitFor(agent, brand) {
   const accounts = config.myOperator.callAccounts.get(brand) ?? [];
-  const inAccount = (agent) => accounts.some((account) => agent.companyIds?.includes(account.companyId));
-  const score = (agent) => (inAccount(agent) ? 2 : 0) + (agent.brands?.includes(brand) ? 1 : 0);
-  return agents.sort((a, b) => score(b) - score(a));
+  if (accounts.some((account) => agent.companyIds?.includes(account.companyId))) return 3;
+  if (agent.companyIds?.length) return 0;
+  if (agent.brands?.includes(brand)) return 2;
+  return agent.brands?.length ? 0 : 1;
 }
 
-/** For the Call button: the brands that can call, and whether this person has a MyOperator user. */
+/** This person's MyOperator agent for the brand, or undefined. */
+const agentFor = (agents, brand) =>
+  agents.filter((agent) => fitFor(agent, brand) > 0).sort((a, b) => fitFor(b, brand) - fitFor(a, brand))[0];
+
+/**
+ * For the Call button: the brands set up for calling, and those this person can call for (they have
+ * a MyOperator user in that brand's account). Elsewhere Call opens their phone's dialler.
+ */
 export async function callingStatus(actor) {
   const brands = callingBrands();
-  if (!brands.length) return { brands, linked: false };
-  const linked = await IvrAgent.exists({ user: actor.id, uuid: { $type: 'string' } });
-  return { brands, linked: Boolean(linked) };
+  if (!brands.length) return { brands, linked: false, callable: [] };
+  const agents = await linkedAgents(actor.id);
+  return {
+    brands,
+    linked: agents.length > 0,
+    callable: brands.filter((brand) => agentFor(agents, brand)),
+  };
 }
 
 /** The account to call through: the one the agent is in, else the brand's first. */
@@ -145,10 +162,10 @@ export async function placeCall(actor, leadId, requestInfo) {
       },
     );
   }
-  const [agent] = await agentsFor(actor.id, lead.brand);
+  const agent = agentFor(await linkedAgents(actor.id), lead.brand);
   if (!agent) {
     throw ApiError.conflict(
-      'You’re not linked to a MyOperator user yet, so the CRM can’t ring your phone. Ask an admin to link you on the IVR desk (Agents), or use “Call from my phone”.',
+      'You’re not linked to a MyOperator user for this brand, so the CRM can’t ring your phone. Ask an admin to link you on the IVR desk (Agents), or use “Call from my phone”.',
       { code: 'NOT_A_CALLER' },
     );
   }
@@ -262,9 +279,24 @@ export function outgoingStatus(call) {
   if (status === 'bridged' || status === 'answered' || status === 'connected') return STATUS.ANSWERED;
   if ([status, ...results].some((value) => value.includes('busy'))) return STATUS.BUSY;
   const agentLegs = legs.filter((leg) => leg?.type === 'agent');
-  const agentAnswered = agentLegs.some((leg) => leg.result === 'answered' || leg.dial_status === 'ANSWER');
+  // "connected" is our person on a call they started in the MyOperator app.
+  const agentAnswered = agentLegs.some(
+    (leg) => ['answered', 'connected'].includes(leg.result) || leg.dial_status === 'ANSWER',
+  );
   if (agentLegs.length > 0 && !agentAnswered) return STATUS.AGENT_MISSED;
   return STATUS.NOT_ANSWERED;
+}
+
+/**
+ * Seconds spent talking to the customer. The call's own duration also counts the ringing, so the
+ * customer's leg is used when MyOperator sends it. A call the customer didn't take has none.
+ */
+export function talkSeconds(call, status) {
+  if (status !== STATUS.ANSWERED) return 0;
+  const legs = Array.isArray(call.legs) ? call.legs : [];
+  const talked = legs.find((leg) => leg?.type === 'customer')?.talk_duration;
+  if (Number.isFinite(talked)) return talked;
+  return Number.isFinite(call.duration) ? call.duration : null;
 }
 
 function agentUuidIn(call) {
@@ -307,11 +339,12 @@ export async function recordOutgoingCall(brand, event, { log = logger, campaign 
   if (await OutboundCall.exists({ callId: externalId })) return { matched: true }; // delivered twice
 
   const startedAt = validDate(call.started_at) ?? new Date();
+  const status = outgoingStatus(call);
   const result = {
     callId: externalId,
-    status: outgoingStatus(call),
+    status,
     endedAt: validDate(call.ended_at) ?? new Date(),
-    duration: Number.isFinite(call.duration) ? call.duration : null,
+    duration: talkSeconds(call, status),
     recordingFile: recordingFileOf(call.recording_filename),
   };
 

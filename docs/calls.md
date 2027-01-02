@@ -15,7 +15,7 @@ desk code (`backend/src/modules/ivr/`) and `docs/leads.md`.
   "Calling…". **Call from my phone** (the phone's own dialler) is still there as a fallback, once
   the number is shown with the eye button.
 - **Call is always one tap**, for everyone. Nobody has to show the number first. Where calling from
-  the CRM isn't set up (the brand, or the person isn't linked), Call fetches the number and opens
+  the CRM isn't set up (the brand, or the person has no MyOperator user for it), Call fetches the number and opens
   the phone's dialler at once; the number also shows for 30 seconds, for people at a computer. This
   is logged and counts towards the daily limit of numbers, like the eye button.
 - **Leads table**: a small phone button before the number does the same.
@@ -34,8 +34,9 @@ desk code (`backend/src/modules/ivr/`) and `docs/leads.md`.
 summaries of outgoing calls for that brand are ignored, as before.
 
 The Call button shows only when the lead's brand is set up (below), the person can update leads, and
-they are **linked to a MyOperator user** (IVR desk → Agents). Everyone else calls from
-their own phone, also in one tap.
+they are **linked to a MyOperator user of that brand's account** (IVR desk → Agents). Someone linked
+only in another brand's account would be refused by MyOperator, so, like everyone else, they call
+from their own phone, also in one tap.
 
 ## How it works
 
@@ -120,7 +121,7 @@ differently.
 
 | Method | Path | Who | What |
 | --- | --- | --- | --- |
-| GET | `/leads/calling` | lead.view | `{ brands, linked }`: brands that can call, and whether this person can |
+| GET | `/leads/calling` | lead.view | `{ brands, linked, callable }`: brands set up for calling, whether this person has a MyOperator user, and the brands they can call for |
 | POST | `/leads/:id/call` | lead.update | Place the call. 201 `{ call, unconfirmed }`. 409 `CALLING_NOT_SET_UP`, `NOT_A_CALLER`, `CALL_IN_PROGRESS`; 429 over the hourly limit; 422 `CALL_REFUSED` (MyOperator's reason) |
 | GET | `/leads/:id/call/:callId` | lead.view | One placed call: `status`, `ended`, `duration`, `hasRecording` |
 | GET | `/leads/:id/ivr-calls` | lead.view | Calls in and out, each with `direction` |
@@ -143,7 +144,7 @@ The lead details also carry `outgoingCallCount`.
 ## Tests
 
 `backend/tests/ivr-dial.test.js` (MyOperator faked): the exact OBD request, picking the account,
-refusals (brand not set up, not linked, someone else's lead), one call at a time, MyOperator
+refusals (brand not set up, not linked, linked only in another brand, someone else's lead), one call at a time, MyOperator
 refusing, the summary filling in the call (by reference and by number), redelivery, calls from the
 MyOperator app, and no lead ever made from an outgoing call.
 
@@ -158,3 +159,8 @@ MyOperator app, and no lead ever made from an outgoing call.
   brand), and the IVR agents page mentions calling from the CRM only once a brand is set up.
 - **2027-01-02**: Call no longer needs "Reveal number" first: one tap for everyone, in the same place,
   whichever way it calls. Showing a number is now a small eye button.
+- **2027-01-02**: Whether Call goes through MyOperator is decided per brand: a person with a MyOperator
+  user only in another brand's account gets their phone's dialler instead of a refused call.
+- **2027-01-02**: Talk time is the time with the customer, without the ringing (none for busy or missed
+  calls). A call from the MyOperator app the customer didn't pick up reads "Not answered" instead of our
+  side not picking up.
