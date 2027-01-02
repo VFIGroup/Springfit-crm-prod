@@ -110,7 +110,7 @@ function Links({ links }) {
   return (
     <div className="flex flex-col gap-2">
       <h3 className="text-[0.84375rem] font-bold">Photo and file links</h3>
-      <p className="text-[0.8125rem] text-muted">The links are kept, not the files. Anyone with a link can open it, and it works only as long as ConvertWay keeps the file.</p>
+      <p className="text-[0.8125rem] text-muted">The import keeps the links, not the files. Chats show the CRM’s own copies, which the developer saves separately. Without a copy, the chat says so.</p>
       <ul className="flex flex-col gap-1 text-[0.84375rem]">
         {links.map((item) => (
           <li key={item.host} className="flex flex-wrap justify-between gap-x-4">

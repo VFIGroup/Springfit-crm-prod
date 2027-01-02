@@ -6,7 +6,7 @@ import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import mongoose from 'mongoose';
 import { blindIndex, decryptBytes, encryptBytes } from '#utils/field-encryption.js';
 import { HistoryChat, HistoryMessage } from './history.model.js';
-import { comparableText } from './history.text.js';
+import { comparableText, isConvertWayFile } from './history.text.js';
 
 const PLAIN = 0;
 const DEFLATED = 1;
@@ -110,6 +110,14 @@ export async function refreshChats(chatIds) {
 
 // ---- Reading ----
 
+/**
+ * The files of a message for the browser, in order. ConvertWay's own files have a copy in our
+ * storage, asked for by position (history.media.js), so their link stays on the server. Any other
+ * link is passed on.
+ */
+export const filesDTO = (files = []) =>
+  files.map(([kind, url, name = null]) => ({ kind, name, url: isConvertWayFile(url) ? null : url }));
+
 /** In the shape of a live message (whatsapp.service.js toMessageDTO), so one bubble shows both. */
 export function historyMessageDTO(message) {
   const body = unpackBody(message.body);
@@ -141,8 +149,7 @@ export function historyMessageDTO(message) {
       by: body.by || null,
       // Its status in ConvertWay when the CRM has no such status.
       status: message.st ? null : body.status || null,
-      // Links to ConvertWay's copies, not files of ours: they can stop working.
-      files: (body.files ?? []).map(([kind, url, name = null]) => ({ kind, url, name })),
+      files: filesDTO(body.files),
     },
   };
 }

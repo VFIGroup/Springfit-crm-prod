@@ -3,6 +3,7 @@
  * a wrong encoding, HTML formatting, and links to files. Pure functions; nothing here reads the
  * database or opens a link.
  */
+import { createHash } from 'node:crypto';
 
 // Longer than any WhatsApp message with its HTML; anything beyond is cut.
 const MAX_INPUT = 64_000;
@@ -293,6 +294,27 @@ export function htmlToText(input) {
   write(decodeEntities(source.slice(last)));
   while (stack.length > 1) close(stack.at(-1));
   return { text: stack[0].text, files, html };
+}
+
+// ConvertWay's own storage. Photos and files in exports point here; any other link in a message is
+// just a link somebody wrote.
+const CONVERTWAY_HOSTS = new Set([
+  'convertway-378311506727.s3.ap-south-1.amazonaws.com',
+  'convertway-378311506727.s3-ap-south-1.amazonaws.com',
+]);
+export function isConvertWayFile(link) {
+  try {
+    const url = new URL(link);
+    return url.protocol === 'https:' && !url.port && CONVERTWAY_HOSTS.has(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** What our copy of a ConvertWay file is called: made from the link, so each link finds its copy. */
+export function copyNameFor(link) {
+  const extension = /\.[a-z\d]{1,5}$/i.exec(new URL(link).pathname)?.[0].toLowerCase() ?? '';
+  return `${createHash('sha256').update(link).digest('hex').slice(0, 32)}${extension}`;
 }
 
 /** A place on the map from an export, or null. */

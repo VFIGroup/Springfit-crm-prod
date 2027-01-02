@@ -16,21 +16,17 @@ import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createCsvReader, readHeader } from '../src/modules/whatsapp/history/history.csv.js';
-import { cleanMessage, unpackMessage } from '../src/modules/whatsapp/history/history.text.js';
+import {
+  cleanMessage,
+  copyNameFor as fileNameFor,
+  isConvertWayFile,
+  unpackMessage,
+} from '../src/modules/whatsapp/history/history.text.js';
 
-const HOSTS = new Set([
-  'convertway-378311506727.s3.ap-south-1.amazonaws.com',
-  'convertway-378311506727.s3-ap-south-1.amazonaws.com',
-]);
 const MAX_BYTES = 100 * 1024 * 1024; // WhatsApp's own limit for documents
 const AT_ONCE = 3;
 const TRIES = 3;
 const TIMEOUT_MS = 60_000;
-
-const ours = (link) => {
-  const url = new URL(link);
-  return url.protocol === 'https:' && !url.port && HOSTS.has(url.hostname);
-};
 
 /**
  * The messages of one export that have a file: which row it is (1 = the header), when, which kind, the
@@ -45,7 +41,7 @@ export function filesIn(csv) {
     const packed = unpackMessage(message);
     const found = packed ? [packed] : cleanMessage(message).files;
     return found
-      .filter((file) => file.url && ours(file.url))
+      .filter((file) => file.url && isConvertWayFile(file.url))
       .map((file) => ({
         row: number,
         date: cells[columns.date] ?? '',
@@ -58,12 +54,6 @@ export function filesIn(csv) {
 
 /** The file links of one export, each once. */
 export const linksIn = (csv) => [...new Set(filesIn(csv).map((file) => file.link))];
-
-/** A name from the link's own checksum: the same link always gives the same file. */
-export const fileNameFor = (link) => {
-  const extension = /\.[a-z\d]{1,5}$/i.exec(new URL(link).pathname)?.[0].toLowerCase() ?? '';
-  return `${createHash('sha256').update(link).digest('hex').slice(0, 32)}${extension}`;
-};
 
 async function download(link) {
   for (let attempt = 1; ; attempt += 1) {

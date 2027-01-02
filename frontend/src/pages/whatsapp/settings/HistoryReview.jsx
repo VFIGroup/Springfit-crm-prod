@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useHistoryReview } from '../../../api/chatHistory'
+import { reviewFilePath, useHistoryReview } from '../../../api/chatHistory'
 import { useToast } from '../../../components/toast/useToast'
 import { Alert } from '../../../components/ui/Alert'
 import { Button } from '../../../components/ui/Button'
@@ -9,15 +9,17 @@ import { Pagination } from '../../../components/ui/Pagination'
 import { Select } from '../../../components/ui/Select'
 import { Skeleton } from '../../../components/ui/Skeleton'
 import { formatDateTime, plural } from '../../../lib/format'
-import { CATEGORY_LABEL, FILE_LABEL, number } from './historyFormat'
+import { HistoryFile } from '../HistoryFile'
+import { CATEGORY_LABEL, number } from './historyFormat'
 
 const PAGE_SIZE = 10
 
-function Side({ title, at, text, note }) {
+function Side({ title, at, text, note, children }) {
   return (
     <div className="flex min-w-0 flex-col gap-1 rounded-control bg-page/60 px-3.5 py-2.5">
       <span className="text-[0.75rem] font-semibold text-muted">{title}</span>
       <span className="text-[0.75rem] text-muted">{at ? formatDateTime(at) : ''}</span>
+      {children}
       <p className="line-clamp-6 text-[0.84375rem] break-words whitespace-pre-wrap">{text || <i className="text-muted">No text</i>}</p>
       {note && <span className="text-[0.75rem] text-muted">{note}</span>}
     </div>
@@ -92,8 +94,14 @@ export function HistoryReview({ id, reasons, action }) {
                 title="In the ConvertWay file"
                 at={item.at}
                 text={item.text}
-                note={[CATEGORY_LABEL[item.category], ...item.files.map((file) => `${FILE_LABEL[file.kind] ?? 'File'} link`)].join(' · ')}
-              />
+                note={CATEGORY_LABEL[item.category]}
+              >
+                {item.files.map((file, index) => (
+                  <div key={index} className="w-fit max-w-full rounded-lg bg-bubble-in px-2 text-bubble-ink">
+                    <HistoryFile file={file} path={reviewFilePath(item.id, index)} />
+                  </div>
+                ))}
+              </Side>
               <Side
                 title="In the CRM"
                 at={item.live?.at}

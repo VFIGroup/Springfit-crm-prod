@@ -33,6 +33,7 @@ import {
 } from './history.model.js';
 import {
   ensureChats,
+  filesDTO,
   historyCursor,
   historyMessageDTO,
   historyPage,
@@ -361,7 +362,7 @@ export async function listReview(importId, { reason, ...query }) {
         category: item.fields.cat,
         at: item.fields.at,
         text: body.text?.slice(0, 600) ?? null,
-        files: (body.files ?? []).map(([kind, url, name = null]) => ({ kind, url, name })),
+        files: filesDTO(body.files),
         live: live.get(String(item.live)) ?? null,
       };
     }),

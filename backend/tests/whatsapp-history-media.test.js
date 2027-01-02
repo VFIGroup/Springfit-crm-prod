@@ -4,7 +4,8 @@ import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, it, mock } from 'node:test';
-import { fileNameFor, filesIn, linksIn, saveAll, saveMapping } from '../scripts/whatsapp-history-media.js';
+import { filesIn, linksIn, saveAll, saveMapping } from '../scripts/whatsapp-history-media.js';
+import { copyNameFor as fileNameFor } from '#modules/whatsapp/history/history.text.js';
 
 const HOST = 'https://convertway-378311506727.s3.ap-south-1.amazonaws.com/conversation/user-media/';
 const folder = await mkdtemp(path.join(tmpdir(), 'wa-media-'));

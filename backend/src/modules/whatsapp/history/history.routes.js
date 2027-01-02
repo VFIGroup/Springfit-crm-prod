@@ -14,6 +14,7 @@ import { getRequestInfo as info } from '#utils/request.js';
 import { idParams, objectId, paginationQuery } from '#utils/validation.js';
 import { REVIEW_REASONS } from './history.model.js';
 import { DATE_ORDERS, TIMEZONES } from './history.rows.js';
+import { reviewFile } from './history.media.js';
 import * as history from './history.service.js';
 
 const brand = z.enum(LEAD_BRAND_KEYS);
@@ -61,6 +62,7 @@ const schemas = {
         'Say which messages: ids, a reason or all',
       ),
   },
+  reviewFile: { params: idParams('Message').extend({ index: z.coerce.number().int().min(0).max(50) }) },
   chats: {
     query: z.object({ ...paginationQuery, brand: brand.optional(), q: z.string().trim().max(32).optional() }),
   },
@@ -120,6 +122,9 @@ router.get('/imports/:id/review', validate(schemas.review), async (req, res) => 
 });
 router.post('/imports/:id/review', validate(schemas.decide), async (req, res) => {
   sendSuccess(res, { data: await history.decideReview(req.user, req.params.id, req.body, info(req)) });
+});
+router.get('/review/:id/files/:index', validate(schemas.reviewFile), async (req, res) => {
+  sendSuccess(res, { data: { file: await reviewFile(req.params.id, req.params.index) } });
 });
 router.get('/chats', validate(schemas.chats), async (req, res) => {
   sendSuccess(res, { data: await history.listChats(req.user, req.query) });

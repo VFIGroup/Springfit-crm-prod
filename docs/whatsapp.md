@@ -828,6 +828,9 @@ now gap, one read per brand at a time, and the poll order.
 
 ## Changes
 
+- **2027-01-02**: Imported ConvertWay messages show their photos, videos, voice notes and documents from the
+  CRM's private copies (`feature/history-media`, not deployed), see
+  [whatsapp-history-media.md](whatsapp-history-media.md).
 - **2027-01-02**: **WhatsApp → Settings → Import chat history** (`feature/convertway-chat-history`, not
   deployed), see [whatsapp-history.md](whatsapp-history.md). A lead's chat now also shows imported
   ConvertWay messages (`origin: 'history'`), read-only and in order of time. They are kept apart from

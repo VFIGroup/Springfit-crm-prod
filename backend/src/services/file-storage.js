@@ -9,7 +9,7 @@
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -23,6 +23,7 @@ import { ApiError } from '#utils/api-error.js';
 const LINK_WINDOW_MS = 10 * 60_000;
 const LINK_LIFETIME_S = 20 * 60;
 const CACHE_SECONDS = 600;
+const PEEK_TIMEOUT_MS = 10_000;
 
 const TYPES = {
   jpg: 'image/jpeg',
@@ -75,8 +76,14 @@ function diskPath(key) {
 
 // Disk links are signed with a key derived from the JWT secret (never the secret itself).
 const linkKey = () => createHmac('sha256', config.jwt.accessSecret).update('file-links').digest();
-const signDiskLink = (key, expires) =>
-  createHmac('sha256', linkKey()).update(`${key}\n${expires}`).digest('hex');
+const signDiskLink = (key, expires, { type = '', download = '' } = {}) =>
+  createHmac('sha256', linkKey())
+    .update([key, expires, ...(type || download ? [type, download] : [])].join('\n'))
+    .digest('hex');
+
+/** "attachment" with the name the file gets on the person's computer, whatever letters it has. */
+const attachment = (name) =>
+  `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\%]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)}`;
 
 /** Stores a file under `key`. */
 export async function saveFile(key, buffer, { contentType }) {
@@ -101,10 +108,46 @@ export async function readStoredFile(key) {
 }
 
 /**
- * A link that shows the file to whoever has it, for a limited time. Only call this after
- * checking that the person may see the file. Returns { url, expiresAt }.
+ * A stored file's size and first bytes ({ size, head }), or null when there is no such file.
+ * Throws when the storage itself can't be reached.
  */
-export async function fileLink(key, { contentType } = {}) {
+export async function peekStoredFile(key, bytes = 64) {
+  if (isS3()) {
+    try {
+      const result = await s3().send(
+        new GetObjectCommand({ Bucket: bucket(), Key: key, Range: `bytes=0-${bytes - 1}` }),
+        { abortSignal: AbortSignal.timeout(PEEK_TIMEOUT_MS) },
+      );
+      const head = Buffer.from(await result.Body.transformToByteArray());
+      // "bytes 0-63/48213"
+      return { size: Number(result.ContentRange?.split('/')[1] ?? head.length), head };
+    } catch (error) {
+      if (error.name === 'NoSuchKey' || error.name === 'NotFound') return null;
+      if (error.name === 'InvalidRange') return { size: 0, head: Buffer.alloc(0) }; // an empty file
+      throw error;
+    }
+  }
+  let file;
+  try {
+    file = await open(diskPath(key));
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(bytes), 0, bytes, 0);
+    return { size: (await file.stat()).size, head: buffer.subarray(0, bytesRead) };
+  } finally {
+    await file.close();
+  }
+}
+
+/**
+ * A link that shows the file to whoever has it, for a limited time. Only call this after
+ * checking that the person may see the file. With `download` (a file name) the browser saves the
+ * file instead of showing it. Returns { url, expiresAt }.
+ */
+export async function fileLink(key, { contentType, download } = {}) {
   const windowStart = Math.floor(Date.now() / LINK_WINDOW_MS) * LINK_WINDOW_MS;
   const expiresAt = new Date(windowStart + LINK_LIFETIME_S * 1000);
   if (isS3()) {
@@ -112,6 +155,7 @@ export async function fileLink(key, { contentType } = {}) {
       Bucket: bucket(),
       Key: key,
       ResponseContentType: contentType,
+      ...(download && { ResponseContentDisposition: attachment(download) }),
       ResponseCacheControl: `private, max-age=${CACHE_SECONDS}`,
     });
     const url = await getSignedUrl(s3(), command, {
@@ -121,15 +165,24 @@ export async function fileLink(key, { contentType } = {}) {
     return { url, expiresAt };
   }
   const expires = Math.floor(expiresAt.getTime() / 1000);
-  const query = new URLSearchParams({ key, expires: String(expires), signature: signDiskLink(key, expires) });
+  // The type and name only go in the link when a download was asked for: other links stay as they were.
+  const extra = download ? { type: contentType ?? '', download } : {};
+  const query = new URLSearchParams({
+    key,
+    expires: String(expires),
+    ...extra,
+    signature: signDiskLink(key, expires, extra),
+  });
   return { url: `${API_PREFIX}/files?${query}`, expiresAt };
 }
 
 /** GET /files: serves a disk file to anyone holding a valid, unexpired link from fileLink(). */
 export async function sendDiskFile(req, res) {
-  const { key, expires, signature } = req.query;
+  const { key, expires, signature, type = '', download = '' } = req.query;
   const expected =
-    typeof key === 'string' && /^\d+$/.test(String(expires)) ? signDiskLink(key, expires) : null;
+    [key, type, download].every((value) => typeof value === 'string') && /^\d+$/.test(String(expires))
+      ? signDiskLink(key, expires, { type, download })
+      : null;
   const valid =
     !isS3() &&
     expected &&
@@ -143,7 +196,8 @@ export async function sendDiskFile(req, res) {
   const info = await stat(full).catch(() => null);
   if (!info) throw ApiError.notFound('File not found');
   res.set({
-    'Content-Type': TYPES[path.extname(full).slice(1).toLowerCase()] ?? 'application/octet-stream',
+    'Content-Type': type || (TYPES[path.extname(full).slice(1).toLowerCase()] ?? 'application/octet-stream'),
+    ...(download && { 'Content-Disposition': attachment(download) }),
     'Content-Length': String(info.size),
     'Cache-Control': `private, max-age=${CACHE_SECONDS}`,
   });

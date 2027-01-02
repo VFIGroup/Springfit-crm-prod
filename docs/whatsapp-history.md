@@ -69,8 +69,9 @@ Checked on the 15 real exports of 2 January 2027 (five brands, 4 October to 2 Ja
 - **Text**: broken emojis and letters (UTF-8 read as Windows-1252) are repaired; HTML becomes WhatsApp's
   `*bold*`, `_italic_`, `~struck~`; everything else in HTML is dropped. Characters already lost (`?`)
   before the export can't be brought back; the dry run counts them.
-- **Files**: only the link is kept. It opens in a new tab and is never loaded by itself.
-  See [whatsapp-history-media.md](whatsapp-history-media.md).
+- **Files**: the import keeps only the link. The chat shows the CRM's own copy of ConvertWay's files, through
+  a short-lived link; ConvertWay's link never reaches the browser. Links to other websites open in a new tab
+  and are never loaded by themselves. See [whatsapp-history-media.md](whatsapp-history-media.md).
 - **Warnings** must be confirmed: this exact file was imported before; most of these people chat with
   another brand; the time zone looks wrong or differs from earlier files; one number has most incoming
   messages ("Sent to" may be our own number); over 2% of rows can't be read. A file already imported for
@@ -130,15 +131,18 @@ The limit counts this database only; other databases on the same cluster use the
 
 `backend/src/modules/whatsapp/history/`: `history.csv.js` (reading), `history.text.js` (repair, HTML,
 links), `history.rows.js` (a row → a message), `history.match.js` (live duplicates), `history.store.js`
-(ids, encryption, pages), `history.worker.js` (dry run, import, rollback), `history.service.js`,
+(ids, encryption, pages), `history.media.js` (the copies of files), `history.worker.js` (dry run, import, rollback), `history.service.js`,
 `history.routes.js` (`/api/v1/whatsapp/history`). Frontend: `pages/whatsapp/settings/`,
 `api/chatHistory.js`; the chat bubbles are in `pages/whatsapp/WhatsAppChat.jsx`.
 
-Tests: `tests/whatsapp-history-parse.test.js`, `tests/whatsapp-history.test.js`, `tests/whatsapp-history-media.test.js`. To see the screens, run
-the sandbox (`docs/whatsapp-marketing.md`).
+Tests: `tests/whatsapp-history-parse.test.js`, `tests/whatsapp-history.test.js`, `tests/whatsapp-history-media.test.js`,
+`tests/whatsapp-history-files.test.js`. To see the screens, run the sandbox (`docs/whatsapp-marketing.md`).
 
 ## Changes
 
+- **2027-01-02**: Photos, videos, voice notes and documents show inside the imported messages, from the CRM's
+  private copies, with preview and download (`feature/history-media`, not deployed). Escape in a window that
+  was opened from another window now closes only the top one (all of the CRM).
 - **2027-01-02**: Tried with the 15 real files on a local database. Fixed: `65…` numbers read as Indian,
   JSON messages shown as code, `chat_bot` rows refused, rows with `\"` refused, "Delievered" not known,
   `'-` shown as a name. File names and places show in the chat.

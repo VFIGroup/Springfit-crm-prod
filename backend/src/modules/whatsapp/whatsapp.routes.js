@@ -22,6 +22,7 @@ import { sendSuccess } from '#utils/api-response.js';
 import { objectId, paginationQuery } from '#utils/validation.js';
 import { AI_LIMITS, AI_MODE_INFO, AI_MODEL_KEYS, CREDIT_PROVIDERS } from '#constants/ai.js';
 import * as credit from './ai/ai.credit.js';
+import { historyFile } from './history/history.media.js';
 import historyRoutes from './history/history.routes.js';
 import * as assistant from './ai/ai.service.js';
 import { usageReport } from './ai/ai.usage.js';
@@ -118,6 +119,9 @@ const schemas = {
     body: z.object({ confirmNoOtherBot: z.boolean().optional() }).strict(),
   },
   media: { params: z.object({ messageId: objectId('Message') }) },
+  historyFile: {
+    params: z.object({ messageId: objectId('Message'), index: z.coerce.number().int().min(0).max(50) }),
+  },
   // AI assistant
   aiSettings: {
     body: z
@@ -360,6 +364,11 @@ router.get('/templates', validate(schemas.templates), async (req, res) => {
 });
 router.get('/messages/:messageId/media', validate(schemas.media), async (req, res) => {
   sendSuccess(res, { data: { file: await service.mediaLink(req.user, req.params.messageId) } });
+});
+
+// A file of an imported message (from before the CRM): the same rule, another storage folder.
+router.get('/messages/:messageId/history-files/:index', validate(schemas.historyFile), async (req, res) => {
+  sendSuccess(res, { data: { file: await historyFile(req.user, req.params.messageId, req.params.index) } });
 });
 
 router.get('/leads/:leadId', validate(schemas.chat), async (req, res) => {

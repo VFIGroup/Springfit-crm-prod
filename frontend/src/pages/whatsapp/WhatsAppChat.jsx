@@ -13,6 +13,7 @@ import {
   useSendWhatsAppText,
   useWhatsAppLive,
 } from '../../api/whatsapp'
+import { messageFilePath } from '../../api/chatHistory'
 import { useAuth } from '../../auth/useAuth'
 import { useNow } from '../../hooks/useNow'
 import {
@@ -41,6 +42,7 @@ import { cn } from '../../lib/cn'
 import { formatDateTime, formatTime } from '../../lib/format'
 import { chatClosed, chatOpened } from '../../lib/openChats'
 import { focusRing } from '../../lib/styles'
+import { HistoryFile } from './HistoryFile'
 import { TemplateSendDialog } from './TemplateSendDialog'
 import { ConsentRequestDialog, ConsentRequestLink } from './audience/ConsentRequestDialog'
 
@@ -224,27 +226,6 @@ function Media({ message }) {
         </span>
       </span>
     </button>
-  )
-}
-
-/** A file in an imported message: a link to ConvertWay's copy, never loaded by itself. It can stop working. */
-function HistoryFile({ file, source }) {
-  return (
-    <a
-      href={file.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      referrerPolicy="no-referrer"
-      className={cn('my-1 flex w-64 max-w-full items-center gap-3 rounded-md bg-bubble-ink/[0.06] px-3 py-2.5', focusRing)}
-    >
-      <span className="flex size-9 flex-none items-center justify-center rounded-md bg-rose text-rose-ink">
-        <FileIcon size={18} />
-      </span>
-      <span className="flex min-w-0 flex-col">
-        <span className="truncate text-[0.84375rem] font-medium">{file.name || (TYPE_LABELS[file.kind] ?? 'File')}</span>
-        <span className="text-[0.71875rem] text-bubble-meta">Link to {source}, may no longer open</span>
-      </span>
-    </a>
   )
 }
 
@@ -444,7 +425,9 @@ function Bubble({ message, firstInGroup, senderLabel, customerName, canAct, onRe
             </div>
           )}
 
-          {past?.files.map((file) => <HistoryFile key={file.url} file={file} source={past.source} />)}
+          {past?.files.map((file, index) => (
+            <HistoryFile key={index} file={file} path={messageFilePath(message.id, index)} source={past.source} />
+          ))}
 
           {message.location && (
             <a

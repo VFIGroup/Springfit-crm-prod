@@ -78,8 +78,10 @@ export function Dialog({
       tabIndex={-1}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
-      // Escape: keep React in control of whether the dialog is open.
+      // Escape: keep React in control of whether the dialog is open. React also passes on the event of
+      // a dialog opened from inside this one: that Escape isn't for us.
       onCancel={(event) => {
+        if (event.target !== dialogRef.current) return
         event.preventDefault()
         requestClose()
       }}

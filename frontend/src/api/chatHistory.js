@@ -51,6 +51,23 @@ export function useHistoryReview(id, filters) {
   })
 }
 
+/** Where the links of one file come from: of a message in a chat, or of one waiting for a decision. */
+export const messageFilePath = (messageId, index) => `/whatsapp/messages/${messageId}/history-files/${index}`
+export const reviewFilePath = (reviewId, index) => `${BASE}/review/${reviewId}/files/${index}`
+
+/** Short-lived links to show and download a file. Not renewed by itself: that would restart a playing video. */
+export function useHistoryFile(path, { enabled, staleTime }) {
+  return useQuery({
+    queryKey: ['whatsapp', 'history-file', path],
+    queryFn: ({ signal }) => api.get(path, { signal }).then((res) => res.data.file),
+    enabled,
+    staleTime,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+}
+
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** A short network problem shouldn't cost a whole upload: each part is tried a few times. */
