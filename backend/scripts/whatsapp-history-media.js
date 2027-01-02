@@ -7,7 +7,8 @@
  *
  * Only ConvertWay's own storage is asked, without any sign-in or cookies; other links in messages
  * (many are spam) are never opened. Run it again to fetch what is missing. Never save into the
- * repository: these are customers' files. manifest.csv has links and checksums, no phone numbers.
+ * repository: these are customers' files. manifest.csv has links and checksums, messages.csv says which
+ * message (export and row) each file belongs to. Neither has phone numbers.
  */
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -31,20 +32,32 @@ const ours = (link) => {
   return url.protocol === 'https:' && !url.port && HOSTS.has(url.hostname);
 };
 
-/** The file links of one export, each once. */
-export function linksIn(csv) {
+/**
+ * The messages of one export that have a file: which row it is (1 = the header), when, which kind, the
+ * file's own name and its link. The link is what the CRM keeps with the imported message.
+ */
+export function filesIn(csv) {
   const reader = createCsvReader();
   const [first, ...rows] = [...reader.push(csv), ...reader.end()];
   const { columns } = readHeader(first.cells);
-  const links = new Set();
-  for (const { cells } of rows) {
+  return rows.flatMap(({ number, cells }) => {
     const message = cells[columns.message] ?? '';
     const packed = unpackMessage(message);
-    const found = packed ? [packed.url] : cleanMessage(message).files.map((file) => file.url);
-    for (const url of found) if (url && ours(url)) links.add(url);
-  }
-  return [...links];
+    const found = packed ? [packed] : cleanMessage(message).files;
+    return found
+      .filter((file) => file.url && ours(file.url))
+      .map((file) => ({
+        row: number,
+        date: cells[columns.date] ?? '',
+        category: cells[columns.category] ?? '',
+        name: file.name ?? '',
+        link: file.url,
+      }));
+  });
 }
+
+/** The file links of one export, each once. */
+export const linksIn = (csv) => [...new Set(filesIn(csv).map((file) => file.link))];
 
 /** A name from the link's own checksum: the same link always gives the same file. */
 export const fileNameFor = (link) => {
@@ -66,6 +79,21 @@ async function download(link) {
       await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
     }
   }
+}
+
+const cell = (value) => (/[",\r\n]/.test(value) ? `"${String(value).replaceAll('"', '""')}"` : value);
+
+/** messages.csv: which message of which export each file belongs to. `files` come from filesIn(). */
+export async function saveMapping(files, folder) {
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  const lines = files.map(({ source, row, date, category, name, link }) =>
+    [source, row, date, category, name, fileNameFor(link), link].map(cell).join(','),
+  );
+  await writeFile(
+    path.join(folder, 'messages.csv'),
+    `export,row,date,category,original name,file,link\n${lines.join('\n')}\n`,
+    { mode: 0o600 },
+  );
 }
 
 /** Downloads what isn't there yet and writes manifest.csv. Returns the counts. */
@@ -107,14 +135,16 @@ async function main([source, flag, folder]) {
     console.error('Usage: node scripts/whatsapp-history-media.js <folder with CSVs> [--save <new folder>]');
     process.exit(1);
   }
-  const links = new Set();
+  const files = [];
   for (const name of (await readdir(source)).filter((file) => /\.csv$/i.test(file)).sort()) {
-    const found = linksIn(await readFile(path.join(source, name), 'utf8'));
-    found.forEach((link) => links.add(link));
+    const found = filesIn(await readFile(path.join(source, name), 'utf8'));
+    files.push(...found.map((file) => ({ ...file, source: name })));
     console.log(`${name}: ${found.length} files`);
   }
+  const links = new Set(files.map((file) => file.link));
   console.log(`${links.size} different files`);
   if (!folder) return console.log('Nothing was downloaded. Add --save <new folder> to keep copies.');
+  await saveMapping(files, folder);
   const counts = await saveAll([...links], folder);
   return console.log(
     `${counts.saved} saved, ${counts.already} already there, ${counts.missing} not available, ${Math.round(counts.bytes / 1024 / 1024)} MB. See manifest.csv.`,

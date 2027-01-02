@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, it, mock } from 'node:test';
-import { fileNameFor, linksIn, saveAll } from '../scripts/whatsapp-history-media.js';
+import { fileNameFor, filesIn, linksIn, saveAll, saveMapping } from '../scripts/whatsapp-history-media.js';
 
 const HOST = 'https://convertway-378311506727.s3.ap-south-1.amazonaws.com/conversation/user-media/';
 const folder = await mkdtemp(path.join(tmpdir(), 'wa-media-'));
@@ -27,6 +27,27 @@ describe('Keeping ConvertWay’s files', () => {
     ].map((message) => `whatsapp,${message},919876500001,2026-12-24 19:57:01,sent,India,chat,`);
     const csv = `Message type,Message,Sent to,Date,Status,Country,Category,Replied By\n${rows.join('\n')}\n`;
     assert.deepEqual(linksIn(csv), [`${HOST}1.jpeg`, `${HOST}2.pdf`]);
+  });
+
+  it('keeps which message each file belongs to, also when two messages share one', async () => {
+    const message = `"{""type"":""document"",""media_url"":""${HOST}1.pdf"",""filename"":""Price, list.pdf""}"`;
+    const row = (time) => `whatsapp,${message},919876500001,${time},sent,India,chat,`;
+    const csv = `Message type,Message,Sent to,Date,Status,Country,Category,Replied By\n${row('2026-12-24 19:57:01')}\nwhatsapp,hello,919876500001,2026-12-24 19:56:00,sent,India,chat,\n${row('2026-12-24 19:55:00')}\n`;
+    const files = filesIn(csv).map((file) => ({ ...file, source: 'a.csv' }));
+    assert.deepEqual(
+      files.map(({ row: number, date }) => [number, date]),
+      [
+        [2, '2026-12-24 19:57:01'],
+        [4, '2026-12-24 19:55:00'],
+      ],
+    );
+    const target = path.join(folder, 'mapping');
+    await saveMapping(files, target);
+    const saved = await readFile(path.join(target, 'messages.csv'), 'utf8');
+    assert.equal(saved.trim().split('\n').length, 3);
+    assert.ok(saved.includes(fileNameFor(`${HOST}1.pdf`)) && saved.includes(`${HOST}1.pdf`));
+    assert.doesNotMatch(saved, /919876500001/);
+    await rm(target, { recursive: true });
   });
 
   it('saves what opens, reports what doesn’t, and only fetches what is missing the next time', async () => {

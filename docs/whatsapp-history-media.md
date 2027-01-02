@@ -28,8 +28,13 @@ In size, from the sample: about 1 to 1.5 GB, most of it PDFs. The exact size is 
 
 `node scripts/whatsapp-history-media.js <folder with the CSVs>` counts; `--save <new folder>` downloads. It
 asks ConvertWay's storage only (other links in messages are often spam and are never opened), follows no
-redirects, can be run again for what is missing, and writes `manifest.csv` with a checksum for each file.
-No phone numbers are in the names or the manifest.
+redirects, can be run again for what is missing, and writes two lists without phone numbers:
+
+- `manifest.csv`: each link, its file, size and checksum.
+- `messages.csv`: which message each file belongs to (export, row, date, the file's own name). The link is
+  also kept with the imported message, so the CRM can find the copy by it.
+
+To start with one brand, put its exports in a folder of their own and run the script for that folder.
 
 - Save to an encrypted disk, outside the repository. Then keep a second copy in the private S3 bucket.
 - Order: the brand whose plan ends first. Springfit's ends on 5 January 2027. All five at once is simplest.
